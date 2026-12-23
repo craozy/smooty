@@ -5,6 +5,8 @@
 // file: el QML del contenido; tr: los de paso, que se cierran solos a los `tr` ms.
 var DF = {
     dash: { s: '#p-clock', w: 44, a: 'c', file: 'Dash.qml' },
+    run: { s: '#p-clock', w: 34, a: 'c', file: 'Launcher.qml' },
+    clip: { s: '#p-clock', w: 32, a: 'c', file: 'Clip.qml' },
     osd: { s: '#p-clock', w: 20, a: 'c', file: 'Osd.qml', tr: 1400 },
     music: { s: '#mus', w: 25, a: 'r', file: 'MusicPanel.qml' },
     ctl: { s: '#p-ctl', w: 27, a: 'r', file: 'Control.qml' },
@@ -14,7 +16,7 @@ var DF = {
 };
 
 // Otros nombres que se aceptan por IPC.
-var ALIAS = { energia: 'pow' };
+var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip' };
 
 function has(o, k) {
     return Object.prototype.hasOwnProperty.call(o, k);
@@ -33,4 +35,9 @@ function duration(name, c) {
     if (k === 'toast')
         return Number(c.tn) * 1000;
     return k && DF[k].tr ? DF[k].tr : 0;
+}
+
+// Los paneles donde se escribe apenas se abren: con ellos la barra pide todo el teclado.
+function typing(name) {
+    return name === 'run' || name === 'clip';
 }

@@ -1,18 +1,53 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import "../core"
 
-// Atajos del compositor: `qs -c smooty ipc call panel toggle <nombre>`. Los nombres son
-// las claves de DF, más `energia`. Va una sola vez en la shell.
-IpcHandler {
-    target: "panel"
+// Atajos del compositor: `qs -c smooty ipc call <blanco> <función> [argumento]`. Va una sola
+// vez en la shell.
+Scope {
+    // `panel toggle <nombre>`: las claves de DF, más `energia`, `lanzador` y `portapapeles`.
+    IpcHandler {
+        target: "panel"
 
-    // Abre el panel en el monitor con el foco, o lo cierra si ya estaba abierto ahí.
-    function toggle(name: string): void {
-        Panels.toggle(name, Panels.focusedScreen());
+        // Abre el panel en el monitor con el foco, o lo cierra si ya estaba abierto ahí.
+        function toggle(name: string): void {
+            Panels.toggle(name, Panels.focusedScreen());
+        }
+
+        function close(): void {
+            Panels.close();
+        }
     }
 
-    function close(): void {
-        Panels.close();
+    // `shot area` y `shot screen`.
+    IpcHandler {
+        target: "shot"
+
+        function area(): void {
+            Shot.area();
+        }
+
+        function screen(): void {
+            Shot.screen();
+        }
+    }
+
+    // `rec toggle`: empieza o para la grabación.
+    IpcHandler {
+        target: "rec"
+
+        function toggle(): void {
+            Ctl.toggleRec();
+        }
+    }
+
+    // `lock lock`: bloquea la sesión.
+    IpcHandler {
+        target: "lock"
+
+        function lock(): void {
+            Ctl.lock();
+        }
     }
 }

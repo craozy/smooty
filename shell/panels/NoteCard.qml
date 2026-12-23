@@ -113,7 +113,7 @@ Item {
             id: ico
             x: .9 * card.em
             anchors.verticalCenter: parent.verticalCenter
-            icon: card._replying ? "reply" : "notifications"
+            icon: card._replying ? "reply" : card.note && card.note.symbol ? card.note.symbol : "notifications"
             source: card._replying || !card.note ? "" : N.iconSource(card.note.image, card.note.icon, name => Quickshell.iconPath(name, true))
         }
 

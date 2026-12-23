@@ -2,13 +2,15 @@ import QtQuick
 import Quickshell.Widgets
 import "../core"
 
-// Un círculo con un ícono, como `.ico`. Con `source`, muestra esa imagen recortada en círculo.
+// Un círculo con un ícono, como `.ico`. Con `source`, muestra esa imagen recortada en círculo;
+// con `fit`, entera y más chica, sobre el color del círculo (una miniatura o el ícono de una app).
 ClippingRectangle {
     id: circle
 
     property string icon: ""
     property string source: ""
     property color fg: Theme.onpric
+    property bool fit: false
 
     readonly property bool hasImage: source !== "" && img.status === Image.Ready
 
@@ -31,11 +33,14 @@ ClippingRectangle {
 
     Image {
         id: img
-        anchors.fill: parent
+        objectName: "imagen"
+        anchors.centerIn: parent
+        width: circle.fit ? .65 * circle.width : circle.width
+        height: circle.fit ? .65 * circle.height : circle.height
         visible: circle.hasImage
         source: circle.source
         asynchronous: true
-        fillMode: Image.PreserveAspectCrop
+        fillMode: circle.fit ? Image.PreserveAspectFit : Image.PreserveAspectCrop
         // Se decodifica al tamaño en pantalla (con margen para pantallas densas), no al original.
         sourceSize: Qt.size(Math.ceil(2 * circle.width), Math.ceil(2 * circle.height))
     }

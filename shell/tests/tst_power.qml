@@ -1,10 +1,11 @@
 import QtQuick
 import QtTest
 import Quickshell
+import "../core"
 import "../panels"
 import "../widgets"
 
-// El panel Apagar: cada fila corre su comando y cierra el panel.
+// El panel Apagar: Bloquear bloquea la sesión; las demás filas corren su comando y cierran el panel.
 TestCase {
     id: caso
     name: "Apagar"
@@ -51,11 +52,25 @@ TestCase {
 
     function test_rows_run_their_command_and_close_data() {
         return [
-            { tag: "Bloquear", i: 0, icon: "lock", cmd: ["loginctl", "lock-session"] },
             { tag: "Suspender", i: 1, icon: "bedtime", cmd: ["systemctl", "suspend"] },
             { tag: "Reiniciar", i: 2, icon: "restart_alt", cmd: ["systemctl", "reboot"] },
             { tag: "Apagar", i: 3, icon: "power_settings_new", cmd: ["systemctl", "poweroff"] }
         ];
+    }
+
+    function test_lock_row_locks_and_closes() {
+        const fila = filas()[0];
+        compare(fila.text, "Bloquear");
+        compare(fila.icon, "lock");
+        Quickshell.ejecutado = [];
+        Panels.toggle("pow", "");
+        verify(!Ctl.locked);
+        waitForRendering(apagar);
+        mouseClick(fila);
+        verify(Ctl.locked);
+        // No corre nada: la pantalla de bloqueo es de la shell.
+        compare(Quickshell.ejecutado, []);
+        compare(Panels.current, "");
     }
 
     function test_rows_run_their_command_and_close(data) {

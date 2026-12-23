@@ -33,8 +33,11 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.namespace: "smooty-barra"
-    // Con un panel en pantalla, para que Esc lo cierre y se pueda escribir en él.
-    WlrLayershell.keyboardFocus: host.busy ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // Con un panel de verdad abierto, todo el teclado: con OnDemand el compositor no lo da hasta
+    // un clic, y un panel abierto por atajo o por la isla no se cerraría con Esc (ni se podría
+    // escribir en el lanzador o el portapapeles). `host.typing` es parte de `host.opened`.
+    // Con uno de paso (OSD, aviso) basta OnDemand; sin paneles, nada.
+    WlrLayershell.keyboardFocus: host.opened ? WlrKeyboardFocus.Exclusive : host.busy ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     // Con un panel de verdad abierto, la pantalla entera, así el clic afuera lo cierra.
     // Si no, la barra; y siempre cada panel por separado, para no comerse los clics entre dos.

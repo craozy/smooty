@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import "background"
 import "bar"
+import "overlays"
 import "panels"
 
 // Arranque: un fondo y una barra por monitor, y lo que va una sola vez en la shell.
@@ -9,8 +10,11 @@ ShellRoot {
     // Recibe las notificaciones del escritorio.
     NotifServer {}
 
-    // Atajos: `qs -c smooty ipc call panel toggle <nombre>`.
+    // Atajos: `qs -c smooty ipc call <blanco> <función>` (panel, shot, rec, lock).
     Ipc {}
+
+    // La pantalla de bloqueo cubre todos los monitores.
+    Lock {}
 
     // Muestra el OSD cuando cambia el volumen.
     VolumeWatch {}
@@ -29,6 +33,11 @@ ShellRoot {
             }
 
             Bar {
+                screen: monitor.modelData
+            }
+
+            // Para elegir el área de una captura.
+            ShotOverlay {
                 screen: monitor.modelData
             }
         }

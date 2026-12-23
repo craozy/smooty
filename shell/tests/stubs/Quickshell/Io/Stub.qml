@@ -8,7 +8,10 @@ QtObject {
     // El de config.json y el de su respaldo `.roto`.
     property var archivo
     property var respaldo
+    // El del núcleo (`smooty-core serve`).
     property var proceso
+    // Todos los Process, en el orden en que se crearon.
+    property var procesos: []
     // Rutas escritas con FileView.setText, en orden.
     property var escrituras: []
 }
