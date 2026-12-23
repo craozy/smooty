@@ -273,6 +273,8 @@ pero los deja en "solo lectura", con una nota.
   |---|---|
   | Launcher | Super + Espacio |
   | Abrir la terminal (la de Apps predeterminadas) | Super + Enter |
+  | Abrir el navegador (el de Apps predeterminadas) | Super + Mayús + B |
+  | Abrir el gestor de archivos (el de Apps predeterminadas) | Super + Mayús + F |
   | Cerrar la ventana activa | Super + Q |
   | Capturar área | Super + Mayús + S |
   | Bloquear | Super + L |
@@ -283,9 +285,9 @@ pero los deja en "solo lectura", con una nota.
   | Capturar pantalla | Mayús + Impr |
   | Grabar | Super + Impr |
 
-  "Cerrar la ventana activa" y "Abrir la terminal" son acciones del
+  "Cerrar la ventana activa" y abrir la terminal, el navegador o los archivos son acciones del
   compositor (`killactive`, `close-window`, `kill`, `killclient`, o `exec` de
-  la terminal), no de la shell. Igual van en el archivo de atajos de Smooty.
+  la app), no de la shell. Igual van en el archivo de atajos de Smooty.
   Si la configuración de la persona ya usa la misma combinación para otra
   cosa (por ejemplo, la configuración por defecto de Hyprland abre la
   terminal con Super + Q), la sección Atajos lo avisa como conflicto, igual
