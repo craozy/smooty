@@ -75,16 +75,39 @@ FocusScope {
             salida.start();
     }
 
-    Keys.onPressed: event => {
-        event.accepted = true;
-        if (event.key === Qt.Key_Backspace)
-            view.lockState.back();
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-            view.lockState.submit();
-        else if (event.key === Qt.Key_Escape)
-            view.lockState.clear();
-        else if (event.text !== "" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
-            view.lockState.type(event.text);
+    // La contraseña entra por un TextInput invisible y no por las teclas crudas: así llegan las
+    // tildes con tecla muerta, compose y los métodos de entrada. Lo que recibe pasa enseguida a
+    // `lockState` (que pone el tope y las formas) y se borra de acá, así que nunca guarda nada:
+    // la contraseña vive solo en `lockState.pw`.
+    TextInput {
+        id: campo
+        objectName: "entrada"
+        width: 1
+        height: 1
+        opacity: 0
+        focus: true
+        echoMode: TextInput.Password
+        cursorVisible: false
+
+        onTextChanged: {
+            if (text === "")
+                return;
+            view.lockState.type(text);
+            text = "";
+        }
+
+        // Borrar, mandar y Esc van a `lockState`; con Ctrl o Alt no se escribe (ni se pega).
+        Keys.onPressed: event => {
+            event.accepted = true;
+            if (event.key === Qt.Key_Backspace)
+                view.lockState.back();
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                view.lockState.submit();
+            else if (event.key === Qt.Key_Escape)
+                view.lockState.clear();
+            else if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
+                event.accepted = false;
+        }
     }
 
     Timer {

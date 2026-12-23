@@ -129,6 +129,47 @@ TestCase {
         tryVerify(() => formas() === 0);
     }
 
+    // La contraseña entra por un TextInput invisible: así llegan las tildes con tecla muerta,
+    // compose y los métodos de entrada. Lo que recibe pasa a `st.pw` y no queda en él.
+    function test_password_goes_through_a_hidden_text_input() {
+        const entrada = findChild(vista, "entrada");
+        verify(entrada instanceof TextInput);
+        verify(entrada.activeFocus);
+        compare(entrada.echoMode, TextInput.Password);
+        compare(entrada.opacity, 0);
+        tipear("ab");
+        compare(st.pw, "ab");
+        compare(entrada.text, "");
+        verify(!entrada.canUndo);
+        // Ni Tab ni un clic le sacan el foco: sin él no se podría escribir.
+        keyClick(Qt.Key_Tab);
+        keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
+        mouseClick(vista, 10, 10);
+        verify(entrada.activeFocus);
+    }
+
+    // Un método de entrada (o compose, con una tecla muerta) entrega el texto ya armado, de una
+    // vez, como un `insert` en el TextInput. (keyClick no sabe mandar teclas fuera de ASCII.)
+    function test_composed_text_arrives_whole() {
+        const entrada = findChild(vista, "entrada");
+        verify(entrada);
+        entrada.insert(entrada.cursorPosition, "á");
+        compare(st.pw, "á");
+        entrada.insert(entrada.cursorPosition, "Canción");
+        compare(st.pw, "áCanción");
+        compare(entrada.text, "");
+        tryVerify(() => formas() === 8);
+        keyClick(Qt.Key_Backspace);
+        compare(st.pw, "áCanció");
+        // El tope de 512 y las 24 formas siguen valiendo.
+        entrada.insert(0, "x".repeat(600));
+        compare(st.pw.length, 512);
+        compare(st.shapes.length, 24);
+        compare(entrada.text, "");
+        keyClick(Qt.Key_Return);
+        compare(pam.arranques, 1);
+    }
+
     function test_shapes_follow_the_prototype() {
         tipear("abcd");
         compare(st.shapes, [1, 5, 2, 6]);
@@ -329,6 +370,7 @@ TestCase {
         tipear("abc");
         mouseClick(btn);
         compare(pam.arranques, 1);
+        verify(findChild(vista, "entrada").activeFocus);
     }
 
     function test_no_demo_text() {

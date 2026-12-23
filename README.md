@@ -184,6 +184,19 @@ Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una c
 
 Se bloquea con el atajo, con Bloquear en Apagar o con el botón del Centro de control. Solo la contraseña correcta desbloquea (se comprueba con PAM, configuración `login`); Esc borra lo escrito. La primera vez probalo teniendo a mano otra consola (Ctrl+Alt+F3): si la shell se cae con la sesión bloqueada, el compositor deja la pantalla bloqueada.
 
+Si quedás afuera (la shell se cayó con la sesión bloqueada, o no te deja escribir la contraseña), entrá con tu usuario en otra consola (Ctrl+Alt+F3) y:
+
+- en Hyprland, dejá que otro programa retome el bloqueo y volvé a lanzar la shell desde el compositor (si la shell sigue corriendo, primero `qs kill -c smooty`):
+
+  ```sh
+  hyprctl --instance 0 'keyword misc:allow_session_lock_restore 1'
+  hyprctl --instance 0 'dispatch exec qs -c smooty'
+  qs -c smooty ipc call lock lock
+  ```
+
+  Volvé a la consola de la sesión (Ctrl+Alt+F1 o la que use tu sistema) y desbloqueá con la contraseña;
+- si no se puede (u otro compositor no deja retomar el bloqueo), cerrá el compositor (por ejemplo `pkill -x Hyprland`): se pierde lo que estaba abierto.
+
 ## Ajustes a mano
 
 Hasta que esté la ventana de Ajustes (etapa 4), estas claves se editan en `~/.config/smooty/config.json`. Un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde.
