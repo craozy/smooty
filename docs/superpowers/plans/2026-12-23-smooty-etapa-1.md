@@ -19,7 +19,7 @@
 - Smooty escribe solo dentro de `~/.config/smooty/`.
 - Con "Movimiento reducido" (`calma: 'si'`) todo salta al valor final.
 - La onda, el ecualizador y las lecturas del sistema solo corren mientras se ven.
-- Rust estable ≥ 1.85, sin `unsafe` y sin dependencias más allá de las listadas.
+- Rust estable ≥ 1.88, sin `unsafe` y sin dependencias más allá de las listadas.
 - Este contenedor no tiene Wayland: la shell no se ejecuta acá. La verificación visual la hace la persona en su PC.
 
 ## Review Focus
