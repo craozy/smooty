@@ -16,7 +16,6 @@ pub(crate) const RUN_COMMAND: u32 = 0;
 const GET_WORKSPACES: u32 = 1;
 const SUBSCRIBE: u32 = 2;
 /// Lo usa la pantalla para leer los monitores.
-#[allow(dead_code)]
 pub(crate) const GET_OUTPUTS: u32 = 3;
 const GET_TREE: u32 = 4;
 /// Lo usa el idioma del teclado.
