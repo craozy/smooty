@@ -16,7 +16,9 @@ Item {
     readonly property var player: M.pickPlayer(Mpris.players.values)
     readonly property bool playing: player !== null && player.isPlaying
     readonly property real length: player !== null && player.lengthSupported ? player.length : 0
-    readonly property bool seekable: player !== null && player.canSeek && length > 0
+    readonly property bool seekable: player !== null && player.canSeek && player.positionSupported && length > 0
+    // Mpris dice qué se puede pedir: lo que no, queda deshabilitado.
+    readonly property bool canControl: player !== null && player.canControl
     readonly property real pos: length > 0 ? Math.max(0, Math.min(1, player.position / length)) : 0
     readonly property string loop: player === null ? "None"
         : player.loopState === MprisLoopState.Track ? "Track"
@@ -46,6 +48,7 @@ Item {
     }
 
     Process {
+        objectName: "cava"
         command: ["cava", "-p", root.cavaPath]
         running: root.wantCava
         stdout: SplitParser {
@@ -79,6 +82,7 @@ Item {
 
     Empty {
         id: vacio
+        objectName: "vacio"
         visible: root.player === null
         width: parent.width
         text: "No hay nada sonando."
@@ -140,6 +144,7 @@ Item {
 
             Wave {
                 id: onda
+                objectName: "onda"
                 width: parent.width
                 pos: root.pos
                 amp: amp.value
@@ -193,6 +198,7 @@ Item {
                 height: ctl.chico
                 icon: "shuffle"
                 visible: root.player !== null && root.player.shuffleSupported
+                enabled: root.canControl
                 on: visible && root.player.shuffle
                 onClicked: root.player.shuffle = !root.player.shuffle
             }
@@ -204,6 +210,7 @@ Item {
                 height: ctl.grande
                 kind: "t"
                 icon: "skip_previous"
+                enabled: root.canControl && root.player.canGoPrevious
                 onClicked: root.player.previous()
             }
 
@@ -212,6 +219,7 @@ Item {
                 id: play
 
                 objectName: "play"
+                enabled: root.canControl && root.player.canTogglePlaying
                 x: ctl.chico + ctl.grande + 2 * ctl.hueco
                 width: ctl.medio
                 height: ctl.grande
@@ -260,6 +268,7 @@ Item {
                 height: ctl.grande
                 kind: "t"
                 icon: "skip_next"
+                enabled: root.canControl && root.player.canGoNext
                 onClicked: root.player.next()
             }
 
@@ -271,6 +280,7 @@ Item {
                 height: ctl.chico
                 icon: M.loopIcon(root.loop)
                 visible: root.player !== null && root.player.loopSupported
+                enabled: root.canControl
                 on: root.loop !== "None"
                 onClicked: {
                     const next = M.nextLoop(root.loop);

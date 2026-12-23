@@ -9,6 +9,7 @@ QtObject {
     property var escrito: []
 
     signal started
+    signal exited(int exitCode, int exitStatus)
 
     function write(data) { escrito.push(data); }
 
