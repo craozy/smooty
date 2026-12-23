@@ -144,14 +144,23 @@ mod tests {
             .collect()
     }
 
+    /// Un `sleep` que ya figura como tal en `/proc/<pid>/comm`: `spawn` puede volver
+    /// antes de que el núcleo del sistema le cambie el nombre.
     fn sleeper() -> Child {
-        Command::new("sleep")
+        let child = Command::new("sleep")
             .arg("30")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .unwrap()
+            .unwrap();
+        let comm = format!("/proc/{}/comm", child.id());
+        let limit = Instant::now() + Duration::from_secs(5);
+        while fs::read_to_string(&comm).unwrap().trim() != "sleep" {
+            assert!(Instant::now() < limit, "no arrancó sleep");
+            thread::sleep(POLL);
+        }
+        child
     }
 
     #[test]

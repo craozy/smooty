@@ -1,9 +1,293 @@
 //! Configuración generada de Niri.
+//!
+//! Antes de la 25.11 Niri no acepta repetir `input`, `layout` ni `binds`: por eso cada
+//! uno se escribe una sola vez, y la base no tiene ninguno.
 
-use super::{Ctx, Gen};
+use super::{Ctx, Gen, OutputCfg, keyboard};
+use crate::compositor::Kind;
+
+const BASE: &str = include_str!("base/niri.kdl");
+
+/// Los colores del anillo de foco de fábrica: activo e inactivo.
+const FOCUS_RING: (&str, &str) = ("#7fc8ff", "#505050");
 
 /// Todo lo que va después de la marca: arranque, monitores, teclado, base, bordes,
-/// desenfoque, atajos, captura y personal.
-pub fn body(_settings: &Gen, _ctx: &Ctx, _binds: &[String]) -> String {
-    String::new()
+/// atajos y personal. Niri todavía no desenfoca las capas ni puede capturar atajos.
+pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
+    let mut parts = vec!["spawn-at-startup \"qs\" \"-c\" \"smooty\"".to_string()];
+    parts.extend(settings.outputs.iter().map(|(name, cfg)| output(name, cfg)));
+    parts.push(input(ctx));
+    parts.push(BASE.trim_end().to_string());
+    let (active, inactive) = match &settings.borders {
+        Some(b) => (b.active.as_str(), b.inactive.as_str()),
+        None => FOCUS_RING,
+    };
+    parts.push(layout(active, inactive));
+    let lines: String = binds.iter().map(|line| format!("    {line}\n")).collect();
+    parts.push(format!("binds {{\n{lines}}}"));
+    parts.push(if ctx.include {
+        "include \"personal.kdl\"".to_string()
+    } else {
+        ctx.personal_text.trim_end().to_string()
+    });
+    parts.retain(|part| !part.is_empty());
+    parts.join("\n\n") + "\n"
+}
+
+/// El contenido de una cadena KDL, sin las comillas.
+fn escape(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
+fn output(name: &str, cfg: &OutputCfg) -> String {
+    let transform = match cfg.transform {
+        90 => "90",
+        180 => "180",
+        270 => "270",
+        _ => "normal",
+    };
+    let vrr = match cfg.vrr.as_str() {
+        "si" => "    variable-refresh-rate\n",
+        "juego" => "    variable-refresh-rate on-demand=true\n",
+        _ => "",
+    };
+    format!(
+        "output \"{}\" {{\n    mode \"{}x{}@{:.3}\"\n    scale {}\n    transform \"{transform}\"\n{vrr}}}",
+        escape(name),
+        cfg.width,
+        cfg.height,
+        cfg.hz,
+        cfg.scale,
+    )
+}
+
+/// El teclado y el panel táctil, en un solo bloque `input`.
+fn input(ctx: &Ctx) -> String {
+    let block = keyboard(Kind::Niri, &ctx.layout);
+    // Se abre el bloque: se sacan los cierres de `keyboard` y de `input`.
+    let mut text = block.trim_end_matches("\n    }\n}").to_string();
+    // `include` marca Niri 25.11 o más nuevo; las viejas no conocen `numlock`.
+    if ctx.include {
+        text.push_str("\n        numlock");
+    }
+    text + "\n    }\n    touchpad {\n        tap\n        natural-scroll\n    }\n}"
+}
+
+/// El diseño de las ventanas, con los valores de fábrica y los colores pedidos.
+fn layout(active: &str, inactive: &str) -> String {
+    format!(
+        r#"layout {{
+    gaps 16
+    center-focused-column "never"
+    preset-column-widths {{
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+    }}
+    default-column-width {{ proportion 0.5; }}
+    focus-ring {{
+        width 4
+        active-color "{}"
+        inactive-color "{}"
+    }}
+}}"#,
+        escape(active),
+        escape(inactive),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::config::{Borders, OutputCfg};
+
+    fn output(transform: u16, vrr: &str) -> OutputCfg {
+        OutputCfg {
+            width: 2560,
+            height: 1440,
+            hz: 144.0,
+            scale: 1.5,
+            transform,
+            vrr: vrr.into(),
+        }
+    }
+
+    fn with_output(name: &str, cfg: OutputCfg) -> Gen {
+        Gen {
+            outputs: BTreeMap::from([(name.to_string(), cfg)]),
+            ..Gen::default()
+        }
+    }
+
+    fn borders() -> Gen {
+        Gen {
+            borders: Some(Borders {
+                active: "#aabbcc".into(),
+                inactive: "#112233".into(),
+                text: "#ffffff".into(),
+            }),
+            ..Gen::default()
+        }
+    }
+
+    #[test]
+    fn niri_output_block() {
+        let text = body(
+            &with_output("DP-1", output(90, "juego")),
+            &Ctx::default(),
+            &[],
+        );
+        assert!(
+            text.contains("output \"DP-1\" {\n    mode \"2560x1440@144.000\"\n    scale 1.5\n    transform \"90\"\n    variable-refresh-rate on-demand=true\n}\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn niri_output_transform_and_vrr_variants() {
+        for (degrees, name) in [(0, "normal"), (180, "180"), (270, "270")] {
+            let text = body(
+                &with_output("DP-1", output(degrees, "no")),
+                &Ctx::default(),
+                &[],
+            );
+            assert!(
+                text.contains(&format!("    transform \"{name}\"\n}}\n")),
+                "{text}"
+            );
+            assert!(!text.contains("variable-refresh-rate"), "{text}");
+        }
+        let always = body(&with_output("DP-1", output(0, "si")), &Ctx::default(), &[]);
+        assert!(
+            always.contains("    variable-refresh-rate\n}\n"),
+            "{always}"
+        );
+    }
+
+    #[test]
+    fn niri_output_name_cannot_break_the_string() {
+        let text = body(
+            &with_output("a\"b\\c\nd", output(0, "no")),
+            &Ctx::default(),
+            &[],
+        );
+        assert!(text.contains("output \"a\\\"b\\\\cd\" {\n"), "{text}");
+    }
+
+    #[test]
+    fn niri_single_layout_block() {
+        let plain = body(&Gen::default(), &Ctx::default(), &[]);
+        let colored = body(&borders(), &Ctx::default(), &[]);
+        for text in [&plain, &colored] {
+            assert_eq!(text.matches("layout {").count(), 1, "{text}");
+            assert_eq!(text.matches("\nlayout {").count(), 1, "{text}");
+            assert!(text.contains("    gaps 16\n"), "{text}");
+            assert!(text.contains("        width 4\n"), "{text}");
+        }
+        assert!(
+            plain
+                .contains("        active-color \"#7fc8ff\"\n        inactive-color \"#505050\"\n"),
+            "{plain}"
+        );
+        assert!(
+            colored
+                .contains("        active-color \"#aabbcc\"\n        inactive-color \"#112233\"\n"),
+            "{colored}"
+        );
+    }
+
+    #[test]
+    fn niri_single_input_block_with_keyboard_and_touchpad() {
+        let ctx = Ctx {
+            layout: "us,es".into(),
+            ..Ctx::default()
+        };
+        let old = body(&Gen::default(), &ctx, &[]);
+        assert!(
+            old.contains("input {\n    keyboard {\n        xkb {\n            layout \"us,es\"\n            options \"grp:alt_shift_toggle\"\n        }\n    }\n    touchpad {\n        tap\n        natural-scroll\n    }\n}\n"),
+            "{old}"
+        );
+        assert_eq!(old.matches("input {").count(), 1, "{old}");
+        // `numlock` solo se escribe en las versiones nuevas (las que incluyen).
+        assert!(!old.contains("numlock"), "{old}");
+        let new = body(
+            &Gen::default(),
+            &Ctx {
+                include: true,
+                ..ctx
+            },
+            &[],
+        );
+        assert!(
+            new.contains("        }\n        numlock\n    }\n    touchpad {\n"),
+            "{new}"
+        );
+    }
+
+    #[test]
+    fn niri_binds_block_wraps_lines() {
+        let lines = [
+            "Super+Q { close-window; }".to_string(),
+            "Super+F { fullscreen-window; }".to_string(),
+        ];
+        let text = body(&Gen::default(), &Ctx::default(), &lines);
+        assert!(
+            text.contains(
+                "\nbinds {\n    Super+Q { close-window; }\n    Super+F { fullscreen-window; }\n}\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn niri_include_or_inline() {
+        let ctx = Ctx {
+            include: true,
+            personal: "/home/a/.config/niri/personal.kdl".into(),
+            personal_text: "prefer-no-csd".into(),
+            ..Ctx::default()
+        };
+        let included = body(&Gen::default(), &ctx, &[]);
+        assert!(
+            included.ends_with("\ninclude \"personal.kdl\"\n"),
+            "{included}"
+        );
+        assert!(!included.contains("prefer-no-csd"), "{included}");
+        let inline = body(
+            &Gen::default(),
+            &Ctx {
+                include: false,
+                ..ctx
+            },
+            &[],
+        );
+        assert!(inline.ends_with("}\n\nprefer-no-csd\n"), "{inline}");
+        assert!(!inline.contains("include"), "{inline}");
+    }
+
+    #[test]
+    fn niri_parts_in_order_without_blur() {
+        let settings = Gen {
+            blur: true,
+            ..with_output("DP-1", output(0, "no"))
+        };
+        let text = body(&settings, &Ctx::default(), &[]);
+        let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("falta {s}: {text}"));
+        let order = [
+            at("spawn-at-startup \"qs\" \"-c\" \"smooty\"\n"),
+            at("output \"DP-1\""),
+            at("input {"),
+            at("window-rule {"),
+            at("layout {\n    gaps"),
+            at("binds {"),
+        ];
+        assert!(order.is_sorted(), "{order:?} {text}");
+        assert!(!text.contains("blur"), "{text}");
+    }
 }
