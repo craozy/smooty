@@ -22,7 +22,7 @@ QtObject {
 
     function _set(p) {
         pw = p;
-        shapes = L.grow(shapes, pw.length);
+        shapes = L.grow(shapes, Math.min(pw.length, L.MAX));
     }
 
     function type(text) {
@@ -35,9 +35,14 @@ QtObject {
             _set(L.edit(pw, "back"));
     }
 
+    // Esc: borra lo escrito. Mientras PAM verifica, corta la consulta (no cuenta como intento).
     function clear() {
-        if (!busy)
+        if (!busy) {
             _set(L.edit(pw, "clear"));
+            return;
+        }
+        pam.abort();
+        _fail("", false);
     }
 
     function submit() {
@@ -63,14 +68,16 @@ QtObject {
     readonly property string _noPam: "No se pudo verificar la contraseña."
 
     // Cualquier final que no sea Success: se borra lo escrito y las formas se van un rato después.
-    // `why` reemplaza el mensaje, si hay.
-    function _fail(why) {
+    // `why` va al mensaje si PAM no dejó uno propio; `counts` (por defecto sí) lo cuenta como
+    // intento fallido, y eso hace temblar las formas.
+    function _fail(why, counts) {
         if (!busy)
             return;
-        if (why)
+        if (why && msg === "")
             msg = why;
         busy = false;
-        bad++;
+        if (counts !== false)
+            bad++;
         pw = "";
         _vaciar.restart();
     }
@@ -85,8 +92,16 @@ QtObject {
                 return;
             if (pam.messageIsError)
                 st.msg = pam.message;
-            if (pam.responseRequired)
+            if (!pam.responseRequired)
+                return;
+            // Una pregunta que se contesta a la vista (un usuario, un código) no es la contraseña:
+            // no se le manda y la consulta se corta.
+            if (pam.responseVisible) {
+                pam.abort();
+                st._fail(st._noPam);
+            } else {
                 pam.respond(st.pw);
+            }
         }
 
         onCompleted: result => {
@@ -104,6 +119,6 @@ QtObject {
 
     readonly property Timer _vaciar: Timer {
         interval: 350
-        onTriggered: st.shapes = L.grow(st.shapes, st.pw.length)
+        onTriggered: st.shapes = L.grow(st.shapes, Math.min(st.pw.length, L.MAX))
     }
 }

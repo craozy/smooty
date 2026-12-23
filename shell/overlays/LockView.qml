@@ -8,11 +8,11 @@ import "../panels/dash.js" as D
 import "lock.js" as L
 
 // La pantalla de bloqueo de un monitor, como `#lock`: hora grande, fecha, una forma por carácter
-// y el botón Desbloquear. Lo que pasa lo lleva `state` (un LockState).
+// y el botón Desbloquear. Lo que pasa lo lleva `lockState` (un LockState).
 FocusScope {
     id: view
 
-    property var state
+    property var lockState
     // Desbloqueada: se va desvaneciendo.
     property bool leaving: false
 
@@ -78,13 +78,13 @@ FocusScope {
     Keys.onPressed: event => {
         event.accepted = true;
         if (event.key === Qt.Key_Backspace)
-            view.state.back();
+            view.lockState.back();
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-            view.state.submit();
+            view.lockState.submit();
         else if (event.key === Qt.Key_Escape)
-            view.state.clear();
+            view.lockState.clear();
         else if (event.text !== "" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
-            view.state.type(event.text);
+            view.lockState.type(event.text);
     }
 
     Timer {
@@ -196,7 +196,7 @@ FocusScope {
                 id: formas
 
                 readonly property real size: 2.8 * view.em
-                readonly property int n: view.state ? view.state.shapes.length : 0
+                readonly property int n: view.lockState ? view.lockState.shapes.length : 0
 
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(.9 * view.width, n * size + Math.max(0, n - 1) * spacing)
@@ -214,7 +214,7 @@ FocusScope {
 
                         width: formas.size
                         height: formas.size
-                        n: view.state.shapes[index]
+                        n: view.lockState.shapes[index]
                         color: Theme[L.tone(index)]
                         scale: B.sample(view.curve.points, p)
                         rotation: -90 * (1 - B.sample(view.curve.points, p))
@@ -249,10 +249,10 @@ FocusScope {
             }
 
             Connections {
-                target: view.state
+                target: view.lockState
 
                 function onBadChanged() {
-                    if (view.state.bad > 0 && !Motion.still)
+                    if (view.lockState.bad > 0 && !Motion.still)
                         temblor.restart();
                 }
             }
@@ -261,7 +261,7 @@ FocusScope {
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: text !== ""
-            text: view.state ? view.state.msg : ""
+            text: view.lockState ? view.lockState.msg : ""
             horizontalAlignment: Text.AlignHCenter
             dim: true
         }
@@ -270,7 +270,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             kind: "t"
             text: "Desbloquear"
-            onClicked: view.state.submit()
+            onClicked: view.lockState.submit()
         }
     }
 }

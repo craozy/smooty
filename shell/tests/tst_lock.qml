@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Quickshell
 import Quickshell.Services.Pam
 import Quickshell.Wayland
 import "../core"
@@ -70,7 +71,7 @@ TestCase {
 
     function init() {
         st = estado.createObject(caso);
-        vista = pantalla.createObject(caso, { state: st });
+        vista = pantalla.createObject(caso, { lockState: st });
         vista.forceActiveFocus();
         pam = findChild(st, "pam");
         verify(pam);
@@ -153,10 +154,9 @@ TestCase {
         compare(st.bad, 1);
         verify(!st.busy);
         verify(temblor.running);
-        wait(100);
+        // Las formas se quedan un rato y después se van.
         compare(st.shapes.length, 3);
-        wait(400);
-        compare(st.shapes.length, 0);
+        tryVerify(() => st.shapes.length === 0, 1000);
         // Se puede volver a probar.
         intentar("d");
         compare(pam.arranques, 2);
@@ -211,10 +211,75 @@ TestCase {
         verify(st.busy);
         keyClick("x");
         keyClick(Qt.Key_Backspace);
-        keyClick(Qt.Key_Escape);
         compare(st.pw, "abc");
         keyClick(Qt.Key_Return);
         compare(pam.arranques, 1);
+        compare(pam.respuestas, []);
+    }
+
+    function test_escape_while_checking_aborts() {
+        tipear("abc");
+        keyClick(Qt.Key_Return);
+        keyClick(Qt.Key_Escape);
+        compare(pam.abortos, 1);
+        verify(!st.busy);
+        compare(st.pw, "");
+        // No es un intento fallido: no tiembla.
+        compare(st.bad, 0);
+        // Lo que llegue de esa consulta ya no cuenta.
+        pam.completed(PamResult.Success);
+        compare(abre.count, 0);
+    }
+
+    function test_long_passphrase_is_sent_whole() {
+        const frase = "una frase larga de mas de veinticuatro letras";
+        tipear(frase);
+        compare(st.pw, frase);
+        compare(st.shapes.length, 24);
+        intentar("");
+        compare(pam.respuestas, [frase]);
+    }
+
+    function test_visible_prompt_is_not_answered() {
+        tipear("abc");
+        keyClick(Qt.Key_Return);
+        pam.responseRequired = true;
+        pam.responseVisible = true;
+        pam.pamMessage();
+        compare(pam.respuestas, []);
+        compare(pam.abortos, 1);
+        verify(!st.busy);
+        compare(st.msg, "No se pudo verificar la contraseña.");
+        compare(abre.count, 0);
+    }
+
+    function test_start_failure_stays_locked() {
+        pam.falla = true;
+        tipear("abc");
+        keyClick(Qt.Key_Return);
+        compare(pam.arranques, 1);
+        verify(!st.busy);
+        compare(st.pw, "");
+        compare(st.bad, 1);
+        compare(st.msg, "No se pudo verificar la contraseña.");
+        compare(abre.count, 0);
+        // Se puede reintentar.
+        pam.falla = false;
+        tipear("abc");
+        keyClick(Qt.Key_Return);
+        verify(st.busy);
+    }
+
+    function test_pam_error_text_is_kept() {
+        tipear("abc");
+        keyClick(Qt.Key_Return);
+        pam.message = "Cuenta bloqueada";
+        pam.messageIsError = true;
+        pam.pamMessage();
+        pam.messageIsError = false;
+        pam.error(0);
+        compare(st.msg, "Cuenta bloqueada");
+        compare(abre.count, 0);
     }
 
     function test_reset_forgets_everything() {
@@ -257,6 +322,12 @@ TestCase {
         return null;
     }
 
+    function cerrar(l) {
+        Ctl.locked = false;
+        l.destroy();
+        wait(0);
+    }
+
     function test_lock_follows_ctl() {
         const l = bloqueo.createObject(caso);
         const sesion = enLock(l, WlSessionLock);
@@ -266,7 +337,7 @@ TestCase {
         verify(sesion.locked);
         Ctl.locked = false;
         verify(!sesion.locked);
-        l.destroy();
+        cerrar(l);
     }
 
     function test_lock_releases_only_after_success() {
@@ -277,7 +348,7 @@ TestCase {
         s.type("abc");
         s.submit();
         p.completed(PamResult.Failed);
-        wait(400);
+        tryVerify(() => s.shapes.length === 0, 1000);
         verify(Ctl.locked);
         verify(!l.leaving);
         s.type("abc");
@@ -291,6 +362,65 @@ TestCase {
         compare(s.pw, "");
         compare(s.shapes, []);
         verify(!s.busy);
-        l.destroy();
+        cerrar(l);
+    }
+
+    // El compositor no deja bloquear (otro bloqueador, sin ext-session-lock) o termina el bloqueo.
+    function test_refused_lock_releases_ctl() {
+        const l = bloqueo.createObject(caso);
+        const sesion = enLock(l, WlSessionLock);
+        const s = enLock(l, LockState);
+        s.type("abc");
+        sesion.refuse = true;
+        Ctl.lock();
+        verify(!sesion.locked);
+        verify(!Ctl.locked);
+        verify(!l.leaving);
+        // Cada bloqueo empieza sin nada escrito.
+        compare(s.pw, "");
+        // Después se puede volver a bloquear.
+        sesion.refuse = false;
+        Ctl.lock();
+        verify(sesion.locked);
+        verify(Ctl.locked);
+        // El compositor lo termina por su cuenta.
+        sesion.locked = false;
+        verify(!Ctl.locked);
+        Ctl.lock();
+        verify(sesion.locked);
+        cerrar(l);
+    }
+
+    // Una recarga en vivo trae un Ctl nuevo (con locked en false): la sesión sigue bloqueada.
+    function test_lock_survives_reload() {
+        const viejo = bloqueo.createObject(caso);
+        Ctl.lock();
+        const guardado = enLock(viejo, PersistentProperties);
+        verify(guardado);
+        compare(guardado.reloadableId, "smootyLock");
+        verify(guardado.locked);
+        viejo.destroy();
+        wait(0);
+        // La generación nueva: Ctl y Quickshell arrancan de cero y PersistentProperties trae lo de antes.
+        Ctl.locked = false;
+        Quickshell.watchFiles = true;
+        const nuevo = bloqueo.createObject(caso);
+        const keep = enLock(nuevo, PersistentProperties);
+        keep.locked = true;
+        keep.loaded();
+        verify(Ctl.locked);
+        verify(enLock(nuevo, WlSessionLock).locked);
+        verify(!Quickshell.watchFiles);
+        cerrar(nuevo);
+    }
+
+    function test_no_live_reload_while_locked() {
+        const l = bloqueo.createObject(caso);
+        verify(Quickshell.watchFiles);
+        Ctl.lock();
+        verify(!Quickshell.watchFiles);
+        Ctl.locked = false;
+        verify(Quickshell.watchFiles);
+        cerrar(l);
     }
 }

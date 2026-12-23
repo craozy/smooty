@@ -2,8 +2,11 @@
 
 // La pantalla de bloqueo, como `#lock` y `keys()` del prototipo.
 
-// Largo máximo de lo escrito.
+// Cuántas formas se ven, como máximo. La contraseña no se corta ahí: una frase larga tiene que entrar.
 var MAX = 24;
+
+// Largo máximo de la contraseña: PAM_MAX_RESP_SIZE.
+var PW_MAX = 512;
 
 // El temblor de `no`: en em, a los 25, 50, 75 y 100 % de 400 ms.
 var SHAKE = [-1.2, 1, -.5, 0];
@@ -28,7 +31,7 @@ function bigSize(w, em) {
 }
 
 // Lo escrito después de una tecla: 'back' borra el último carácter, 'clear' borra todo y
-// 'text' suma `text` sin caracteres de control, hasta MAX.
+// 'text' suma `text` sin caracteres de control, hasta PW_MAX.
 function edit(pw, key, text) {
     if (key === 'back')
         return pw.slice(0, /[\uDC00-\uDFFF]$/.test(pw) && pw.length > 1 ? -2 : -1);
@@ -36,7 +39,7 @@ function edit(pw, key, text) {
         return '';
     if (key !== 'text')
         return pw;
-    const out = (pw + String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '')).slice(0, MAX);
+    const out = (pw + String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '')).slice(0, PW_MAX);
     // Si el corte dejó medio carácter, se va.
     return /[\uD800-\uDBFF]$/.test(out) ? out.slice(0, -1) : out;
 }

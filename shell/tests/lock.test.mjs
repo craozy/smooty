@@ -38,15 +38,20 @@ test('shake_like_the_no_keyframes', () => {
     assert.deepEqual(plain(L.SHAKE), [-1.2, 1, -.5, 0]);
 });
 
-test('edit_caps_and_controls', () => {
+test('edit_keeps_long_passphrases_and_drops_controls', () => {
+    // Una frase larga entra entera: MAX limita solo las formas.
     let pw = '';
     for (let i = 0; i < 30; i++)
         pw = L.edit(pw, 'text', 'a');
-    assert.equal(pw.length, 24);
+    assert.equal(pw.length, 30);
     assert.equal(L.edit('ab', 'text', '\u0007'), 'ab');
     assert.equal(L.edit('ab', 'text', 'c\rd\u007f\te'), 'abcde');
-    // Un pegado largo también se corta.
-    assert.equal(L.edit('', 'text', 'x'.repeat(40)).length, 24);
+});
+
+test('edit_caps_at_pam_max', () => {
+    assert.equal(L.PW_MAX, 512);
+    assert.equal(L.edit('', 'text', 'x'.repeat(600)).length, 512);
+    assert.equal(L.edit('x'.repeat(512), 'text', 'y'), 'x'.repeat(512));
 });
 
 test('edit_back_and_clear', () => {
@@ -58,6 +63,6 @@ test('edit_back_and_clear', () => {
 });
 
 test('edit_never_cuts_a_character_in_half', () => {
-    const pw = L.edit('a'.repeat(23), 'text', '\u{1F600}');
-    assert.equal(pw, 'a'.repeat(23));
+    const pw = L.edit('a'.repeat(511), 'text', '\u{1F600}');
+    assert.equal(pw, 'a'.repeat(511));
 });
