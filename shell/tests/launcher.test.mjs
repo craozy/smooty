@@ -99,5 +99,7 @@ test('hits_calc_and_error', () => {
 
 test('terminal_command', () => {
     assert.deepEqual(plain(L.terminalCommand(['btop', '-p', '1'])),
-        ['sh', '-c', 'exec "${TERMINAL:-kitty}" -e "$@"', 'sh', 'btop', '-p', '1']);
+        ['sh', '-c', 'exec kitty -e "$@"', 'sh', 'btop', '-p', '1']);
+    assert.deepEqual(plain(L.terminalCommand(['btop'], 'foot')),
+        ['sh', '-c', 'exec foot -e "$@"', 'sh', 'btop']);
 });
