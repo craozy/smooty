@@ -53,7 +53,7 @@
   - `ClippingRectangle` para recortes redondeados;
   - los paneles se quedan con su mouse.
 - **JS de QML.** Un `.pragma library` puede usar `.import "otro.js" as X`. `run.mjs` lo soporta desde la Tarea 2.
-- **Commits.** En español, sin líneas de atribución y sin menciones a Claude ni a herramientas de IA. Sin push: lo hace el controlador.
+- **Commits.** En español, sin líneas de atribución y sin menciones a herramientas de IA. Sin push: lo hace el controlador.
 - **Comandos de verificación:**
   - `cd core && cargo test && cargo clippy --all-targets -- -D warnings`
   - `node --test shell/tests/*.test.mjs`
@@ -289,7 +289,7 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
   - `relHome(path, home)`: `path` sin el `home + '/'` del principio.
 - Produces (`Dirs.qml`, singleton, **completo**):
   - `pictures`, `videos`, `shots` (`pictures + '/Screenshots'`) y `recordings` (`videos + '/Recordings'`).
-  - `shotFile(d)` y `recFile(d)`, con los prefijos `Captura`/`png` y `Grabación`/`mp4`.
+  - `shotFile(d)` y `recFile(d)`, con los prefijos `Screenshot`/`png` y `Recording`/`mp4`.
   - Un `FileView` sobre `Config.home + '/.config/user-dirs.dirs'`, con `watchChanges` y `printErrors: false`.
 - Produces (`core.js`):
   - `initial()` suma `clip: null` y `rec: {on:false, path:'', tool:''}`.
@@ -765,7 +765,7 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
   - `test_escape_cancels`
   - `test_capture_runs_after_delay`: `Shot.capture('DP-1', 100, 50, 300, 200)` pone `selecting` en false.
     - antes de 150 ms no hay ningún `Process` de `sh` corriendo;
-    - después, el `Process` de `Shot` (con `objectName "captura"`, buscado en `Stub.procesos`) está corriendo, con `command[7] === '2020,50 300x200'` y un `command[5]` que empieza con `/home/prueba/Pictures/Screenshots/Captura `.
+    - después, el `Process` de `Shot` (con `objectName "captura"`, buscado en `Stub.procesos`) está corriendo, con `command[7] === '2020,50 300x200'` y un `command[5]` que empieza con `/home/prueba/Pictures/Screenshots/Screenshot `.
   - `test_success_notice_and_flash`: `exited(0, 0)` emite `flashed('DP-1')`, y `Notifs.list[0]` tiene el título "Captura copiada" y el cuerpo "300 × 200, también en Pictures/Screenshots".
   - `test_failure_notice`: con el stderr en `"grim: no output\n"` y `exited(1, 0)`, el aviso es "No se pudo hacer la captura" con el cuerpo `grim: no output`, y no hay destello.
   - `test_locked_ignores`
