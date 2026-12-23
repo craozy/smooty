@@ -61,8 +61,6 @@ Singleton {
     property var _vistas: ({})
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
-    // La frecuencia variable pedida en el último setDisplay: se guarda al confirmar.
-    property string _vrrPedido: ""
     // Las claves del estado que se copian a las propiedades del mismo nombre.
     readonly property var _claves: ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "ruido", "wallpapers"]
 
@@ -163,17 +161,13 @@ Singleton {
     }
 
     function setDisplay(output, mode) {
-        _vrrPedido = mode.vrr || "";
         send({ cmd: "set_display", output: output, mode: mode });
     }
 
-    // Lo pendiente queda guardado en `pantallas`, con la frecuencia variable que se pidió.
+    // Lo pendiente se guarda en `pantallas` recién cuando el núcleo responde que lo conservó
+    // (ver _pantalla): si ya había vuelto atrás, no se guarda nada.
     function confirmDisplay() {
         send({ cmd: "confirm_display" });
-        const pending = display.pending;
-        const m = pending ? display.outputs.find(o => o.name === pending) : null;
-        if (m)
-            Config.set("pantallas", K.savedDisplays(Config.c.pantallas, m, _vrrPedido));
     }
 
     function revertDisplay() {
@@ -224,6 +218,21 @@ Singleton {
         send({ cmd: "greeter_auto", on: on, user: user, session: session, password: password });
     }
 
+    // El núcleo responde a "Conservar" nombrando en `confirmed` los monitores que conservó,
+    // con su estado en `outputs` (también la frecuencia variable "juego" si se pidió y está
+    // prendida). Solo esos se guardan: una vuelta atrás, un error o cualquier otra respuesta
+    // traen `confirmed` vacío.
+    function _pantalla(ev) {
+        let pantallas = Config.c.pantallas;
+        for (const nombre of ev.confirmed || []) {
+            const m = (ev.outputs || []).find(o => o.name === nombre);
+            if (m)
+                pantallas = K.savedDisplays(pantallas, m, "");
+        }
+        if (pantallas !== Config.c.pantallas)
+            Config.set("pantallas", pantallas);
+    }
+
     function _recibir(line) {
         _espera = K.FIRST_RETRY;
         const ev = K.parseLine(line);
@@ -244,6 +253,8 @@ Singleton {
                 Config.set("night", 0);
             _fallo = false;
         }
+        if (ev.ev === "display")
+            _pantalla(ev);
         if (ev.ev === "logind") {
             logind(ev.event);
             return;

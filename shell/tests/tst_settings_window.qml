@@ -267,6 +267,8 @@ TestCase {
 
     function test_keep_bar_counts() {
         Settings.open("pantalla", "DP-1");
+        // Lo que la sección pide al abrirse (la pantalla y el brillo) no es de la barra.
+        Stub.proceso.escrito = [];
         const barra = hijo("keep");
         verify(!barra.visible);
         pantalla("DP-1");
@@ -289,6 +291,8 @@ TestCase {
     // La vuelta atrás al llegar a 0 la hace el núcleo.
     function test_keep_bar_sends_nothing_at_zero() {
         Settings.open("pantalla", "DP-1");
+        // Lo que la sección pide al abrirse (la pantalla y el brillo) no es de la barra.
+        Stub.proceso.escrito = [];
         const barra = hijo("keep");
         pantalla("DP-1");
         barra.n = 1;

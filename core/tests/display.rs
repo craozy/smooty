@@ -30,7 +30,7 @@ fn output_commands(log: &SwayLog) -> Vec<String> {
 fn answer(serve: &Serve) -> Value {
     loop {
         let (event, _) = serve.until("display");
-        if event != json!({"ev":"display","outputs":[],"pending":""}) {
+        if event != json!({"ev":"display","outputs":[],"pending":"","confirmed":[]}) {
             return event;
         }
     }
@@ -53,11 +53,13 @@ fn set_then_confirm_through_serve() {
     serve.send(&set_display());
     let event = answer(&serve);
     assert_eq!(event["pending"], "DP-1");
+    assert_eq!(event["confirmed"], json!([]));
     assert_eq!(output_commands(&log), [CHANGE]);
 
     serve.send(r#"{"cmd":"confirm_display"}"#);
     let event = answer(&serve);
     assert_eq!(event["pending"], "");
+    assert_eq!(event["confirmed"], json!(["DP-1"]));
 
     // Confirmado: al cerrarse la entrada no vuelve atrás.
     serve.close();
@@ -99,5 +101,47 @@ fn rejected_change_reports_and_reverts() {
     );
     assert_eq!(answer(&serve)["pending"], "");
     assert_eq!(output_commands(&log), [CHANGE, BEFORE]);
+    serve.close();
+}
+
+/// Lo que dice `fixtures/display/juego.js`, que también lee la prueba de la shell
+/// (`tst_pantalla.qml`): `var <nombre> = <JSON>;`.
+fn shared(name: &str) -> Value {
+    let text = include_str!("fixtures/display/juego.js");
+    let start = text
+        .find(&format!("var {name} = "))
+        .unwrap_or_else(|| panic!("falta {name}"))
+        + format!("var {name} = ").len();
+    serde_json::Deserializer::from_str(&text[start..])
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap()
+}
+
+/// "Pantalla completa" en un compositor que informa la VRR activa: sin una ventana en
+/// pantalla completa la da apagada, pero lo que se informa y se conserva es "juego".
+#[test]
+fn juego_through_serve_matches_shell_fixture() {
+    let off = OUTPUTS.replace(
+        r#""adaptive_sync_status": "enabled""#,
+        r#""adaptive_sync_status": "disabled""#,
+    );
+    let (_dir, env, log) = fake_sway(&[(3, &off)]);
+    let mut serve = Serve::start(env);
+    let events = shared("EVENTS");
+
+    serve.send(r#"{"cmd":"display_query"}"#);
+    assert_eq!(answer(&serve), events[0]);
+
+    serve.send(&shared("REQUEST").to_string());
+    assert_eq!(answer(&serve), events[1]);
+    assert_eq!(
+        output_commands(&log),
+        ["output DP-1 mode 2560x1440@143.998Hz scale 1.25 transform 90 adaptive_sync on"]
+    );
+
+    serve.send(r#"{"cmd":"confirm_display"}"#);
+    assert_eq!(answer(&serve), events[2]);
     serve.close();
 }

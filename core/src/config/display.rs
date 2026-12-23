@@ -707,8 +707,10 @@ impl<'a> Displays<'a> {
         }
     }
 
-    /// Los monitores como los informa el compositor, con `"juego"` donde se pidió y
-    /// el VRR está prendido.
+    /// Los monitores como los informa el compositor, con `"juego"` donde fue lo último
+    /// pedido. La VRR que se informa es lo que eligió la persona: en "solo en pantalla
+    /// completa" el compositor dice prendido o apagado según haya una ventana así, y eso
+    /// no cambia la elección.
     pub fn monitors(&self) -> Result<Vec<Monitor>, String> {
         let mut monitors = (self.query)()?;
         for monitor in &mut monitors {
@@ -716,7 +718,7 @@ impl<'a> Displays<'a> {
                 .asked_vrr
                 .iter()
                 .find(|(name, _)| *name == monitor.name);
-            if monitor.vrr == "si" && asked.is_some_and(|(_, vrr)| vrr == "juego") {
+            if asked.is_some_and(|(_, vrr)| vrr == "juego") {
                 monitor.vrr = "juego".into();
             }
         }
@@ -725,9 +727,15 @@ impl<'a> Displays<'a> {
 
     /// `Display` con los monitores de ahora (ninguno si no se pudieron leer).
     pub fn event(&self) -> Event {
+        self.event_confirming(Vec::new())
+    }
+
+    /// `Display` que además nombra los monitores que se acaban de conservar.
+    fn event_confirming(&self, confirmed: Vec<String>) -> Event {
         Event::Display {
             outputs: self.monitors().unwrap_or_default(),
             pending: self.pending.clone(),
+            confirmed,
         }
     }
 
@@ -787,18 +795,19 @@ impl<'a> Displays<'a> {
         self.deadline = None;
     }
 
-    /// Se queda con los cambios. Sin nada pendiente (por ejemplo, porque ya venció el
-    /// plazo) es un error: no hay nada que guardar.
+    /// Se queda con los cambios: el evento nombra los monitores conservados, en el orden
+    /// en que se cambiaron. Sin nada pendiente (por ejemplo, porque ya venció el plazo) es
+    /// un error: no hay nada que guardar.
     pub fn confirm(&mut self) -> Result<Event, String> {
         if self.before.is_empty() {
             self.pending.clear();
             self.deadline = None;
             return Err("no hay nada para confirmar: ya se volvió atrás".into());
         }
-        self.before.clear();
+        let confirmed = self.before.drain(..).map(|b| b.output).collect();
         self.pending.clear();
         self.deadline = None;
-        Ok(self.event())
+        Ok(self.event_confirming(confirmed))
     }
 
     /// Vuelve atrás lo pendiente. Sin nada pendiente no hace nada.
@@ -838,6 +847,7 @@ pub fn worker(env: Env, rx: Receiver<DisplayMsg>, emit: &dyn Fn(Event)) {
     emit(Event::Display {
         outputs: Vec::new(),
         pending: String::new(),
+        confirmed: Vec::new(),
     });
     let live = Live {
         env: &env,
@@ -877,6 +887,7 @@ fn handle(displays: &mut Displays, live: &Live, msg: DisplayMsg) -> Result<Optio
                 Some(Event::Display {
                     outputs,
                     pending: displays.pending.clone(),
+                    confirmed: Vec::new(),
                 })
             })
             .map_err(|e| format!("no se pudo leer la pantalla: {e}")),
@@ -1197,7 +1208,8 @@ mod tests {
     }
 
     /// Un compositor de mentira: anota lo que se le aplica y lo refleja en lo que
-    /// informa (sin "juego", como los de verdad). Rechaza los modos de ancho 1.
+    /// informa. Como Hyprland, de la VRR dice si está activa ahora: con "juego" y sin
+    /// una ventana en pantalla completa, apagada. Rechaza los modos de ancho 1.
     struct Fake {
         monitors: RefCell<Vec<Monitor>>,
         applied: RefCell<Vec<(String, OutputCfg)>>,
@@ -1235,7 +1247,7 @@ mod tests {
             monitor.mode = mode(m.width, m.height, m.hz);
             monitor.scale = m.scale;
             monitor.transform = m.transform;
-            monitor.vrr = if m.vrr == "no" { "no" } else { "si" }.into();
+            monitor.vrr = if m.vrr == "si" { "si" } else { "no" }.into();
             Ok(())
         }
 
@@ -1253,6 +1265,13 @@ mod tests {
             panic!("se esperaba display: {event:?}");
         };
         pending
+    }
+
+    fn confirmed(event: &Event) -> &[String] {
+        let Event::Display { confirmed, .. } = event else {
+            panic!("se esperaba display: {event:?}");
+        };
+        confirmed
     }
 
     fn outputs(event: &Event) -> &[Monitor] {
@@ -1284,6 +1303,7 @@ mod tests {
 
         let event = displays.set("DP-1", &fhd(), t0).unwrap();
         assert_eq!(pending(&event), "DP-1");
+        assert!(confirmed(&event).is_empty());
         assert_eq!(outputs(&event)[0].mode, mode(1920, 1080, 60.0));
 
         assert_eq!(displays.tick(t0 + secs(14.9)), None);
@@ -1291,6 +1311,8 @@ mod tests {
 
         let event = displays.tick(t0 + secs(15.1)).expect("venció el plazo");
         assert_eq!(pending(&event), "");
+        // Volver atrás no conserva nada.
+        assert!(confirmed(&event).is_empty());
         assert_eq!(outputs(&event), [dell(), tv()]);
         assert_eq!(
             fake.applied(),
@@ -1314,6 +1336,7 @@ mod tests {
         displays.set("DP-1", &fhd(), t0).unwrap();
         let event = displays.confirm().unwrap();
         assert_eq!(pending(&event), "");
+        assert_eq!(confirmed(&event), ["DP-1"]);
         let dp = &outputs(&event)[0];
         assert_eq!(
             (dp.mode.clone(), dp.scale, dp.transform),
@@ -1344,6 +1367,7 @@ mod tests {
 
         let event = displays.revert().expect("había algo pendiente");
         assert_eq!(pending(&event), "");
+        assert!(confirmed(&event).is_empty());
         assert_eq!(
             fake.applied(),
             vec![
@@ -1382,6 +1406,50 @@ mod tests {
                 on("DP-1", dell_before()),
             ]
         );
+    }
+
+    #[test]
+    fn confirm_names_every_kept_monitor() {
+        let fake = Fake::new();
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        let t0 = Instant::now();
+
+        displays.set("DP-1", &fhd(), t0).unwrap();
+        displays
+            .set("DP-1", &cfg(1920, 1080, 60.0, 1.5, 0, "no"), t0)
+            .unwrap();
+        displays
+            .set("HDMI-A-1", &cfg(1920, 1080, 60.0, 2.0, 0, "no"), t0)
+            .unwrap();
+        let event = displays.confirm().unwrap();
+        assert_eq!(confirmed(&event), ["DP-1", "HDMI-A-1"]);
+        assert_eq!(outputs(&event)[1].scale, 2.0);
+        // Lo próximo ya no nombra nada: lo conservado no se vuelve a conservar.
+        let event = displays.set("DP-1", &fhd(), t0).unwrap();
+        assert!(confirmed(&event).is_empty());
+        assert_eq!(confirmed(&displays.confirm().unwrap()), ["DP-1"]);
+    }
+
+    #[test]
+    fn rejected_set_is_never_confirmed() {
+        let fake = Fake::new();
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        let t0 = Instant::now();
+
+        // Un monitor que no existe se rechaza sin quedar pendiente.
+        assert!(displays.set("DP-9", &fhd(), t0).is_err());
+        displays
+            .set("HDMI-A-1", &cfg(1920, 1080, 60.0, 2.0, 0, "no"), t0)
+            .unwrap();
+        assert_eq!(confirmed(&displays.confirm().unwrap()), ["HDMI-A-1"]);
     }
 
     #[test]
@@ -1509,11 +1577,18 @@ mod tests {
         let game = cfg(2560, 1440, 143.998, 1.25, 90, "juego");
 
         let event = displays.set("DP-1", &game, t0).unwrap();
-        // El compositor solo dice "prendido"; como lo último pedido fue "juego", queda así.
+        // Sin una ventana en pantalla completa el compositor la da apagada; como lo
+        // último pedido fue "juego", se informa "juego".
+        assert_eq!(fake.query().unwrap()[0].vrr, "no");
         assert_eq!(outputs(&event)[0].vrr, "juego");
         assert_eq!(outputs(&event)[1].vrr, "no");
         let event = displays.confirm().unwrap();
+        assert_eq!(confirmed(&event), ["DP-1"]);
         assert_eq!(outputs(&event)[0].vrr, "juego");
+
+        // Con un juego en pantalla completa la prende: sigue siendo "juego".
+        fake.monitors.borrow_mut()[0].vrr = "si".into();
+        assert_eq!(outputs(&displays.event())[0].vrr, "juego");
 
         // Lo de antes de otro cambio también se guarda con "juego".
         displays.set("DP-1", &fhd(), t0).unwrap();
@@ -1522,9 +1597,13 @@ mod tests {
         assert_eq!(fake.applied().last(), Some(&on("DP-1", game)));
         assert_eq!(outputs(&displays.event())[0].vrr, "juego");
 
-        // Si el compositor dice apagado, es "no" aunque se haya pedido "juego".
-        fake.monitors.borrow_mut()[0].vrr = "no".into();
-        assert_eq!(outputs(&displays.event())[0].vrr, "no");
+        // Lo pedido explícito se informa como lo dice el compositor.
+        displays
+            .set("DP-1", &cfg(2560, 1440, 143.998, 1.25, 90, "si"), t0)
+            .unwrap();
+        assert_eq!(outputs(&displays.event())[0].vrr, "si");
+        // Sin pedidos, como lo dice el compositor.
+        assert_eq!(outputs(&displays.event())[1].vrr, "no");
     }
 
     #[test]

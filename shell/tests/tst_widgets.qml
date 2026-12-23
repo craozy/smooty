@@ -428,6 +428,23 @@ TestCase {
         compare(dos.color, Theme.s2);
     }
 
+    function test_seg_disabled_option_is_dim_and_silent() {
+        waitForRendering(segmentos);
+        segmentos.disabled = ["c"];
+        const tres = hijo(segmentos, "opcion-c");
+        compare(tres.parent.opacity, .45);
+        compare(hijo(segmentos, "opcion-b").parent.opacity, 1);
+        elegido.clear();
+        const p = tres.mapToItem(segmentos, tres.width / 2, tres.height / 2);
+        mouseClick(segmentos, p.x, p.y);
+        compare(elegido.count, 0);
+        segmentos.disabled = [];
+        compare(tres.parent.opacity, 1);
+        mouseClick(segmentos, p.x, p.y);
+        compare(elegido.count, 1);
+        compare(elegido.signalArguments[0][0], "c");
+    }
+
     function test_gauge_text() {
         medidor.value = 52;
         compare(hijo(medidor, "valor").text, "52°");
