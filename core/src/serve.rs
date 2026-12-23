@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
@@ -12,7 +13,8 @@ use std::time::{Duration, Instant};
 use crate::color::{self, Style};
 use crate::compositor::{self, Env, Kind, Output, State, Window};
 use crate::proto::{Command, Event};
-use crate::sys::{Emit, brightness, cmd, feeds::Feeds, net, night::Night, panic_text, weather};
+use crate::sys::night::{self, Night};
+use crate::sys::{Emit, brightness, cmd, feeds::Feeds, net, panic_text, weather};
 
 type WatchFn = fn(&Env, &AtomicU32, &mut dyn FnMut(State) -> bool) -> io::Result<()>;
 type FocusFn = fn(&Env, &str) -> io::Result<()>;
@@ -244,7 +246,7 @@ fn spawn_palettes<W: Write + Send + 'static>(
 /// avisa con un `Error` que nombra `what`: así el hilo sigue atendiendo los que vengan.
 fn shielded<S>(
     state: &mut S,
-    fresh: fn() -> S,
+    fresh: impl FnOnce() -> S,
     what: &str,
     job: impl FnOnce(&mut S) -> Result<Event, String>,
 ) -> Event {
@@ -315,19 +317,52 @@ fn spawn_night<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
     kind: Option<Kind>,
 ) -> (mpsc::Sender<(bool, u8)>, JoinHandle<()>) {
+    let path = shared.env.get("PATH").cloned();
+    let pid_file = night::pid_file(&shared.env);
+    spawn_night_with(shared, pid_file, move |night, on, warm| {
+        night.apply(kind, on, warm, &|prog| cmd::which(prog, path.as_deref()))
+    })
+}
+
+/// Como `spawn_night`, aplicando cada pedido con `job`. Con `pid_file`, al arrancar
+/// cierra el programa que haya dejado un núcleo anterior y anota ahí el suyo.
+fn spawn_night_with<W: Write + Send + 'static>(
+    shared: Arc<Shared<W>>,
+    pid_file: Option<PathBuf>,
+    mut job: impl FnMut(&mut Night, bool, u8) -> Result<Event, String> + Send + 'static,
+) -> (mpsc::Sender<(bool, u8)>, JoinHandle<()>) {
     let (tx, rx) = mpsc::channel::<(bool, u8)>();
     let worker = thread::spawn(move || {
-        let path = shared.env.get("PATH").cloned();
-        let mut night = Night::new();
-        for (on, warm) in rx {
+        if let Some(file) = &pid_file {
+            night::kill_stale(file);
+        }
+        let fresh = || {
+            pid_file
+                .clone()
+                .map_or_else(Night::new, Night::with_pid_file)
+        };
+        let mut night = fresh();
+        while let Ok(mut request) = rx.recv() {
+            // Mientras se aplicaba el anterior pudieron llegar varios (al mover la
+            // calidez): solo importa el último.
+            while let Ok(newer) = rx.try_recv() {
+                request = newer;
+            }
+            let (on, warm) = request;
             // Tras un pánico se arranca de cero: al soltarse el `Night` anterior se
-            // cierra su programa, así que la luz cálida queda apagada.
-            shared.emit(&shielded(
-                &mut night,
-                Night::new,
-                "la luz cálida",
-                |night| night.apply(kind, on, warm, &|prog| cmd::which(prog, path.as_deref())),
-            ));
+            // cierra su programa.
+            let event = shielded(&mut night, fresh, "la luz cálida", |night| {
+                job(night, on, warm)
+            });
+            let failed = matches!(event, Event::Error { .. });
+            shared.emit(&event);
+            // Después de un error no queda ningún programa corriendo: la luz está apagada.
+            if failed {
+                shared.emit(&Event::Night {
+                    on: false,
+                    tool: String::new(),
+                });
+            }
         }
     });
     (tx, worker)
@@ -623,5 +658,120 @@ mod tests {
         );
         assert_eq!(lines[1]["ev"], "weather", "{out}");
         assert_eq!(lines[1]["city"], "Tucumán", "{out}");
+    }
+
+    fn events(shared: &Shared<Vec<u8>>) -> Vec<serde_json::Value> {
+        written(shared)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn night_off() -> serde_json::Value {
+        serde_json::json!({"ev": "night", "on": false, "tool": ""})
+    }
+
+    #[test]
+    fn night_error_is_followed_by_off() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let (tx, worker) = spawn_night_with(shared.clone(), None, |_, _, _| {
+            Err("no está instalado wlsunset ni hyprsunset".into())
+        });
+        tx.send((true, 60)).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+
+        let lines = events(&shared);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0]["ev"], "error", "{lines:?}");
+        assert_eq!(lines[1], night_off());
+    }
+
+    #[test]
+    fn night_panic_is_followed_by_off_and_keeps_answering() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let (tx, worker) = spawn_night_with(shared.clone(), None, |_, on, warm| {
+            if warm == 13 {
+                panic!("se apagó el sol");
+            }
+            Ok(Event::Night {
+                on,
+                tool: "wlsunset".into(),
+            })
+        });
+        tx.send((true, 13)).unwrap();
+        // Se espera a que conteste, para que no se junte con el siguiente.
+        let limit = Instant::now() + Duration::from_secs(5);
+        while shared.out().writer.iter().filter(|&&b| b == b'\n').count() < 2 {
+            assert!(Instant::now() < limit, "no contestó el primero");
+            thread::sleep(Duration::from_millis(5));
+        }
+        tx.send((true, 60)).unwrap();
+        drop(tx);
+        worker.join().expect("el hilo de la luz no tiene que morir");
+
+        let lines = events(&shared);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[0]["ev"], "error", "{lines:?}");
+        let msg = lines[0]["msg"].as_str().unwrap();
+        assert!(
+            msg.contains("luz cálida") && msg.contains("se apagó el sol"),
+            "{msg}"
+        );
+        assert_eq!(lines[1], night_off());
+        assert_eq!(lines[2]["on"], true, "{lines:?}");
+    }
+
+    #[test]
+    fn night_applies_only_the_last_pending_request() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let applied = Arc::new(Mutex::new(Vec::new()));
+        let (started_tx, started) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        let (tx, worker) = {
+            let applied = applied.clone();
+            spawn_night_with(shared.clone(), None, move |_, on, warm| {
+                applied.lock().unwrap().push((on, warm));
+                // El primero se queda esperando mientras llegan los demás.
+                if warm == 10 {
+                    started_tx.send(()).unwrap();
+                    gate.recv().unwrap();
+                }
+                Ok(Event::Night {
+                    on,
+                    tool: "wlsunset".into(),
+                })
+            })
+        };
+        tx.send((true, 10)).unwrap();
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        for request in [(true, 20), (false, 30), (true, 40)] {
+            tx.send(request).unwrap();
+        }
+        go.send(()).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+
+        assert_eq!(*applied.lock().unwrap(), [(true, 10), (true, 40)]);
+        assert_eq!(events(&shared).len(), 2);
+    }
+
+    #[test]
+    fn night_cleans_up_after_a_previous_core_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("smooty/night.pid");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // Un pid que no es de ningún wlsunset: se borra el archivo sin tocar a nadie.
+        std::fs::write(&file, std::process::id().to_string()).unwrap();
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let (tx, worker) = spawn_night_with(shared, Some(file.clone()), |_, on, _| {
+            Ok(Event::Night {
+                on,
+                tool: String::new(),
+            })
+        });
+        drop(tx);
+        worker.join().unwrap();
+        assert!(!file.exists());
     }
 }
