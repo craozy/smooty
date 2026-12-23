@@ -32,7 +32,7 @@ Column {
             Quickshell.execDetached(["wl-copy", "--", h.t]);
         else if (h.entry.runInTerminal)
             Quickshell.execDetached({
-                command: L.terminalCommand(h.entry.command),
+                command: L.terminalCommand(h.entry.command, Gen.terminal ? Gen.terminal.command : "kitty"),
                 workingDirectory: h.entry.workingDirectory
             });
         else

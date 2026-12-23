@@ -55,10 +55,38 @@ pub fn backup(path: &Path, date: &str) -> io::Result<Option<PathBuf>> {
     Ok(Some(target))
 }
 
+/// Cuántos enlaces seguidos se siguen, como mucho (el mismo límite que Linux).
+const MAX_LINKS: usize = 40;
+
+/// Adónde lleva `path` si es un enlace simbólico (aunque el destino no exista todavía);
+/// si no, `path`.
+fn resolve(path: &Path) -> io::Result<PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let target = fs::read_link(&path)?;
+                // Un destino relativo cuelga de la carpeta del enlace.
+                path = match path.parent() {
+                    Some(dir) => dir.join(target),
+                    None => target,
+                };
+            }
+            _ => return Ok(path),
+        }
+    }
+    Err(io::Error::other(format!(
+        "demasiados enlaces seguidos: {}",
+        path.display()
+    )))
+}
+
 /// Escribe `bytes` en `path` sin dejarlo nunca a medias: crea las carpetas, escribe
 /// `<ruta>.smooty-tmp` y lo renombra. Conserva el permiso del archivo que reemplaza.
+/// Si `path` es un enlace simbólico, escribe en su destino y el enlace queda.
 /// Si algo falla, el archivo viejo queda igual y el temporal se borra.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let path = &resolve(path)?;
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
     }
@@ -147,6 +175,42 @@ mod tests {
             0o600
         );
         assert!(!dir.path().join("a/b/c.conf.smooty-tmp").exists());
+    }
+
+    #[test]
+    fn write_atomic_follows_symlinks() {
+        // La configuración en un repositorio de dotfiles (stow): se escribe el destino y
+        // el enlace sigue siendo un enlace.
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("dotfiles/sway/config");
+        fs::create_dir_all(real.parent().unwrap()).unwrap();
+        fs::write(&real, "viejo").unwrap();
+        let link = dir.path().join(".config/sway/config");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("../../dotfiles/sway/config", &link).unwrap();
+
+        write_atomic(&link, b"nuevo").unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&real).unwrap(), "nuevo");
+        assert!(!dir.path().join("dotfiles/sway/config.smooty-tmp").exists());
+        assert!(!dir.path().join(".config/sway/config.smooty-tmp").exists());
+
+        // Un enlace a otro enlace, con ruta absoluta.
+        let second = dir.path().join("otro");
+        std::os::unix::fs::symlink(&link, &second).unwrap();
+        write_atomic(&second, b"tercero").unwrap();
+        assert!(
+            fs::symlink_metadata(&second)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&real).unwrap(), "tercero");
     }
 
     #[test]

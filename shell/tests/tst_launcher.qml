@@ -137,6 +137,18 @@ TestCase {
         compare(cierres, 1);
     }
 
+    function test_terminal_app_uses_chosen_terminal() {
+        const antes = DesktopEntries.applications;
+        // Las filas se vuelven a crear con la lista nueva y al volver a la de antes.
+        iconos(8);
+        DesktopEntries.applications = { values: antes.values.concat([app("Foot", { id: "foot", command: ["foot"], categories: [], noDisplay: true }),
+            app("Zfoot", { id: "zfoot", command: ["/usr/bin/foot"], categories: ["TerminalEmulator"] })]) };
+        escribir("btop", 1);
+        keyClick(Qt.Key_Return);
+        compare(Quickshell.ejecutado[0].command, L.terminalCommand(["btop"], "/usr/bin/foot"));
+        DesktopEntries.applications = antes;
+    }
+
     function test_calc_copies() {
         // Hay resultado en "=2" y en "=2+2".
         escribir("=2+2", 2);
