@@ -49,7 +49,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `gpu-screen-recorder` o `wf-recorder` | grabar la pantalla (si están los dos, se usa `gpu-screen-recorder`) | la isla vuelve a apagado y queda un aviso en el registro de Quickshell |
 | PAM, con `/etc/pam.d/login` | comprobar la contraseña de la pantalla de bloqueo | **no uses el bloqueo**: PAM puede rechazar todas las contraseñas y dejar la sesión bloqueada |
 | `xdg-mime` y `xdg-settings` (de `xdg-utils`) | apps predeterminadas (Ajustes → Apps) y abrir la carpeta de fondos | la app queda elegida en Smooty, pero no en el sistema |
-| `cmp` (de `diffutils`) | no copiar dos veces el mismo fondo a la carpeta de fondos | no se puede sumar un fondo arrastrándolo |
+| `cmp` (de `diffutils`) | no copiar dos veces el mismo fondo a la carpeta de fondos | el fondo se copia igual, pero si ya estaba puede quedar repetido como `nombre-2` |
 | `pipewire` y `pactl` (de `libpulse`) | reducción de ruido del micrófono | el núcleo avisa que falta |
 | `noise-suppression-for-voice` (opcional) | el filtro de la reducción de ruido | la opción queda desactivada: "Hace falta noise-suppression-for-voice" |
 | `matugen` (opcional) | el motor de color "Matugen" de Apariencia | la opción queda desactivada: "Hace falta instalar matugen" |
@@ -304,7 +304,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 - La terminal, el navegador y el gestor de archivos son los de Ajustes → Apps. Si no hay ninguno elegido ni instalado, esa fila no se escribe.
 - Las filas de foco, ventana y espacios cambian solo los modificadores.
 - Un atajo necesita Super, Ctrl o Alt (salvo F1 a F12 e Impr). Las teclas del teclado numérico no se usan.
-- Los números se toman por la tecla física: Mayús + número anda en cualquier distribución. Las letras, por la distribución activa.
+- Al capturar en Ajustes, los números se toman por la tecla física (Mayús + número anda en cualquier distribución) y las letras, por la distribución activa. El archivo generado ata el nombre de la tecla (`1`, `2`…): en distribuciones sin los números en el nivel de base (AZERTY, por ejemplo), los atajos de los espacios pueden no andar.
 - Si dos filas usan la misma combinación, gana la primera de la tabla: la otra no se escribe y Atajos lo avisa.
 - **Capturar una combinación que el compositor ya usa:** en Hyprland y Sway, mientras se captura, el compositor pasa a un modo vacío (`smooty-captura`) que sale solo con Esc, a los 15 s o al cerrarse la shell. En Niri y Mango no hay: primero cambiá la otra.
 
@@ -320,7 +320,7 @@ Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `
 
 Algunas cosas que conviene saber:
 
-- **Pantalla:** los cambios se aplican en vivo (Hyprland `keyword monitor`, Niri la acción `Output`, Sway `output`, Mango `wlr-randr`). Si no tocás "Conservar" en 15 s, vuelve sola a lo de antes, también si se cierra la shell. Se guarda en el archivo del compositor solo lo que se conservó. "Frecuencia variable" → "Pantalla completa" se guarda tal como la elegiste; vale en Hyprland y Niri, y en Sway y Mango equivale a "Siempre".
+- **Pantalla:** los cambios se aplican en vivo (Hyprland 0.57 o más nuevo `eval hl.monitor(…)`, y antes `keyword monitor`; Niri la acción `Output`; Sway `output`; Mango `wlr-randr`). Si no tocás "Conservar" en 15 s, vuelve sola a lo de antes, también si se cierra la shell. Se guarda en el archivo del compositor solo lo que se conservó. "Frecuencia variable" → "Pantalla completa" se guarda tal como la elegiste; vale en Hyprland y Niri, y en Sway y Mango equivale a "Siempre".
 - **Luz cálida "Del atardecer al amanecer":** calcula la salida y la puesta del sol con la ciudad del clima (Sistema). Sin ciudad, queda desactivada.
 - **Sonido → Reducción de ruido:** un `pipewire` propio (`$XDG_RUNTIME_DIR/smooty/ruido.conf`) con el filtro de `noise-suppression-for-voice`. Crea la entrada "Micrófono sin ruido" y la pone como predeterminada.
 - **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila.
@@ -352,7 +352,7 @@ Prenderlo instala una configuración de Neovim (LazyVim, de omarchy-nvim) en `~/
 
 - Si ya tenés una configuración, pregunta: "Ya tenés una configuración de Neovim. Smooty guarda una copia y pone la suya." Lo tuyo queda en `~/.config/nvim.bak-<fecha>`.
 - El primer arranque de `nvim` baja los plugins: necesita red, `git` y Neovim 0.11.2 o más nuevo.
-- Reinstalar vuelve `keymaps.lua`, `options.lua` y `lazyvim.json` a como vienen, con una copia de lo que cambiaste.
+- Reinstalar vuelve a escribir todos los archivos de la configuración de Smooty como vienen (`init.lua`, `lazyvim.json`, `stylua.toml`, lo de `lua/config/` y `lua/plugins/`, `plugin/after/transparency.lua` y los demás), menos el tema (`lua/plugins/theme.lua`). Si cambiaste alguno, antes lo copia a `<archivo>.bak-<fecha>`. Los archivos que sumaste vos no se tocan.
 
 ### Zen Browser
 
@@ -397,6 +397,17 @@ Si quedás afuera (la shell se cayó con la sesión bloqueada, o no te deja escr
 
 - en Hyprland, dejá que otro programa retome el bloqueo y volvé a lanzar la shell desde el compositor (si la shell sigue corriendo, primero `qs kill -c smooty`):
 
+  Hyprland 0.57 o más nuevo (configuración en Lua):
+
+  ```sh
+  hyprctl --instance 0 eval 'hl.config({ misc = { allow_session_lock_restore = true } })'
+  hyprctl --instance 0 dispatch 'hl.dsp.exec_cmd("qs -c smooty")'
+  # esperá unos segundos a que arranque
+  qs -c smooty ipc call lock lock
+  ```
+
+  Hyprland anterior a 0.57:
+
   ```sh
   hyprctl --instance 0 'keyword misc:allow_session_lock_restore 1'
   hyprctl --instance 0 'dispatch exec qs -c smooty'
@@ -429,7 +440,7 @@ Las herramientas, en cada compositor:
   - bloqueá y forzá una recarga de la shell: tiene que seguir bloqueada;
   - bloqueá con otro bloqueador activo (hyprlock, por ejemplo): Smooty no se tiene que trabar, y después se tiene que poder volver a bloquear;
   - en Mango, que bloquee y desbloquee;
-  - en Hyprland 0.57 (Lua), las órdenes de `hyprctl` de "Si quedás afuera".
+  - las órdenes de `hyprctl` de "Si quedás afuera", con Hyprland 0.57 o más nuevo y con uno anterior.
 - **Grabación:**
   - la línea de comando real de `gpu-screen-recorder` y de `wf-recorder` (que acepten las opciones que les pasa Smooty);
   - el mp4 se reproduce después de parar;
@@ -452,7 +463,7 @@ Lo de la etapa 4, en cada compositor:
 - **Niri y `include`:** que la 25.11 lo admita, y que antes el personal pegado al final funcione.
 - **Hyprland 0.56 → 0.57:** que después de actualizar, al abrir Ajustes, se escriba `hyprland.lua`.
 - **La sintaxis de Mango:** `exec_once`, `monitor_rule`, `source=`, el desenfoque (`blur`, `blur_layer`, `layer_rule=no_blur:0,layer_name:smooty-barra`) y la recarga (`dispatch reload_config` por su socket).
-- **Atajos:** las combinaciones de la tabla en cada compositor, Mayús + número en un teclado latino, y que `XF86Launch9` (con que se sale del modo de captura) no choque con una tecla real.
+- **Atajos:** las combinaciones de la tabla en cada compositor, Mayús + número en un teclado latino, los atajos de los espacios en una distribución sin los números en el nivel de base (AZERTY), y que `XF86Launch9` (con que se sale del modo de captura) no choque con una tecla real.
 - **Pantalla en vivo:** las órdenes de cada compositor (sobre todo la acción `Output` de Niri y `wlr-randr` en Mango), que vuelva atrás sola a los 15 s y también al cerrar la shell (`qs kill -c smooty`), y el sentido de la rotación de 90° en Sway y en Hyprland.
 - **Apagar la pantalla por inactividad:** `wlopm` en Mango.
 - **logind:** el formato de `gdbus monitor` en el bus del sistema (se usa en vez de `busctl monitor`, que pide ser root), que `loginctl lock-session` bloquee y que se bloquee antes de suspender.
