@@ -180,3 +180,19 @@ test('opsz_follows_the_pixel_size_within_the_font_axis', () => {
     assert.equal(B.opsz(24), 24);
     assert.equal(B.opsz(96), 48);
 });
+
+test('tray_click_opens_the_menu_only_if_there_is_one', () => {
+    // [clic derecho, solo menú, tiene menú] → acción
+    const cases = [
+        [false, false, true, 'activar'],
+        [false, false, false, 'activar'],
+        [true, false, true, 'menu'],
+        [true, false, false, ''],
+        // Los que solo tienen menú lo abren también con el clic izquierdo.
+        [false, true, true, 'menu'],
+        [false, true, false, ''],
+        [true, true, true, 'menu']
+    ];
+    for (const [right, onlyMenu, hasMenu, want] of cases)
+        assert.equal(B.trayAction(right, onlyMenu, hasMenu), want, JSON.stringify([right, onlyMenu, hasMenu]));
+});

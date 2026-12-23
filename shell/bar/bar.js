@@ -163,3 +163,11 @@ function fit(zones, W, gz, gi) {
     }
     return { hidden: hidden, x: x, w: w };
 }
+
+// Qué hace un clic en un ícono de la bandeja: 'menu', 'activar' o nada ('').
+// El derecho abre el menú; el izquierdo activa, salvo que el ícono solo tenga menú.
+function trayAction(right, onlyMenu, hasMenu) {
+    if (right || onlyMenu)
+        return hasMenu ? 'menu' : '';
+    return 'activar';
+}

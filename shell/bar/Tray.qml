@@ -1,8 +1,10 @@
 import QtQuick
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
+import "bar.js" as B
 
-// Bandeja del sistema. Clic izquierdo: activa; clic derecho: abre el menú.
+// Bandeja del sistema. Clic izquierdo: activa (o abre el menú, si es lo único que
+// tiene); clic derecho: abre el menú.
 Island {
     id: isla
 
@@ -31,11 +33,13 @@ Island {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
                 onClicked: mouse => {
-                    if (mouse.button === Qt.RightButton) {
+                    const item = icono.modelData;
+                    const accion = B.trayAction(mouse.button === Qt.RightButton, item.onlyMenu, item.hasMenu);
+                    if (accion === "menu") {
                         const p = icono.mapToItem(null, 0, icono.height);
-                        icono.modelData.display(isla.window, p.x, p.y);
-                    } else {
-                        icono.modelData.activate();
+                        item.display(isla.window, p.x, p.y);
+                    } else if (accion === "activar") {
+                        item.activate();
                     }
                 }
             }
