@@ -88,7 +88,7 @@ pub struct Outcome {
 }
 
 /// El nombre del compositor para los mensajes.
-fn pretty(kind: Kind) -> &'static str {
+pub(crate) fn pretty(kind: Kind) -> &'static str {
     match kind {
         Kind::Hyprland => "Hyprland",
         Kind::Niri => "Niri",
@@ -131,7 +131,7 @@ pub fn factory_paths(kind: Kind) -> &'static [&'static str] {
 }
 
 /// Los archivos de fábrica de `kind` que hay en el equipo.
-fn factory_texts(kind: Kind) -> Vec<String> {
+pub(crate) fn factory_texts(kind: Kind) -> Vec<String> {
     factory_paths(kind)
         .iter()
         .filter_map(|path| fs::read_to_string(path).ok())
@@ -324,7 +324,7 @@ fn top_level_nodes(kdl: &str) -> Vec<String> {
 
 /// Las secciones del personal que el archivo generado (que ya lo trae al final) tiene
 /// más de una vez: Niri sin `include` rechaza el archivo entero.
-fn repeated_sections(generated: &str, personal: &str) -> Vec<String> {
+pub(crate) fn repeated_sections(generated: &str, personal: &str) -> Vec<String> {
     let (all, mine) = (top_level_nodes(generated), top_level_nodes(personal));
     let count = |nodes: &[String], name: &str| nodes.iter().filter(|n| *n == name).count();
     let mut repeated: Vec<String> = Vec::new();
@@ -340,7 +340,7 @@ fn repeated_sections(generated: &str, personal: &str) -> Vec<String> {
 }
 
 /// Lo que se avisa si el personal de Niri repite `sections`.
-fn repeated_warning(sections: &[String]) -> String {
+pub(crate) fn repeated_warning(sections: &[String]) -> String {
     format!(
         "Tu archivo personal de Niri repite {}, que Smooty ya escribe: Niri puede rechazar el archivo entero. Desde Niri 25.11 no pasa.",
         sections.join(", ")
@@ -350,7 +350,7 @@ fn repeated_warning(sections: &[String]) -> String {
 /// Le pide a `niri validate` (si está instalado) que revise `text` antes de escribirlo:
 /// sin `include`, el personal va pegado al final y un error ahí haría que Niri rechace
 /// todo. El archivo de prueba va en `$XDG_RUNTIME_DIR/smooty/` y se borra.
-fn check_niri(env: &Env, text: &str) -> Result<(), String> {
+pub(crate) fn check_niri(env: &Env, text: &str) -> Result<(), String> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let Some(niri) = find(env, "niri") else {
         return Ok(());

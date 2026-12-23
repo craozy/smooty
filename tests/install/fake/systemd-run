@@ -1,0 +1,3 @@
+#!/bin/sh
+# systemd-run de mentira: solo anota.
+echo "systemd-run $*" >>"$FAKE_LOG"

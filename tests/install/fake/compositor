@@ -1,0 +1,10 @@
+#!/bin/sh
+# Un compositor de mentira (se enlaza como Hyprland, niri, sway o mango). Con
+# $FAKE_LAUNCH, hace como la pantalla de inicio que inicia una sesión: anota `launched`.
+# Sale enseguida, con $FAKE_EXIT (1 si no está).
+echo "$(basename "$0") $*" >>"$FAKE_LOG"
+[ "$1" = -c ] && cp "$2" "${FAKE_LOG}.config"
+if [ -n "${FAKE_LAUNCH:-}" ]; then
+    : >"$SMOOTY_ROOT/var/cache/smooty-greeter/launched"
+fi
+exit "${FAKE_EXIT:-1}"

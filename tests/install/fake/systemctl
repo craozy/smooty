@@ -1,0 +1,17 @@
+#!/bin/sh
+# systemctl de mentira: los gestores de $FAKE_DM están activados y corriendo.
+echo "systemctl $*" >>"$FAKE_LOG"
+case $1 in
+    is-enabled | is-active)
+        [ "$2" = --quiet ] && shift
+        for dm in ${FAKE_DM:-}; do
+            if [ "$dm" = "$2" ]; then
+                [ "$1" = is-enabled ] && echo enabled
+                exit 0
+            fi
+        done
+        [ "$1" = is-enabled ] && echo disabled
+        exit 1
+        ;;
+esac
+exit 0

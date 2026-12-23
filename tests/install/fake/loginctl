@@ -1,0 +1,3 @@
+#!/bin/sh
+# loginctl de mentira: solo anota.
+echo "loginctl $*" >>"$FAKE_LOG"
