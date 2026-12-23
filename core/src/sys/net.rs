@@ -1,37 +1,449 @@
 //! Red con `nmcli`.
-//!
-//! Esqueleto: lo completa la Tarea 5.
 
-use std::sync::atomic::AtomicBool;
+use std::io::{self, BufRead, BufReader};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use crate::proto::Event;
+use super::cmd;
+use crate::proto::{Ap, Event};
+
+/// Tiempo límite de un pedido común a `nmcli`.
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// Tiempo límite para conectarse a una red.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Cada cuánto la fuente mira `stop`.
+const TICK: Duration = Duration::from_millis(250);
+/// Silencio que cierra una ráfaga de cambios de `nmcli monitor`.
+const QUIET: Duration = Duration::from_millis(300);
+
+/// Corre `nmcli -t` para una acción y devuelve su salida.
+type Action<'a> = &'a dyn Fn(&[&str], Duration) -> io::Result<String>;
+
+/// `nmcli` en modo terso y sin traducir: lo que se lee tiene que decir `yes` y
+/// `connected` en cualquier idioma, sin romper los nombres con acentos.
+const QUERY_ENV: [&str; 3] = ["LC_ALL=C.UTF-8", "LANGUAGE=C", "nmcli"];
+
+fn query(args: &[&str]) -> io::Result<String> {
+    cmd::run("env", &[&QUERY_ENV[..], &["-t"], args].concat(), TIMEOUT)
+}
+
+/// Las acciones van con el idioma de la persona, para que sus errores lleguen así.
+fn action(args: &[&str], timeout: Duration) -> io::Result<String> {
+    cmd::run("nmcli", &[&["-t"], args].concat(), timeout)
+}
 
 /// Fuente `net`.
-pub fn run(_stop: &AtomicBool, _emit: &dyn Fn(Event)) {}
+pub fn run(stop: &AtomicBool, emit: &dyn Fn(Event)) {
+    let mut monitor = Command::new("nmcli");
+    monitor.arg("monitor");
+    watch(stop, emit, monitor, &snapshot);
+}
 
-/// Estado de la red en este momento.
-pub fn snapshot() -> Event {
+/// Emite `snap()` y lo vuelve a emitir cada vez que cambia después de que `monitor`
+/// escribe algo, hasta que se levanta `stop`.
+fn watch(stop: &AtomicBool, emit: &dyn Fn(Event), mut monitor: Command, snap: &dyn Fn() -> Event) {
+    let mut last = snap();
+    emit(last.clone());
+
+    let (tx, rx) = mpsc::channel();
+    let mut child = monitor
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok();
+    if let Some(stdout) = child.as_mut().and_then(|c| c.stdout.take()) {
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).split(b'\n') {
+                if line.is_err() || tx.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    let mut changed: Option<Instant> = None;
+    while !stop.load(Ordering::Relaxed) {
+        let wait = changed.map_or(TICK, |at| QUIET.saturating_sub(at.elapsed()).min(TICK));
+        match rx.recv_timeout(wait) {
+            Ok(()) => {
+                changed = Some(Instant::now());
+                continue;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            // Sin monitor (no está `nmcli`, o se cerró) solo queda esperar a `stop`.
+            Err(RecvTimeoutError::Disconnected) => thread::sleep(wait),
+        }
+        if changed.is_some_and(|at| at.elapsed() >= QUIET) {
+            changed = None;
+            let now = snap();
+            if now != last {
+                last = now;
+                emit(last.clone());
+            }
+        }
+    }
+
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// Corta una línea de `nmcli -t` en sus campos: `:` separa, y `\:` y `\\` son
+/// esos caracteres dentro de un campo.
+pub fn split_terse(line: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ':' => fields.push(String::new()),
+            c => {
+                let c = if c == '\\' {
+                    chars.next().unwrap_or(c)
+                } else {
+                    c
+                };
+                fields.last_mut().expect("nunca está vacío").push(c);
+            }
+        }
+    }
+    fields
+}
+
+/// Las redes de `-f ACTIVE,SSID,SIGNAL,SECURITY device wifi list`, una por nombre:
+/// primero la que está en uso y después por señal.
+pub fn parse_aps(out: &str) -> Vec<Ap> {
+    let mut aps: Vec<Ap> = Vec::new();
+    for line in out.lines() {
+        let Ok([active, ssid, signal, security]) = <[String; 4]>::try_from(split_terse(line))
+        else {
+            continue;
+        };
+        if ssid.is_empty() {
+            continue;
+        }
+        let ap = Ap {
+            active: active == "yes",
+            signal: signal.parse().unwrap_or(0),
+            secure: !matches!(security.as_str(), "" | "--"),
+            ssid,
+        };
+        match aps.iter_mut().find(|known| known.ssid == ap.ssid) {
+            Some(known) if (ap.active, ap.signal) > (known.active, known.signal) => *known = ap,
+            Some(_) => {}
+            None => aps.push(ap),
+        }
+    }
+    aps.sort_by(|a, b| (b.active, b.signal, &a.ssid).cmp(&(a.active, a.signal, &b.ssid)));
+    aps
+}
+
+/// Por dónde hay conexión según `-f TYPE,STATE,CONNECTION device`. El cable gana.
+pub fn parse_kind(devices: &str) -> &'static str {
+    let connected = |kind: &str| {
+        devices.lines().any(|line| {
+            let fields = split_terse(line);
+            fields[0] == kind && fields.get(1).is_some_and(|s| s.starts_with("connected"))
+        })
+    };
+    if connected("ethernet") {
+        "ethernet"
+    } else if connected("wifi") {
+        "wifi"
+    } else {
+        "none"
+    }
+}
+
+/// El evento de red que sale de las tres lecturas.
+pub fn build(radio: &str, devices: &str, aps: &str) -> Event {
+    let networks = parse_aps(aps);
+    let current = networks.iter().find(|ap| ap.active);
     Event::Network {
+        available: true,
+        wifi: radio.trim() == "enabled",
+        kind: parse_kind(devices).into(),
+        ssid: current.map(|ap| ap.ssid.clone()).unwrap_or_default(),
+        signal: current.map_or(0, |ap| ap.signal),
+        networks,
+    }
+}
+
+/// Como `snapshot`, pero le pide las lecturas a `run`.
+pub fn snapshot_with(run: &dyn Fn(&[&str]) -> io::Result<String>) -> Event {
+    let unavailable = Event::Network {
         available: false,
         wifi: false,
         kind: "none".into(),
         ssid: String::new(),
         signal: 0,
         networks: Vec::new(),
-    }
+    };
+    let Ok(radio) = run(&["-f", "WIFI", "general"]) else {
+        return unavailable;
+    };
+    let Ok(devices) = run(&["-f", "TYPE,STATE,CONNECTION", "device"]) else {
+        return unavailable;
+    };
+    // Sin la lista de redes igual se sabe cómo está la conexión.
+    let aps = run(&[
+        "-f",
+        "ACTIVE,SSID,SIGNAL,SECURITY",
+        "device",
+        "wifi",
+        "list",
+        "--rescan",
+        "no",
+    ])
+    .unwrap_or_default();
+    build(&radio, &devices, &aps)
+}
+
+/// Estado de la red en este momento.
+pub fn snapshot() -> Event {
+    snapshot_with(&query)
 }
 
 /// Prende o apaga el wifi.
-pub fn radio(_on: bool) -> Result<(), String> {
-    Ok(())
+pub fn radio(on: bool) -> Result<(), String> {
+    let (state, verb) = if on {
+        ("on", "prender")
+    } else {
+        ("off", "apagar")
+    };
+    action(&["radio", "wifi", state], TIMEOUT)
+        .map(drop)
+        .map_err(|e| format!("no se pudo {verb} el wifi: {e}"))
 }
 
 /// Se conecta a la red `ssid`.
-pub fn connect(_ssid: &str, _password: Option<&str>) -> Result<(), String> {
-    Ok(())
+pub fn connect(ssid: &str, password: Option<&str>) -> Result<(), String> {
+    connect_with(&action, ssid, password)
+}
+
+fn connect_with(run: Action, ssid: &str, password: Option<&str>) -> Result<(), String> {
+    let mut args = vec!["device", "wifi", "connect", ssid];
+    if let Some(password) = password.filter(|p| !p.is_empty()) {
+        args.extend(["password", password]);
+    }
+    run(&args, CONNECT_TIMEOUT)
+        .map(drop)
+        .map_err(|e| format!("no se pudo conectar a {ssid}: {e}"))
 }
 
 /// Se desconecta del wifi.
 pub fn disconnect() -> Result<(), String> {
+    disconnect_with(&action)
+}
+
+fn disconnect_with(run: Action) -> Result<(), String> {
+    let fail = |e: io::Error| format!("no se pudo desconectar el wifi: {e}");
+    let active = run(
+        &["-f", "NAME,TYPE", "connection", "show", "--active"],
+        TIMEOUT,
+    )
+    .map_err(fail)?;
+    let wifi = active
+        .lines()
+        .map(split_terse)
+        .find(|f| f.get(1).is_some_and(|t| t == "802-11-wireless"));
+    if let Some(fields) = wifi {
+        run(&["connection", "down", "id", &fields[0]], TIMEOUT).map_err(fail)?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
+
+    const DEVICES: &str =
+        "wifi:connected:Casa\nethernet:unavailable:\nloopback:connected (externally):lo\n";
+    const APS: &str = "no:Café:40:\nyes:Casa:72:WPA2\nno::90:WPA2\nno:Café:55:--\n";
+
+    fn ap(ssid: &str, signal: u8, secure: bool, active: bool) -> Ap {
+        Ap {
+            ssid: ssid.into(),
+            signal,
+            secure,
+            active,
+        }
+    }
+
+    /// Un `nmcli` de mentira: anota lo que le piden y contesta con `answer`.
+    fn fake(
+        calls: &RefCell<Vec<Vec<String>>>,
+        answer: &'static str,
+    ) -> impl Fn(&[&str], Duration) -> io::Result<String> {
+        move |args, _| {
+            calls
+                .borrow_mut()
+                .push(args.iter().map(|a| a.to_string()).collect());
+            Ok(answer.to_string())
+        }
+    }
+
+    #[test]
+    fn split_terse_escapes() {
+        assert_eq!(
+            split_terse(r"yes:Casa\:5G:72:WPA2"),
+            ["yes", "Casa:5G", "72", "WPA2"]
+        );
+        assert_eq!(split_terse(r"no:a\\:"), ["no", r"a\", ""]);
+    }
+
+    #[test]
+    fn aps_dedupe_and_order() {
+        assert_eq!(
+            parse_aps(APS),
+            [ap("Casa", 72, true, true), ap("Café", 55, false, false)]
+        );
+        // La señal es la del punto de acceso en uso, aunque otro se oiga más fuerte.
+        assert_eq!(
+            parse_aps("no:Casa:90:WPA2\nyes:Casa:60:WPA2\nno:Casa:80:WPA2\n"),
+            [ap("Casa", 60, true, true)]
+        );
+    }
+
+    #[test]
+    fn kind_from_devices() {
+        assert_eq!(parse_kind(DEVICES), "wifi");
+        assert_eq!(
+            parse_kind("wifi:connected:Casa\nethernet:connected:Cable\n"),
+            "ethernet"
+        );
+        assert_eq!(
+            parse_kind("wifi:disconnected:\nloopback:connected (externally):lo\n"),
+            "none"
+        );
+        assert_eq!(parse_kind("wifi:connecting (configuring):Casa\n"), "none");
+    }
+
+    #[test]
+    fn build_wifi() {
+        assert_eq!(
+            build("enabled\n", DEVICES, APS),
+            Event::Network {
+                available: true,
+                wifi: true,
+                kind: "wifi".into(),
+                ssid: "Casa".into(),
+                signal: 72,
+                networks: parse_aps(APS),
+            }
+        );
+        assert!(matches!(
+            build("disabled\n", "", ""),
+            Event::Network {
+                wifi: false,
+                signal: 0,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn snapshot_without_nmcli_is_unavailable() {
+        let event = snapshot_with(&|_| Err(io::ErrorKind::NotFound.into()));
+        assert_eq!(
+            event,
+            Event::Network {
+                available: false,
+                wifi: false,
+                kind: "none".into(),
+                ssid: String::new(),
+                signal: 0,
+                networks: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn connect_passes_the_password_as_one_argument() {
+        let calls = RefCell::default();
+        let run = fake(&calls, "");
+        connect_with(&run, "Mi red", Some("a b;$(x)")).unwrap();
+        connect_with(&run, "Abierta", None).unwrap();
+        drop(run);
+        assert_eq!(
+            calls.into_inner(),
+            [
+                vec![
+                    "device", "wifi", "connect", "Mi red", "password", "a b;$(x)"
+                ],
+                vec!["device", "wifi", "connect", "Abierta"],
+            ]
+        );
+    }
+
+    #[test]
+    fn connect_error_names_the_network() {
+        let err = connect_with(
+            &|_, _| Err(io::Error::other("clave incorrecta")),
+            "Casa",
+            None,
+        );
+        assert_eq!(
+            err,
+            Err("no se pudo conectar a Casa: clave incorrecta".into())
+        );
+    }
+
+    #[test]
+    fn disconnect_takes_down_the_active_wifi() {
+        let calls = RefCell::default();
+        let run = fake(
+            &calls,
+            "Cable:802-3-ethernet\nCasa\\:5G:802-11-wireless\nOtra:802-11-wireless\n",
+        );
+        disconnect_with(&run).unwrap();
+        drop(run);
+        assert_eq!(
+            calls.into_inner()[1],
+            ["connection", "down", "id", "Casa:5G"]
+        );
+    }
+
+    #[test]
+    fn watch_emits_changes_and_stops_the_monitor() {
+        // Dos ráfagas de líneas: la primera cambia el estado y la segunda no.
+        let mut monitor = Command::new("sh");
+        monitor.args(["-c", "echo a; echo b; sleep 0.6; echo c; exec sleep 30"]);
+        let stop = AtomicBool::new(false);
+        let seen = Mutex::new(Vec::new());
+        let reads = RefCell::new(0);
+        let snap = || {
+            *reads.borrow_mut() += 1;
+            build(
+                if *reads.borrow() == 1 {
+                    "disabled"
+                } else {
+                    "enabled"
+                },
+                "",
+                "",
+            )
+        };
+        let start = Instant::now();
+        thread::scope(|s| {
+            s.spawn(|| {
+                thread::sleep(Duration::from_millis(1500));
+                stop.store(true, Ordering::Relaxed);
+            });
+            watch(&stop, &|e| seen.lock().unwrap().push(e), monitor, &snap);
+        });
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [build("disabled", "", ""), build("enabled", "", "")]
+        );
+        assert_eq!(reads.into_inner(), 3);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
 }
