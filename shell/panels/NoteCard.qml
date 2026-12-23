@@ -15,6 +15,9 @@ Item {
     // El usuario la sacó (descarte, respuesta o clic); se avisa antes de tocar la lista.
     signal gone
 
+    // Respondiendo, con el campo enfocado o con algo escrito.
+    readonly property bool busy: _replying && (field.activeFocus || field.text !== "")
+
     property bool _replying: false
     property real _now: Date.now()
     readonly property real em: Config.em
@@ -60,33 +63,38 @@ Item {
         id: area
 
         property point from
+        // Se movió (ya no es un clic) y, de costado, es un arrastre.
         property bool moved: false
+        property bool swiping: false
 
         anchors.fill: parent
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         // Ya es un arrastre: que la lista no se lo quede.
-        preventStealing: moved
+        preventStealing: swiping
 
         onPressed: mouse => {
             from = Qt.point(mouse.x, mouse.y);
             moved = false;
+            swiping = false;
             slide.jump(slide.value);
         }
         onPositionChanged: mouse => {
-            const dx = mouse.x - from.x;
-            if (Math.abs(dx) > 4)
+            const dx = mouse.x - from.x, dy = mouse.y - from.y;
+            if (Math.abs(dx) > 4 || Math.abs(dy) > 4)
                 moved = true;
-            if (moved)
+            if (Math.abs(dx) > 4 && Math.abs(dx) > Math.abs(dy))
+                swiping = true;
+            if (swiping)
                 slide.jump(dx);
         }
         onReleased: {
-            if (moved && N.swipeDismiss(slide.value)) {
+            if (swiping && N.swipeDismiss(slide.value)) {
                 card._dismiss();
                 return;
             }
             // También si el clic cortó la vuelta de un arrastre anterior.
             slide.target = 0;
-            if (!moved && !card._replying)
+            if (!moved && containsMouse && !card._replying)
                 card._invoke();
         }
         onCanceled: slide.target = 0
@@ -175,6 +183,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             visible: card._replying
             h: 2.75
+            pad: 1
             placeholder: "Escribí y Enter"
             onAccepted: text => card._reply(text)
         }

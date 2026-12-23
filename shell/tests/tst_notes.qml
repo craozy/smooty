@@ -29,6 +29,18 @@ TestCase {
         }
     }
 
+    // Los avisos dentro de su panel de verdad, para probar la cuenta que lo cierra.
+    Component {
+        id: paneles
+
+        PanelHost {
+            width: 500
+            height: 900
+            screenName: "DP-1"
+            primary: true
+        }
+    }
+
     // Cuántas veces pidió cerrarse el aviso.
     property int cierres: 0
 
@@ -37,6 +49,8 @@ TestCase {
     }
 
     function init() {
+        Panels.close();
+        Notifs.setDnd(false);
         Notifs.clear();
         cierres = 0;
     }
@@ -186,5 +200,88 @@ TestCase {
         compare(cierres, 0);
         Notifs.forget(key);
         compare(cierres, 1);
+    }
+
+    function test_arrastrar_en_vertical_no_es_un_clic() {
+        const corridas = [];
+        const a = vivo({ actions: [{ identifier: "default", invoke: () => corridas.push("invoke") }] });
+        Notifs.push({ id: 11 }, a);
+        const t = crear(aviso);
+        const carta = uno(t, "aviso");
+        // Soltando afuera y soltando adentro.
+        for (const dy of [carta.height + 60, 12]) {
+            mousePress(carta, 60, 20);
+            mouseMove(carta, 61, 20 + dy / 2, -1, Qt.LeftButton);
+            mouseMove(carta, 62, 20 + dy, -1, Qt.LeftButton);
+            compare(uno(carta, "carta").x, 0);
+            mouseRelease(carta, 62, 20 + dy);
+        }
+        compare(corridas, []);
+        compare(Notifs.count, 1);
+    }
+
+    // Con No molestar o con un panel abierto, lo que llega no reemplaza al aviso en pantalla.
+    function test_aviso_solo_cambia_cuando_corresponde() {
+        Notifs.setDnd(true);
+        const key = Notifs.push({ id: 12, summary: "Urgente", urgent: true }, null);
+        const t = crear(aviso);
+        t.panel = { close: () => caso.cierres++ };
+        Notifs.push({ id: 13, summary: "Callado" }, null);
+        compare(uno(t, "aviso").note.title, "Urgente");
+        Notifs.update(key, { title: "Más urgente" });
+        compare(uno(t, "aviso").note.title, "Más urgente");
+        Notifs.setDnd(false);
+        Panels.toggle("dash", "DP-1");
+        Notifs.push({ id: 14, summary: "Con panel" }, null);
+        compare(uno(t, "aviso").note.title, "Más urgente");
+        Panels.close();
+        Notifs.push({ id: 15, summary: "Nuevo" }, null);
+        compare(uno(t, "aviso").note.title, "Nuevo");
+        compare(cierres, 0);
+        // Si la app retira el que se ve, se cierra aunque queden otros.
+        Notifs.forget(Notifs.list[0].key);
+        compare(cierres, 1);
+        compare(uno(t, "aviso").note.title, "Nuevo");
+    }
+
+    function test_respondiendo_no_se_reemplaza() {
+        Notifs.push({ id: 16, summary: "Pregunta", hasInlineReply: true }, vivo());
+        const t = crear(aviso);
+        mouseClick(uno(t, "responder"));
+        const campo = uno(t, "respuesta");
+        tryVerify(() => campo.activeFocus);
+        verify(t.hold);
+        Notifs.push({ id: 17, summary: "Otro" }, null);
+        compare(uno(t, "aviso").note.title, "Pregunta");
+        keyClick("a");
+        campo.focus = false;
+        verify(t.hold);
+        campo.text = "";
+        verify(!t.hold);
+        Notifs.push({ id: 18, summary: "Último" }, null);
+        compare(uno(t, "aviso").note.title, "Último");
+    }
+
+    function test_respondiendo_no_se_cierra_solo() {
+        Config.set("tn", "3");
+        const host = createTemporaryObject(paneles, caso);
+        Notifs.push({ id: 19, hasInlineReply: true }, vivo());
+        compare(host.instances.length, 1);
+        const panel = host.instances[0];
+        tryVerify(() => todos(panel, "responder").length === 1);
+        // Que termine de crecer antes de hacer clic.
+        wait(1000);
+        mouseClick(uno(panel, "responder"));
+        const campo = uno(panel, "respuesta");
+        tryVerify(() => campo.activeFocus);
+        mouseMove(caso, 2, 890);
+        wait(3500);
+        verify(panel.on);
+        // Sin foco y vacío, vuelven a correr los 3 s.
+        campo.focus = false;
+        wait(2000);
+        verify(panel.on);
+        tryCompare(panel, "on", false, 3000);
+        Config.set("tn", "5");
     }
 }
