@@ -6,7 +6,7 @@
 # Correlo con tu usuario, no como root: pide sudo para lo del sistema. Nunca se pierde
 # nada: lo que se reemplaza se copia antes a <nombre>.bak-<fecha>, y si la pantalla de
 # Smooty no puede arrancar, se abre tuigreet.
-set -euo pipefail
+set -Eeuo pipefail
 
 usage() {
     cat <<'FIN'
@@ -28,19 +28,25 @@ CACHE=$ROOT/var/cache/smooty-greeter
 GREETD=$ROOT/etc/greetd/config.toml
 TARGET=${CARGO_TARGET_DIR:-$REPO/core/target}
 LINK=$HOME/.config/quickshell/smooty
+# El alias que activa el gestor de inicio, y los gestores que se buscan además.
+ALIAS_GESTOR=$ROOT/etc/systemd/system/display-manager.service
+GESTORES=(sddm gdm lightdm ly ly@tty2)
+# Cómo volver atrás, para leerlo desde una consola.
+VUELTA=$DATA/restore.txt
 # Lo que greetd arranca: con la ruta entera, no depende del PATH del usuario greeter.
 GREETER_CMD=/usr/local/bin/smooty-greeter
 # El fondo de fábrica (el primero de los cuatro).
 FONDO=cordillera.jpg
 TODAY=$(date +%F)
 
-# Paquetes de los repos que hacen falta siempre.
+# Paquetes de los repos que hacen falta siempre (diffutils: `cmp`, que usa este guion).
 PAQUETES=(
-    greetd greetd-tuigreet
     grim wl-clipboard cliphist curl wf-recorder wlsunset xdg-utils
-    networkmanager pipewire wireplumber libpulse glib2
+    networkmanager pipewire wireplumber libpulse glib2 diffutils
     ttf-jetbrains-mono ttf-nunito ttf-material-symbols-variable
 )
+# Solo con la pantalla de inicio: greetd y su respaldo.
+PAQUETES_GREETER=(greetd greetd-tuigreet)
 # Solo si está Mango: la pantalla y el apagado de pantalla.
 PAQUETES_MANGO=(wlr-randr wlopm)
 # Las letras que no están en los repos (se instalan con paru o yay, si hay).
@@ -135,14 +141,14 @@ tiene_copia() {
 # Si $1 está en el PATH.
 hay() { command -v "$1" >/dev/null 2>&1; }
 
-# La carpeta de los temporales que copia sudo, como `files::private_runtime_dir`:
-# `$XDG_RUNTIME_DIR/smooty/install`, solo si nadie más que la persona puede tocarla
-# (carpetas de verdad, no enlaces, suyas y sin permisos para los demás). Sin
+# La carpeta de los temporales que copia sudo, como `files::private_runtime_dir`, en
+# TEMPORALES: `$XDG_RUNTIME_DIR/smooty/install`, solo si nadie más que la persona puede
+# tocarla (carpetas de verdad, no enlaces, suyas y sin permisos para los demás). Sin
 # XDG_RUNTIME_DIR, una carpeta nueva de mktemp (también 0700).
 carpeta_privada() {
     local base=${XDG_RUNTIME_DIR:-} dir
     if [[ -z $base ]]; then
-        mktemp -d
+        TEMPORALES=$(mktemp -d)
         return
     fi
     if [[ ! -d $base || -L $base || ! -O $base || $(stat -c %a "$base") != *00 ]]; then
@@ -155,7 +161,7 @@ carpeta_privada() {
         fi
         chmod 700 "$dir"
     done
-    printf '%s\n' "$base/smooty/install"
+    TEMPORALES=$base/smooty/install
 }
 
 # Instala con paru o yay. Falla si no hay ninguno.
@@ -169,6 +175,33 @@ aur() {
         fi
     done
     return 1
+}
+
+# $1 entre comillas simples, para copiar y pegar en una consola.
+comillas() {
+    printf "'%s'" "${1//\'/\'\\\'\'}"
+}
+
+# El gestor de inicio al que apunta display-manager.service, si no es greetd.
+gestor_del_alias() {
+    local destino
+    destino=$(readlink "$ALIAS_GESTOR" 2>/dev/null) || return 0
+    destino=${destino##*/}
+    destino=${destino%.service}
+    if [[ -n $destino && $destino != greetd ]]; then
+        printf '%s\n' "$destino"
+    fi
+}
+
+# Las sesiones gráficas abiertas en el equipo (sus números), según logind.
+sesiones_graficas() {
+    local id tipo
+    for id in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}' || true); do
+        tipo=$(loginctl show-session "$id" -p Type --value 2>/dev/null || true)
+        if [[ $tipo == wayland || $tipo == x11 ]]; then
+            printf '%s ' "$id"
+        fi
+    done
 }
 
 # El `Name` del .desktop de cada compositor.
@@ -202,6 +235,7 @@ PACMAN=(sudo pacman -S --needed)
 # Con rustup ya hay cargo: el paquete rust chocaría.
 hay cargo || PAQUETES=(rust "${PAQUETES[@]}")
 [[ " ${COMPOSITORES[*]} " == *" mango "* ]] && PAQUETES+=("${PAQUETES_MANGO[@]}")
+((GREETER)) && PAQUETES=("${PAQUETES_GREETER[@]}" "${PAQUETES[@]}")
 run "${PACMAN[@]}" "${PAQUETES[@]}" || corta "pacman no pudo instalar los paquetes. No se tocó nada más."
 # Quickshell: de los repos y, si no está ahí, de AUR. Si ya hay `qs` (de AUR, por
 # ejemplo), no se toca.
@@ -300,15 +334,17 @@ cambia_greetd() {
         run sudo cp -p "$GREETD" "$copia"
         COPIAS+=("$copia")
     fi
-    run sudo install -Dm644 "$1" "$GREETD"
+    # Atómico: un corte a mitad nunca deja un config.toml a medias.
+    run sudo install -Dm644 "$1" "$GREETD.smooty-new"
+    run sudo mv -f "$GREETD.smooty-new" "$GREETD"
 }
 if ((DRY)); then
     printf '  + %s\n' "$BIN/smooty-core greetd-config --command $GREETER_CMD --user greeter < $GREETD > TEMPORAL"
     cambia_greetd TEMPORAL
 else
-    temporales=$(carpeta_privada)
-    viejo=$temporales/config.toml.viejo
-    nuevo=$temporales/config.toml
+    carpeta_privada
+    viejo=$TEMPORALES/config.toml.viejo
+    nuevo=$TEMPORALES/config.toml
     rm -f "$viejo" "$nuevo"
     if [[ -e $GREETD ]]; then
         # La salida va a la carpeta privada, como la persona: es a propósito.
@@ -328,15 +364,25 @@ else
 fi
 HECHO+=("greetd arranca $GREETER_CMD (con tuigreet de respaldo)")
 
-# 7. Otro gestor de inicio.
+# 7. Otro gestor de inicio: el del alias display-manager.service y los conocidos.
 CORRIA=""
+DESACTIVADOS=()
 GREETD_ACTIVO=1
-for gestor in sddm gdm lightdm ly; do
-    [[ $(systemctl is-enabled "$gestor" 2>/dev/null || true) == enabled ]] || continue
+del_alias=$(gestor_del_alias)
+candidatos=()
+[[ -n $del_alias ]] && candidatos+=("$del_alias")
+for gestor in "${GESTORES[@]}"; do
+    [[ $gestor == "$del_alias" ]] || candidatos+=("$gestor")
+done
+for gestor in "${candidatos[@]}"; do
+    if [[ $gestor != "$del_alias" && $(systemctl is-enabled "$gestor" 2>/dev/null || true) != enabled ]]; then
+        continue
+    fi
     systemctl is-active --quiet "$gestor" 2>/dev/null && CORRIA=$gestor
     echo "Smooty va a usar greetd como pantalla de inicio y desactivar $gestor."
     if pregunta "¿Seguir? [S/n]" s; then
         run sudo systemctl disable "$gestor"
+        DESACTIVADOS+=("$gestor")
         HECHO+=("$gestor desactivado")
     else
         aviso "Sin desactivar $gestor, greetd no puede arrancar: el equipo sigue entrando con $gestor."
@@ -348,6 +394,45 @@ if ((GREETD_ACTIVO)); then
     HECHO+=("greetd activado")
 fi
 
+# Cómo volver atrás desde una consola: se muestra y queda en restore.txt. Lo que ya
+# decía (de una instalación anterior, por ejemplo el gestor que se desactivó entonces) se
+# conserva.
+ENCABEZADO="Cómo volver a la pantalla de inicio de antes, desde una consola (Ctrl + Alt + F2):"
+primera=$(compgen -G "$GREETD.bak-*" | sort | head -n 1 || true)
+vuelta=()
+if [[ -f $VUELTA ]]; then
+    while IFS= read -r renglon; do
+        [[ -n $renglon && $renglon != "$ENCABEZADO" ]] && vuelta+=("$renglon")
+    done <"$VUELTA"
+fi
+# Suma $@ a la vuelta, sin repetir.
+sumar_vuelta() {
+    local renglon visto
+    for renglon in "$@"; do
+        for visto in "${vuelta[@]}"; do
+            [[ $visto == "$renglon" ]] && continue 2
+        done
+        vuelta+=("$renglon")
+    done
+}
+if [[ -n $primera ]]; then
+    sumar_vuelta "# La configuración de greetd de antes:" "sudo cp $(comillas "$primera") $(comillas "$GREETD")"
+fi
+for gestor in "${DESACTIVADOS[@]}"; do
+    sumar_vuelta "# Volver a $gestor:" \
+        "sudo systemctl disable greetd && sudo systemctl enable $(comillas "$gestor") && systemctl reboot"
+done
+if [[ -n $primera && " ${vuelta[*]} " != *"systemctl enable"* ]]; then
+    sumar_vuelta "sudo systemctl restart greetd"
+fi
+if ((${#vuelta[@]})) && ((!DRY)); then
+    if ! { printf '%s\n' "$ENCABEZADO" "${vuelta[@]}" >"$VUELTA.tmp" &&
+        chmod 644 "$VUELTA.tmp" && mv -f "$VUELTA.tmp" "$VUELTA"; }; then
+        rm -f "$VUELTA.tmp"
+        aviso "No se pudo escribir $VUELTA."
+    fi
+fi
+
 # 8. Final.
 paso "Listo"
 printf -- '- %s\n' "${HECHO[@]}"
@@ -355,10 +440,9 @@ if ((${#COPIAS[@]})); then
     echo "Copias de lo que se reemplazó:"
     printf '  %s\n' "${COPIAS[@]}"
 fi
-primera=$(compgen -G "$GREETD.bak-*" | sort | head -n 1 || true)
-if [[ -n $primera ]]; then
-    echo "Para volver a la pantalla de inicio anterior desde una consola:"
-    echo "  sudo cp $primera $GREETD && sudo systemctl restart greetd"
+if ((${#vuelta[@]})); then
+    echo "Para volver a la pantalla de inicio de antes, desde una consola (queda anotado en $VUELTA):"
+    printf '  %s\n' "${vuelta[@]}"
 fi
 ((${#AVISOS[@]})) && printf 'Aviso: %s\n' "${AVISOS[@]}"
 ((GREETD_ACTIVO)) || exit 0
@@ -366,7 +450,20 @@ fi
 # greetd arranca después de que se cierra el gestor que corría.
 ARRANQUE="systemctl restart greetd"
 [[ -n $CORRIA ]] && ARRANQUE="systemctl stop $CORRIA; $ARRANQUE"
-if [[ -z ${WAYLAND_DISPLAY:-} && (-z ${XDG_SESSION_TYPE:-} || ${XDG_SESSION_TYPE:-} == tty) ]]; then
+# Por SSH es como una consola, aunque haya DISPLAY.
+if [[ -n ${SSH_CONNECTION:-}${SSH_TTY:-} ]]; then
+    GRAFICA=0
+elif [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} || ${XDG_SESSION_TYPE:-} == wayland || ${XDG_SESSION_TYPE:-} == x11 ]]; then
+    GRAFICA=1
+else
+    GRAFICA=0
+fi
+if ((!GRAFICA)); then
+    abiertas=$(sesiones_graficas)
+    if [[ -n $abiertas ]] && ! pregunta "Hay una sesión gráfica abierta en este equipo (${abiertas% }): arrancar la pantalla de inicio ahora la cierra. ¿Arrancar ahora? [S/n]" s; then
+        echo "Cuando quieras, desde una consola: sudo sh -c $(comillas "$ARRANQUE")"
+        exit 0
+    fi
     echo "Arrancando la pantalla de inicio de Smooty…"
     [[ -n $CORRIA ]] && run sudo systemctl stop "$CORRIA"
     run sudo systemctl restart greetd
@@ -384,12 +481,14 @@ case $respuesta in
         run systemctl reboot
         ;;
     c)
-        # Cerrar la sesión: la pantalla de inicio arranca 2 s después.
-        run sudo systemd-run --on-active=2 /bin/sh -c "$ARRANQUE"
-        if [[ -n ${XDG_SESSION_ID:-} ]]; then
+        # Cerrar la sesión: la pantalla de inicio arranca 2 s después. Solo si logind
+        # conoce esta sesión; si no, nada queda programado.
+        if [[ -n ${XDG_SESSION_ID:-} ]] && loginctl show-session "$XDG_SESSION_ID" -p Id --value >/dev/null 2>&1; then
+            run sudo systemd-run --on-active=2 /bin/sh -c "$ARRANQUE"
             run loginctl terminate-session "$XDG_SESSION_ID"
         else
-            echo "Cerrá la sesión para entrar con la pantalla de inicio de Smooty."
+            echo "No se pudo cerrar esta sesión desde acá. Cerrala y, desde una consola:"
+            echo "  sudo sh -c $(comillas "$ARRANQUE")"
         fi
         ;;
     *)

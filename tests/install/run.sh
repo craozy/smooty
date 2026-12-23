@@ -13,7 +13,7 @@ FAKE=$AQUI/fake
 # Los programas de verdad que usan install.sh y smooty-greeter. El PATH de las pruebas
 # tiene solo estos y los de mentira: lo que esté instalado en el equipo no cuenta.
 HERRAMIENTAS=(bash sh env cat date dirname basename mkdir cp rm mv ln chmod install cmp
-    grep sed readlink mktemp stat tr head sort touch printf ls wc)
+    grep sed readlink mktemp stat tr head sort touch printf ls wc sleep timeout awk)
 # Los programas de mentira que están siempre.
 DE_MENTIRA=(pacman sudo systemctl cargo smooty-core paru yay loginctl systemd-run qs
     greetd tuigreet agreety localectl id)
@@ -70,6 +70,10 @@ instalar() {
         XDG_RUNTIME_DIR="$T/run" TMPDIR="$T/tmp" FAKE_LOG="$T/log" XDG_SESSION_TYPE=tty \
         "${vars[@]}" bash "$REPO/install.sh" "$@" <"${ENTRADA:-/dev/null}" >"$T/salida" 2>&1
     CODIGO=$?
+    # Ningún corte inesperado (la trampa de ERR), ni siquiera dentro de una función.
+    if grep -qF "install.sh se cortó" "$T/salida"; then
+        falla "se cortó: $(grep -F "install.sh se cortó" "$T/salida")"
+    fi
 }
 
 # Corre smooty-greeter como lo haría greetd: `saludar [VAR=valor…]`.
@@ -120,9 +124,11 @@ t_dry_run_changes_nothing() {
     codigo 0
     [[ $(foto) == "$antes" ]] || falla "cambió algo en las carpetas"
     # Solo se leyó: nada de instalar, compilar, copiar ni activar.
-    no_anotado '^(sudo|cargo|paru|yay|loginctl|systemd-run|smooty-core) '
+    no_anotado '^(sudo|cargo|paru|yay|systemd-run|smooty-core) '
+    no_anotado '^loginctl (terminate|kill)'
     no_anotado '^pacman -S '
     no_anotado '^systemctl (enable|disable|restart|reboot|stop)'
+    no_existe "$T/root/var/lib/smooty/greeter/restore.txt"
     # Pero muestra lo que haría.
     dice "+ sudo pacman -S --needed"
     dice "+ cargo build --release"
@@ -152,6 +158,7 @@ t_installs_and_switches_greetd() {
     # Los paquetes, con libpulse y glib2; sin rust (ya hay cargo) ni los de Mango.
     grep -q '^sudo pacman -S --needed --noconfirm .* libpulse glib2 ' "$T/log" || falla "faltan libpulse y glib2"
     no_anotado '^sudo pacman -S .* (rust|wlr-randr) '
+    grep -q '^sudo pacman -S --needed --noconfirm greetd greetd-tuigreet .* diffutils ' "$T/log" || falla "faltan greetd y diffutils"
     anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil"
     anotado "cargo build --release --manifest-path $REPO/core/Cargo.toml"
     anotado "smooty-core setup --yes"
@@ -164,10 +171,20 @@ t_installs_and_switches_greetd() {
     grep -qxF 'vt = 1' "$r/etc/greetd/config.toml" || falla "se perdió el vt"
     anotado "sudo systemctl enable greetd"
     # El temporal que copió sudo estaba en la carpeta privada y no quedó.
-    grep -q "^sudo install -Dm644 $T/run/smooty/install/config.toml " "$T/log" || falla "el temporal no salió de la carpeta privada"
+    anotado "sudo install -Dm644 $T/run/smooty/install/config.toml $r/etc/greetd/config.toml.smooty-new"
+    anotado "sudo mv -f $r/etc/greetd/config.toml.smooty-new $r/etc/greetd/config.toml"
+    no_existe "$r/etc/greetd/config.toml.smooty-new"
+    # Nada con sudo toca la carpeta de la persona.
+    no_anotado "^sudo .*$T/home"
     no_existe "$T/run/smooty/install/config.toml"
     [[ $(stat -c %a "$T/run/smooty/install") == 700 ]] || falla "la carpeta privada no es 0700"
-    dice "Para volver a la pantalla de inicio anterior desde una consola:"
+    dice "Para volver a la pantalla de inicio de antes, desde una consola"
+    local copia
+    copia="$r/etc/greetd/config.toml.bak-$(date +%F)"
+    dice "sudo cp '$copia' '$r/etc/greetd/config.toml'"
+    grep -qxF "sudo cp '$copia' '$r/etc/greetd/config.toml'" "$r/var/lib/smooty/greeter/restore.txt" ||
+        falla "restore.txt no dice cómo volver"
+    [[ $(stat -c %a "$r/var/lib/smooty/greeter/restore.txt") == 644 ]] || falla "restore.txt no se puede leer"
 }
 
 t_mango_brings_its_packages() {
@@ -277,7 +294,7 @@ t_greetd_config_backed_up_once() {
     copia=$(compgen -G "$T/root/etc/greetd/config.toml.bak-*")
     [[ $copia == "$T/root/etc/greetd/config.toml.bak-$(date +%F)" ]] || falla "la copia se llama $copia"
     [[ $(cat "$copia") == "$antes" ]] || falla "la copia no tiene lo de antes"
-    [[ $(grep -c '^sudo install -Dm644 .*config.toml' "$T/log") == 2 ]] || falla "no escribió config.toml dos veces"
+    [[ $(grep -c '^sudo mv -f .*config.toml.smooty-new' "$T/log") == 2 ]] || falla "no escribió config.toml dos veces"
 }
 
 t_quickshell_link_is_backed_up() {
@@ -292,15 +309,57 @@ t_quickshell_link_is_backed_up() {
     dice "$copia"
 }
 
+# El número de la primera línea del registro igual a $1.
+linea() { grep -nxF -- "$1" "$T/log" | head -n 1 | cut -d: -f1; }
+
 t_other_dm_is_disabled() {
     instalar FAKE_DM=sddm -- --yes
     codigo 0
     dice "Smooty va a usar greetd como pantalla de inicio y desactivar sddm."
     anotado "sudo systemctl disable sddm"
     anotado "sudo systemctl enable greetd"
+    (($(linea "sudo systemctl disable sddm") < $(linea "sudo systemctl enable greetd"))) ||
+        falla "activó greetd antes de desactivar sddm"
+    # Cómo volver a sddm, en la salida y en restore.txt.
+    local vuelta="sudo systemctl disable greetd && sudo systemctl enable 'sddm' && systemctl reboot"
+    dice "$vuelta"
+    dice "sudo cp '$T/root/etc/greetd/config.toml.bak-$(date +%F)' '$T/root/etc/greetd/config.toml'"
+    grep -qxF "$vuelta" "$T/root/var/lib/smooty/greeter/restore.txt" || falla "restore.txt no dice cómo volver a sddm"
+    # Otra instalación después (sddm ya desactivado): no se olvida cómo volver a sddm.
+    instalar -- --yes
+    codigo 0
+    dice "$vuelta"
+    grep -qxF "$vuelta" "$T/root/var/lib/smooty/greeter/restore.txt" || falla "restore.txt se olvidó de sddm"
+    [[ $(grep -cxF "$vuelta" "$T/root/var/lib/smooty/greeter/restore.txt") == 1 ]] || falla "restore.txt repite líneas"
     # Desde la consola: se cierra sddm y arranca greetd.
     anotado "sudo systemctl stop sddm"
     anotado "sudo systemctl restart greetd"
+}
+
+t_dm_from_the_alias() {
+    # Un gestor que no está en la lista, pero es el que activa display-manager.service.
+    mkdir -p "$T/root/etc/systemd/system"
+    ln -s /usr/lib/systemd/system/lxdm.service "$T/root/etc/systemd/system/display-manager.service"
+    instalar -- --yes
+    codigo 0
+    anotado "sudo systemctl disable lxdm"
+    anotado "sudo systemctl enable greetd"
+    dice "sudo systemctl enable 'lxdm'"
+}
+
+t_ly_instance_is_found() {
+    instalar FAKE_DM=ly@tty2 -- --yes
+    codigo 0
+    anotado "sudo systemctl disable ly@tty2"
+}
+
+t_greetd_alias_is_not_disabled() {
+    mkdir -p "$T/root/etc/systemd/system"
+    ln -s /usr/lib/systemd/system/greetd.service "$T/root/etc/systemd/system/display-manager.service"
+    instalar -- --yes
+    codigo 0
+    no_anotado '^sudo systemctl disable'
+    anotado "sudo systemctl enable greetd"
 }
 
 t_other_dm_kept_when_the_answer_is_no() {
@@ -317,6 +376,38 @@ t_tty_starts_greetd_now() {
     anotado "sudo systemctl restart greetd"
     no_anotado '^systemctl reboot'
     no_anotado '^sudo systemctl stop'
+    dice "Arrancando la pantalla de inicio de Smooty…"
+}
+
+t_console_asks_when_a_graphical_session_is_open() {
+    # Opcionales: no; sddm: sí; arrancar ahora (hay una sesión gráfica): no.
+    printf 'n\ns\nn\n' >"$T/respuestas"
+    ENTRADA=$T/respuestas instalar FAKE_DM=sddm FAKE_SESSIONS="2:tty 3:wayland" --
+    codigo 0
+    dice "Hay una sesión gráfica abierta en este equipo (3): arrancar la pantalla de inicio ahora la cierra. ¿Arrancar ahora? [S/n]"
+    dice "Cuando quieras, desde una consola: sudo sh -c 'systemctl stop sddm; systemctl restart greetd'"
+    no_anotado '^sudo systemctl (stop|restart)'
+    # Sin responder (Enter), sí.
+    printf 'n\ns\n\n' >"$T/respuestas"
+    : >"$T/log"
+    ENTRADA=$T/respuestas instalar FAKE_DM=sddm FAKE_SESSIONS="3:x11" --
+    codigo 0
+    anotado "sudo systemctl stop sddm"
+    anotado "sudo systemctl restart greetd"
+}
+
+t_ssh_is_a_console() {
+    instalar SSH_CONNECTION="10.0.0.2 5555 10.0.0.1 22" DISPLAY=localhost:10.0 XDG_SESSION_TYPE=tty -- --yes
+    codigo 0
+    anotado "sudo systemctl restart greetd"
+    no_anotado '^systemctl reboot'
+}
+
+t_x11_is_graphical() {
+    instalar DISPLAY=:0 XDG_SESSION_TYPE=x11 -- --yes
+    codigo 0
+    anotado "systemctl reboot"
+    no_anotado '^sudo systemctl restart'
 }
 
 t_graphical_session_asks_and_reboots_with_yes() {
@@ -336,11 +427,21 @@ t_graphical_session_asks_and_reboots_with_yes() {
 t_graphical_session_can_log_out() {
     # Opcionales: no; desactivar sddm: sí; reiniciar: cerrar la sesión.
     printf 'n\ns\nc\n' >"$T/respuestas"
-    ENTRADA=$T/respuestas instalar FAKE_DM=sddm WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland XDG_SESSION_ID=7 --
+    ENTRADA=$T/respuestas instalar FAKE_DM=sddm FAKE_SESSIONS=7:wayland WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland XDG_SESSION_ID=7 --
     codigo 0
     anotado "sudo systemd-run --on-active=2 /bin/sh -c systemctl stop sddm; systemctl restart greetd"
     anotado "loginctl terminate-session 7"
     no_anotado '^systemctl reboot'
+}
+
+t_log_out_without_a_known_session_only_explains() {
+    printf 'n\nc\n' >"$T/respuestas"
+    ENTRADA=$T/respuestas instalar WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland XDG_SESSION_ID=9 --
+    codigo 0
+    no_anotado '^sudo systemd-run'
+    no_anotado '^loginctl terminate'
+    dice "No se pudo cerrar esta sesión desde acá. Cerrala y, desde una consola:"
+    dice "  sudo sh -c 'systemctl restart greetd'"
 }
 
 t_no_greeter_leaves_greetd() {
@@ -350,6 +451,7 @@ t_no_greeter_leaves_greetd() {
     [[ $(copias_greetd) == 0 ]] || falla "hizo una copia de config.toml"
     no_anotado '^smooty-core greeter'
     no_anotado 'systemctl (enable|disable|restart|reboot)'
+    no_anotado '^sudo pacman -S .*greetd'
     anotado "smooty-core setup --yes"
 }
 
@@ -431,6 +533,63 @@ t_greeter_lua_for_hyprland_lua() {
     anotado "Hyprland -c $T/run/smooty-greeter.lua"
 }
 
+t_greeter_checks_the_config_first() {
+    pantalla_instalada
+    local c conf
+    for c in hyprland niri sway mango; do
+        compositor "$c"
+    done
+    for c in hyprland niri sway mango; do
+        : >"$T/log"
+        echo "$c" >"$T/root/var/lib/smooty/greeter/host"
+        saludar FAKE_LAUNCH=1
+        codigo 0
+        case $c in
+            hyprland) conf=$T/run/smooty-greeter.conf ;;
+            niri) conf=$T/run/smooty-greeter.kdl ;;
+            *) conf=$T/run/smooty-greeter.conf ;;
+        esac
+        local revision lanza
+        case $c in
+            hyprland) revision="Hyprland --verify-config -c $conf" lanza="Hyprland -c $conf" ;;
+            niri) revision="niri validate -c $conf" lanza="niri -c $conf" ;;
+            sway) revision="sway -C -c $conf" lanza="sway -c $conf" ;;
+            mango) revision="mango -c $conf -p" lanza="mango -c $conf" ;;
+        esac
+        # Primero la revisión y después el compositor.
+        [[ $(grep -vF -e smooty-core "$T/log") == "$revision"$'\n'"$lanza" ]] ||
+            falla "$c: $(tr '\n' '|' <"$T/log")"
+    done
+}
+
+t_greeter_falls_back_when_config_is_rejected() {
+    pantalla_instalada
+    saludar FAKE_CHECK_EXIT=1
+    anotado "niri validate -c $T/run/smooty-greeter.kdl"
+    no_anotado "^niri -c "
+    anotado "tuigreet --time --remember --remember-session"
+    dice "niri rechaza la configuración de la pantalla de inicio; se abre tuigreet."
+}
+
+t_greeter_falls_back_when_greeter_never_shows() {
+    pantalla_instalada
+    local antes
+    antes=$(date +%s)
+    saludar FAKE_NO_READY=1 FAKE_HANG=1 SMOOTY_GREETER_ESPERA=2
+    anotado "niri -c $T/run/smooty-greeter.kdl"
+    anotado "tuigreet --time --remember --remember-session"
+    dice "niri arrancó pero la pantalla de inicio no apareció en 2 s"
+    (($(date +%s) - antes < 10)) || falla "no cerró el compositor a tiempo"
+}
+
+t_greeter_waits_once_ready() {
+    pantalla_instalada
+    # La pantalla apareció: aunque nadie entre durante un rato, no se la cierra.
+    saludar SMOOTY_GREETER_ESPERA=1 FAKE_SLEEP=3 FAKE_LAUNCH=1 FAKE_EXIT=0
+    codigo 0
+    no_anotado '^tuigreet'
+}
+
 t_greeter_falls_back_when_config_fails() {
     pantalla_instalada
     saludar FAKE_GREETER_CONFIG_FAIL=1
@@ -452,6 +611,7 @@ t_greeter_uses_agreety_without_tuigreet() {
     sin tuigreet
     saludar
     anotado "agreety --cmd /bin/sh"
+    dice "falta qs (Quickshell); no está tuigreet: se abre agreety."
 }
 
 # --- Correr ---------------------------------------------------------------------

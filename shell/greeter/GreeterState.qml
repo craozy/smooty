@@ -298,6 +298,20 @@ QtObject {
         onTriggered: st._close()
     }
 
+    // Para `smooty-greeter`: la ventana de la pantalla de inicio se abrió. Si esta marca no
+    // aparece a tiempo, abre tuigreet. Se anota una sola vez (el mismo texto no se reescribe).
+    readonly property string _abierta: String(Date.now()) + "\n"
+
+    function ready() {
+        if (!preview)
+            _listo.setText(_abierta);
+    }
+
+    readonly property FileView _listo: FileView {
+        path: st.preview ? "" : st.cache + "/ready"
+        printErrors: false
+    }
+
     readonly property FileView _marca: FileView {
         path: st.preview ? "" : st.cache + "/launched"
         printErrors: false

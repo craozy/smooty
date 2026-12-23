@@ -1,3 +1,24 @@
 #!/bin/sh
-# loginctl de mentira: solo anota.
+# loginctl de mentira: las sesiones son las de $FAKE_SESSIONS ("<número>:<tipo>" separadas
+# por espacios).
 echo "loginctl $*" >>"$FAKE_LOG"
+case $1 in
+    list-sessions)
+        for s in ${FAKE_SESSIONS:-}; do
+            echo "${s%%:*} 1000 persona seat0 tty2"
+        done
+        ;;
+    show-session)
+        for s in ${FAKE_SESSIONS:-}; do
+            if [ "${s%%:*}" = "$2" ]; then
+                case " $* " in
+                    *" -p Type "*) echo "${s#*:}" ;;
+                    *) echo "$2" ;;
+                esac
+                exit 0
+            fi
+        done
+        exit 1
+        ;;
+esac
+exit 0

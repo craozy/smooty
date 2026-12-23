@@ -1,10 +1,19 @@
 #!/bin/sh
-# Un compositor de mentira (se enlaza como Hyprland, niri, sway o mango). Con
-# $FAKE_LAUNCH, hace como la pantalla de inicio que inicia una sesión: anota `launched`.
-# Sale enseguida, con $FAKE_EXIT (1 si no está).
+# Un compositor de mentira (se enlaza como Hyprland, niri, sway o mango).
+# - La revisión de la configuración (`--verify-config`, `validate`, `-C`, `-p`) sale con
+#   $FAKE_CHECK_EXIT (0 si no está).
+# - Al abrirse, la pantalla de inicio anota `ready`, salvo con $FAKE_NO_READY.
+# - Con $FAKE_HANG no sale (hasta que lo cierren); si no, espera $FAKE_SLEEP segundos,
+#   anota `launched` con $FAKE_LAUNCH (como al iniciar una sesión) y sale con $FAKE_EXIT
+#   (1 si no está).
 echo "$(basename "$0") $*" >>"$FAKE_LOG"
+case " $* " in
+    *" --verify-config "* | *" validate "* | *" -C "* | *" -p "*) exit "${FAKE_CHECK_EXIT:-0}" ;;
+esac
 [ "$1" = -c ] && cp "$2" "${FAKE_LOG}.config"
-if [ -n "${FAKE_LAUNCH:-}" ]; then
-    : >"$SMOOTY_ROOT/var/cache/smooty-greeter/launched"
-fi
+cache=$SMOOTY_ROOT/var/cache/smooty-greeter
+[ -n "${FAKE_NO_READY:-}" ] || : >"$cache/ready"
+[ -n "${FAKE_HANG:-}" ] && exec sleep 60
+sleep "${FAKE_SLEEP:-0}"
+[ -n "${FAKE_LAUNCH:-}" ] && : >"$cache/launched"
 exit "${FAKE_EXIT:-1}"

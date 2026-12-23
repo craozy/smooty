@@ -258,3 +258,28 @@ fn setup_without_compositors_fails() {
         "No hay ningún compositor instalado: Hyprland, Niri, Sway o Mango.\n"
     );
 }
+
+#[test]
+fn setup_respects_generar_no() {
+    let b = sandbox();
+    fake(&b.bin, "sway", SWAY);
+    let config = b.home.join(".config/smooty/config.json");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, r#"{"generar": "no", "fondo": 2}"#).unwrap();
+    // Ni con `--yes`: lo eligió la persona en Ajustes.
+    let (code, out) = run(&env(&b.bin, &b.runtime), &b.home, true, "");
+    assert_eq!(code, ExitCode::SUCCESS, "{out}");
+    assert_eq!(
+        out,
+        "Sway: no se tocó: elegiste que Smooty no maneje la configuración del compositor (Ajustes → Atajos).\n"
+    );
+    assert!(!b.home.join(".config/sway").exists());
+
+    // Con otro valor (o un config.json roto), sí.
+    fs::write(&config, r#"{"generar": "si"}"#).unwrap();
+    let (_, out) = run(&env(&b.bin, &b.runtime), &b.home, false, "");
+    assert!(out.starts_with("Sway: escrito en "), "{out}");
+    fs::write(&config, "{roto").unwrap();
+    let (_, out) = run(&env(&b.bin, &b.runtime), &b.home, false, "");
+    assert!(out.starts_with("Sway: escrito en "), "{out}");
+}

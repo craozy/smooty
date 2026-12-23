@@ -24,6 +24,9 @@ PanelWindow {
     WlrLayershell.namespace: "smooty-inicio"
     WlrLayershell.keyboardFocus: card ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
+    // Para `smooty-greeter`: la pantalla de inicio ya tiene ventana.
+    Component.onCompleted: st.ready()
+
     GreeterView {
         anchors.fill: parent
         focus: true

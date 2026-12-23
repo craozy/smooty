@@ -6,9 +6,12 @@
 //! el archivo personal se crea una sola vez. Niri sin `include` se revisa antes con
 //! `niri validate`.
 
+use std::fs;
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::process::ExitCode;
+
+use serde_json::Value;
 
 use crate::compositor::{Env, Kind};
 use crate::config::write::{self, LUA_NOT_SUPPORTED};
@@ -48,6 +51,19 @@ fn apps(env: &Env) -> Apps {
         browser: first_installed(env, BROWSERS),
         files: first_installed(env, FILE_MANAGERS),
     }
+}
+
+/// Lo que se dice si la persona eligió en Ajustes que Smooty no maneje la configuración.
+const NOT_MANAGED: &str =
+    "no se tocó: elegiste que Smooty no maneje la configuración del compositor (Ajustes → Atajos).";
+
+/// Si en `~/.config/smooty/config.json` la persona eligió `generar: "no"`. Sin el
+/// archivo, o si no se puede leer, no.
+fn declined(home: &Path) -> bool {
+    fs::read_to_string(home.join(".config/smooty/config.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .is_some_and(|config| config["generar"] == "no")
 }
 
 /// Si la persona contestó que sí. Sin respuesta, no.
@@ -124,8 +140,9 @@ fn configure(
 }
 
 /// Configura los compositores instalados en `home`; con `yes`, reemplaza sin
-/// preguntar (con copia) los archivos que tienen cambios de la persona. Escribe una
-/// línea por compositor. Falla si no hay ninguno o si alguno no se pudo escribir.
+/// preguntar (con copia) los archivos que tienen cambios de la persona; con `generar:
+/// "no"` en la configuración de Smooty, no escribe nada. Escribe una línea por
+/// compositor. Falla si no hay ninguno o si alguno no se pudo escribir.
 pub fn run(
     env: &Env,
     home: &Path,
@@ -144,6 +161,12 @@ pub fn run(
             "No hay ningún compositor instalado: Hyprland, Niri, Sway o Mango."
         );
         return ExitCode::FAILURE;
+    }
+    if declined(home) {
+        for kind in kinds {
+            let _ = writeln!(out, "{}: {NOT_MANAGED}", write::pretty(kind));
+        }
+        return ExitCode::SUCCESS;
     }
     let settings = Gen {
         apps: apps(env),
