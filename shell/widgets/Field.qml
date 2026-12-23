@@ -11,10 +11,13 @@ FocusScope {
     // El relleno de los costados, en em.
     property real pad: 1.2
     property alias text: input.text
+    // Supr no edita el texto: avisa con `deletePressed`, para borrar lo elegido en una lista.
+    property bool passDelete: false
 
     readonly property real em: Config.em
 
     signal accepted(string text)
+    signal deletePressed
 
     implicitWidth: 16 * em
     implicitHeight: h * em
@@ -61,6 +64,12 @@ FocusScope {
         selectByMouse: true
         font: Qt.font({ family: Theme.family, pixelSize: Math.round(1.1 * field.em), weight: 600 })
         onAccepted: field.accepted(text)
+        // El TextInput se queda con Supr: se ataja antes que él.
+        Keys.onDeletePressed: event => {
+            event.accepted = field.passDelete;
+            if (field.passDelete)
+                field.deletePressed();
+        }
 
         Label {
             anchors.fill: parent
