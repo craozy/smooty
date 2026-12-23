@@ -8,7 +8,8 @@ const K = load(new URL('../core/core.js', import.meta.url));
 const C = load(new URL('../core/config.js', import.meta.url));
 
 const DIR = '/opt/smooty/shell/assets/fondos/';
-const req = over => plain(K.paletteRequest(C.sanitize(over), DIR, C.TH));
+const HOME = '/home/a';
+const req = over => plain(K.paletteRequest(C.sanitize(over), DIR, C.TH, HOME));
 const COLORS = ['surface', 's1', 's2', 's3', 'on', 'dim', 'pri', 'onpri', 'pric', 'onpric', 'ter', 'onter'];
 
 test('palette_request_uses_the_bundled_wallpaper', () => {
@@ -28,12 +29,21 @@ test('palette_request_prefers_the_own_image', () => {
 });
 
 test('wallpaper_path_is_the_own_image_or_the_bundled_one', () => {
-    const path = over => K.wallpaperPath(C.sanitize(over), DIR);
+    const path = over => K.wallpaperPath(C.sanitize(over), DIR, HOME);
     for (const [i, name] of ['cordillera', 'salar', 'quebrada', 'noche'].entries())
         assert.equal(path({ fondo: i }), `${DIR}${name}.jpg`);
     assert.equal(path({ fondo: 2, fondoPropio: '/home/a/foto.png' }), '/home/a/foto.png');
     // Con tema fijo el fondo se sigue viendo.
     assert.equal(path({ fuente: 'tema', fondo: 3 }), DIR + 'noche.jpg');
+});
+
+test('wallpaper_path_expands_the_home_tilde', () => {
+    const path = fondoPropio => K.wallpaperPath(C.sanitize({ fondoPropio }), DIR, HOME);
+    assert.equal(path('~/Imágenes/fondo.png'), '/home/a/Imágenes/fondo.png');
+    assert.equal(req({ fondoPropio: '~/x.jpg' }).path, '/home/a/x.jpg');
+    // Solo al principio y seguido de `/`: `~otro/` es la carpeta de otro usuario.
+    for (const p of ['~otro/x.png', '/fotos/~/x.png', 'x~/y.png'])
+        assert.equal(path(p), p);
 });
 
 test('palette_request_for_a_fixed_theme_has_no_path', () => {
@@ -42,11 +52,10 @@ test('palette_request_for_a_fixed_theme_has_no_path', () => {
 });
 
 test('start_commands_ask_for_workspaces_and_palette', () => {
-    const c = C.sanitize({ espacios: 7 });
-    assert.deepEqual(plain(K.startCommands(c, DIR, C.TH)), [
-        { cmd: 'workspace_count', n: 7 },
-        plain(K.paletteRequest(c, DIR, C.TH))
-    ]);
+    const c = C.sanitize({ espacios: 7, fondoPropio: '~/x.jpg' });
+    const cmds = plain(K.startCommands(c, DIR, C.TH, HOME));
+    assert.deepEqual(cmds, [{ cmd: 'workspace_count', n: 7 }, plain(K.paletteRequest(c, DIR, C.TH, HOME))]);
+    assert.equal(cmds[1].path, '/home/a/x.jpg');
 });
 
 test('local_path_from_a_file_url', () => {

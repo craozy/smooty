@@ -20,17 +20,19 @@ function initial() {
     };
 }
 
-// Imagen de fondo: la propia, si hay; si no, la incluida.
-function wallpaperPath(c, fondosDir) {
-    return c.fondoPropio || fondosDir + FONDOS[c.fondo] + '.jpg';
+// Imagen de fondo: la propia, si hay (con `~/` como la carpeta `home`); si no, la incluida.
+function wallpaperPath(c, fondosDir, home) {
+    if (!c.fondoPropio)
+        return fondosDir + FONDOS[c.fondo] + '.jpg';
+    return c.fondoPropio.startsWith('~/') ? home + c.fondoPropio.slice(1) : c.fondoPropio;
 }
 
 // Pedido de paleta según la configuración. Con tema fijo no va imagen.
-function paletteRequest(c, fondosDir, th) {
+function paletteRequest(c, fondosDir, th, home) {
     const tema = th[c.tema];
     return {
         cmd: 'palette',
-        path: c.fuente === 'tema' ? null : wallpaperPath(c, fondosDir),
+        path: c.fuente === 'tema' ? null : wallpaperPath(c, fondosDir, home),
         hue: tema[1],
         chroma: tema[2],
         seed: c.semilla,
@@ -40,8 +42,8 @@ function paletteRequest(c, fondosDir, th) {
 }
 
 // Lo que se le manda al núcleo cada vez que arranca.
-function startCommands(c, fondosDir, th) {
-    return [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th)];
+function startCommands(c, fondosDir, th, home) {
+    return [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th, home)];
 }
 
 // Una línea del núcleo; null si no es un evento.

@@ -21,7 +21,7 @@ Singleton {
 
     property var _estado: K.initial()
     // Cambian solo cuando cambia algo que el núcleo tiene que saber.
-    readonly property string _paleta: JSON.stringify(K.paletteRequest(Config.c, fondosDir, C.TH))
+    readonly property string _paleta: JSON.stringify(K.paletteRequest(Config.c, fondosDir, C.TH, Config.home))
     readonly property int _espacios: Config.c.espacios
 
     function send(obj) {
@@ -68,7 +68,7 @@ Singleton {
             onRead: line => root._recibir(line)
         }
         onStarted: {
-            for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH))
+            for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home))
                 root.send(cmd);
         }
         // También cubre el caso en que el binario no arranca (no hay `exited`).

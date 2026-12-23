@@ -8,7 +8,9 @@ import "config.js" as C
 Singleton {
     id: root
 
-    readonly property string dir: Quickshell.env("HOME") + "/.config/smooty"
+    // Carpeta personal: con ella se expande `~/` en las rutas.
+    readonly property string home: Quickshell.env("HOME")
+    readonly property string dir: home + "/.config/smooty"
     // Siempre saneado; para cambiarlo, usar set().
     property var c: C.sanitize(null)
     // Tamaño de letra base, en píxeles.

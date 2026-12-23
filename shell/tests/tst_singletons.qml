@@ -78,6 +78,10 @@ TestCase {
         compare(pedidos()[1], { cmd: "workspace_count", n: 7 });
         Core.focusWorkspace(3);
         compare(pedidos()[2], { cmd: "focus_workspace", id: "3" });
+        // `~/` en la imagen propia es la carpeta personal.
+        Config.set("fondoPropio", "~/fotos/mar.jpg");
+        compare(pedidos()[3].path, "/home/prueba/fotos/mar.jpg");
+        Config.set("fondoPropio", "");
     }
 
     function test_6_eventos() {
