@@ -1,0 +1,346 @@
+# Smooty: diseño técnico
+
+Fecha: 2026-12-23
+
+## Para qué es
+
+Smooty es una **shell de escritorio propia** para Linux con Wayland: la barra,
+los paneles, los avisos, el lanzador, la pantalla de bloqueo y los ajustes. Juega
+en la misma liga que DankMaterialShell, Caelestia o Serpantinum, las shells que
+ofrece el `os-installer`.
+
+El diseño ya existe: es el artefacto **"Prototipo de Smooty"**
+(https://claude.ai/artifact/XTbUcZfc4jyGKuU2F8vWvF), un HTML interactivo. Este
+proyecto lo convierte en una shell real **sin cambiar el diseño**: se ve, se
+anima y se configura igual que el prototipo, pero con datos reales del sistema.
+
+**El código del prototipo es la referencia.** El primer paso del plan lo copia
+a `docs/prototipo/smooty.html`. De ahí salen, sin reinventarlos:
+
+- el resorte (`adv()`, `kin()`, `ease()`);
+- las formas (`SH`, `pth()`);
+- los colores (`lch()`, `extract()`, `colors()`, `TH`);
+- las medidas, los tiempos y los radios del CSS;
+- las 12 secciones de Ajustes con sus opciones (`SEC`, `VW`, `IDX`);
+- las claves de configuración (`DEF`, `R`).
+
+La persona que lo pidió la quiere usar en su propia PC (CachyOS) y, más
+adelante, ofrecerla en su instalador.
+
+## Objetivos
+
+- Reproducir el prototipo **tal cual**:
+  - la barra de **islas** (o continua), arriba o abajo;
+  - cada isla **se transforma** en su panel (o el panel "se desprende"), con
+    física de resorte;
+  - **todas** las animaciones: el indicador de espacios que cambia de forma, la
+    ventana de Ajustes que nace del botón, el OSD de volumen, la onda de la
+    música, los avisos que se descartan arrastrando, etc.;
+  - **las 12 secciones de Ajustes** con todas sus opciones.
+- Funcionar en los **4 entornos del `os-installer`**: Hyprland, Niri, MangoWC y
+  Sway.
+- Datos reales: espacios, ventana activa, audio, música, notificaciones, red,
+  bluetooth, uso del sistema, portapapeles, capturas y bloqueo.
+- Colores sacados del fondo de pantalla (OKLCH), aplicados a la shell y, si se
+  elige, a otras apps (terminal, GTK, Qt y bordes de ventanas).
+
+## Fuera del alcance (por ahora)
+
+- Otros idiomas: la interfaz arranca en español rioplatense, como el
+  prototipo.
+- Compositores fuera de los 4.
+- X11.
+- Empaquetado (PKGBUILD) y la opción en el `os-installer`: van en una etapa
+  posterior.
+- Las piezas **de demostración** del prototipo: las ventanas falsas del
+  escritorio, la barra inferior de "Accesos de la demo" y los valores
+  inventados.
+
+## Anti-objetivos (sería un fracaso aunque "ande")
+
+- Que se vea o se mueva distinto al prototipo: animaciones lineales, saltos al
+  cambiar de destino a mitad de camino o paneles que aparecen sin transformarse.
+- Que un ajuste de Pantalla deje la pantalla negra sin volver atrás solo. El
+  aviso de "vuelve atrás en 15 s" es obligatorio.
+- Pisar la configuración del compositor que escribió la persona. Smooty
+  escribe **solo en sus propios archivos** y la configuración de la persona
+  los incluye.
+- Depender del código de Serpantinum o copiarlo. El núcleo se escribe desde
+  cero.
+- Gastar CPU sin que nadie mire: la onda, el visualizador y las lecturas del
+  sistema solo corren mientras se ven.
+
+## Enfoques considerados
+
+1. **Todo en QML.** Quickshell ya habla con Hyprland y Sway; Niri y Mango se
+   leen con sus comandos. Un solo lenguaje, pero escribir la configuración de 4
+   compositores y sacar colores en JavaScript es frágil y difícil de testear.
+2. **QML + un núcleo propio en Rust.** QML dibuja y anima; el núcleo detecta el
+   compositor, traduce sus eventos a un formato común, escribe configuración y
+   calcula colores. Hay dos lenguajes, pero se puede testear y sumar un
+   compositor no toca la interfaz. **Elegido.**
+3. **QML + una herramienta en Rust que solo se llama cuando hace falta.** Más
+   simple, pero los espacios hay que escucharlos en vivo, y eso vuelve a dejar 4
+   caminos en QML.
+
+También se miró usar `serpantinum-core` (Rust, AGPL-3.0), que ya traduce Sway,
+Niri y Mango. **Se descartó** porque la persona quiere un núcleo propio que no
+dependa de Serpantinum. Además no escribe la configuración del compositor ni
+saca colores.
+
+## Cómo está armado
+
+Todo vive en este mismo repo, en dos carpetas (decidido con la persona): la
+shell y el núcleo cambian juntos todo el tiempo. Si más adelante otro proyecto
+quiere usar el núcleo, se separa en su propio repo.
+
+```
+shell/                     la interfaz (Quickshell + QML)
+  shell.qml                arranque: una barra por monitor
+  core/                    Spring.qml, Shapes.js, Theme.qml, Config.qml, Core.qml
+  bar/                     Bar.qml, islas (Tags, Title, Clock, Music, Status, Bell, ...)
+  panels/                  PanelHost.qml (la transformación) + Dash, Run, Clip,
+                           Osd, Music, Control, Notes, Toast, Power
+  settings/                SettingsWindow.qml + una vista por sección
+  overlays/                Lock.qml, ShotOverlay.qml, Warm.qml
+  widgets/                 Slider, Seg, Tile, Switch, Chip, Row, Btn... (piezas del prototipo)
+core/                      el núcleo (Rust, un solo binario: smooty-core)
+  src/compositor/          mod.rs (detección + modelo común) + hyprland, niri, sway, mango
+  src/config/              escritura de configuración por compositor
+  src/color/               colores del fondo y plantillas para otras apps
+  src/sys/                 CPU, GPU, RAM, temperatura, brillo, red
+  src/proto.rs             mensajes JSON entre la shell y el núcleo
+docs/
+```
+
+### Cómo hablan la shell y el núcleo
+
+La shell arranca `smooty-core serve` como proceso hijo (`Process` de
+Quickshell) y hablan por **una línea JSON por mensaje**: la shell escribe en su
+entrada y el núcleo contesta por su salida. Si la shell se cierra, el núcleo
+también, así no hay un demonio suelto que administrar. Si el núcleo se cae, la
+shell lo vuelve a arrancar.
+
+- **Del núcleo a la shell (eventos):** `workspaces`, `window`, `sys`,
+  `network`, `brightness`, `palette`, `display`, `error`.
+- **De la shell al núcleo (pedidos):** `focus_workspace`, `watch` y `unwatch`
+  de cada fuente (para no medir lo que nadie mira), `set_display`,
+  `confirm_display`, `revert_display`, `write_binds`, `set_wallpaper`,
+  `set_brightness`, `wifi_connect`...
+
+El mismo binario sirve como comando suelto (`smooty-core palette fondo.jpg`,
+`smooty-core detect`) para probarlo y depurarlo a mano.
+
+Los atajos de teclado del compositor abren paneles con el `IpcHandler` de
+Quickshell (`qs -c smooty ipc call panel toggle run`).
+
+### Modelo común de espacios
+
+Cada compositor organiza los espacios distinto. El núcleo los traduce a esta
+lista por monitor:
+
+```json
+{"output":"DP-1","workspaces":[{"id":"3","index":3,"name":"3","active":true,"occupied":true}]}
+```
+
+| Compositor | De dónde lee | Qué muestra la barra |
+|---|---|---|
+| Hyprland | socket de eventos (`.socket2.sock`) + `hyprctl -j` | espacios 1 a N (N configurable, 5 por defecto) más los ocupados por encima de N |
+| Sway | IPC de i3 (`SWAYSOCK`, suscripción a `workspace` y `window`) | igual que Hyprland |
+| Niri | `NIRI_SOCKET`, `EventStream` | los espacios que existen en ese monitor (son dinámicos) |
+| Mango | `mmsg` en modo escucha (a verificar: el formato exacto de su salida) | tags 1 a N (5 por defecto) |
+
+La detección mira, en orden, `NIRI_SOCKET`, `MANGO_INSTANCE_SIGNATURE`
+(a verificar el nombre), `SWAYSOCK`, `HYPRLAND_INSTANCE_SIGNATURE` y, como
+respaldo, `XDG_CURRENT_DESKTOP`.
+
+### La animación de resorte
+
+El prototipo usa un resorte resuelto con la fórmula exacta (`adv()`): conserva
+la velocidad si el destino cambia a mitad de camino. `SpringAnimation` de Qt
+no es lo mismo, así que se porta esa función tal cual a un componente
+`Spring.qml`, movido por `FrameAnimation`. Los ajustes **Rebote** (0 a 90 %) y
+**Velocidad** (40 a 200 %) alimentan los mismos parámetros que en el
+prototipo (`kin()`): `z = 1 - rebote·0,6` y `k = 380·velocidad²`, más las
+variantes `fast` y `fx`.
+
+Para las transiciones simples (colores, bordes que se redondean) se usa
+`Behavior` con una curva generada a partir del mismo resorte, como hace el
+prototipo con `linear()` en CSS.
+
+**Movimiento reducido** y la preferencia del sistema hacen que todo salte al
+valor final.
+
+### La isla que se transforma en panel
+
+Por cada monitor hay **una sola superficie** de capa (`PanelWindow`, capa
+superior) del ancho de la pantalla:
+
+- reserva solo el alto de la barra (zona exclusiva);
+- dibuja las islas y, encima, el panel abierto;
+- usa una **máscara de entrada** (`mask: Region`) para que los clics fuera de
+  las islas y del panel lleguen a las ventanas de abajo.
+
+Así la isla y el panel están en la misma superficie y la transformación es un
+solo rectángulo que anima `x`, `y`, ancho, alto, radio y opacidad, como
+`place()` y `tick()` del prototipo. La isla de origen se "convierte" en el
+panel. Al abrir otro panel desde la misma isla, el contenido viejo se
+desvanece (`.gh.old`). Los paneles "de paso" (OSD, aviso) se cierran solos y
+pausan su cuenta mientras el puntero está encima.
+
+El foco de teclado de esa superficie es `OnDemand` mientras hay un panel con
+campos de texto abierto (lanzador, portapapeles); si no, `None`.
+
+### La ventana de Ajustes
+
+Se dibuja **dentro de la misma superficie de capa**, no como ventana normal.
+En un compositor en mosaico una ventana normal se acomodaría sola y no podría
+nacer del botón ni arrastrarse como en el prototipo. Se mueve arrastrando la
+cabecera, se maximiza y se cierra igual que en el prototipo.
+
+### Fondo y colores
+
+- El fondo lo pinta la shell (una superficie en la capa de fondo por monitor),
+  con la transición de círculo que se abre desde donde se hizo clic.
+- Los 4 fondos pintados del prototipo (Cordillera, Salar, Quebrada, Noche de
+  luna) se generan una vez como imágenes y quedan como fondos incluidos.
+  También se puede elegir una imagen propia.
+- El núcleo saca hasta 4 colores semilla de la imagen con el mismo método que
+  `extract()`: un histograma por tono en OKLCH. Después arma la paleta con la
+  misma fórmula que `colors()` (estilos Sobria, Vibrante e Intensa; modos
+  claro y oscuro) y se la manda a la shell.
+- Si "Usar los colores de la shell en" está activado, el núcleo escribe
+  plantillas para kitty, GTK 3/4 (`gtk.css`), Qt (`qt6ct`) y los bordes del
+  compositor activo.
+
+### Configuración
+
+- Se guarda en `~/.config/smooty/config.json`, con las **mismas claves que el
+  objeto `C` del prototipo** (barra, lugar, abrir, rebote, velocidad, etc.) más
+  las del estado `R` que se tienen que conservar (atajos, energía, apps
+  predeterminadas...).
+- La shell lo vigila (`FileView`) para que un cambio a mano también se vea.
+- **Copiar** y **Restablecer** funcionan como en el prototipo.
+
+### Qué hace de verdad cada parte
+
+| Parte | Cómo |
+|---|---|
+| Espacios y título | núcleo (modelo común) |
+| Reloj y fecha | QML |
+| Volumen, salida/entrada, volumen por app, micrófono | `Quickshell.Services.Pipewire` |
+| Música y controles | `Quickshell.Services.Mpris` |
+| Visualizador de la música | `cava` en modo crudo (si no está instalado, se usa la animación del prototipo) |
+| Notificaciones, No molestar, respuesta rápida | `NotificationServer` de Quickshell |
+| Bluetooth | `Quickshell.Bluetooth` |
+| Wi-Fi y Ethernet | núcleo, por D-Bus de NetworkManager |
+| CPU, GPU, RAM y temperatura | núcleo (`/proc`, `/sys`; NVIDIA con `nvidia-smi` si está) |
+| Brillo del monitor | núcleo: `ddcutil` para monitores externos y `/sys/class/backlight` para notebooks |
+| Luz cálida | núcleo: `wlsunset` o `hyprsunset`, según el compositor |
+| Lanzador | archivos `.desktop` (`DesktopEntries` de Quickshell) + la calculadora del prototipo |
+| Portapapeles | `cliphist` + `wl-paste --watch` |
+| Captura de área | la selección la dibuja Smooty (como el prototipo); la captura la hace `grim` |
+| Grabar | `wf-recorder` (o `gpu-screen-recorder` si está) |
+| Bloqueo | `WlSessionLock` + `PamContext` |
+| Bloquear, apagar pantalla y suspender por inactividad | `IdleMonitor` de Quickshell |
+| Apagar, reiniciar, suspender | `systemctl` |
+| Clima | Open-Meteo, **solo** si hay una ciudad escrita |
+| Tapas de discos | solo si el reproductor da una URL y la opción está activa |
+| Pantalla (resolución, Hz, escala, rotación, VRR) | núcleo: aplica en vivo por IPC y guarda en el archivo propio, con los 15 s para volver atrás |
+| Atajos | núcleo: escribe el archivo propio de atajos del compositor |
+| Apps predeterminadas | `xdg-mime` / `xdg-settings` |
+
+### Archivos propios en cada compositor
+
+El núcleo escribe **solo** en `~/.config/smooty/<compositor>/` (por ejemplo,
+`monitors.conf` y `binds.conf`). La primera vez, Smooty muestra la línea que
+hay que agregar a la configuración de la persona para incluirlos y ofrece
+agregarla. Nunca reescribe el archivo de la persona.
+
+- Hyprland: `source = ...`.
+- Sway: `include ...`.
+- Niri: `include` (a verificar desde qué versión).
+- Mango: `source=` (a verificar).
+
+Si un compositor no admite incluir archivos, esa sección muestra los valores
+pero los deja en "solo lectura", con una nota.
+
+- **Atajos** maneja solo los atajos de Smooty: son las 9 acciones de la lista
+  del prototipo (`KY`), como Launcher, Centro de control y Capturar área. No
+  lee ni edita los atajos propios de la persona.
+- **Pantalla** muestra los valores que el compositor está usando en ese
+  momento (preguntados por IPC) y escribe los nuevos en el archivo de Smooty.
+  La línea de inclusión va **al final** de la configuración de la persona, así
+  gana Smooty. Si el compositor no acepta el mismo monitor dos veces (puede
+  pasar en Niri), Smooty le dice a la persona qué bloque borrar de su archivo,
+  pero no lo borra.
+- **Temas para otras apps** siguen la misma regla. Smooty escribe sus
+  archivos en `~/.config/smooty/temas/` y, la primera vez que se activa cada
+  uno, ofrece agregar la línea de importación (`@import` en `gtk.css`,
+  `include` en kitty, el esquema de colores en `qt6ct`). Si la persona dice
+  que no, no toca nada.
+
+### Varios monitores
+
+El prototipo tiene una sola pantalla. En la shell real:
+
+- hay una barra en cada monitor;
+- un panel abierto con clic aparece en el monitor del clic;
+- un panel abierto con atajo aparece en el monitor con foco. Por eso el modelo
+  común incluye cuál es el monitor con foco;
+- la ventana de Ajustes se abre en el monitor con foco y se mueve solo dentro
+  de ese monitor.
+
+### Otros programas de fondo de pantalla
+
+Smooty pinta su propio fondo y no apaga otros programas. Si detecta uno
+corriendo (`swww`, `hyprpaper`, `swaybg`), la sección Apariencia lo avisa y
+explica cómo sacarlo del arranque.
+
+### Desenfoque
+
+El desenfoque de las islas lo hace el compositor. Smooty pide blur para su
+capa (`layerrule` en Hyprland y lo equivalente en Mango y Niri, si existe).
+En Sway no hay blur: el ajuste "Desenfoque" se muestra desactivado con una
+nota.
+
+## Etapas
+
+1. **Base:** el núcleo con detección y espacios de los 4 compositores; la
+   barra de islas en cada monitor; `Spring.qml`; colores del fondo; y
+   `config.json`.
+2. **Paneles:** la transformación, el Dashboard, la Música, el Centro de
+   control, las Notificaciones con sus avisos, el OSD y Apagar.
+3. **Herramientas:** el lanzador con calculadora, el portapapeles, la captura,
+   la grabación y la pantalla de bloqueo.
+4. **Ajustes:** la ventana y las 12 secciones, incluido el editor de la barra
+   con arrastre. Pantalla, Atajos y Energía escriben a través del núcleo.
+5. (Después) Empaquetado y opción en el `os-installer`.
+
+Cada etapa deja algo que se puede usar.
+
+## Cómo se prueba
+
+- Núcleo: `cargo test`, con muestras reales de la salida de cada compositor
+  guardadas como archivos de prueba. También se prueban la paleta (comparada
+  con lo que calcula el prototipo para la misma imagen) y la escritura de
+  cada archivo de configuración.
+- Shell: `qmllint` en cada archivo. La prueba visual se hace en la PC de la
+  persona, en cada compositor, comparando lado a lado con el prototipo.
+- Este contenedor no tiene Wayland, así que la shell no se puede ver acá.
+
+## Dependencias
+
+Quickshell (paquete `quickshell`), Qt 6, Rust estable; en ejecución: `grim`,
+`wl-clipboard`, `cliphist`, `ddcutil` (opcional), `cava` (opcional),
+`wf-recorder`, `wlsunset`/`hyprsunset`, NetworkManager. Letras: Google Sans
+Flex, Nunito, Rubik, JetBrains Mono y Material Symbols Rounded.
+
+## Lo que queda para quien lo construya
+
+- Los nombres internos de archivos y componentes QML.
+- Cómo se generan e incluyen los 4 fondos pintados.
+- Los detalles de cada adaptador de compositor, dentro del modelo común.
+- Las decisiones marcadas como "a verificar".
+- La licencia de Smooty: por defecto **MIT**. Como el núcleo es propio, no
+  hay ninguna obligación de AGPL.
