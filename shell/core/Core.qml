@@ -29,7 +29,8 @@ Singleton {
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
 
     property var _estado: K.initial()
-    // Espera hasta el próximo intento de lanzar el núcleo.
+    // Espera hasta el próximo intento de lanzar el núcleo. Vuelve a la primera cuando el
+    // núcleo dice algo: `sh` arranca siempre, aunque no esté smooty-core.
     property int _espera: K.FIRST_RETRY
     // Cambian solo cuando cambia algo que el núcleo tiene que saber. Hasta leer
     // config.json quedan vacíos: así no se manda lo de fábrica y enseguida lo real.
@@ -119,6 +120,7 @@ Singleton {
     }
 
     function _recibir(line) {
+        _espera = K.FIRST_RETRY;
         const ev = K.parseLine(line);
         if (!ev)
             return;
@@ -169,7 +171,6 @@ Singleton {
             onRead: line => root._recibir(line)
         }
         onStarted: {
-            root._espera = K.FIRST_RETRY;
             // Las fuentes que se miran no dependen de config.json.
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);
@@ -179,7 +180,12 @@ Singleton {
             for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home))
                 root.send(cmd);
         }
-        // También cubre el caso en que el binario no arranca (no hay `exited`).
+        // `sh` sale con 127 si no encuentra el núcleo.
+        onExited: code => {
+            if (code === 127)
+                console.warn("no se encontró smooty-core (PATH o SMOOTY_CORE)");
+        }
+        // Al terminar, y también si ni `sh` arranca (no hay `exited`), se reintenta.
         onRunningChanged: {
             if (!running)
                 reintento.start();

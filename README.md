@@ -191,6 +191,7 @@ Si quedás afuera (la shell se cayó con la sesión bloqueada, o no te deja escr
   ```sh
   hyprctl --instance 0 'keyword misc:allow_session_lock_restore 1'
   hyprctl --instance 0 'dispatch exec qs -c smooty'
+  # esperá unos segundos a que arranque
   qs -c smooty ipc call lock lock
   ```
 
@@ -258,7 +259,7 @@ Las herramientas, en cada compositor:
   - la línea de comando real de `gpu-screen-recorder` y de `wf-recorder` (que acepten las opciones que les pasa Smooty);
   - el mp4 se reproduce después de parar;
   - grabá y cerrá la shell (`qs kill -c smooty`): el mp4 también se tiene que reproducir, y no tiene que quedar corriendo ningún grabador ni `wl-paste --watch` (`pgrep -af 'recorder|wl-paste'`);
-  - grabá y recargá la shell: el mp4 se tiene que reproducir, sale "Grabación guardada" y queda un solo `wl-paste --watch`.
+  - grabá y recargá la shell: el mp4 se tiene que reproducir y queda un solo `wl-paste --watch`. El aviso "Grabación guardada" puede salir o no: depende de si el núcleo nuevo encuentra el grabador antes de que el viejo lo pare.
 - **Captura:**
   - Esc cancela con varios monitores, estés en el que estés;
   - la capa oscura no sale en la imagen (se esperan 150 ms antes de capturar; "Capturar pantalla" espera 600 si había un panel abierto);

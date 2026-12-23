@@ -121,9 +121,27 @@ TestCase {
         wait(1500);
         verify(!Stub.proceso.running);
         tryCompare(Stub.proceso, "running", true, 1500);
-        // Cuando arranca, vuelve a esperar 1 s (si no, serían 4).
+        // Cuando el núcleo habla, vuelve a esperar 1 s (si no, serían 4).
         Stub.proceso.started();
+        evento({ ev: "compositor", name: "niri" });
         Stub.proceso.running = false;
         tryCompare(Stub.proceso, "running", true, 1900);
+    }
+
+    // `sh` arranca siempre, aunque no esté smooty-core: eso no cuenta como que arrancó. Sale
+    // con 127, se avisa y se espera cada vez más.
+    function test_9_sin_nucleo_avisa_y_espera_mas() {
+        Stub.proceso.started();
+        ignoreWarning("no se encontró smooty-core (PATH o SMOOTY_CORE)");
+        Stub.proceso.running = false;
+        Stub.proceso.exited(127, 0);
+        // El intento anterior ya esperó 1 s: ahora son 2.
+        wait(1500);
+        verify(!Stub.proceso.running);
+        tryCompare(Stub.proceso, "running", true, 1500);
+        // Otra salida no avisa nada.
+        Stub.proceso.running = false;
+        Stub.proceso.exited(1, 0);
+        tryCompare(Stub.proceso, "running", true, 4500);
     }
 }

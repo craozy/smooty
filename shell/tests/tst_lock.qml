@@ -42,6 +42,16 @@ TestCase {
         Lock {}
     }
 
+    // De acá se copia algo para probar que no se pega.
+    TextInput {
+        id: fuente
+        x: 600
+        y: 600
+        width: 100
+        height: 20
+        text: "secreto"
+    }
+
     SignalSpy {
         id: abre
         signalName: "unlocked"
@@ -145,6 +155,27 @@ TestCase {
         keyClick(Qt.Key_Tab);
         keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
         mouseClick(vista, 10, 10);
+        verify(entrada.activeFocus);
+    }
+
+    // Ni con el teclado ni con el botón del medio se pega nada en la contraseña.
+    function test_paste_does_not_reach_the_password() {
+        const entrada = findChild(vista, "entrada");
+        fuente.selectAll();
+        fuente.copy();
+        vista.forceActiveFocus();
+        verify(entrada.activeFocus);
+        keyClick(Qt.Key_Insert, Qt.ShiftModifier);
+        compare(st.pw, "");
+        // La tecla Pegar (y F18) caen en el mismo `StandardKey.Paste`; QtTest no sabe mandar
+        // Qt.Key_Paste, y con la plataforma de los tests F18 no pega.
+        keyClick(Qt.Key_V, Qt.ControlModifier);
+        compare(st.pw, "");
+        // Queda fuera de la pantalla: un clic no lo alcanza.
+        const p = entrada.mapToItem(vista, 0, 0);
+        verify(p.x + entrada.width <= 0 && p.y + entrada.height <= 0, p.x + "," + p.y);
+        mouseClick(vista, 0, 0, Qt.MiddleButton);
+        compare(st.pw, "");
         verify(entrada.activeFocus);
     }
 

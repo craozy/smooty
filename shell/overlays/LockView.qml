@@ -82,6 +82,9 @@ FocusScope {
     TextInput {
         id: campo
         objectName: "entrada"
+        // Fuera de la pantalla: ningún clic lo alcanza (el botón del medio pegaría).
+        x: -2
+        y: -2
         width: 1
         height: 1
         opacity: 0
@@ -96,9 +99,12 @@ FocusScope {
             text = "";
         }
 
-        // Borrar, mandar y Esc van a `lockState`; con Ctrl o Alt no se escribe (ni se pega).
+        // Borrar, mandar y Esc van a `lockState`. No se pega nada (Shift+Insert, la tecla Pegar)
+        // y con Ctrl o Alt no se escribe.
         Keys.onPressed: event => {
             event.accepted = true;
+            if (event.matches(StandardKey.Paste))
+                return;
             if (event.key === Qt.Key_Backspace)
                 view.lockState.back();
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
