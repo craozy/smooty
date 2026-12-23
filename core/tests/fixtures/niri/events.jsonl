@@ -1,0 +1,6 @@
+{"WorkspacesChanged":{"workspaces":[{"id":5,"idx":1,"name":null,"output":"DP-1","is_active":true,"is_focused":true,"active_window_id":11},{"id":6,"idx":2,"name":"web","output":"DP-1","is_active":false,"is_focused":false,"active_window_id":null},{"id":8,"idx":1,"name":null,"output":"HDMI-A-1","is_active":true,"is_focused":false,"active_window_id":null}]}}
+{"WindowsChanged":{"windows":[{"id":11,"title":"~","app_id":"kitty","workspace_id":5,"is_focused":true}]}}
+{"WorkspaceActivated":{"id":6,"focused":true}}
+{"WindowOpenedOrChanged":{"window":{"id":12,"title":"Smooty","app_id":"firefox","workspace_id":6,"is_focused":true}}}
+{"WindowFocusChanged":{"id":12}}
+{"WindowClosed":{"id":11}}
