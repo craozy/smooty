@@ -135,17 +135,17 @@ TestCase {
 
     function test_confirmar_la_pantalla_la_guarda() {
         const modo = { width: 2560, height: 1440, hz: 144, scale: 1.25, transform: 0, vrr: "juego" };
+        const salidas = [{
+            name: "DP-1", desc: "Dell", modes: [], mode: { width: 2560, height: 1440, hz: 144 },
+            scale: 1.25, transform: 0, vrr: "no", x: 0, y: 0
+        }];
         Core.setDisplay("DP-1", modo);
-        evento({
-            ev: "display",
-            outputs: [{
-                name: "DP-1", desc: "Dell", modes: [], mode: { width: 2560, height: 1440, hz: 144 },
-                scale: 1.25, transform: 0, vrr: "no", x: 0, y: 0
-            }],
-            pending: "DP-1"
-        });
+        evento({ ev: "display", outputs: salidas, pending: "DP-1" });
         compare(Core.display.pending, "DP-1");
         Core.confirmDisplay();
+        // Se guarda recién cuando el núcleo responde que lo conservó.
+        compare(Config.c.pantallas, {});
+        evento({ ev: "display", outputs: salidas, pending: "" });
         compare(Config.c.pantallas["DP-1"], { w: 2560, h: 1440, hz: 144, escala: 125, rot: 0, vrr: "juego" });
         compare(pedidos(), [
             { cmd: "set_display", output: "DP-1", mode: modo },
