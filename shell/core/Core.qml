@@ -47,7 +47,8 @@ Singleton {
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
 
     property var _estado: K.initial()
-    // Espera hasta el próximo intento de lanzar el núcleo.
+    // Espera hasta el próximo intento de lanzar el núcleo. Vuelve a la primera cuando el
+    // núcleo dice algo: `sh` arranca siempre, aunque no esté smooty-core.
     property int _espera: K.FIRST_RETRY
     // Cambian solo cuando cambia algo que el núcleo tiene que saber. Hasta leer
     // config.json quedan vacíos: así no se manda lo de fábrica y enseguida lo real.
@@ -63,10 +64,12 @@ Singleton {
     // Las claves del estado que se copian a las propiedades del mismo nombre.
     readonly property var _claves: ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "ruido", "wallpapers"]
 
+    // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
-        // Si el núcleo no está corriendo, al arrancar recibe lo vigente.
-        if (nucleo.running)
-            nucleo.write(JSON.stringify(obj) + "\n");
+        if (!nucleo.running)
+            return false;
+        nucleo.write(JSON.stringify(obj) + "\n");
+        return true;
     }
 
     function focusWorkspace(id) {
@@ -132,9 +135,10 @@ Singleton {
         send({ cmd: "clip_pin", id: id, pinned: pinned });
     }
 
-    // Empieza o para la grabación del monitor `output` en el archivo `path`.
+    // Empieza o para la grabación del monitor `output` en el archivo `path`. Devuelve si el
+    // pedido salió.
     function record(on, output, path) {
-        send({ cmd: "rec", on: on, output: output, path: path });
+        return send({ cmd: "rec", on: on, output: output, path: path });
     }
 
     // Configuración del compositor: `settings` es lo que arma Gen; `force` la reemplaza aunque
@@ -219,6 +223,7 @@ Singleton {
     }
 
     function _recibir(line) {
+        _espera = K.FIRST_RETRY;
         const ev = K.parseLine(line);
         if (!ev)
             return;
@@ -265,14 +270,14 @@ Singleton {
 
     Process {
         id: nucleo
-        command: [Quickshell.env("SMOOTY_CORE") || "smooty-core", "serve"]
+        // A través de `sh`, para que al cerrar o recargar la shell el núcleo cierre bien lo suyo.
+        command: K.coreCommand(Quickshell.env("SMOOTY_CORE"))
         running: true
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => root._recibir(line)
         }
         onStarted: {
-            root._espera = K.FIRST_RETRY;
             // Las fuentes que se miran no dependen de config.json.
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);
@@ -283,7 +288,14 @@ Singleton {
             }
             root.started();
         }
-        // También cubre el caso en que el binario no arranca (no hay `exited`).
+        // `sh` sale con 127 si no encuentra el núcleo y con 126 si no lo puede ejecutar.
+        onExited: code => {
+            if (code === 127)
+                console.warn("no se encontró smooty-core (PATH o SMOOTY_CORE)");
+            else if (code === 126)
+                console.warn("no se puede ejecutar smooty-core (¿SMOOTY_CORE sin permiso de ejecución?)");
+        }
+        // Al terminar, y también si ni `sh` arranca (no hay `exited`), se reintenta.
         onRunningChanged: {
             if (!running)
                 reintento.start();

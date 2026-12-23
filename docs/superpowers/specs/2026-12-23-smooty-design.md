@@ -193,8 +193,11 @@ panel. Al abrir otro panel desde la misma isla, el contenido viejo se
 desvanece (`.gh.old`). Los paneles "de paso" (OSD, aviso) se cierran solos y
 pausan su cuenta mientras el puntero está encima.
 
-El foco de teclado de esa superficie es `OnDemand` mientras hay un panel con
-campos de texto abierto (lanzador, portapapeles); si no, `None`.
+El foco de teclado de esa superficie es `Exclusive` mientras hay un panel de
+verdad abierto (lanzador, portapapeles, Centro de control, etc.): con
+`OnDemand` el compositor no da el teclado hasta un clic, y un panel abierto por
+atajo no se cerraría con Esc ni se podría escribir en él. `OnDemand` queda solo
+para los paneles de paso (OSD, aviso); sin paneles, `None`.
 
 ### La ventana de Ajustes
 

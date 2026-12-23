@@ -15,7 +15,11 @@ Singleton {
     // Un panel de paso (OSD, aviso) se muestra un rato en ese monitor.
     signal flashed(string name, string screen)
 
+    // Con la sesión bloqueada no hace nada. Abrir un panel de verdad deja de elegir el área
+    // de una captura.
     function toggle(name, screen) {
+        if (Ctl.locked)
+            return;
         const k = P.resolve(name);
         if (!k) {
             console.warn("No existe el panel", name);
@@ -28,10 +32,12 @@ Singleton {
         // Sin monitor es el principal, con su nombre: así abrir por IPC y tocar la isla de ese
         // monitor es el mismo panel y se cierra, en vez de volver a abrirse.
         const s = screen || primaryScreen();
-        if (shown.name === k && shown.screen === s)
+        if (shown.name === k && shown.screen === s) {
             close();
-        else
+        } else {
+            Shot.cancel();
             shown = { name: k, screen: s };
+        }
     }
 
     function close() {

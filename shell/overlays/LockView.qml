@@ -75,16 +75,53 @@ FocusScope {
             salida.start();
     }
 
-    Keys.onPressed: event => {
-        event.accepted = true;
-        if (event.key === Qt.Key_Backspace)
-            view.lockState.back();
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-            view.lockState.submit();
-        else if (event.key === Qt.Key_Escape)
-            view.lockState.clear();
-        else if (event.text !== "" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
-            view.lockState.type(event.text);
+    // La contraseña entra por un TextInput invisible y no por las teclas crudas: así llegan las
+    // tildes con tecla muerta, compose y los métodos de entrada. Lo que recibe pasa enseguida a
+    // `lockState` (que pone el tope y las formas) y se borra de acá, así que nunca guarda nada:
+    // la contraseña vive solo en `lockState.pw`.
+    TextInput {
+        id: campo
+        objectName: "entrada"
+        // Fuera de la pantalla, y además el botón del medio, que pegaría la selección primaria,
+        // no le llega: al entrar, el resorte achica la vista y el campo entra un rato.
+        x: -2
+        y: -2
+        width: 1
+        height: 1
+        opacity: 0
+        focus: true
+        echoMode: TextInput.Password
+        cursorVisible: false
+
+        // Encima del campo, esté donde esté.
+        MouseArea {
+            objectName: "sinMedioCampo"
+            anchors.fill: parent
+            acceptedButtons: Qt.MiddleButton
+        }
+
+        onTextChanged: {
+            if (text === "")
+                return;
+            view.lockState.type(text);
+            text = "";
+        }
+
+        // Borrar, mandar y Esc van a `lockState`. No se pega nada (Shift+Insert, la tecla Pegar)
+        // y con Ctrl o Alt no se escribe.
+        Keys.onPressed: event => {
+            event.accepted = true;
+            if (event.matches(StandardKey.Paste))
+                return;
+            if (event.key === Qt.Key_Backspace)
+                view.lockState.back();
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                view.lockState.submit();
+            else if (event.key === Qt.Key_Escape)
+                view.lockState.clear();
+            else if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
+                event.accepted = false;
+        }
     }
 
     Timer {
@@ -272,5 +309,12 @@ FocusScope {
             text: "Desbloquear"
             onClicked: view.lockState.submit()
         }
+    }
+
+    // Encima de todo: el botón del medio no le llega a nada (el izquierdo pasa como siempre).
+    MouseArea {
+        objectName: "sinMedio"
+        anchors.fill: parent
+        acceptedButtons: Qt.MiddleButton
     }
 }

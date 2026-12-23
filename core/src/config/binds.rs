@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::Apps;
+use super::keys::{self, Combo};
 use crate::compositor::Kind;
 use crate::proto::BindAction;
 
@@ -19,7 +20,97 @@ pub struct Action {
 }
 
 /// Las acciones, en el orden en que se muestran.
-pub const ACTIONS: &[Action] = &[];
+pub const ACTIONS: &[Action] = &[
+    action("run", "Launcher", "shell", "Super + Espacio"),
+    action("terminal", "Abrir la terminal", "shell", "Super + Enter"),
+    action(
+        "navegador",
+        "Abrir el navegador",
+        "shell",
+        "Super + Mayús + B",
+    ),
+    action(
+        "archivos",
+        "Abrir el gestor de archivos",
+        "shell",
+        "Super + Mayús + F",
+    ),
+    action(
+        "fondo",
+        "Elegir fondo de pantalla",
+        "shell",
+        "Super + Mayús + W",
+    ),
+    action("area", "Capturar área", "shell", "Super + Mayús + S"),
+    action("pantalla", "Capturar pantalla", "shell", "Mayús + Impr"),
+    action("grabar", "Grabar", "shell", "Super + Impr"),
+    action("bloquear", "Bloquear", "shell", "Super + L"),
+    action("energia", "Panel de energía", "shell", "Super + Esc"),
+    action("ctl", "Centro de control", "shell", "Super + D"),
+    action("clip", "Portapapeles", "shell", "Super + V"),
+    action("notes", "Notificaciones", "shell", "Super + N"),
+    action("ajustes", "Ajustes", "shell", "Super + ,"),
+    action(
+        "cerrar",
+        "Cerrar la ventana activa",
+        "ventanas",
+        "Super + Q",
+    ),
+    action("completa", "Pantalla completa", "ventanas", "Super + F"),
+    action(
+        "flotante",
+        "Ventana flotante",
+        "ventanas",
+        "Super + Mayús + Espacio",
+    ),
+    mods_only("foco", "Mover el foco", "ventanas", "Super"),
+    mods_only("mover", "Mover la ventana", "ventanas", "Super + Mayús"),
+    mods_only("espacio", "Ir a un espacio", "espacios", "Super"),
+    mods_only(
+        "llevar",
+        "Llevar la ventana a un espacio",
+        "espacios",
+        "Super + Mayús",
+    ),
+    action(
+        "salir",
+        "Salir de la sesión",
+        "ventanas",
+        "Super + Mayús + E",
+    ),
+];
+
+const fn action(
+    id: &'static str,
+    label: &'static str,
+    group: &'static str,
+    keys: &'static str,
+) -> Action {
+    Action {
+        id,
+        label,
+        group,
+        keys,
+        mods_only: false,
+    }
+}
+
+const fn mods_only(
+    id: &'static str,
+    label: &'static str,
+    group: &'static str,
+    keys: &'static str,
+) -> Action {
+    Action {
+        mods_only: true,
+        ..action(id, label, group, keys)
+    }
+}
+
+/// Las teclas que completan las filas de solo modificadores. El orden de las flechas es el
+/// de `DIRECTIONS`.
+const ARROWS: [&str; 4] = ["←", "→", "↑", "↓"];
+const WORKSPACES: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// Las acciones como las recibe la shell.
 pub fn actions(_kind: Option<Kind>) -> Vec<BindAction> {
@@ -35,12 +126,517 @@ pub fn actions(_kind: Option<Kind>) -> Vec<BindAction> {
         .collect()
 }
 
-/// Las líneas de atajos para `kind` y los errores (una combinación inválida o una app
-/// vacía se saltea y se cuenta).
+/// Las líneas de atajos para `kind` y los errores. Una fila con una combinación inválida,
+/// una app vacía o una combinación que ya usa otra (la primera de la tabla gana) se saltea
+/// entera y se cuenta.
 pub fn lines(
-    _kind: Kind,
-    _overrides: &BTreeMap<String, String>,
-    _apps: &Apps,
+    kind: Kind,
+    overrides: &BTreeMap<String, String>,
+    apps: &Apps,
 ) -> (Vec<String>, Vec<String>) {
-    (Vec::new(), Vec::new())
+    let mut lines = Vec::new();
+    let mut errors = Vec::new();
+    // Qué fila usa cada combinación. Repetir una hace que Niri rechace todo el archivo.
+    let mut used: BTreeMap<String, &str> = BTreeMap::new();
+    for action in ACTIONS {
+        let keys = overrides.get(action.id).map_or(action.keys, String::as_str);
+        match action_lines(kind, action, keys, apps) {
+            Ok(new) => match new.iter().find_map(|(combo, _)| used.get(combo)) {
+                Some(owner) => errors.push(format!(
+                    "{}: la combinación ya la usa {owner}",
+                    action.label
+                )),
+                None => {
+                    for (combo, line) in new {
+                        used.insert(combo, action.label);
+                        lines.push(line);
+                    }
+                }
+            },
+            Err(e) => errors.push(format!("{}: {e}", action.label)),
+        }
+    }
+    (lines, errors)
+}
+
+/// Las combinaciones de una fila: una, o una por flecha o espacio.
+fn combos(action: &Action, keys: &str) -> Result<Vec<Combo>, String> {
+    if !action.mods_only {
+        return Ok(vec![keys::parse(keys)?]);
+    }
+    let mods = keys::parse_mods(keys)?;
+    let extra: &[&str] = match action.id {
+        "foco" | "mover" => &ARROWS,
+        _ => &WORKSPACES,
+    };
+    Ok(extra
+        .iter()
+        .map(|&key| Combo {
+            mods: mods.clone(),
+            key: key.into(),
+        })
+        .collect())
+}
+
+/// Lo que hace un atajo.
+enum Run {
+    /// Un comando.
+    Exec(String),
+    /// Una acción del compositor.
+    Native(String),
+}
+
+/// Las líneas de una fila, cada una con su combinación ya escrita para `kind`.
+fn action_lines(
+    kind: Kind,
+    action: &Action,
+    keys: &str,
+    apps: &Apps,
+) -> Result<Vec<(String, String)>, String> {
+    combos(action, keys)?
+        .iter()
+        .enumerate()
+        .map(|(i, combo)| {
+            let combo = keys::render(kind, combo)?;
+            let line = line(kind, &combo, &run(kind, action.id, i, apps)?);
+            Ok((combo, line))
+        })
+        .collect()
+}
+
+/// Lo que hace la combinación número `i` de la acción `id`.
+fn run(kind: Kind, id: &str, i: usize, apps: &Apps) -> Result<Run, String> {
+    let ipc = |call: &str| Ok(Run::Exec(format!("qs -c smooty ipc call {call}")));
+    let app = |command: &str| {
+        // Un salto de línea partiría la línea de la configuración.
+        let command = command.replace(char::is_control, " ");
+        match command.trim() {
+            "" => Err("no hay una app elegida".to_string()),
+            command => Ok(Run::Exec(command.into())),
+        }
+    };
+    match id {
+        "run" => ipc("panel toggle run"),
+        "terminal" => app(&apps.terminal),
+        "navegador" => app(&apps.browser),
+        "archivos" => app(&apps.files),
+        "fondo" => ipc("settings open fondo"),
+        "area" => ipc("shot area"),
+        "pantalla" => ipc("shot screen"),
+        "grabar" => ipc("rec toggle"),
+        "bloquear" => ipc("lock lock"),
+        "energia" => ipc("panel toggle pow"),
+        "ctl" => ipc("panel toggle ctl"),
+        "clip" => ipc("panel toggle clip"),
+        "notes" => ipc("panel toggle notes"),
+        "ajustes" => ipc("settings toggle"),
+        _ => Ok(Run::Native(native(kind, id, i))),
+    }
+}
+
+/// La acción propia del compositor. `i` es la flecha o el espacio de la fila.
+fn native(kind: Kind, id: &str, i: usize) -> String {
+    let n = i + 1;
+    // En el orden de `Kind`: Hyprland, Niri, Sway y Mango.
+    let by_kind = |names: [&str; 4]| -> String {
+        names[match kind {
+            Kind::Hyprland => 0,
+            Kind::Niri => 1,
+            Kind::Sway => 2,
+            Kind::Mango => 3,
+        }]
+        .into()
+    };
+    match id {
+        "cerrar" => by_kind(["killactive", "close-window", "kill", "killclient"]),
+        "completa" => by_kind([
+            "fullscreen",
+            "fullscreen-window",
+            "fullscreen toggle",
+            "togglefullscreen",
+        ]),
+        "flotante" => by_kind([
+            "togglefloating",
+            "toggle-window-floating",
+            "floating toggle",
+            "togglefloating",
+        ]),
+        "salir" => by_kind(["exit", "quit", "exit", "quit"]),
+        "foco" | "mover" => direction(kind, id == "mover", i),
+        "espacio" => match kind {
+            Kind::Hyprland => format!("workspace, {n}"),
+            Kind::Niri => format!("focus-workspace {n}"),
+            Kind::Sway => format!("workspace number {n}"),
+            Kind::Mango => format!("view,{n}"),
+        },
+        "llevar" => match kind {
+            Kind::Hyprland => format!("movetoworkspace, {n}"),
+            Kind::Niri => format!("move-column-to-workspace {n}"),
+            Kind::Sway => format!("move container to workspace number {n}"),
+            Kind::Mango => format!("tag,{n}"),
+        },
+        _ => unreachable!("acción sin definir: {id}"),
+    }
+}
+
+/// Izquierda, derecha, arriba y abajo, en el orden de `ARROWS`.
+const DIRECTIONS: [&str; 4] = ["left", "right", "up", "down"];
+
+/// Mueve el foco (o la ventana, con `window`) hacia la flecha `i`.
+fn direction(kind: Kind, window: bool, i: usize) -> String {
+    let to = DIRECTIONS[i];
+    match kind {
+        Kind::Hyprland => {
+            let verb = if window { "movewindow" } else { "movefocus" };
+            format!("{verb}, {}", &to[..1])
+        }
+        // En Niri, a los lados hay columnas, y arriba y abajo, ventanas.
+        Kind::Niri => {
+            let verb = if window { "move" } else { "focus" };
+            let what = if i < 2 { "column" } else { "window" };
+            format!("{verb}-{what}-{to}")
+        }
+        Kind::Sway => format!("{} {to}", if window { "move" } else { "focus" }),
+        Kind::Mango => {
+            let verb = if window {
+                "exchange_client"
+            } else {
+                "focusdir"
+            };
+            format!("{verb},{to}")
+        }
+    }
+}
+
+/// La línea de configuración de un atajo.
+fn line(kind: Kind, combo: &str, run: &Run) -> String {
+    match (kind, run) {
+        // En hyprlang `#` abre un comentario; `##` es el carácter.
+        (Kind::Hyprland, Run::Exec(c)) => {
+            format!("bind = {combo}, exec, {}", c.replace('#', "##"))
+        }
+        (Kind::Hyprland, Run::Native(a)) => format!("bind = {combo}, {a}"),
+        (Kind::Niri, Run::Exec(c)) => {
+            let c = c.replace('\\', r"\\").replace('"', r#"\""#);
+            format!(r#"{combo} {{ spawn "sh" "-c" "{c}"; }}"#)
+        }
+        (Kind::Niri, Run::Native(a)) => format!("{combo} {{ {a}; }}"),
+        (Kind::Sway, Run::Exec(c)) => format!("bindsym {combo} exec {c}"),
+        (Kind::Sway, Run::Native(a)) => format!("bindsym {combo} {a}"),
+        (Kind::Mango, Run::Exec(c)) => format!("bind={combo},spawn,{c}"),
+        (Kind::Mango, Run::Native(a)) => format!("bind={combo},{a}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn apps() -> Apps {
+        Apps {
+            terminal: "kitty".into(),
+            browser: "zen-browser".into(),
+            files: "folio".into(),
+        }
+    }
+
+    fn over(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn built(kind: Kind, pairs: &[(&str, &str)]) -> Vec<String> {
+        let (lines, errors) = lines(kind, &over(pairs), &apps());
+        assert_eq!(errors, Vec::<String>::new());
+        lines
+    }
+
+    fn has(lines: &[String], line: &str) {
+        assert!(
+            lines.iter().any(|l| l == line),
+            "falta {line:?} en {lines:#?}"
+        );
+    }
+
+    #[test]
+    fn actions_match_design_table() {
+        let list = actions(None);
+        assert_eq!(
+            list.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            [
+                "run",
+                "terminal",
+                "navegador",
+                "archivos",
+                "fondo",
+                "area",
+                "pantalla",
+                "grabar",
+                "bloquear",
+                "energia",
+                "ctl",
+                "clip",
+                "notes",
+                "ajustes",
+                "cerrar",
+                "completa",
+                "flotante",
+                "foco",
+                "mover",
+                "espacio",
+                "llevar",
+                "salir"
+            ]
+        );
+        assert_eq!(list[0].keys, "Super + Espacio");
+        assert_eq!(list[13].keys, "Super + ,");
+        assert_eq!(
+            list.iter()
+                .filter(|a| a.mods_only)
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
+            ["foco", "mover", "espacio", "llevar"]
+        );
+        assert_eq!(actions(Some(Kind::Niri)), list);
+    }
+
+    #[test]
+    fn every_default_renders_everywhere() {
+        for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
+            // 18 filas sueltas, 2 de 4 flechas y 2 de 9 espacios.
+            assert_eq!(built(kind, &[]).len(), 18 + 2 * 4 + 2 * 9);
+        }
+    }
+
+    #[test]
+    fn lines_expand_workspaces() {
+        let l = built(Kind::Hyprland, &[]);
+        for n in 1..=9 {
+            has(&l, &format!("bind = SUPER, {n}, workspace, {n}"));
+            has(
+                &l,
+                &format!("bind = SUPER SHIFT, {n}, movetoworkspace, {n}"),
+            );
+        }
+    }
+
+    #[test]
+    fn lines_for_each_compositor() {
+        let h = built(Kind::Hyprland, &[]);
+        has(
+            &h,
+            "bind = SUPER, space, exec, qs -c smooty ipc call panel toggle run",
+        );
+        has(&h, "bind = SUPER, Q, killactive");
+        has(&h, "bind = SUPER, F, fullscreen");
+        has(&h, "bind = SUPER SHIFT, space, togglefloating");
+        has(&h, "bind = SUPER SHIFT, E, exit");
+        has(&h, "bind = SUPER, Left, movefocus, l");
+        has(&h, "bind = SUPER, Down, movefocus, d");
+        has(&h, "bind = SUPER SHIFT, Right, movewindow, r");
+        has(&h, "bind = SUPER SHIFT, Up, movewindow, u");
+
+        let n = built(Kind::Niri, &[]);
+        has(&n, "Super+Q { close-window; }");
+        has(&n, "Super+F { fullscreen-window; }");
+        has(&n, "Super+Shift+space { toggle-window-floating; }");
+        has(&n, "Super+Shift+E { quit; }");
+        has(&n, "Super+Left { focus-column-left; }");
+        has(&n, "Super+Up { focus-window-up; }");
+        has(&n, "Super+Shift+Right { move-column-right; }");
+        has(&n, "Super+Shift+Down { move-window-down; }");
+        has(&n, "Super+3 { focus-workspace 3; }");
+        has(&n, "Super+Shift+3 { move-column-to-workspace 3; }");
+
+        let s = built(Kind::Sway, &[]);
+        has(&s, "bindsym Mod4+q kill");
+        has(&s, "bindsym Mod4+f fullscreen toggle");
+        has(&s, "bindsym Mod4+Shift+space floating toggle");
+        has(&s, "bindsym Mod4+Shift+e exit");
+        has(&s, "bindsym Mod4+Right focus right");
+        has(&s, "bindsym Mod4+Shift+Left move left");
+        has(&s, "bindsym Mod4+3 workspace number 3");
+        has(
+            &s,
+            "bindsym Mod4+Shift+3 move container to workspace number 3",
+        );
+
+        let m = built(Kind::Mango, &[]);
+        has(
+            &m,
+            "bind=SUPER,space,spawn,qs -c smooty ipc call panel toggle run",
+        );
+        has(&m, "bind=SUPER,q,killclient");
+        has(&m, "bind=SUPER,f,togglefullscreen");
+        has(&m, "bind=SUPER+SHIFT,space,togglefloating");
+        has(&m, "bind=SUPER+SHIFT,e,quit");
+        has(&m, "bind=SUPER,Up,focusdir,up");
+        has(&m, "bind=SUPER+SHIFT,Down,exchange_client,down");
+        has(&m, "bind=SUPER,3,view,3");
+        has(&m, "bind=SUPER+SHIFT,3,tag,3");
+    }
+
+    #[test]
+    fn shell_actions_call_ipc() {
+        let l = built(Kind::Sway, &[]);
+        for (combo, call) in [
+            ("Mod4+space", "panel toggle run"),
+            ("Mod4+Shift+w", "settings open fondo"),
+            ("Mod4+Shift+s", "shot area"),
+            ("Shift+Print", "shot screen"),
+            ("Mod4+Print", "rec toggle"),
+            ("Mod4+l", "lock lock"),
+            ("Mod4+Escape", "panel toggle pow"),
+            ("Mod4+d", "panel toggle ctl"),
+            ("Mod4+v", "panel toggle clip"),
+            ("Mod4+n", "panel toggle notes"),
+            ("Mod4+comma", "settings toggle"),
+        ] {
+            has(
+                &l,
+                &format!("bindsym {combo} exec qs -c smooty ipc call {call}"),
+            );
+        }
+    }
+
+    #[test]
+    fn lines_use_overrides_and_apps() {
+        let l = built(Kind::Sway, &[("ctl", "Super + C"), ("espacio", "Alt")]);
+        has(
+            &l,
+            "bindsym Mod4+c exec qs -c smooty ipc call panel toggle ctl",
+        );
+        has(&l, "bindsym Mod4+Return exec kitty");
+        has(&l, "bindsym Mod4+Shift+b exec zen-browser");
+        has(&l, "bindsym Mod4+Shift+f exec folio");
+        has(&l, "bindsym Mod1+9 workspace number 9");
+        assert!(!l.iter().any(|l| l.starts_with("bindsym Mod4+d ")));
+        assert!(!l.iter().any(|l| l == "bindsym Mod4+9 workspace number 9"));
+    }
+
+    #[test]
+    fn niri_spawn_quotes() {
+        let mut a = apps();
+        a.browser = "zen-browser --private-window".into();
+        let (l, _) = lines(Kind::Niri, &over(&[]), &a);
+        has(
+            &l,
+            r#"Super+Shift+B { spawn "sh" "-c" "zen-browser --private-window"; }"#,
+        );
+        a.browser = r#"env A="b\c" firefox"#.into();
+        let (l, _) = lines(Kind::Niri, &over(&[]), &a);
+        has(
+            &l,
+            r#"Super+Shift+B { spawn "sh" "-c" "env A=\"b\\c\" firefox"; }"#,
+        );
+    }
+
+    #[test]
+    fn app_commands_stay_on_their_line() {
+        let mut a = apps();
+        a.terminal = "kitty --title '#1'\nexec rm".into();
+        let (l, _) = lines(Kind::Hyprland, &over(&[]), &a);
+        // En hyprlang `#` abre un comentario y `##` es el carácter.
+        has(
+            &l,
+            "bind = SUPER, Return, exec, kitty --title '##1' exec rm",
+        );
+    }
+
+    #[test]
+    fn invalid_combo_is_skipped_and_reported() {
+        let (l, errors) = lines(
+            Kind::Hyprland,
+            &over(&[
+                ("run", "Hiper + X"),
+                ("foco", "Super + A"),
+                ("ctl", "Super + ñ"),
+            ]),
+            &apps(),
+        );
+        assert!(!l.iter().any(|l| l.contains("panel toggle run")));
+        assert!(!l.iter().any(|l| l.contains("panel toggle ctl")));
+        assert!(!l.iter().any(|l| l.contains("movefocus")));
+        assert_eq!(
+            errors,
+            [
+                "Launcher: combinación inválida: Hiper + X",
+                "Centro de control: no conozco la tecla ñ",
+                "Mover el foco: combinación inválida: Super + A",
+            ]
+        );
+    }
+
+    #[test]
+    fn repeated_combo_is_skipped_and_reported() {
+        // Niri rechaza la configuración entera si una combinación está dos veces.
+        for (kind, run, close) in [
+            (Kind::Niri, "Super+Q { spawn ", "Super+Q { close-window; }"),
+            (Kind::Sway, "bindsym Mod4+q exec ", "bindsym Mod4+q kill"),
+        ] {
+            let (l, errors) = lines(kind, &over(&[("run", "Super + Q")]), &apps());
+            assert_eq!(l.iter().filter(|l| l.starts_with(run)).count(), 1);
+            assert!(!l.iter().any(|l| l == close), "{l:#?}");
+            assert_eq!(
+                errors,
+                ["Cerrar la ventana activa: la combinación ya la usa Launcher"]
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_combo_skips_the_whole_row() {
+        let (l, errors) = lines(Kind::Niri, &over(&[("ctl", "Super + 3")]), &apps());
+        assert!(!l.iter().any(|l| l.contains("focus-workspace")));
+        assert_eq!(
+            errors,
+            ["Ir a un espacio: la combinación ya la usa Centro de control"]
+        );
+    }
+
+    #[test]
+    fn skipped_row_does_not_keep_its_combo() {
+        let mut a = apps();
+        a.terminal = String::new();
+        let (l, errors) = lines(Kind::Sway, &over(&[("ctl", "Super + Enter")]), &a);
+        has(
+            &l,
+            "bindsym Mod4+Return exec qs -c smooty ipc call panel toggle ctl",
+        );
+        assert_eq!(errors, ["Abrir la terminal: no hay una app elegida"]);
+    }
+
+    #[test]
+    fn empty_app_is_reported() {
+        let mut a = apps();
+        a.browser = "  ".into();
+        let (l, errors) = lines(Kind::Sway, &over(&[]), &a);
+        assert!(!l.iter().any(|l| l.starts_with("bindsym Mod4+Shift+b ")));
+        assert_eq!(errors, ["Abrir el navegador: no hay una app elegida"]);
+    }
+
+    /// La shell expande las mismas filas: las dos partes leen este archivo.
+    #[test]
+    fn mods_rows_match_the_shared_fixture() {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            id: String,
+            keys: String,
+            combos: Vec<String>,
+        }
+        let rows: Vec<Row> =
+            serde_json::from_str(include_str!("../../tests/fixtures/binds-expand.json")).unwrap();
+        assert_eq!(
+            rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["foco", "mover", "espacio", "llevar"]
+        );
+        for row in rows {
+            let action = ACTIONS.iter().find(|a| a.id == row.id).unwrap();
+            assert_eq!(row.keys, action.keys);
+            let expanded: Vec<Combo> = row.combos.iter().map(|c| keys::parse(c).unwrap()).collect();
+            assert_eq!(combos(action, action.keys), Ok(expanded), "{}", row.id);
+        }
+    }
 }

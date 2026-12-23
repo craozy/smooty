@@ -166,6 +166,9 @@ Item {
             compare(Notifs.list[0].title, "Captura copiada");
             compare(Notifs.list[0].body, "300 × 200, también en Pictures/Screenshots");
             compare(Notifs.list[0].symbol, "screenshot_region");
+            // Como los demás avisos propios.
+            compare(Notifs.list[0].app, "Smooty");
+            verify(Notifs.list[0].key.startsWith("smooty:"), Notifs.list[0].key);
             // Ocupada hasta que termina el destello.
             verify(Shot.busy);
             wait(150);
