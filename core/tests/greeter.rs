@@ -91,7 +91,7 @@ fn host_config_has_layout_and_start() {
         (Kind::Mango, "mmsg dispatch quit"),
     ];
     for (kind, exit) in exits {
-        let text = host::config(kind, "latam", "/x/shell.qml").unwrap();
+        let text = host::config_for(kind, false, "latam", "/x/shell.qml").unwrap();
         assert!(
             text.starts_with(&format!("{}\n", config::marker(kind))),
             "{kind:?}: {text}"
@@ -108,7 +108,7 @@ fn host_config_has_layout_and_start() {
         assert!(!text.contains("grp:alt_shift_toggle"), "{kind:?}: {text}");
         assert!(text.ends_with('\n'), "{kind:?}: {text:?}");
     }
-    let hyprland = host::config(Kind::Hyprland, "latam", "/x/shell.qml").unwrap();
+    let hyprland = host::config_for(Kind::Hyprland, false, "latam", "/x/shell.qml").unwrap();
     assert!(
         hyprland.contains("exec-once = sh -c 'qs -p /x/shell.qml; hyprctl dispatch exit'"),
         "{hyprland}"
@@ -121,7 +121,7 @@ fn host_config_has_layout_and_start() {
         hyprland.contains("disable_splash_rendering = true"),
         "{hyprland}"
     );
-    let niri = host::config(Kind::Niri, "latam", "/x/shell.qml").unwrap();
+    let niri = host::config_for(Kind::Niri, false, "latam", "/x/shell.qml").unwrap();
     assert!(
         niri.contains(
             r#"spawn-at-startup "sh" "-c" "qs -p /x/shell.qml; niri msg action quit --skip-confirmation""#
@@ -132,14 +132,14 @@ fn host_config_has_layout_and_start() {
         niri.contains("hotkey-overlay {\n    skip-at-startup\n}"),
         "{niri}"
     );
-    let sway = host::config(Kind::Sway, "latam", "/x/shell.qml").unwrap();
+    let sway = host::config_for(Kind::Sway, false, "latam", "/x/shell.qml").unwrap();
     assert!(
         sway.contains("exec sh -c 'qs -p /x/shell.qml; swaymsg exit'"),
         "{sway}"
     );
     // Mango 0.19: las claves y la orden de salir que acepta de verdad.
     assert_eq!(
-        host::config(Kind::Mango, "latam", "/x/shell.qml").unwrap(),
+        host::config_for(Kind::Mango, false, "latam", "/x/shell.qml").unwrap(),
         format!(
             "{}\nxkb_rules_layout=latam\n\ngap_inner_horizontal=0\ngap_inner_vertical=0\ngap_outer_horizontal=0\ngap_outer_vertical=0\nborder_px=0\nanimations=0\n\nexec_once=sh -c 'qs -p /x/shell.qml; mmsg dispatch quit'\n",
             config::marker(Kind::Mango)
@@ -148,9 +148,64 @@ fn host_config_has_layout_and_start() {
 }
 
 #[test]
+fn greeter_host_lua() {
+    // Hyprland ≥ 0.57 solo lee Lua: el mismo compositor mínimo, con su API.
+    let text = host::config_for(Kind::Hyprland, true, "latam", "/x/shell.qml").unwrap();
+    assert_eq!(
+        text,
+        format!(
+            "{}\n{}\n\n{}\n",
+            config::marker_for(Kind::Hyprland, true),
+            config::keyboard_lua("latam"),
+            r#"hl.config({
+    general = {
+        gaps_in = 0,
+        gaps_out = 0,
+        border_size = 0,
+    },
+    animations = {
+        enabled = false,
+    },
+    misc = {
+        disable_hyprland_logo = true,
+        disable_splash_rendering = true,
+    },
+    ecosystem = {
+        no_update_news = true,
+        no_donation_nag = true,
+    },
+})
+
+hl.on("hyprland.start", function()
+    hl.exec_cmd("sh -c 'qs -p /x/shell.qml; hyprctl dispatch \"hl.dsp.exit()\"'")
+end)"#
+        )
+    );
+    assert!(text.starts_with("-- Generado por Smooty."), "{text}");
+    assert!(!text.contains("bind"), "{text}");
+    let two = host::config_for(Kind::Hyprland, true, "us,es", "/opt/mi smooty/shell.qml").unwrap();
+    assert!(two.contains(&config::keyboard_lua("us,es")), "{two}");
+    assert!(
+        two.contains(r#"hl.exec_cmd("sh -c 'qs -p \"/opt/mi smooty/shell.qml\"; hyprctl dispatch \"hl.dsp.exit()\"'")"#),
+        "{two}"
+    );
+    // La forma de Lua no cambia a los demás compositores.
+    for kind in [Kind::Niri, Kind::Sway, Kind::Mango] {
+        assert_eq!(
+            host::config_for(kind, true, "latam", "/x/shell.qml"),
+            host::config_for(kind, false, "latam", "/x/shell.qml")
+        );
+    }
+    assert_eq!(
+        host::config_for(Kind::Hyprland, true, "us", "/a#b/shell.qml"),
+        Err("La ruta del QML no puede tener '#': \"/a#b/shell.qml\"".to_string())
+    );
+}
+
+#[test]
 fn host_two_layouts_add_toggle() {
     for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
-        let text = host::config(kind, "us,es", "/x/shell.qml").unwrap();
+        let text = host::config_for(kind, false, "us,es", "/x/shell.qml").unwrap();
         assert!(
             text.contains(&config::keyboard(kind, "us,es")),
             "{kind:?}: {text}"
@@ -161,12 +216,12 @@ fn host_two_layouts_add_toggle() {
 
 #[test]
 fn host_quotes_spaces_and_rejects_odd_qml_paths() {
-    let sway = host::config(Kind::Sway, "us", "/opt/mi smooty/shell.qml").unwrap();
+    let sway = host::config_for(Kind::Sway, false, "us", "/opt/mi smooty/shell.qml").unwrap();
     assert!(
         sway.contains(r#"exec sh -c 'qs -p "/opt/mi smooty/shell.qml"; swaymsg exit'"#),
         "{sway}"
     );
-    let niri = host::config(Kind::Niri, "us", "/opt/mi smooty/shell.qml").unwrap();
+    let niri = host::config_for(Kind::Niri, false, "us", "/opt/mi smooty/shell.qml").unwrap();
     assert!(
         niri.contains(r#""-c" "qs -p \"/opt/mi smooty/shell.qml\"; niri msg"#),
         "{niri}"
@@ -195,7 +250,7 @@ fn host_quotes_spaces_and_rejects_odd_qml_paths() {
     ] {
         for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
             assert_eq!(
-                host::config(kind, "us", qml),
+                host::config_for(kind, false, "us", qml),
                 Err(msg.to_string()),
                 "{qml:?}"
             );
@@ -203,7 +258,7 @@ fn host_quotes_spaces_and_rejects_odd_qml_paths() {
     }
     let long = format!("/{}.qml", "a".repeat(160));
     assert!(
-        host::config(Kind::Mango, "us", &long)
+        host::config_for(Kind::Mango, false, "us", &long)
             .unwrap_err()
             .starts_with("La ruta del QML es demasiado larga (más de 160 bytes)")
     );

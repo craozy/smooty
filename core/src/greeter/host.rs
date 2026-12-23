@@ -1,8 +1,9 @@
 //! El compositor mínimo donde corre la pantalla de inicio: el teclado y el arranque,
 //! sin huecos, bordes, animaciones ni atajos.
 
-use crate::compositor::Kind;
-use crate::config::{keyboard, marker};
+use crate::compositor::{Env, Kind};
+use crate::config::hyprland_lua::string as lua_string;
+use crate::config::{keyboard, keyboard_lua, marker, marker_for, write};
 
 /// El largo máximo de la ruta del QML. Mango lee cada valor en 255 bytes
 /// (`char value[256]` en `src/config/load.c`, Mango 0.19.20) y la línea de arranque
@@ -11,9 +12,24 @@ const MAX_QML: usize = 160;
 
 /// La configuración mínima de `kind`: el teclado `layout` y el arranque de `qml`. Al
 /// cerrarse la pantalla de inicio, el compositor sale. Una ruta de QML que los
-/// compositores leerían mal es un error (ver [`check_qml`]).
+/// compositores leerían mal es un error (ver [`check_qml`]). Para Hyprland, en Lua si
+/// el instalado es ≥ 0.57 (o no se sabe: ver [`write::hyprland_lua`]).
 pub fn config(kind: Kind, layout: &str, qml: &str) -> Result<String, String> {
+    let lua = kind == Kind::Hyprland && {
+        let env: Env = std::env::vars_os()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .collect();
+        write::hyprland_uses_lua(&env)
+    };
+    config_for(kind, lua, layout, qml)
+}
+
+/// Como [`config`], diciendo si Hyprland va en Lua (`lua`; los demás no cambian).
+pub fn config_for(kind: Kind, lua: bool, layout: &str, qml: &str) -> Result<String, String> {
     check_qml(qml)?;
+    if kind == Kind::Hyprland && lua {
+        return Ok(hyprland_lua(layout, qml));
+    }
     let start = format!("qs -p {}; {}", shell_word(qml), exit(kind));
     let body = match kind {
         Kind::Hyprland => format!(
@@ -92,6 +108,46 @@ exec_once=sh -c {}",
         marker(kind),
         keyboard(kind, layout)
     ))
+}
+
+/// El compositor mínimo en Lua, para Hyprland ≥ 0.57: lo mismo que en `hyprland.conf`
+/// con `hl.config`, y el arranque con `hl.on("hyprland.start")` (una sola vez, como
+/// `exec-once`). En Lua, `dispatch` lleva el dispatcher de `hl.dsp`.
+fn hyprland_lua(layout: &str, qml: &str) -> String {
+    let start = format!(
+        "sh -c 'qs -p {}; hyprctl dispatch \"hl.dsp.exit()\"'",
+        shell_word(qml)
+    );
+    format!(
+        "{}\n{}\n\n{}\n",
+        marker_for(Kind::Hyprland, true),
+        keyboard_lua(layout),
+        format_args!(
+            "hl.config({{
+    general = {{
+        gaps_in = 0,
+        gaps_out = 0,
+        border_size = 0,
+    }},
+    animations = {{
+        enabled = false,
+    }},
+    misc = {{
+        disable_hyprland_logo = true,
+        disable_splash_rendering = true,
+    }},
+    ecosystem = {{
+        no_update_news = true,
+        no_donation_nag = true,
+    }},
+}})
+
+hl.on(\"hyprland.start\", function()
+    hl.exec_cmd({})
+end)",
+            lua_string(&start)
+        )
+    )
 }
 
 /// La orden que cierra el compositor.
