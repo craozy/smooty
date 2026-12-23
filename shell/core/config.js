@@ -4,7 +4,7 @@
 var DEF = {
     barra: 'islas', lugar: 'arriba', abrir: 'transforma', rebote: 50, velocidad: 100, redondez: 100,
     alto: 40, separacion: 8, opacidad: 86, blur: 'si', escala: 100, letra: 'Google Sans Flex',
-    fuente: 'wallpaper', fondo: 0, semilla: 0, estilo: 'vibrante', modo: 'oscuro', tema: 'jacaranda',
+    fuente: 'wallpaper', fondo: 0, fondoPropio: '', semilla: 0, estilo: 'vibrante', modo: 'oscuro', tema: 'jacaranda',
     calma: 'no',
     mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
@@ -20,6 +20,18 @@ var RANGES = {
     separacion: [2, 20], opacidad: [35, 100], escala: [80, 130], espacios: [1, 10]
 };
 
+// Temas fijos: [nombre, tono, croma].
+var TH = {
+    grafito: ['Grafito', 270, 0.006],
+    ceibo: ['Ceibo', 22, 0.15],
+    rio: ['Río', 235, 0.12],
+    yerba: ['Yerba', 138, 0.12],
+    jacaranda: ['Jacarandá', 302, 0.14]
+};
+
+// Claves de texto libre (fondoPropio: ruta de una imagen propia, o vacío).
+var STRINGS = ['fondoPropio'];
+
 // Claves con opciones fijas.
 var ENUMS = {
     barra: ['islas', 'continua'],
@@ -32,7 +44,7 @@ var ENUMS = {
     semilla: [0, 1, 2, 3],
     estilo: ['sobrio', 'vibrante', 'intenso'],
     modo: ['oscuro', 'claro'],
-    tema: ['grafito', 'ceibo', 'rio', 'yerba', 'jacaranda'],
+    tema: Object.keys(TH),
     calma: ['si', 'no'],
     fecha: ['si', 'no'],
     segundos: ['si', 'no'],
@@ -82,6 +94,10 @@ function sanitize(raw) {
     c.espacios = Math.round(c.espacios);
     for (const k in ENUMS) {
         if (ENUMS[k].indexOf(c[k]) < 0)
+            c[k] = DEF[k];
+    }
+    for (const k of STRINGS) {
+        if (typeof c[k] !== 'string')
             c[k] = DEF[k];
     }
     c.mods = cleanMods(c.mods);
