@@ -1,0 +1,18 @@
+{
+  "results": [
+    {
+      "id": 3836873,
+      "name": "San Miguel de Tucumán",
+      "latitude": -26.82,
+      "longitude": -65.22,
+      "elevation": 450.0,
+      "feature_code": "PPLA",
+      "country_code": "AR",
+      "timezone": "America/Argentina/Tucuman",
+      "population": 781023,
+      "country": "Argentina",
+      "admin1": "Tucumán"
+    }
+  ],
+  "generationtime_ms": 0.6
+}
