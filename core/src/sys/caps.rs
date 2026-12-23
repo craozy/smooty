@@ -1,18 +1,134 @@
 //! Lo que hay instalado: el sistema, matugen, el filtro de ruido, Neovim, Zen, los
 //! programas de fondo ajenos y el selector de archivos.
 
+use std::fs;
+use std::path::Path;
+
 use crate::compositor::Env;
 use crate::proto::Event;
+use crate::sys::{cmd, ruido};
+use crate::themes::zen::{self, Install};
+
+/// Programas de fondo ajenos, que taparían el de Smooty.
+const WALLPAPERS: [&str; 6] = [
+    "swww-daemon",
+    "swww",
+    "hyprpaper",
+    "swaybg",
+    "wpaperd",
+    "mpvpaper",
+];
+
+/// El nombre del sistema según `os-release` (`PRETTY_NAME`), o `Linux`.
+pub fn os_name(os_release: &str) -> String {
+    os_release
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("PRETTY_NAME="))
+        .map(|value| value.trim_matches(['"', '\'']))
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Linux")
+        .to_string()
+}
+
+/// Los programas de fondo ajenos que hay entre `comms`, sin repetir.
+pub fn others(comms: &[String]) -> Vec<String> {
+    WALLPAPERS
+        .iter()
+        .filter(|name| comms.iter().any(|comm| comm == *name))
+        .map(|name| name.to_string())
+        .collect()
+}
+
+/// El nombre de cada proceso que corre, según `/proc/<pid>/comm`.
+fn running() -> Vec<String> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| fs::read_to_string(entry.path().join("comm")).ok())
+        .map(|comm| comm.trim_end().to_string())
+        .collect()
+}
 
 /// Lo que hay instalado, como evento `caps`.
-pub fn caps(_env: &Env) -> Event {
+pub fn caps(env: &Env) -> Event {
+    let path = env.get("PATH").map(String::as_str);
+    let has = |prog: &str| cmd::which(prog, path).is_some();
+    let zen = env
+        .get("HOME")
+        .and_then(|home| zen::find_profile(Path::new(home)))
+        .map_or("", |(_, install)| match install {
+            Install::Native(_) => "nativo",
+            Install::Flatpak => "flatpak",
+        });
+    let chooser = ["zenity", "kdialog"].into_iter().find(|prog| has(prog));
     Event::Caps {
-        os: String::new(),
-        matugen: false,
-        rnnoise: false,
-        nvim: false,
-        zen: String::new(),
-        others: Vec::new(),
-        chooser: String::new(),
+        os: os_name(&fs::read_to_string("/etc/os-release").unwrap_or_default()),
+        matugen: has("matugen"),
+        rnnoise: ruido::installed_plugin().is_some(),
+        nvim: has("nvim"),
+        zen: zen.into(),
+        others: others(&running()),
+        chooser: chooser.unwrap_or_default().into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn os_name_strips_quotes() {
+        let text = "NAME=\"Arch Linux\"\nPRETTY_NAME=\"Arch Linux\"\nID=arch\n";
+        assert_eq!(os_name(text), "Arch Linux");
+        assert_eq!(os_name("PRETTY_NAME='Fedora 44'"), "Fedora 44");
+        assert_eq!(os_name("PRETTY_NAME=Gentoo"), "Gentoo");
+        assert_eq!(os_name("ID=arch\n"), "Linux");
+        assert_eq!(os_name("PRETTY_NAME=\"\""), "Linux");
+    }
+
+    #[test]
+    fn others_detects_and_dedups() {
+        let comms = ["bash", "swaybg", "swww-daemon", "swaybg", "mpvpaper"].map(String::from);
+        assert_eq!(others(&comms), ["swww-daemon", "swaybg", "mpvpaper"]);
+        assert_eq!(others(&["quickshell".to_string()]), Vec::<String>::new());
+    }
+
+    fn found(tools: &[&str]) -> (bool, bool, String) {
+        let dir = tempfile::tempdir().unwrap();
+        for tool in tools {
+            let path = dir.path().join(tool);
+            fs::write(&path, "").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let env = Env::from([("PATH".to_string(), dir.path().display().to_string())]);
+        match caps(&env) {
+            Event::Caps {
+                os,
+                matugen,
+                nvim,
+                zen,
+                chooser,
+                ..
+            } => {
+                assert!(!os.is_empty());
+                assert_eq!(zen, "");
+                (matugen, nvim, chooser)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn caps_looks_for_programs_in_the_env_path() {
+        assert_eq!(found(&[]), (false, false, "".into()));
+        assert_eq!(
+            found(&["matugen", "nvim", "kdialog", "zenity"]),
+            (true, true, "zenity".into())
+        );
+        assert_eq!(found(&["kdialog"]), (false, false, "kdialog".into()));
     }
 }

@@ -1,0 +1,37 @@
+[
+  {
+    "name": "DP-1",
+    "description": "Dell Inc. DELL U2723QE ABC123 (DP-1)",
+    "make": "Dell Inc.",
+    "model": "DELL U2723QE",
+    "serial": "ABC123",
+    "physical_size": {"width": 600, "height": 340},
+    "enabled": true,
+    "modes": [
+      {"width": 2560, "height": 1440, "refresh": 143.998001, "preferred": true, "current": true},
+      {"width": 2560, "height": 1440, "refresh": 60.0, "preferred": false, "current": false},
+      {"width": 1920, "height": 1080, "refresh": 60.0, "preferred": false, "current": false},
+      {"width": 1920, "height": 1080, "refresh": 60.0, "preferred": false, "current": false}
+    ],
+    "position": {"x": 1920, "y": 0},
+    "transform": "90",
+    "scale": 1.25,
+    "adaptive_sync": true
+  },
+  {
+    "name": "HDMI-A-1",
+    "description": "LG Electronics LG TV (HDMI-A-1)",
+    "make": "LG Electronics",
+    "model": "LG TV",
+    "serial": "",
+    "physical_size": {"width": 1210, "height": 680},
+    "enabled": false,
+    "modes": [
+      {"width": 1920, "height": 1080, "refresh": 60.0, "preferred": true, "current": false}
+    ],
+    "position": {"x": 0, "y": 0},
+    "transform": "normal",
+    "scale": 1.0,
+    "adaptive_sync": false
+  }
+]

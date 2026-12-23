@@ -97,24 +97,15 @@ fn greeter_config(args: &[String]) -> ExitCode {
         return usage();
     };
     let default_qml = format!("{}/shell/greeter/shell.qml", greeter::SHARE);
-    print!(
-        "{}",
-        host::config(kind, layout.unwrap_or(""), qml.unwrap_or(&default_qml))
-    );
-    ExitCode::SUCCESS
-}
-
-/// El aspecto de fábrica de la pantalla de inicio.
-fn factory_look(session: &str) -> Look {
-    Look {
-        same: true,
-        font: "Google Sans Flex".into(),
-        redondez: 100,
-        rebote: 50,
-        velocidad: 100,
-        calma: false,
-        session: session.into(),
-        remember: true,
+    match host::config(kind, layout.unwrap_or(""), qml.unwrap_or(&default_qml)) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -141,7 +132,10 @@ fn greeter_sync(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let look = factory_look(session.unwrap_or(""));
+    let look = Look {
+        session: session.unwrap_or("").into(),
+        ..Look::default()
+    };
     match greeter::sync::write(&dir, &look, Some(&pal), Some(Path::new(wallpaper))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
