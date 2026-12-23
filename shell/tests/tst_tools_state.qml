@@ -62,8 +62,11 @@ TestCase {
         // Bloqueado no se empieza a capturar.
         Shot.area();
         verify(!Shot.selecting);
-        // Una segunda vez no cambia nada.
+        // Ni se abre un panel.
         Panels.toggle("ctl", "DP-1");
+        compare(Panels.current, "");
+        // Una segunda vez no cambia nada.
+        Panels.shown = { name: "ctl", screen: "DP-1" };
         Ctl.lock();
         compare(Panels.current, "ctl");
         Panels.close();

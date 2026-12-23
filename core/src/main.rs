@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use smooty_core::color::Style;
 use smooty_core::compositor::{Env, Kind, detect};
+use smooty_core::config::{Gen, write};
 use smooty_core::greeter::{self, Look, auto, host};
 use smooty_core::serve::{chosen_seed, image_seeds, palette_event, serve};
 use smooty_core::setup;
@@ -12,6 +13,7 @@ use smooty_core::themes::Pal;
 const USAGE: &str = "uso: smooty-core serve | detect
        smooty-core palette <imagen> [--style vibrante] [--light] [--seed 0]
        smooty-core setup [--yes]
+       smooty-core config <compositor> < ajustes.json
        smooty-core greeter-config <compositor> [--layout <xkb>] [--qml <ruta>]
        smooty-core greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]
        smooty-core greetd-config --command <comando> --user <usuario> < config.toml";
@@ -155,6 +157,46 @@ fn greetd_config(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `config <compositor>`: lee los ajustes (un `Gen` en JSON) por la entrada e imprime el
+/// archivo que Smooty escribiría, sin escribirlo. Los atajos que no se pudieron armar
+/// van a stderr.
+fn print_config(args: &[String]) -> ExitCode {
+    let [name] = args else {
+        return usage();
+    };
+    let Some(kind) = Kind::parse(name) else {
+        return usage();
+    };
+    let env = process_env();
+    let Some(home) = env.get("HOME").filter(|home| !home.is_empty()) else {
+        eprintln!("falta HOME");
+        return ExitCode::FAILURE;
+    };
+    let mut input = String::new();
+    if let Err(e) = std::io::stdin().read_to_string(&mut input) {
+        eprintln!("no se pudieron leer los ajustes: {e}");
+        return ExitCode::FAILURE;
+    }
+    // Sin nada, los de fábrica.
+    let settings: Gen = if input.trim().is_empty() {
+        Gen::default()
+    } else {
+        match serde_json::from_str(&input) {
+            Ok(settings) => settings,
+            Err(e) => {
+                eprintln!("ajustes inválidos: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
+    let (text, _, problems) = write::render(kind, &settings, &env, Path::new(home));
+    for problem in problems {
+        eprintln!("{problem}");
+    }
+    print!("{text}");
+    ExitCode::SUCCESS
+}
+
 /// `setup [--yes]`: configura los compositores instalados.
 fn run_setup(args: &[String]) -> ExitCode {
     let yes = match args {
@@ -194,6 +236,7 @@ fn main() -> ExitCode {
         }
         Some("palette") => palette(&args[1..]),
         Some("setup") => run_setup(&args[1..]),
+        Some("config") => print_config(&args[1..]),
         Some("greeter-config") => greeter_config(&args[1..]),
         Some("greeter-sync") => greeter_sync(&args[1..]),
         Some("greetd-config") => greetd_config(&args[1..]),

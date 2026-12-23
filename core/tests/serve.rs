@@ -593,7 +593,15 @@ fn fake_sway_answers_the_watch() {
     assert_eq!(serve.next()["name"], "sway");
     let (workspaces, _) = serve.until("workspaces");
     assert_eq!(workspaces["outputs"], serde_json::json!([]), "{workspaces}");
-    let kinds: Vec<u32> = log.lock().unwrap().iter().map(|(k, _)| *k).collect();
+    // Sin los comandos (`RUN_COMMAND`): el trabajador de la configuración manda uno al
+    // arrancar, en paralelo con la suscripción.
+    let kinds: Vec<u32> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| *k != 0)
+        .collect();
     assert!(kinds.starts_with(&[2]), "{kinds:?}");
     serve.close();
 }

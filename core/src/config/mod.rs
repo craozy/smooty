@@ -114,12 +114,18 @@ const TOGGLE: &str = "grp:alt_shift_toggle";
 
 /// El bloque del teclado para `kind`, sin salto de línea al final. Con más de una
 /// distribución (`us,es`) suma Alt + Mayús para cambiar. De `layout` quedan solo las
-/// letras, los números y `,_-()`: nada que corte la línea o la cadena. Vacía, `us`.
+/// letras, los números y `,_-()`: nada que corte la línea o la cadena. Las comas de más
+/// (al principio, al final o repetidas) se sacan: `us,` es una sola. Vacía, `us`.
 pub fn keyboard(kind: Kind, layout: &str) -> String {
-    let mut layout: String = layout
+    let clean: String = layout
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | '_' | '-' | '(' | ')'))
         .collect();
+    let mut layout = clean
+        .split(',')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
     if layout.is_empty() {
         layout = "us".into();
     }
@@ -226,5 +232,17 @@ mod tests {
             "xkb_rules_layout=usexec_oncerm"
         );
         assert_eq!(keyboard(Kind::Mango, ""), "xkb_rules_layout=us");
+    }
+
+    #[test]
+    fn keyboard_ignores_stray_commas() {
+        // `us,` es una sola distribución: sin Alt + Mayús.
+        assert_eq!(keyboard(Kind::Mango, "us,"), "xkb_rules_layout=us");
+        assert_eq!(keyboard(Kind::Mango, ",latam"), "xkb_rules_layout=latam");
+        assert_eq!(
+            keyboard(Kind::Mango, ",us,,es,"),
+            "xkb_rules_layout=us,es\nxkb_rules_options=grp:alt_shift_toggle"
+        );
+        assert_eq!(keyboard(Kind::Mango, ",,"), "xkb_rules_layout=us");
     }
 }

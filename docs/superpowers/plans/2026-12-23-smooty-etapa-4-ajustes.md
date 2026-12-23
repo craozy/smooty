@@ -120,3 +120,13 @@ arma la lista para `Greetd.launch` (test) [30]. Antes de `Qt.quit()`, escribe
 
 **"Orden y paralelismo"**: en la ola B también tocan archivos de etapas anteriores la
 Tarea 6 (`core/src/main.rs`) y la 17 (`shell/bar/Title.qml`) [35].
+
+## Agregado durante la ola B
+
+**Ruling S4-R5 (Mango):** Smooty apunta a la versión actual de Mango (0.19.x). Toda la sintaxis de Mango sale del código de `mangowm/mango` en su última versión.
+
+**Ruling S4-R6 (Hyprland 0.57):** Hyprland 0.57 ya no lee `hyprland.conf`: solo `hyprland.lua` (confirmado en el tag `v0.57.2`: `src/config/` tiene solo el gestor Lua). Se reemplaza la decisión "Hyprland en Lua: no se genera". Nueva **Tarea 32 (ola C)**: generar `hyprland.lua` (y su `personal.lua`) para Hyprland ≥ 0.57, y `hyprland.conf` para las anteriores; también el compositor mínimo de la pantalla de inicio. Brief: `.superpowers/sdd/2026-12-23-smooty-etapa-4/task-32-brief.md`.
+
+**Ruling S4-R8 (logind):** se escucha con `gdbus monitor --system --dest org.freedesktop.login1` (de glib2, que ya trae Qt), no con `busctl --system monitor`: este último necesita permiso de monitor que un usuario común no tiene.
+
+**Ruling S4-R9 (Zen):** el script de recarga es `smooty_recarga.sys.mjs` (módulo de fondo de fx-autoconfig) y registra una hoja de agente con URL `data:` (una hoja de usuario perdería contra la copia que importa `userChrome.css`). En flatpak, que no ve `~/.config`, el CSS de Zen se escribe dentro de `chrome/smooty/` del perfil flatpak y se importa relativo; no se agranda el sandbox. Todo archivo que `sudo` copia sale de una carpeta temporal validada (`sys::files::private_runtime_dir`: carpeta propia, no enlace, modo 0700).

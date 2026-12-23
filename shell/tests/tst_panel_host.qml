@@ -74,6 +74,8 @@ TestCase {
 
     function init() {
         Motion.still = false;
+        Shot.cancel();
+        Shot.busy = false;
         barra.vacia = false;
         mouseMove(caso, 5, 790);
     }
@@ -205,6 +207,32 @@ TestCase {
         wait(1000);
         verify(p.on);
         tryVerify(() => !p.on, 1000);
+    }
+
+    // Mientras se elige el área o se captura, los de paso no se ven: si no, el aviso de una
+    // captura salía en la siguiente. Los de verdad no cambian.
+    function test_transients_hide_while_capturing() {
+        Panels.flash("osd");
+        const p = panel();
+        verify(p.visible);
+        verify(reloj.morphed);
+        Shot.selecting = true;
+        verify(!p.visible);
+        // La isla se ve entera mientras tanto.
+        verify(!reloj.morphed);
+        Shot.selecting = false;
+        Shot.busy = true;
+        verify(!p.visible);
+        Shot.busy = false;
+        verify(p.visible);
+        verify(reloj.morphed);
+        Panels.toggle("ctl", "DP-1");
+        const c = host.instances.find(i => !i.isTransient);
+        verify(c);
+        Shot.busy = true;
+        verify(c.visible);
+        verify(estado.morphed);
+        Shot.busy = false;
     }
 
     function test_flash_ignored_while_a_panel_is_open() {

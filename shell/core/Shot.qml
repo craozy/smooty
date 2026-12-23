@@ -14,6 +14,8 @@ Singleton {
     property bool selecting: false
     // Hay una captura en curso, hasta que termina su destello.
     property bool busy: false
+    // Se elige o se captura: los paneles de paso (OSD, aviso) no se ven, para no salir en la imagen.
+    readonly property bool active: selecting || busy
 
     // Se hizo una captura en ese monitor: el destello.
     signal flashed(string screen)
@@ -85,8 +87,9 @@ Singleton {
         demora.restart();
     }
 
+    // Como los demás avisos propios (Ctl).
     function _avisar(summary, body, symbol) {
-        Notifs.push({ id: 0, summary: summary, body: body, symbol: symbol }, null);
+        Notifs.push({ id: "smooty", appName: "Smooty", summary: summary, body: body, symbol: symbol }, null);
     }
 
     Timer {

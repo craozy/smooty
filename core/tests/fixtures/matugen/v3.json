@@ -1,0 +1,77 @@
+{
+  "colors": {
+    "primary": {
+      "dark": "#d6baff",
+      "default": "#d6baff",
+      "light": "#6e528f"
+    },
+    "on_primary": {
+      "dark": "#3d245d",
+      "default": "#3d245d",
+      "light": "#ffffff"
+    },
+    "primary_container": {
+      "dark": "#553b76",
+      "default": "#553b76",
+      "light": "#eedcff"
+    },
+    "on_primary_container": {
+      "dark": "#eedcff",
+      "default": "#eedcff",
+      "light": "#280d48"
+    },
+    "tertiary": {
+      "dark": "#f2b7c0",
+      "default": "#f2b7c0",
+      "light": "#7f525a"
+    },
+    "on_tertiary": {
+      "dark": "#4b252d",
+      "default": "#4b252d",
+      "light": "#ffffff"
+    },
+    "surface": {
+      "dark": "#151218",
+      "default": "#151218",
+      "light": "#fff7ff"
+    },
+    "surface_container": {
+      "dark": "#211e24",
+      "default": "#211e24",
+      "light": "#f3ecf4"
+    },
+    "surface_container_high": {
+      "dark": "#2c292f",
+      "default": "#2c292f",
+      "light": "#ede6ee"
+    },
+    "surface_container_highest": {
+      "dark": "#37333a",
+      "default": "#37333a",
+      "light": "#e7e0e8"
+    },
+    "on_surface": {
+      "dark": "#e7e0e8",
+      "default": "#e7e0e8",
+      "light": "#1d1b20"
+    },
+    "on_surface_variant": {
+      "dark": "#ccc4cf",
+      "default": "#ccc4cf",
+      "light": "#4a454e"
+    },
+    "error": {
+      "dark": "#ffb4ab",
+      "default": "#ffb4ab",
+      "light": "#ba1a1a"
+    },
+    "source_color": {
+      "dark": "#7b5ea7",
+      "default": "#7b5ea7",
+      "light": "#7b5ea7"
+    }
+  },
+  "image": "/tmp/fondo.jpg",
+  "is_dark_mode": true,
+  "mode": "dark"
+}

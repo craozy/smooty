@@ -20,6 +20,8 @@ TestCase {
     }
 
     function init() {
+        Ctl.locked = false;
+        Shot.cancel();
         Panels.close();
         pasos.clear();
         Quickshell.screens = [];
@@ -41,6 +43,25 @@ TestCase {
         compare(Panels.shown, { name: "dash", screen: "HDMI-A-1" });
         Panels.toggle("ctl", "HDMI-A-1");
         compare(Panels.shown, { name: "ctl", screen: "HDMI-A-1" });
+    }
+
+    function test_bloqueada_no_abre_nada() {
+        Ctl.locked = true;
+        Panels.toggle("dash", "DP-1");
+        Panels.toggle("osd", "");
+        compare(Panels.current, "");
+        compare(pasos.count, 0);
+        Ctl.locked = false;
+    }
+
+    // Abrir un panel de verdad deja de elegir el área de una captura; uno de paso, no.
+    function test_abrir_un_panel_cancela_la_captura() {
+        Shot.selecting = true;
+        Panels.toggle("osd", "");
+        verify(Shot.selecting);
+        Panels.toggle("dash", "DP-1");
+        verify(!Shot.selecting);
+        compare(Panels.current, "dash");
     }
 
     function test_alias_energia() {
