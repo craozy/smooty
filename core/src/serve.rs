@@ -1,7 +1,6 @@
 //! Bucle `serve`: escucha al compositor, atiende los pedidos de la shell y le
 //! contesta con un evento JSON por línea.
 
-use std::any::Any;
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -13,7 +12,7 @@ use std::time::{Duration, Instant};
 use crate::color::{self, Style};
 use crate::compositor::{self, Env, Kind, Output, State, Window};
 use crate::proto::{Command, Event};
-use crate::sys::{Emit, brightness, cmd, feeds::Feeds, net, night::Night, weather};
+use crate::sys::{Emit, brightness, cmd, feeds::Feeds, net, night::Night, panic_text, weather};
 
 type WatchFn = fn(&Env, &AtomicU32, &mut dyn FnMut(State) -> bool) -> io::Result<()>;
 type FocusFn = fn(&Env, &str) -> io::Result<()>;
@@ -238,15 +237,6 @@ fn spawn_palettes<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
 ) -> (mpsc::Sender<PaletteRequest>, JoinHandle<()>) {
     spawn_palettes_with(shared, answer_palette)
-}
-
-/// Texto de un pánico, para contarlo en un `Error`.
-fn panic_text(payload: &(dyn Any + Send)) -> &str {
-    payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("error desconocido")
 }
 
 /// Corre un pedido de un hilo de trabajo y devuelve lo que hay que emitir. Si `job`

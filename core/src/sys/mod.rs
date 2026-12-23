@@ -1,5 +1,6 @@
 //! Lecturas y acciones sobre el sistema: uso, red, brillo, luz cálida y clima.
 
+use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -28,4 +29,13 @@ pub fn source(name: &str) -> Option<Source> {
         "brightness" => Some(brightness::run),
         _ => None,
     }
+}
+
+/// Texto de un pánico, para contarlo en un `Error`.
+pub(crate) fn panic_text(payload: &(dyn Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("error desconocido")
 }

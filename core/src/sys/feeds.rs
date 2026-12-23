@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::{Emit, Source};
+use super::{Emit, Source, panic_text};
 use crate::proto::Event;
 
 /// Cuánto se espera, en total, a que las fuentes se cierren.
@@ -108,13 +108,8 @@ fn run(name: &str, source: Source, stop: &AtomicBool, emit: &Emit) {
     let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| source(stop, &**emit))) else {
         return;
     };
-    let text = payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("error desconocido");
     emit(Event::Error {
-        msg: format!("falló la fuente {name}: {text}"),
+        msg: format!("falló la fuente {name}: {}", panic_text(&*payload)),
     });
 }
 

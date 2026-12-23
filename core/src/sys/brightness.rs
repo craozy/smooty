@@ -1,7 +1,6 @@
 //! Brillo de la pantalla: por el backlight de sysfs en las notebooks, o por
 //! `ddcutil` (DDC/CI) en los monitores externos.
 
-use std::any::Any;
 use std::fs;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
@@ -12,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{Emit, cmd};
+use super::{Emit, cmd, panic_text};
 use crate::proto::Event;
 
 /// Dónde publica el kernel las pantallas con backlight.
@@ -252,14 +251,6 @@ fn write_ddc(display: u32, percent: u8, run: Run) -> Result<(), String> {
 fn shielded<T>(job: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     panic::catch_unwind(AssertUnwindSafe(job))
         .unwrap_or_else(|payload| Err(format!("falló el brillo: {}", panic_text(&*payload))))
-}
-
-fn panic_text(payload: &(dyn Any + Send)) -> &str {
-    payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("error desconocido")
 }
 
 fn error(msg: String) -> Event {
