@@ -265,9 +265,31 @@ agregarla. Nunca reescribe el archivo de la persona.
 Si un compositor no admite incluir archivos, esa sección muestra los valores
 pero los deja en "solo lectura", con una nota.
 
-- **Atajos** maneja solo los atajos de Smooty: son las 9 acciones de la lista
-  del prototipo (`KY`), como Launcher, Centro de control y Capturar área. No
-  lee ni edita los atajos propios de la persona.
+- **Atajos** maneja solo los atajos de Smooty. No lee ni edita los atajos
+  propios de la persona. Parte de la lista del prototipo (`KY`), con estos
+  cambios y agregados decididos con la persona:
+
+  | Acción | Atajo por defecto |
+  |---|---|
+  | Launcher | Super + Espacio |
+  | Abrir la terminal (la de Apps predeterminadas) | Super + Enter |
+  | Cerrar la ventana activa | Super + Q |
+  | Capturar área | Super + Mayús + S |
+  | Bloquear | Super + L |
+  | Centro de control | Super + D |
+  | Portapapeles | Super + V |
+  | Notificaciones | Super + N |
+  | Ajustes | Super + , |
+  | Capturar pantalla | Mayús + Impr |
+  | Grabar | Super + Impr |
+
+  "Cerrar la ventana activa" y "Abrir la terminal" son acciones del
+  compositor (`killactive`, `close-window`, `kill`, `killclient`, o `exec` de
+  la terminal), no de la shell. Igual van en el archivo de atajos de Smooty.
+  Si la configuración de la persona ya usa la misma combinación para otra
+  cosa (por ejemplo, la configuración por defecto de Hyprland abre la
+  terminal con Super + Q), la sección Atajos lo avisa como conflicto, igual
+  que el aviso de "También la usa…" del prototipo.
 - **Pantalla** muestra los valores que el compositor está usando en ese
   momento (preguntados por IPC) y escribe los nuevos en el archivo de Smooty.
   La línea de inclusión va **al final** de la configuración de la persona, así
