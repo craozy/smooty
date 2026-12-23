@@ -1,0 +1,112 @@
+.pragma library
+.import "tools.js" as T
+
+// El lanzador, como `calc`, `run` y `runL` del prototipo.
+
+// La cuenta escrita después del `=`; tira una excepción si no la entiende.
+function calc(s) {
+    let i = 0;
+    s = s.replace(/\s/g, '').replace(/,/g, '.');
+    const pk = () => s[i];
+    function expr() {
+        let v = term();
+        while (pk() === '+' || pk() === '-')
+            v = s[i++] === '+' ? v + term() : v - term();
+        return v;
+    }
+    function term() {
+        let v = factor();
+        while (pk() === '*' || pk() === '/' || pk() === '%') {
+            const o = s[i++], r = factor();
+            v = o === '*' ? v * r : o === '/' ? v / r : v % r;
+        }
+        return v;
+    }
+    function factor() {
+        const b = unary();
+        if (pk() === '^') {
+            i++;
+            return b ** factor();
+        }
+        return b;
+    }
+    function unary() {
+        if (pk() === '-') {
+            i++;
+            return -factor();
+        }
+        if (pk() === '(') {
+            i++;
+            const v = expr();
+            if (s[i++] !== ')')
+                throw 0;
+            return v;
+        }
+        const m = /^\d+(\.\d+)?|^\.\d+/.exec(s.slice(i));
+        if (!m)
+            throw 0;
+        i += m[0].length;
+        return +m[0];
+    }
+    const v = expr();
+    if (i < s.length || !isFinite(v))
+        throw 0;
+    return v;
+}
+
+// Como `toLocaleString('es-AR', {maximumFractionDigits: 8})`, que el de QML no sigue.
+function fmt(v) {
+    if (Math.abs(v) >= 1e21)
+        return String(v);
+    const [whole, dec] = Math.abs(v).toFixed(8).split('.');
+    const frac = dec.replace(/0+$/, '');
+    // Sin expresión regular de ancho cero: el motor de QML mete puntos de más.
+    let head = whole, tail = '';
+    while (head.length > 3) {
+        tail = '.' + head.slice(-3) + tail;
+        head = head.slice(0, -3);
+    }
+    const out = head + tail + (frac ? ',' + frac : '');
+    return v < 0 && out !== '0' ? '-' + out : out;
+}
+
+// Las entradas de DesktopEntries que se muestran, en orden alfabético.
+function apps(values) {
+    return Array.from(values).filter(e => !e.noDisplay).map(e => ({
+        name: e.name,
+        generic: e.genericName || '',
+        keys: Array.from(e.keywords || []),
+        icon: e.icon || '',
+        terminal: !!e.runInTerminal,
+        entry: e
+    })).sort((a, b) => {
+        const x = T.nrm(a.name), y = T.nrm(b.name);
+        return x < y ? -1 : x > y ? 1 : 0;
+    });
+}
+
+// Las filas para lo escrito en `q`, y el texto a mostrar si no hay ninguna.
+function hits(list, q) {
+    if (q[0] === '=') {
+        try {
+            const t = fmt(calc(q.slice(1)));
+            return { hits: [{ t: t, i: 'calculate', s: 'Enter copia el resultado', c: 1, icon: '', entry: null }], empty: '' };
+        } catch (e) {
+            return { hits: [], empty: 'Escribí una cuenta, por ejemplo =(12+8)*3' };
+        }
+    }
+    const n = T.nrm(q);
+    const found = list.filter(a => T.nrm(a.name + ' ' + a.generic + ' ' + a.keys.join(' ')).includes(n));
+    // En dos partes: el `sort` de QML no promete conservar el orden.
+    const starts = a => T.nrm(a.name).startsWith(n);
+    const sorted = found.filter(starts).concat(found.filter(a => !starts(a)));
+    return {
+        hits: sorted.slice(0, 6).map(a => ({ t: a.name, i: 'apps', s: a.generic, c: 0, icon: a.icon, entry: a.entry })),
+        empty: 'Ninguna app coincide.'
+    };
+}
+
+// Cómo abrir una app de terminal, hasta que Apps elija la terminal.
+function terminalCommand(command) {
+    return ['sh', '-c', 'exec "${TERMINAL:-kitty}" -e "$@"', 'sh'].concat(Array.from(command));
+}
