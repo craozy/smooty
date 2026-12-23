@@ -207,4 +207,18 @@ mod tests {
             );
         }
     }
+
+    /// Las teclas con nombre que captura la shell (`keys.js NAMES`, que lee el mismo archivo).
+    #[test]
+    fn shell_key_names_render() {
+        let names: Vec<String> =
+            serde_json::from_str(include_str!("../../tests/fixtures/key-names.json")).unwrap();
+        assert_eq!(names.len(), 25);
+        for name in names {
+            let combo = parse(&format!("Super + {name}")).unwrap();
+            for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
+                assert!(render(kind, &combo).is_ok(), "{name} en {kind:?}");
+            }
+        }
+    }
 }
