@@ -343,6 +343,39 @@ predeterminada no está instalada, se usa la primera instalada de la lista.
 Los atajos Super + Enter, Super + Mayús + B y Super + Mayús + F abren la app
 elegida acá.
 
+### Temas para otras apps (plantillas)
+
+Tomado de lucid (`Sn3akyy1/lucid`, licencia MIT; se conserva su aviso de autor
+en las plantillas copiadas), decidido con la persona:
+
+- **El núcleo llena las plantillas con los colores de Smooty.** No se usa
+  matugen para calcular colores, así las apps quedan exactamente iguales a la
+  shell. El núcleo acepta la sintaxis de plantillas de matugen
+  (`{{colors.<rol>.default.hex}}`, `{{mode}}`, `<* if … *>`), y cada rol de
+  matugen se traduce a un color de Smooty (por ejemplo `primary` → `pri`,
+  `on_primary` → `onpri`, `surface` → `surface`, `surface_container` → `s1`,
+  `surface_container_high` → `s2`, `surface_container_highest` → `s3`,
+  `on_surface` → `on`, `on_surface_variant` → `dim`). Los roles que Smooty no
+  tiene se derivan en OKLCH con la misma fórmula de `colors()`. Así sirven las
+  plantillas de lucid y las de la comunidad de matugen sin cambios.
+- **Plantillas incluidas:** kitty, GTK 3/4, Qt (qt6ct), bordes del
+  compositor, Neovim y Zen (ventana y sitios, con GitHub incluido). Ajustes →
+  Apps → "Usar los colores de la shell en" las prende o apaga, y deja sumar
+  una plantilla propia desde un archivo.
+- **Zen, con colores en vivo** (la persona aceptó el riesgo):
+  - Smooty busca el perfil que Zen usa al arrancar, prende la opción que
+    deja leer CSS propio (`toolkit.legacyUserProfileCustomizations.stylesheets`)
+    y agrega al principio de `userChrome.css` y `userContent.css` el import de
+    sus archivos, con copia de respaldo de lo que había.
+  - Instala con sudo el cargador de fx-autoconfig en la carpeta de Zen, y un
+    script en el perfil que cada 1 s revisa los CSS de Smooty y los cambia
+    sin reiniciar el navegador.
+  - **Riesgo conocido:** ese cargador corre cualquier script de la carpeta
+    `chrome/JS` del perfil con acceso total al navegador. La sección Apps lo
+    explica antes de instalarlo y pide la contraseña.
+  - Si Zen está instalado como flatpak (sin carpeta accesible), los colores se
+    aplican al reabrirlo.
+
 ### Neovim
 
 Smooty trae la configuración de Neovim de Omarchy (paquete `omarchy-nvim`
