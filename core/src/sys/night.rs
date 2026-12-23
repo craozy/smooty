@@ -1,16 +1,18 @@
 //! Luz cálida con `wlsunset` o `hyprsunset`.
 //!
 //! El programa queda corriendo mientras la luz está prendida: para apagarla se lo
-//! mata, y el compositor devuelve los colores a como estaban.
+//! mata, y el compositor devuelve los colores a como estaban. Su pid se anota en un
+//! archivo para cerrarlo en el próximo arranque si el núcleo muere sin poder hacerlo.
 
+use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crate::compositor::Kind;
+use crate::compositor::{Env, Kind};
 use crate::proto::Event;
 
 /// Cuánto se espera para ver si el programa se cayó al arrancar.
@@ -21,6 +23,57 @@ const STDERR_WAIT: Duration = Duration::from_millis(200);
 
 /// Cuánto del final del stderr se guarda.
 const STDERR_MAX: usize = 4096;
+
+/// Cuánto se espera a que termine un programa viejo antes de arrancar otro.
+const STALE_WAIT: Duration = Duration::from_secs(1);
+
+/// Los programas que puede dejar corriendo la luz cálida.
+const TOOLS: [&str; 2] = ["wlsunset", "hyprsunset"];
+
+/// Dónde se anota el pid del programa: `$XDG_RUNTIME_DIR/smooty/night.pid`.
+pub fn pid_file(env: &Env) -> Option<PathBuf> {
+    env.get("XDG_RUNTIME_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| Path::new(dir).join("smooty/night.pid"))
+}
+
+/// Si el proceso `pid` existe y no es un zombi.
+fn alive(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit_once(')')
+            .is_some_and(|(_, rest)| !rest.trim_start().starts_with(['Z', 'X']))
+    })
+}
+
+/// Cierra el programa que dejó un núcleo anterior (muerto por una señal, por ejemplo)
+/// y borra `file`. Solo lo cierra si el pid anotado sigue siendo un wlsunset o un
+/// hyprsunset: el número puede haber pasado a otro proceso.
+pub fn kill_stale(file: &Path) {
+    let Ok(text) = fs::read_to_string(file) else {
+        return;
+    };
+    let _ = fs::remove_file(file);
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        return;
+    };
+    let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    if !TOOLS.contains(&comm.trim()) {
+        return;
+    }
+    let killed = Command::new("kill")
+        .arg(pid.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if killed.is_ok_and(|status| status.success()) {
+        // Dos programas de gamma a la vez se pisan: se espera a que el viejo termine.
+        let limit = Instant::now() + STALE_WAIT;
+        while alive(pid) && Instant::now() < limit {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
 
 /// Temperatura de color, en kelvin, para la calidez `warm` (0 a 100).
 pub fn kelvin(warm: u8) -> u32 {
@@ -92,11 +145,24 @@ struct Running {
 /// El programa de luz cálida que está corriendo, si hay uno.
 pub struct Night {
     running: Option<Running>,
+    /// Dónde se anota el pid del programa, si hay dónde.
+    pid_file: Option<PathBuf>,
 }
 
 impl Night {
     pub fn new() -> Night {
-        Night { running: None }
+        Night {
+            running: None,
+            pid_file: None,
+        }
+    }
+
+    /// Como `new`, anotando en `file` el pid del programa mientras corre.
+    pub fn with_pid_file(file: PathBuf) -> Night {
+        Night {
+            running: None,
+            pid_file: Some(file),
+        }
     }
 
     /// Prende (`on`) la luz cálida con la calidez `warm` (0 a 100), o la apaga.
@@ -141,6 +207,7 @@ impl Night {
         thread::sleep(STARTUP);
         match child.try_wait() {
             Ok(None) => {
+                self.write_pid(child.id());
                 self.running = Some(Running { tool, child });
                 Ok(tool)
             }
@@ -162,7 +229,21 @@ impl Night {
         let mut running = self.running.take()?;
         let _ = running.child.kill();
         let _ = running.child.wait();
+        if let Some(file) = &self.pid_file {
+            let _ = fs::remove_file(file);
+        }
         Some(running.tool)
+    }
+
+    /// Anota el pid. Si no se puede, la luz anda igual: solo se pierde la limpieza
+    /// del próximo arranque.
+    fn write_pid(&self, pid: u32) {
+        if let Some(file) = &self.pid_file {
+            if let Some(dir) = file.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let _ = fs::write(file, format!("{pid}\n"));
+        }
     }
 }
 
@@ -181,6 +262,7 @@ impl Drop for Night {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::path::Path;
     use std::process::Command;
 
@@ -311,5 +393,101 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, "wlsunset terminó enseguida: sin gamma");
         assert!(night.running.is_none());
+    }
+
+    /// Un programa de mentira que se llama `name` en `/proc/<pid>/comm`: el script
+    /// queda vivo (sin `exec`), así el nombre del proceso es el del script. Termina
+    /// solo a los 30 s y no hereda la salida, por si un test falla sin cerrarlo.
+    fn impostor(dir: &Path, name: &str) -> std::process::Child {
+        let tool = script(dir, name, "for i in $(seq 30); do sleep 1; done");
+        Command::new(tool)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Espera hasta 2 s a que `child` termine; devuelve si terminó.
+    fn ended(child: &mut std::process::Child) -> bool {
+        let limit = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < limit {
+            if child.try_wait().unwrap().is_some() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[test]
+    fn pid_file_lives_in_the_runtime_dir() {
+        let env = crate::compositor::Env::from([(
+            "XDG_RUNTIME_DIR".to_string(),
+            "/run/user/1000".to_string(),
+        )]);
+        assert_eq!(
+            pid_file(&env),
+            Some(PathBuf::from("/run/user/1000/smooty/night.pid"))
+        );
+        assert_eq!(pid_file(&crate::compositor::Env::new()), None);
+        let empty = crate::compositor::Env::from([("XDG_RUNTIME_DIR".to_string(), String::new())]);
+        assert_eq!(pid_file(&empty), None);
+    }
+
+    #[test]
+    fn running_program_is_written_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = script(dir.path(), "wlsunset", "exec sleep 30");
+        let file = dir.path().join("smooty/night.pid");
+        let mut night = Night::with_pid_file(file.clone());
+        night
+            .apply(None, true, 60, &|_| Some(tool.clone()))
+            .unwrap();
+        let pid = night.running.as_ref().unwrap().child.id();
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), pid.to_string());
+
+        night
+            .apply(None, false, 60, &|_| Some(tool.clone()))
+            .unwrap();
+        assert!(!file.exists());
+
+        night
+            .apply(None, true, 60, &|_| Some(tool.clone()))
+            .unwrap();
+        drop(night);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn stale_program_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("night.pid");
+        for name in ["wlsunset", "hyprsunset"] {
+            let mut old = impostor(dir.path(), name);
+            fs::write(&file, format!("{}\n", old.id())).unwrap();
+            kill_stale(&file);
+            assert!(ended(&mut old), "{name} sigue vivo");
+            assert!(!file.exists());
+        }
+    }
+
+    #[test]
+    fn stale_pid_of_another_program_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("night.pid");
+        let mut other = impostor(dir.path(), "otro");
+        fs::write(&file, other.id().to_string()).unwrap();
+        kill_stale(&file);
+        assert!(other.try_wait().unwrap().is_none(), "mató a otro programa");
+        assert!(!file.exists());
+        other.kill().unwrap();
+        other.wait().unwrap();
+
+        // Sin archivo o con basura adentro no pasa nada.
+        kill_stale(&file);
+        fs::write(&file, "no es un pid").unwrap();
+        kill_stale(&file);
+        assert!(!file.exists());
     }
 }
