@@ -269,6 +269,26 @@ fn is_pinned(id: &str, view: &str, pinned: &HashMap<&str, Vec<&str>>, t: &Tools)
     })
 }
 
+/// El historial ya mostrado, sin lo que está en `pins`, para cuando no se puede volver a
+/// listar. Una vista recortada que coincide se queda solo si se lee y es otro texto: la
+/// que se acaba de fijar ya no está en `cliphist`.
+fn unpinned(items: &[ClipItem], pins: &[ClipItem], t: &Tools) -> Vec<ClipItem> {
+    let pinned = pinned_texts(pins);
+    let repeated = |item: &ClipItem| {
+        item.kind == "text"
+            && pinned.get(item.text.as_str()).is_some_and(|stems| {
+                !item.text.ends_with('…')
+                    || !decode(&item.id, t)
+                        .is_ok_and(|bytes| !stems.contains(&hash(&bytes).as_str()))
+            })
+    };
+    items
+        .iter()
+        .filter(|item| !repeated(item))
+        .cloned()
+        .collect()
+}
+
 /// Como `snapshot`, y además por qué no se pudo leer el historial, si falló.
 fn read(p: &Paths, t: &Tools) -> (Event, Option<String>) {
     let pins = pins(p);
@@ -532,18 +552,22 @@ fn refresh(view: &mut View, p: &Paths, t: &Tools, force: bool, emit: &dyn Fn(Eve
         }
         view.error = error;
         // Queda el historial que ya se mostraba y no se toca ninguna miniatura, pero
-        // los fijados se mandan igual: no salen de `cliphist`.
+        // los fijados se mandan igual: no salen de `cliphist`. Lo recién fijado se saca
+        // del historial, para no mostrarlo dos veces.
         let event = match (&view.last, event) {
             (
                 Some(Event::Clip {
                     available, items, ..
                 }),
                 Event::Clip { pins, .. },
-            ) => Event::Clip {
-                available: *available,
-                pins,
-                items: items.clone(),
-            },
+            ) => {
+                let items = unpinned(items, &pins, t);
+                Event::Clip {
+                    available: *available,
+                    pins,
+                    items,
+                }
+            }
             (_, event) => event,
         };
         if view.last.as_ref() != Some(&event) {
@@ -1214,6 +1238,35 @@ mod tests {
         assert!(available);
         assert_eq!(pins[0].text, "fijo");
         assert_eq!(items[0].text, "hola");
+    }
+
+    #[test]
+    fn a_just_pinned_entry_is_not_shown_twice_while_list_fails() {
+        let (_dir, p) = paths();
+        let long = "x".repeat(150);
+        let other = format!("{}y", "x".repeat(120));
+        let listed = format!("3\thola\n2\t{}\n1\tchau\n", preview(&long));
+        let failing = std::cell::Cell::new(false);
+        // La 2 se fija (y se borra); la 4 empieza igual que ella, pero es otra.
+        let fake = Fake::new(|_, args, input| match args.first() {
+            Some(&"list") if failing.get() => Err(io::Error::other("base trabada")),
+            Some(&"list") => Ok(format!("{listed}4\t{}\n", preview(&other)).into_bytes()),
+            Some(&"decode") if input == b"4\t\n" => Ok(other.clone().into_bytes()),
+            _ => Err(io::Error::other("no está")),
+        });
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        let mut view = View::default();
+        fake.with(|t| handle(ClipMsg::Watch(true), &mut view, Some(&p), t, &emit));
+        failing.set(true);
+        fs::write(p.pins.join(format!("{}.txt", hash(b"hola"))), "hola").unwrap();
+        fs::write(p.pins.join(format!("{}.txt", hash(long.as_bytes()))), &long).unwrap();
+        fake.with(|t| refresh(&mut view, &p, t, false, &emit));
+        let last = events.borrow().last().unwrap().clone();
+        let (_, pins, items) = parts(last);
+        assert_eq!(pins.len(), 2);
+        let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, ["1", "4"]);
     }
 
     #[test]

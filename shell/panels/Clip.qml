@@ -12,7 +12,8 @@ Column {
     // Lo pone PanelHost: {name, transient, close}.
     property var panel: null
 
-    // La fila elegida, y a qué entrada corresponde ({id, pinned}).
+    // La fila elegida y, si la persona la eligió con las flechas, a qué entrada corresponde
+    // ({id, pinned}).
     property int sel: 0
     property var _elegida: null
     // Lo buscado. Se copia del campo recién después de olvidar la elegida.
@@ -27,11 +28,16 @@ Column {
         _elegida = row ? { id: row.id, pinned: row.pinned } : null;
     }
 
-    // Puede entrar otra copia con el panel abierto: se sigue a la entrada elegida. Si ya no
-    // está (se borró o se fijó), queda la que ocupó su lugar.
+    // Puede entrar otra copia con el panel abierto. Sin haber elegido nada queda la primera,
+    // que es lo último que se copió (al abrir se ve un momento el historial anterior). Si se
+    // eligió una, se la sigue; y si ya no está (se borró o se fijó), queda la que ocupó su lugar.
     onRowsChanged: {
         const e = _elegida;
-        const i = e ? rows.findIndex(r => r.id === e.id && r.pinned === e.pinned) : -1;
+        if (!e) {
+            sel = 0;
+            return;
+        }
+        const i = rows.findIndex(r => r.id === e.id && r.pinned === e.pinned);
         _elegir(i >= 0 ? i : Math.max(0, Math.min(sel, rows.length - 1)));
     }
 

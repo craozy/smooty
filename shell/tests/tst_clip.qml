@@ -203,6 +203,22 @@ TestCase {
         compare(mandado(), [{ cmd: "clip_copy", id: "12", pinned: false }]);
     }
 
+    // Al abrir queda el historial de la vez anterior hasta que llega el nuevo: sin haber
+    // elegido nada, Enter copia lo último.
+    function test_sin_elegir_queda_la_primera() {
+        historial(true, [], [texto("11", "once")]);
+        iconos(3);
+        const p = createTemporaryObject(portapapeles, caso);
+        p.panel = { close: () => caso.cierres++ };
+        waitForRendering(p);
+        Stub.proceso.escrito = [];
+        iconos(4);
+        historial(true, [], [texto("12", "doce"), texto("11", "once")]);
+        compare(p.sel, 0);
+        keyClick(Qt.Key_Return);
+        compare(mandado(), [{ cmd: "clip_copy", id: "12", pinned: false }]);
+    }
+
     function test_boton_fija_sin_cerrar() {
         const p = lleno();
         const filas = todos(p, "fila");
