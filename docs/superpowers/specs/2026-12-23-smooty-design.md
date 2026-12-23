@@ -275,6 +275,7 @@ pero los deja en "solo lectura", con una nota.
   | Abrir la terminal (la de Apps predeterminadas) | Super + Enter |
   | Abrir el navegador (el de Apps predeterminadas) | Super + Mayús + B |
   | Abrir el gestor de archivos (el de Apps predeterminadas) | Super + Mayús + F |
+  | Elegir fondo de pantalla (abre Ajustes en Apariencia → Fondo) | Super + Mayús + W |
   | Cerrar la ventana activa | Super + Q |
   | Capturar área | Super + Mayús + S |
   | Bloquear | Super + L |
