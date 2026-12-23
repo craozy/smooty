@@ -88,7 +88,7 @@ tools/fondos.mjs
   - `pub enum Event { Compositor { name: String }, Workspaces { outputs: Vec<Output> }, Window { app_id: String, title: String }, Palette { seeds: Vec<(f64, f64)>, colors: BTreeMap<String, String> }, Error { msg: String } }`
   - `pub enum Command { FocusWorkspace { id: String }, WorkspaceCount { n: u32 }, Palette { path: Option<String>, hue: f64, chroma: f64, seed: usize, style: String, dark: bool } }`
 
-- [ ] **Step 1: Copiar el prototipo.** Leé el artefacto `https://claude.ai/artifact/XTbUcZfc4jyGKuU2F8vWvF` con `read_artifact` y guardá el HTML entero, sin cambios, en `docs/prototipo/smooty.html`. Verificá que tenga 533 líneas y que contenga `function adv(s,dt)` y `const DEF=`.
+- [ ] **Step 1: Copiar el prototipo.** Guardá el HTML entero del prototipo, sin cambios, en `docs/prototipo/smooty.html`. Verificá que tenga 533 líneas y que contenga `function adv(s,dt)` y `const DEF=`.
 - [ ] **Step 2: Instalar las herramientas de QML.** Corré `apt-get install -y qt6-declarative-dev-tools qml6-module-qttest qml6-module-qtquick qml6-module-qtquick-shapes`. Esperado: `/usr/lib/qt6/bin/qmllint` y `/usr/lib/qt6/bin/qmltestrunner` existen.
 - [ ] **Step 3: Escribir los tests que fallan** en `core/src/compositor/mod.rs` (`#[cfg(test)]`):
 

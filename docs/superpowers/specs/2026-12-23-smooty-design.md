@@ -9,8 +9,8 @@ los paneles, los avisos, el lanzador, la pantalla de bloqueo y los ajustes. Jueg
 en la misma liga que DankMaterialShell, Caelestia o Serpantinum, las shells que
 ofrece el `os-installer`.
 
-El diseño ya existe: es el artefacto **"Prototipo de Smooty"**
-(https://claude.ai/artifact/XTbUcZfc4jyGKuU2F8vWvF), un HTML interactivo. Este
+El diseño ya existe: es el **"Prototipo de Smooty"**
+(`docs/prototipo/smooty.html`), un HTML interactivo. Este
 proyecto lo convierte en una shell real **sin cambiar el diseño**: se ve, se
 anima y se configura igual que el prototipo, pero con datos reales del sistema.
 
