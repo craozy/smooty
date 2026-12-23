@@ -20,6 +20,8 @@ Singleton {
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
 
     property var _estado: K.initial()
+    // Espera hasta el próximo intento de lanzar el núcleo.
+    property int _espera: K.FIRST_RETRY
     // Cambian solo cuando cambia algo que el núcleo tiene que saber. Hasta leer
     // config.json quedan vacíos: así no se manda lo de fábrica y enseguida lo real.
     readonly property string _paleta: Config.leido ? JSON.stringify(K.paletteRequest(Config.c, fondosDir, C.TH, Config.home)) : ""
@@ -75,6 +77,7 @@ Singleton {
             onRead: line => root._recibir(line)
         }
         onStarted: {
+            root._espera = K.FIRST_RETRY;
             // Si todavía no se leyó config.json, se manda al leerlo.
             if (!Config.leido)
                 return;
@@ -88,9 +91,13 @@ Singleton {
         }
     }
 
+    // Sin smooty-core instalado, cada vez espera más para no llenar el log.
     Timer {
         id: reintento
-        interval: 1000
-        onTriggered: nucleo.running = true
+        interval: root._espera
+        onTriggered: {
+            root._espera = K.nextRetry(root._espera);
+            nucleo.running = true;
+        }
     }
 }

@@ -114,4 +114,16 @@ TestCase {
         tryCompare(Stub.proceso, "running", true, 2000);
         compare(Core.compositor, "niri");
     }
+
+    function test_8_espera_mas_cada_vez_que_no_arranca() {
+        // El intento anterior no llegó a arrancar: ahora espera 2 s.
+        Stub.proceso.running = false;
+        wait(1500);
+        verify(!Stub.proceso.running);
+        tryCompare(Stub.proceso, "running", true, 1500);
+        // Cuando arranca, vuelve a esperar 1 s (si no, serían 4).
+        Stub.proceso.started();
+        Stub.proceso.running = false;
+        tryCompare(Stub.proceso, "running", true, 1900);
+    }
 }

@@ -112,3 +112,10 @@ test('output_for_finds_the_screen', () => {
     assert.equal(K.outputFor(outputs, 'eDP-1'), null);
     assert.equal(K.outputFor([], 'DP-1'), null);
 });
+
+test('retry_wait_doubles_up_to_thirty_seconds', () => {
+    assert.equal(K.FIRST_RETRY, 1000);
+    const waits = [K.FIRST_RETRY];
+    while (waits.length < 8) waits.push(K.nextRetry(waits[waits.length - 1]));
+    assert.deepEqual(waits, [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+});

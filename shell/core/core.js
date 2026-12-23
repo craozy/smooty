@@ -5,6 +5,14 @@
 // Fondos incluidos, en el orden de la clave `fondo`.
 var FONDOS = ['cordillera', 'salar', 'quebrada', 'noche'];
 
+// Espera antes de volver a lanzar el núcleo, en ms: se duplica en cada intento
+// fallido, hasta 30 s, y vuelve a la primera cuando arranca.
+var FIRST_RETRY = 1000;
+
+function nextRetry(ms) {
+    return Math.min(30000, ms * 2);
+}
+
 // Estado antes del primer evento; los colores son los iniciales del prototipo.
 function initial() {
     return {
