@@ -16,7 +16,9 @@ function make(n, now, seq) {
         time: now,
         urgent: !!n.urgent,
         reply: !!n.hasInlineReply,
-        transient: !!n.transient
+        transient: !!n.transient,
+        // Los avisos propios: un ícono de Material Symbols para cuando no hay imagen.
+        symbol: n.symbol || ''
     };
 }
 
@@ -73,8 +75,19 @@ function parse(text) {
         .slice(0, MAX)
         .map(n => ({
             key: n.key, app: str(n.app), icon: str(n.icon), image: str(n.image), title: n.title, body: str(n.body),
-            time: n.time, urgent: n.urgent === true, reply: false, transient: false
+            time: n.time, urgent: n.urgent === true, reply: false, transient: false, symbol: str(n.symbol)
         }));
+}
+
+// El texto de avisos.json no se puede leer (no es JSON o no es una lista). Vacío no cuenta.
+function broken(text) {
+    if (!text.trim())
+        return false;
+    try {
+        return !Array.isArray(JSON.parse(text));
+    } catch (e) {
+        return true;
+    }
 }
 
 // Arrastre de una tarjeta, en px del prototipo: se va apagando y, pasados los 90, se descarta.

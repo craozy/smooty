@@ -6,19 +6,26 @@ const N = load(new URL('../panels/notifs.js', import.meta.url));
 
 const nota = (i, extra = {}) => ({
     key: `${i}:${i}`, app: 'Chat', icon: '', image: '', title: `t${i}`, body: `b${i}`,
-    time: i, urgent: false, reply: false, transient: false, ...extra
+    time: i, urgent: false, reply: false, transient: false, symbol: '', ...extra
 });
 
 test('make_maps_the_notification', () => {
     const n = { id: 7, appName: 'Chat', appIcon: 'chat', image: '/tmp/a.png', summary: 'Hola', body: 'Qué tal', urgent: true, hasInlineReply: true, transient: true };
     assert.deepEqual(plain(N.make(n, 1000, 3)), {
         key: '7:3', app: 'Chat', icon: 'chat', image: '/tmp/a.png', title: 'Hola', body: 'Qué tal',
-        time: 1000, urgent: true, reply: true, transient: true
+        time: 1000, urgent: true, reply: true, transient: true, symbol: ''
     });
     assert.deepEqual(plain(N.make({ id: 1 }, 5, 0)), {
         key: '1:0', app: '', icon: '', image: '', title: '', body: '',
-        time: 5, urgent: false, reply: false, transient: false
+        time: 5, urgent: false, reply: false, transient: false, symbol: ''
     });
+});
+
+test('make_keeps_symbol', () => {
+    // Los avisos propios traen un ícono de Material Symbols en vez de imagen.
+    const nota = N.make({ id: 2, summary: 'Captura copiada', symbol: 'screenshot_region' }, 1, 0);
+    assert.equal(nota.symbol, 'screenshot_region');
+    assert.equal(nota.image, '');
 });
 
 test('add_caps_at_50', () => {
@@ -80,6 +87,20 @@ test('serialize_skips_transient_and_reply', () => {
 test('parse_garbage_is_empty', () => {
     for (const bad of ['{', '[{"x":1}]', '', 'null', '{"a":1}', '[null,3,"x"]'])
         assert.deepEqual(plain(N.parse(bad)), [], bad);
+});
+
+test('broken_only_when_unreadable', () => {
+    // Lo que no es JSON o no es una lista está roto: no se guarda encima.
+    for (const bad of ['{', 'null', '{"a":1}', '"x"', '[1,'])
+        assert.equal(N.broken(bad), true, bad);
+    // Vacío es como no tenerlo; una lista con basura adentro se lee igual, sin la basura.
+    for (const ok of ['', '  \n', '[]', '[{"x":1}]', '[null,3,"x"]', N.serialize([nota(1)])])
+        assert.equal(N.broken(ok), false, ok);
+});
+
+test('parse_keeps_the_symbol', () => {
+    const list = [nota(1, { symbol: 'screenshot_region' })];
+    assert.equal(N.parse(N.serialize(list))[0].symbol, 'screenshot_region');
 });
 
 test('parse_keeps_valid_entries', () => {

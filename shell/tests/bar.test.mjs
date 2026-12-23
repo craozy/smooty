@@ -32,7 +32,7 @@ test('module_files_exist_and_only_lang_has_none', () => {
 });
 
 test('open_matches_prototype_data_open', () => {
-    assert.deepEqual(plain(B.OPEN), { clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    assert.deepEqual(plain(B.OPEN), { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' });
     for (const [k, name] of Object.entries(plain(B.OPEN))) {
         const id = B.MO[k][0].slice(1);
         const tag = html.match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))[0];

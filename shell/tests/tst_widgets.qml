@@ -10,7 +10,7 @@ TestCase {
     name: "Piezas"
     when: windowShown
     width: 500
-    height: 900
+    height: 1000
     // TestCase es invisible por defecto y así no recibe el mouse ni el teclado.
     visible: true
 
@@ -206,6 +206,15 @@ TestCase {
         y: 790
         width: 100
         height: 100
+    }
+
+    ListItem {
+        id: filaImagen
+        x: 10
+        y: 920
+        width: 300
+        source: Qt.resolvedUrl("fixtures/cian.png")
+        fit: true
     }
 
     Cover {
@@ -410,6 +419,23 @@ TestCase {
         fotoCirculo.source = Qt.resolvedUrl("fixtures/cuadrantes.png");
         cuadrantes(fotoCirculo);
         verify(fotoCirculo.hasImage);
+    }
+
+    function test_list_item_image_fit() {
+        const c = findChild(filaImagen, "circulo");
+        verify(c instanceof IconCircle);
+        tryVerify(() => c.hasImage, 3000);
+        const img = findChild(c, "imagen");
+        verify(img);
+        verify(Math.abs(img.paintedWidth - .65 * c.width) <= 1, String(img.paintedWidth));
+        verify(Math.abs(img.width - .65 * c.width) <= 1, String(img.width));
+        // Centrada y entera, sobre el color del círculo.
+        compare(img.x + img.width / 2, c.width / 2);
+        compare(img.y + img.height / 2, c.height / 2);
+        compare(img.fillMode, Image.PreserveAspectFit);
+        // El texto principal toma su tamaño en em.
+        filaImagen.textSize = 1.5;
+        compare(findChild(filaImagen, "texto").font.pixelSize, Math.round(1.5 * Config.em));
     }
 
     function test_thin_slider_rounds_every_corner_the_same() {

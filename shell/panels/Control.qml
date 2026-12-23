@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Services.Pipewire
 import "../core"
@@ -88,10 +87,8 @@ Column {
             objectName: "bloquear"
             square: true
             icon: "lock"
-            onClicked: {
-                Quickshell.execDetached(["loginctl", "lock-session"]);
-                control.panel.close();
-            }
+            // También cierra el panel.
+            onClicked: Ctl.lock()
         }
     }
 

@@ -129,6 +129,21 @@ test('initial_has_the_stage_two_state', () => {
     assert.equal(s.weather, null);
 });
 
+test('reduce_clip_and_rec', () => {
+    const s0 = K.initial();
+    assert.equal(s0.clip, null);
+    assert.deepEqual(plain(s0.rec), { on: false, path: '', tool: '' });
+    const clip = { available: true, items: [{ id: '7', kind: 'text', preview: 'hola', pinned: false }] };
+    const rec = { on: true, path: '/v/a.mp4', tool: 'wf-recorder' };
+    const s1 = K.reduce(s0, { ev: 'clip', ...clip });
+    assert.deepEqual(plain(s1.clip), clip);
+    assert.equal(s1.rec, s0.rec);
+    const s2 = K.reduce(s1, { ev: 'rec', ...rec });
+    assert.deepEqual(plain(s2.rec), rec);
+    assert.equal(s2.clip, s1.clip);
+    assert.equal(s0.clip, null);
+});
+
 test('reduce_new_events', () => {
     const net = { available: true, wifi: true, kind: 'wifi', ssid: 'Casa', signal: 70, networks: [{ ssid: 'Casa', signal: 70, secure: true, active: true }] };
     const sys = { cpu: 18, gpu: null, ram: 41, temp: 52 };
@@ -183,6 +198,15 @@ test('start_commands_resend_night', () => {
     assert.equal(on.length, 3);
     const off = plain(K.startCommands(C.sanitize({ night: 0 }), DIR, C.TH, HOME));
     assert.deepEqual(off.map(p => p.cmd), ['workspace_count', 'palette']);
+});
+
+test('start_commands_ask_for_the_weather_with_a_city', () => {
+    // Si config.json se leyó antes de que arranque el núcleo, la isla no espera al próximo minuto.
+    const con = plain(K.startCommands(C.sanitize({ city: 'Tucumán', night: 1 }), DIR, C.TH, HOME));
+    assert.deepEqual(con.map(p => p.cmd), ['workspace_count', 'palette', 'weather', 'night']);
+    assert.deepEqual(con[2], { cmd: 'weather', city: 'Tucumán' });
+    const sin = plain(K.startCommands(C.sanitize({ city: '  ' }), DIR, C.TH, HOME));
+    assert.deepEqual(sin.map(p => p.cmd), ['workspace_count', 'palette']);
 });
 
 test('focused_output', () => {

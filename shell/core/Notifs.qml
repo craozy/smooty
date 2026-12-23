@@ -21,6 +21,9 @@ Singleton {
     property var _leido: null
     // Recién con avisos.json y config.json leídos se sabe qué guardar.
     property bool _listo: false
+    // avisos.json no se pudo leer: hasta el próximo arranque no se guarda encima, para no
+    // perder lo que tenía.
+    property bool _roto: false
     readonly property bool _puedeCargar: _leido !== null && Config.leido
     readonly property int _hist: Config.c.hist
 
@@ -125,7 +128,7 @@ Singleton {
     }
 
     function _guardarLuego() {
-        if (_listo)
+        if (_listo && !_roto)
             guardar.restart();
     }
 
@@ -135,8 +138,14 @@ Singleton {
         // Lo normal la primera vez es que no exista: no hace falta avisarlo.
         printErrors: false
         onLoaded: {
-            if (root._leido === null)
-                root._leido = N.parse(text());
+            if (root._leido !== null)
+                return;
+            const t = text();
+            if (N.broken(t)) {
+                console.warn("avisos.json no se puede leer: se empieza sin historial y no se guarda encima hasta el próximo arranque.");
+                root._roto = true;
+            }
+            root._leido = N.parse(t);
         }
         onLoadFailed: {
             if (root._leido === null)

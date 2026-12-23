@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Quickshell.Io
 import Quickshell.Services.Mpris
 import "../core"
 import "../panels"
@@ -79,6 +80,19 @@ TestCase {
         verify(!hijo(p, "onda").visible);
     }
 
+    function test_cava_conf_va_en_el_runtime() {
+        esperarIconos();
+        const antes = Stub.procesos.length;
+        const p = createTemporaryObject(musica, caso);
+        // Es estado de ejecución, no un ajuste: va en $XDG_RUNTIME_DIR/smooty, nunca en ~/.config.
+        compare(p.cavaPath, "/run/user/1000/smooty/cava.conf");
+        const escribe = Stub.procesos.slice(antes).find(x => x.command[0] === "sh");
+        verify(escribe);
+        compare(escribe.command[escribe.command.length - 1], "/run/user/1000/smooty/cava.conf");
+        verify(escribe.command[2].indexOf("mkdir -p") >= 0, escribe.command[2]);
+        verify(escribe.running);
+    }
+
     function test_cava_solo_si_se_ve_y_suena() {
         const { r, p } = conReproductor();
         const cava = hijo(p, "cava");
@@ -122,8 +136,10 @@ TestCase {
     function test_botones_segun_lo_que_permite_el_reproductor() {
         const { r, p } = conReproductor({ shuffleSupported: true, loopSupported: true });
         const botones = ["anterior", "play", "siguiente", "aleatorio", "repetir"].map(n => hijo(p, n));
-        for (const b of botones)
+        for (const b of botones) {
             verify(b.enabled, b.objectName);
+            compare(b.opacity, 1, b.objectName);
+        }
         mouseClick(hijo(p, "siguiente"));
         mouseClick(hijo(p, "play"));
         mouseClick(hijo(p, "anterior"));
@@ -136,6 +152,10 @@ TestCase {
         verify(!hijo(p, "anterior").enabled);
         verify(!hijo(p, "play").enabled);
         verify(hijo(p, "aleatorio").enabled);
+        // Los apagados se ven como los mosaicos apagados del Centro de control.
+        for (const n of ["siguiente", "anterior", "play"])
+            compare(hijo(p, n).opacity, .4, n);
+        compare(hijo(p, "aleatorio").opacity, 1);
         mouseClick(hijo(p, "siguiente"));
         mouseClick(hijo(p, "play"));
         compare(r.hechos, ["next", "toggle", "previous"]);
@@ -144,8 +164,10 @@ TestCase {
         r.canGoPrevious = true;
         r.canTogglePlaying = true;
         r.canControl = false;
-        for (const b of botones)
+        for (const b of botones) {
             verify(!b.enabled, b.objectName);
+            compare(b.opacity, .4, b.objectName);
+        }
         mouseClick(hijo(p, "aleatorio"));
         verify(!r.shuffle);
     }
