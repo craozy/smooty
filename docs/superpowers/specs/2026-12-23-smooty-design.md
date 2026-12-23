@@ -279,6 +279,7 @@ pero los deja en "solo lectura", con una nota.
   | Cerrar la ventana activa | Super + Q |
   | Capturar área | Super + Mayús + S |
   | Bloquear | Super + L |
+  | Panel de energía (Bloquear, Suspender, Reiniciar, Apagar) | Super + Esc |
   | Centro de control | Super + D |
   | Portapapeles | Super + V |
   | Notificaciones | Super + N |
