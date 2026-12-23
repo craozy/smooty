@@ -324,6 +324,25 @@ persona): reemplaza la que viene por defecto con el paquete oficial.
   `include` en kitty, el esquema de colores en `qt6ct`). Si la persona dice
   que no, no toca nada.
 
+### Apps predeterminadas
+
+Las apps por defecto de Smooty son **las mismas que el `os-installer` marca
+por defecto** (decidido con la persona), así una instalación nueva queda
+coherente sin tocar nada:
+
+| Rol | Por defecto | Otras opciones del instalador |
+|---|---|---|
+| Terminal | kitty | foot |
+| Navegador | Zen Browser | firefox |
+| Gestor de archivos | folio | — |
+| Editor | neovim | — |
+
+La sección Apps muestra en cada lista solo las apps que están instaladas
+(según sus archivos `.desktop`), con las del instalador primero. Si la
+predeterminada no está instalada, se usa la primera instalada de la lista.
+Los atajos Super + Enter, Super + Mayús + B y Super + Mayús + F abren la app
+elegida acá.
+
 ### Varios monitores
 
 El prototipo tiene una sola pantalla. En la shell real:
@@ -386,5 +405,4 @@ Flex, Nunito, Rubik, JetBrains Mono y Material Symbols Rounded.
 - Cómo se generan e incluyen los 4 fondos pintados.
 - Los detalles de cada adaptador de compositor, dentro del modelo común.
 - Las decisiones marcadas como "a verificar".
-- La licencia de Smooty: por defecto **MIT**. Como el núcleo es propio, no
-  hay ninguna obligación de AGPL.
+- (Decidido) La licencia de Smooty es **MIT**.
