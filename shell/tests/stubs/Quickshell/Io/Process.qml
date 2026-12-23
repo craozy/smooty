@@ -1,0 +1,16 @@
+import QtQuick
+import "."
+
+QtObject {
+    property var command
+    property bool running
+    property bool stdinEnabled
+    property QtObject stdout
+    property var escrito: []
+
+    signal started
+
+    function write(data) { escrito.push(data); }
+
+    Component.onCompleted: Stub.proceso = this
+}

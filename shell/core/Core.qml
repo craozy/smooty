@@ -1,0 +1,84 @@
+pragma Singleton
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import "config.js" as C
+import "core.js" as K
+
+// Conexión con smooty-core: un JSON por línea en cada sentido.
+Singleton {
+    id: root
+
+    readonly property string compositor: _estado.compositor
+    property var outputs: []
+    property string windowTitle: ""
+    property var seeds: []
+    // Colores del último evento `palette`; los usa Theme.
+    property var colors: K.initial().colors
+
+    property var _estado: K.initial()
+    readonly property string _fondos: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
+    // Cambian solo cuando cambia algo que el núcleo tiene que saber.
+    readonly property string _paleta: JSON.stringify(K.paletteRequest(Config.c, _fondos, C.TH))
+    readonly property int _espacios: Config.c.espacios
+
+    function send(obj) {
+        // Si el núcleo no está corriendo, al arrancar recibe lo vigente.
+        if (nucleo.running)
+            nucleo.write(JSON.stringify(obj) + "\n");
+    }
+
+    function focusWorkspace(id) {
+        send({ cmd: "focus_workspace", id: String(id) });
+    }
+
+    function outputFor(screenName) {
+        return K.outputFor(outputs, screenName);
+    }
+
+    function _recibir(line) {
+        const ev = K.parseLine(line);
+        if (!ev)
+            return;
+        if (ev.ev === "error") {
+            console.warn("smooty-core:", ev.msg);
+            return;
+        }
+        const s = K.reduce(_estado, ev);
+        const antes = _estado;
+        _estado = s;
+        // Solo se asigna lo que cambió, para no redibujar de más.
+        for (const k of ["outputs", "windowTitle", "seeds", "colors"]) {
+            if (s[k] !== antes[k])
+                root[k] = s[k];
+        }
+    }
+
+    on_PaletaChanged: send(JSON.parse(_paleta))
+    on_EspaciosChanged: send({ cmd: "workspace_count", n: _espacios })
+
+    Process {
+        id: nucleo
+        command: [Quickshell.env("SMOOTY_CORE") || "smooty-core", "serve"]
+        running: true
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => root._recibir(line)
+        }
+        onStarted: {
+            for (const cmd of K.startCommands(Config.c, root._fondos, C.TH))
+                root.send(cmd);
+        }
+        // También cubre el caso en que el binario no arranca (no hay `exited`).
+        onRunningChanged: {
+            if (!running)
+                reintento.start();
+        }
+    }
+
+    Timer {
+        id: reintento
+        interval: 1000
+        onTriggered: nucleo.running = true
+    }
+}

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { load, plain } from './run.mjs';
 
 const C = load(new URL('../core/config.js', import.meta.url));
@@ -70,7 +72,20 @@ test('sanitize_rejects_values_outside_each_enum', () => {
     }
 });
 
+test('th_is_the_prototype_theme_table', () => {
+    const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
+    const proto = vm.runInNewContext(`(${html.match(/^const TH=(\{.*?\});/m)[1]})`);
+    assert.deepEqual(plain(C.TH), plain(proto));
+    assert.deepEqual(plain(C.ENUMS.tema), Object.keys(plain(C.TH)));
+});
+
+test('sanitize_fondo_propio_is_a_string', () => {
+    assert.equal(def.fondoPropio, '');
+    assert.equal(clean({ fondoPropio: '/home/a/foto.png' }).fondoPropio, '/home/a/foto.png');
+    for (const bad of [null, 3, true, {}, ['x']]) assert.equal(clean({ fondoPropio: bad }).fondoPropio, '');
+});
+
 test('every_key_is_validated', () => {
-    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), 'mods'].sort();
+    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), 'mods'].sort();
     assert.deepEqual(checked, Object.keys(def).sort());
 });
