@@ -166,6 +166,14 @@ Item {
         id: puntero
     }
 
+    // Debajo del contenido: el panel se queda con los clics y el puntero que sus controles no
+    // toman, así no llegan a la isla ni al clic afuera que lo cierra.
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.AllButtons
+    }
+
     Loader {
         anchors.fill: parent
         sourceComponent: pi.host ? pi.host.shadow : null

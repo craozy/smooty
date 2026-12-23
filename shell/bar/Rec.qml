@@ -25,6 +25,7 @@ Island {
     }
 
     Timer {
+        objectName: "segundero"
         interval: 1000
         repeat: true
         triggeredOnStart: true

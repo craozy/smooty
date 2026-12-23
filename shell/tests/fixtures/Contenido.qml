@@ -11,5 +11,16 @@ Column {
         width: parent.width
         height: 200
         color: "gray"
+
+        // Un control del contenido: tiene que seguir recibiendo sus clics.
+        MouseArea {
+            objectName: "boton"
+
+            property int clics: 0
+
+            width: 40
+            height: 40
+            onClicked: clics++
+        }
     }
 }

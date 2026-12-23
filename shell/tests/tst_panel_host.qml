@@ -50,6 +50,18 @@ TestCase {
         }
     }
 
+    // Lo que hay debajo de los paneles, como el MouseArea `afuera` de la barra.
+    MouseArea {
+        id: debajo
+
+        property int clics: 0
+
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onPressed: clics++
+    }
+
     PanelHost {
         id: host
         width: caso.width
@@ -249,6 +261,33 @@ TestCase {
         compare(p.width, 8);
         tryCompare(p, "width", 27 * Config.em, 3000);
         tryCompare(p, "x", 640 - 27 * Config.em, 3000);
+    }
+
+    function test_click_inside_the_panel_stays_in_it() {
+        Motion.still = true;
+        Panels.toggle("ctl", "DP-1");
+        const p = panel();
+        const boton = findChild(p.content, "boton");
+        verify(boton);
+        debajo.clics = 0;
+        // El relleno del panel y la parte del contenido que no es un control.
+        mouseClick(p, 5, 5);
+        mouseClick(p, p.width / 2, p.height / 2);
+        mouseClick(p, 5, 5, Qt.RightButton);
+        mouseClick(p, p.width / 2, p.height / 2, Qt.MiddleButton);
+        compare(debajo.clics, 0);
+        // Lo de abajo (una isla, por ejemplo) no se entera del puntero encima del panel.
+        mouseMove(p, p.width / 2, p.height / 2);
+        verify(!debajo.containsMouse);
+        compare(Panels.current, "ctl");
+        verify(p.on);
+        // Los controles del contenido reciben su clic.
+        mouseClick(boton, 5, 5);
+        compare(boton.clics, 1);
+        compare(debajo.clics, 0);
+        // Afuera del panel sí llega.
+        mouseClick(caso, 5, 790);
+        compare(debajo.clics, 1);
     }
 
     function test_still_jumps_to_the_end() {

@@ -110,6 +110,7 @@ PanelWindow {
         id: afuera
         anchors.fill: parent
         enabled: B.fullMask(Panels.current)
+        acceptedButtons: Qt.AllButtons
         onPressed: Panels.close()
     }
 

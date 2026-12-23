@@ -126,6 +126,23 @@ TestCase {
         verify(!grabando.shown);
     }
 
+    function test_rec_timer_stops_without_recording() {
+        const segundero = findChild(grabando, "segundero");
+        verify(segundero);
+        Ctl.rec = 0;
+        verify(!segundero.running);
+        Ctl.rec = Date.now();
+        verify(segundero.running);
+        Ctl.rec = 0;
+        verify(!segundero.running);
+        // Tampoco corre si se graba pero la isla no se ve.
+        Ctl.rec = Date.now();
+        grabando.visible = false;
+        verify(!segundero.running);
+        grabando.visible = true;
+        Ctl.rec = 0;
+    }
+
     function test_island_grows_on_hover_and_shrinks_on_press() {
         mouseMove(isla, 10, 10);
         compare(isla.scale, 1.04);
