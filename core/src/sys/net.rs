@@ -1,6 +1,7 @@
 //! Red con `nmcli`.
 
 use std::io::{self, BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -8,6 +9,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::cmd;
+use super::pidfile::{self, Tracked};
+use crate::compositor::Env;
 use crate::proto::{Ap, Event};
 
 /// Tiempo límite de un pedido común a `nmcli`.
@@ -35,27 +38,55 @@ fn action(args: &[&str], timeout: Duration) -> io::Result<String> {
     cmd::run("nmcli", &[&["-t"], args].concat(), timeout)
 }
 
+/// Dónde se anota el pid de `nmcli monitor`, para cerrarlo al arrancar si un núcleo
+/// anterior murió sin hacerlo.
+const PID_NAME: &str = "net";
+
+/// Cierra el `nmcli monitor` que haya dejado un núcleo anterior. No se espera a que
+/// termine: no molesta a nadie mientras tanto.
+pub fn reap_stale(env: &Env) {
+    if let Some(file) = pidfile::path(env, PID_NAME) {
+        pidfile::reap(&file, &["nmcli"], "TERM", Duration::ZERO);
+    }
+}
+
 /// Fuente `net`.
 pub fn run(stop: &AtomicBool, emit: &dyn Fn(Event)) {
     let mut monitor = Command::new("nmcli");
     monitor.arg("monitor");
-    watch(stop, emit, monitor, &snapshot);
+    watch(
+        stop,
+        emit,
+        monitor,
+        &snapshot,
+        pidfile::path_from_process(PID_NAME),
+    );
 }
 
 /// Emite `snap()` y lo vuelve a emitir cada vez que cambia después de que `monitor`
-/// escribe algo, hasta que se levanta `stop`.
-fn watch(stop: &AtomicBool, emit: &dyn Fn(Event), mut monitor: Command, snap: &dyn Fn() -> Event) {
+/// escribe algo, hasta que se levanta `stop`. Mientras corre, el pid de `monitor`
+/// queda anotado en `pid_file`.
+fn watch(
+    stop: &AtomicBool,
+    emit: &dyn Fn(Event),
+    mut monitor: Command,
+    snap: &dyn Fn() -> Event,
+    pid_file: Option<PathBuf>,
+) {
     let mut last = snap();
     emit(last.clone());
 
     let (tx, rx) = mpsc::channel();
-    let mut child = monitor
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok();
-    if let Some(stdout) = child.as_mut().and_then(|c| c.stdout.take()) {
+    // Si `snap` entra en pánico más abajo, al soltarse `child` se cierra el monitor.
+    let mut child = Tracked::spawn(
+        monitor
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+        pid_file,
+    )
+    .ok();
+    if let Some(stdout) = child.as_mut().and_then(|c| c.child().stdout.take()) {
         thread::spawn(move || {
             for line in BufReader::new(stdout).split(b'\n') {
                 if line.is_err() || tx.send(()).is_err() {
@@ -87,10 +118,8 @@ fn watch(stop: &AtomicBool, emit: &dyn Fn(Event), mut monitor: Command, snap: &d
         }
     }
 
-    if let Some(mut child) = child {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    // Al soltarse, el monitor se cierra y se borra su pid.
+    drop(child);
 }
 
 /// Corta una línea de `nmcli -t` en sus campos: `:` separa, y `\:` y `\\` son
@@ -431,14 +460,25 @@ mod tests {
                 "",
             )
         };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("smooty/net.pid");
         let start = Instant::now();
         thread::scope(|s| {
             s.spawn(|| {
                 thread::sleep(Duration::from_millis(1500));
+                // Mientras corre, el pid del monitor queda anotado.
+                assert!(file.exists(), "no anotó el pid del monitor");
                 stop.store(true, Ordering::Relaxed);
             });
-            watch(&stop, &|e| seen.lock().unwrap().push(e), monitor, &snap);
+            watch(
+                &stop,
+                &|e| seen.lock().unwrap().push(e),
+                monitor,
+                &snap,
+                Some(file.clone()),
+            );
         });
+        assert!(!file.exists());
         assert_eq!(
             *seen.lock().unwrap(),
             [build("disabled", "", ""), build("enabled", "", "")]

@@ -1,10 +1,10 @@
 //! Programas externos como subprocesos, con tiempo límite.
 
 use std::ffi::OsStr;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -37,24 +37,31 @@ fn timed_out(prog: &OsStr, timeout: Duration) -> io::Error {
     )
 }
 
-/// Corre `prog` con `args` y devuelve lo que escribió en stdout si salió con 0. Si
-/// salió con otro código, el error trae su stderr. Si se pasa de `timeout`, se lo
-/// mata y el error es `TimedOut`.
-pub fn run(prog: impl AsRef<OsStr>, args: &[&str], timeout: Duration) -> io::Result<String> {
-    let prog = prog.as_ref();
-    let deadline = Instant::now() + timeout;
-    let mut child = Command::new(prog)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+/// Escribe `input` en la entrada del proceso desde un hilo propio y la cierra: un
+/// proceso que escribe antes de terminar de leer no se traba con las tuberías llenas.
+fn write_input(stdin: Option<ChildStdin>, input: &[u8]) {
+    let Some(mut stdin) = stdin else { return };
+    if input.is_empty() {
+        return;
+    }
+    let input = input.to_vec();
+    // Si el proceso no lee todo (o ya terminó), lo que sobra se descarta.
+    thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+}
 
-    let status = loop {
+/// Espera a que termine `child`. Si se pasa de `deadline`, se lo mata y el error es
+/// `TimedOut`.
+fn wait(
+    child: &mut Child,
+    prog: &OsStr,
+    deadline: Instant,
+    timeout: Duration,
+) -> io::Result<ExitStatus> {
+    loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => return Ok(status),
             Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
             result => {
                 let _ = child.kill();
@@ -62,12 +69,38 @@ pub fn run(prog: impl AsRef<OsStr>, args: &[&str], timeout: Duration) -> io::Res
                 return Err(result.err().unwrap_or_else(|| timed_out(prog, timeout)));
             }
         }
-    };
+    }
+}
+
+fn failed(prog: &OsStr, status: ExitStatus) -> io::Error {
+    io::Error::other(format!("{} terminó con {status}", prog.to_string_lossy()))
+}
+
+/// Corre `prog` con `args` y `input` en su entrada, y devuelve los bytes que escribió
+/// en stdout si salió con 0. Si salió con otro código, el error trae su stderr. Si se
+/// pasa de `timeout`, se lo mata y el error es `TimedOut`.
+pub fn pipe(
+    prog: impl AsRef<OsStr>,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    let prog = prog.as_ref();
+    let deadline = Instant::now() + timeout;
+    let mut child = Command::new(prog)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    write_input(child.stdin.take(), input);
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let status = wait(&mut child, prog, deadline, timeout)?;
 
     // Un nieto que heredó las tuberías puede tenerlas abiertas: tampoco se lo espera de más.
     let collect = |rx: Receiver<Vec<u8>>| {
         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map(|buf| String::from_utf8_lossy(&buf).into_owned())
             .map_err(|_| timed_out(prog, timeout))
     };
     let out = collect(stdout)?;
@@ -75,12 +108,45 @@ pub fn run(prog: impl AsRef<OsStr>, args: &[&str], timeout: Duration) -> io::Res
         return Ok(out);
     }
     let err = collect(stderr)?;
+    let err = String::from_utf8_lossy(&err);
     let err = err.trim();
-    Err(io::Error::other(if err.is_empty() {
-        format!("{} terminó con {status}", prog.to_string_lossy())
+    Err(if err.is_empty() {
+        failed(prog, status)
     } else {
-        err.to_string()
-    }))
+        io::Error::other(err.to_string())
+    })
+}
+
+/// Corre `prog` con `args`, sin entrada, y devuelve lo que escribió en stdout como
+/// texto. Los errores son los de `pipe`.
+pub fn run(prog: impl AsRef<OsStr>, args: &[&str], timeout: Duration) -> io::Result<String> {
+    pipe(prog, args, b"", timeout).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+/// Corre `prog` con `args` y `input` en su entrada, sin mirar su salida. Espera solo
+/// al proceso: `wl-copy`, por ejemplo, deja un hijo en segundo plano que se queda con
+/// las tuberías. Si sale con otro código que 0 o se pasa de `timeout`, es un error.
+pub fn feed(
+    prog: impl AsRef<OsStr>,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> io::Result<()> {
+    let prog = prog.as_ref();
+    let deadline = Instant::now() + timeout;
+    let mut child = Command::new(prog)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    write_input(child.stdin.take(), input);
+    let status = wait(&mut child, prog, deadline, timeout)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(failed(prog, status))
+    }
 }
 
 /// Busca `prog` entre las carpetas de `path` (con el formato de `PATH`). Solo cuenta
@@ -135,6 +201,41 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    fn pipe_passes_stdin_and_returns_bytes() {
+        let out = pipe(
+            "sh",
+            &["-c", "cat"],
+            b"\x00\xffhola",
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert_eq!(out, b"\x00\xffhola");
+    }
+
+    #[test]
+    fn feed_does_not_wait_for_background_children() {
+        let start = Instant::now();
+        feed(
+            "sh",
+            &["-c", "cat >/dev/null; sleep 3 & exit 0"],
+            b"hola",
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn feed_reports_status() {
+        let err = feed("sh", &["-c", "exit 2"], b"", Duration::from_secs(1)).unwrap_err();
+        assert!(err.to_string().contains("terminó"), "{err}");
     }
 
     #[test]

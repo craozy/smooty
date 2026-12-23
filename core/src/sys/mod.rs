@@ -1,4 +1,5 @@
-//! Lecturas y acciones sobre el sistema: uso, red, brillo, luz cálida y clima.
+//! Lecturas y acciones sobre el sistema: uso, red, brillo, luz cálida, clima,
+//! portapapeles y grabación.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -7,10 +8,13 @@ use std::sync::atomic::AtomicBool;
 use crate::proto::Event;
 
 pub mod brightness;
+pub mod clip;
 pub mod cmd;
 pub mod feeds;
 pub mod net;
 pub mod night;
+pub mod pidfile;
+pub mod rec;
 pub mod stats;
 pub mod weather;
 

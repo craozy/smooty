@@ -13,11 +13,23 @@ use std::time::{Duration, Instant};
 use crate::color::{self, Style};
 use crate::compositor::{self, Env, Kind, Output, State, Window};
 use crate::proto::{Command, Event};
+use crate::sys::clip::{self, ClipMsg};
 use crate::sys::night::{self, Night};
+use crate::sys::rec::{self, RecMsg};
 use crate::sys::{Emit, brightness, cmd, feeds::Feeds, net, panic_text, weather};
 
 type WatchFn = fn(&Env, &AtomicU32, &mut dyn FnMut(State) -> bool) -> io::Result<()>;
 type FocusFn = fn(&Env, &str) -> io::Result<()>;
+
+/// Trabajador con su propio bucle: atiende los pedidos de `rx` hasta que se suelta el
+/// `Sender`, y emite lo que tenga que contar.
+type Worker<M> = fn(Env, mpsc::Receiver<M>, &dyn Fn(Event));
+
+/// La fuente que mira el trabajador del portapapeles, no `Feeds`.
+const CLIP: &str = "clip";
+
+/// Fuente de los errores de la conexión con el compositor y del cambio de espacio.
+const COMPOSITOR: &str = "compositor";
 
 /// Espera entre un error del compositor y el próximo intento.
 const RETRY: Duration = Duration::from_secs(1);
@@ -127,7 +139,7 @@ impl<W: Write> Shared<W> {
             return false;
         }
         if let Some(msg) = msg {
-            out.write(&Event::Error { msg });
+            out.write(&Event::error_from(COMPOSITOR, msg));
         }
         // Al reconectarse se vuelve a mandar el estado entero.
         out.workspaces = None;
@@ -243,12 +255,14 @@ fn spawn_palettes<W: Write + Send + 'static>(
     spawn_palettes_with(shared, answer_palette)
 }
 
-/// Corre un pedido de un hilo de trabajo y devuelve lo que hay que emitir. Si `job`
-/// entra en pánico, el estado del hilo vuelve a `fresh()` (pudo quedar a medias) y se
-/// avisa con un `Error` que nombra `what`: así el hilo sigue atendiendo los que vengan.
+/// Corre un pedido de un hilo de trabajo y devuelve lo que hay que emitir; los errores
+/// van con `source`. Si `job` entra en pánico, el estado del hilo vuelve a `fresh()`
+/// (pudo quedar a medias) y se avisa con un `Error` que nombra `what`: así el hilo
+/// sigue atendiendo los que vengan.
 fn shielded<S>(
     state: &mut S,
     fresh: impl FnOnce() -> S,
+    source: &str,
     what: &str,
     job: impl FnOnce(&mut S) -> Result<Event, String>,
 ) -> Event {
@@ -257,7 +271,7 @@ fn shielded<S>(
             *state = fresh();
             Err(format!("falló {what}: {}", panic_text(&*payload)))
         })
-        .unwrap_or_else(|msg| Event::Error { msg })
+        .unwrap_or_else(|msg| Event::error_from(source, msg))
 }
 
 /// Como `spawn_palettes`, contestando con `job`.
@@ -272,6 +286,7 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
             shared.emit(&shielded(
                 &mut seeds,
                 Seeds::new,
+                "palette",
                 "el cálculo de la paleta",
                 |seeds| job(seeds, request),
             ));
@@ -296,6 +311,7 @@ fn spawn_net<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
             shared.emit(&shielded(
                 &mut (),
                 || (),
+                "net",
                 "el pedido de red",
                 |()| {
                     match action {
@@ -353,7 +369,7 @@ fn spawn_night_with<W: Write + Send + 'static>(
             let (on, warm) = request;
             // Tras un pánico se arranca de cero: al soltarse el `Night` anterior se
             // cierra su programa.
-            let event = shielded(&mut night, fresh, "la luz cálida", |night| {
+            let event = shielded(&mut night, fresh, "night", "la luz cálida", |night| {
                 job(night, on, warm)
             });
             let failed = matches!(event, Event::Error { .. });
@@ -395,11 +411,22 @@ fn spawn_weather_with<W: Write + Send + 'static>(
             shared.emit(&shielded(
                 &mut cache,
                 weather::Cache::new,
+                "weather",
                 "la consulta del clima",
                 |cache| job(cache, &city),
             ));
         }
     });
+    (tx, worker)
+}
+
+/// Corre `work` en un hilo propio, con su canal de pedidos.
+fn spawn_worker<W: Write + Send + 'static, M: Send + 'static>(
+    shared: Arc<Shared<W>>,
+    work: Worker<M>,
+) -> (mpsc::Sender<M>, JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel::<M>();
+    let worker = thread::spawn(move || work(shared.env.clone(), rx, &|e| shared.emit(&e)));
     (tx, worker)
 }
 
@@ -415,6 +442,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     if let Some(kind) = kind {
         spawn_watch(shared.clone(), kind, 0);
     }
+    net::reap_stale(&shared.env);
 
     let emit: Emit = {
         let shared = shared.clone();
@@ -424,6 +452,8 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let networks = spawn_net(shared.clone());
     let (nights, night_worker) = spawn_night(shared.clone(), kind);
     let weathers = spawn_weather(shared.clone());
+    let (clips, clip_worker) = spawn_worker(shared.clone(), clip::worker);
+    let (recs, rec_worker) = spawn_worker(shared.clone(), rec::worker);
     let mut feeds = Feeds::new(emit.clone());
     let bright = brightness::setter(emit);
 
@@ -435,18 +465,17 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         let command = match serde_json::from_slice::<Command>(&line) {
             Ok(command) => command,
             Err(e) => {
-                shared.emit(&Event::Error {
-                    msg: format!("pedido inválido: {e}"),
-                });
+                shared.emit(&Event::error(format!("pedido inválido: {e}")));
                 continue;
             }
         };
         match command {
             Command::FocusWorkspace { id } => {
                 let Some(kind) = kind else {
-                    shared.emit(&Event::Error {
-                        msg: "no se puede cambiar de espacio: compositor desconocido".into(),
-                    });
+                    shared.emit(&Event::error_from(
+                        COMPOSITOR,
+                        "no se puede cambiar de espacio: compositor desconocido",
+                    ));
                     continue;
                 };
                 // Sin tiempo límite en el adaptador: un compositor colgado no frena los pedidos.
@@ -454,9 +483,10 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 thread::spawn(move || {
                     let (_, focus) = adapter(kind);
                     if let Err(e) = focus(&shared.env, &id) {
-                        shared.emit(&Event::Error {
-                            msg: format!("no se pudo cambiar al espacio {id}: {e}"),
-                        });
+                        shared.emit(&Event::error_from(
+                            COMPOSITOR,
+                            format!("no se pudo cambiar al espacio {id}: {e}"),
+                        ));
                     }
                 });
             }
@@ -493,6 +523,12 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 });
             }
             // Si un hilo de trabajo ya no está, el pedido se pierde: no hay a quién dárselo.
+            Command::Watch { source } if source == CLIP => {
+                let _ = clips.send(ClipMsg::Watch(true));
+            }
+            Command::Unwatch { source } if source == CLIP => {
+                let _ = clips.send(ClipMsg::Watch(false));
+            }
             Command::Watch { source } => feeds.set(&source, true),
             Command::Unwatch { source } => feeds.set(&source, false),
             Command::SetBrightness { percent } => {
@@ -513,16 +549,41 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::Weather { city } => {
                 let _ = weathers.send(city);
             }
+            Command::ClipCopy { id, pinned } => {
+                let _ = clips.send(ClipMsg::Copy { id, pinned });
+            }
+            Command::ClipDelete { id, pinned } => {
+                let _ = clips.send(ClipMsg::Delete { id, pinned });
+            }
+            Command::ClipPin { id, pinned } => {
+                let _ = clips.send(ClipMsg::Pin { id, pinned });
+            }
+            Command::Rec {
+                on: true,
+                output,
+                path,
+            } => {
+                let _ = recs.send(RecMsg::Start { output, path });
+            }
+            Command::Rec { on: false, .. } => {
+                let _ = recs.send(RecMsg::Stop);
+            }
         }
     }
 
     feeds.stop_all();
-    drop((palettes, networks, nights, weathers, bright, feeds));
-    // Se contestan las paletas que quedaban antes de cerrar la salida, y el hilo de
-    // luz cálida termina cerrando su programa. Los de red y clima no se esperan
-    // (conectarse puede tardar 30 s): lo que emitan después se descarta.
+    drop((
+        palettes, networks, nights, weathers, clips, recs, bright, feeds,
+    ));
+    // Se contestan las paletas que quedaban antes de cerrar la salida, el hilo de
+    // luz cálida termina cerrando su programa, el del portapapeles cierra su vigía y
+    // el de grabación la para y guarda el archivo (puede tardar 5 s). Los de red y
+    // clima no se esperan (conectarse puede tardar 30 s): lo que emitan después se
+    // descarta.
     let _ = palette_worker.join();
     let _ = night_worker.join();
+    let _ = clip_worker.join();
+    let _ = rec_worker.join();
     // Lo que siga llegando de hilos sueltos ya no se escribe.
     shared.out().closed = true;
 }
@@ -667,6 +728,27 @@ mod tests {
         assert_eq!(lines[1]["city"], "Tucumán", "{out}");
     }
 
+    /// Trabajador de prueba: contesta cada pedido con un `Error` que lo repite.
+    fn echo(env: Env, rx: mpsc::Receiver<String>, emit: &dyn Fn(Event)) {
+        for msg in rx {
+            emit(Event::error(format!("{msg} {}", env["NOMBRE"])));
+        }
+    }
+
+    #[test]
+    fn worker_gets_env_and_emits_until_sender_drops() {
+        let env = Env::from([("NOMBRE".to_string(), "smooty".to_string())]);
+        let shared = Arc::new(Shared::new(env, Vec::new()));
+        let (tx, worker) = spawn_worker(shared.clone(), echo);
+        tx.send("hola".into()).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        assert_eq!(
+            events(&shared),
+            [serde_json::json!({"ev": "error", "msg": "hola smooty"})]
+        );
+    }
+
     fn events(shared: &Shared<Vec<u8>>) -> Vec<serde_json::Value> {
         written(shared)
             .lines()
@@ -691,6 +773,7 @@ mod tests {
         let lines = events(&shared);
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert_eq!(lines[0]["ev"], "error", "{lines:?}");
+        assert_eq!(lines[0]["source"], "night", "{lines:?}");
         assert_eq!(lines[1], night_off());
     }
 
