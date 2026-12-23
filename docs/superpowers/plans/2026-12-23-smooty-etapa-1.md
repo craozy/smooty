@@ -133,7 +133,7 @@ fn env(p: &[(&str, &str)]) -> Env { p.iter().map(|(k, v)| (k.to_string(), v.to_s
 - Produces:
   - `pub fn build(monitors: &Value, workspaces: &Value, active: &Value, count: u32) -> State`
   - `pub fn relevant(line: &str) -> bool`
-  - `pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::Result<()>`: bloquea y solo vuelve con un error.
+  - `pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()>`: bloquea; vuelve con error si se corta, o con Ok si `emit` devuelve false.
   - `pub fn focus(env: &Env, id: &str) -> io::Result<()>`
 
 Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para pedidos (`j/monitors`, `j/workspaces`, `j/activewindow`, `dispatch …`; una conexión por pedido, se lee hasta EOF) y `.socket2.sock` para eventos (líneas `evento>>datos`).
