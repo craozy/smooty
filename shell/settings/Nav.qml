@@ -35,6 +35,8 @@ Flickable {
     contentWidth: width
     contentHeight: buscando && !filas.length ? nada.height : lista.height
     boundsBehavior: Flickable.StopAtBounds
+    // Si entra entera, los clics en lo que sobra pasan al fondo de la ventana.
+    interactive: contentHeight > height
     clip: true
     onBuscandoChanged: contentY = 0
 

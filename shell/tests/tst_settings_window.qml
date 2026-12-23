@@ -204,7 +204,7 @@ TestCase {
         Qt.createQmlObject("import QtQuick; Item { objectName: 'fondo'; width: 10; height: 1000 }", carga.item);
         Settings.jump = "fondo";
         tryCompare(Settings, "jump", "");
-        compare(cuerpo.contentY, 2000 + 0.2 * 16);
+        compare(cuerpo.contentY, 2000 + 1.4 * 16 + 0.2 * 16);
         Settings.tab = "red";
         compare(cuerpo.contentY, 0);
         Settings.close();
@@ -237,6 +237,31 @@ TestCase {
         compare(win().opacity, 1);
         Settings.close();
         verify(!host.visibleHere);
+    }
+
+    function test_open_scrolls_nav_to_selected() {
+        // Un monitor bajo: la lista no entra y se desplaza.
+        host.height = 500;
+        Settings.open("pantalla", "DP-1");
+        const nav = hijo("nav");
+        const vista = () => {
+            const f = filas().find(c => c.current);
+            return f.y >= nav.contentY && f.y + f.height <= nav.contentY + nav.height;
+        };
+        compare(nav.contentY, 0);
+        // Ya abierta, pedir otra sección la trae a la vista.
+        Settings.open("sistema", "DP-1");
+        tryVerify(vista);
+        verify(nav.contentY > 0);
+        // Y también si era la que ya estaba.
+        nav.contentY = 0;
+        Settings.open("sistema", "DP-1");
+        tryVerify(vista);
+    }
+
+    function test_section_groups_are_spaced() {
+        Settings.open("red", "DP-1");
+        compare(hijo("seccion").item.spacing, 1.4 * Config.em);
     }
 
     function test_keep_bar_counts() {

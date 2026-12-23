@@ -5,8 +5,9 @@ import "../widgets"
 import "settings.js" as S
 
 // La ventana de Ajustes, como `#cfg` del prototipo: el costado con el buscador y la navegación,
-// y la sección elegida. El tamaño y el lugar los pone SettingsHost.
-Item {
+// y la sección elegida. El tamaño y el lugar los pone SettingsHost. Es un FocusScope para saber
+// si el foco del teclado está adentro.
+FocusScope {
     id: win
 
     // Se ve: recién ahí se carga la sección.
@@ -35,6 +36,13 @@ Item {
         if (c.status === Component.Error && !/variableAxes/.test(c.errorString()))
             console.warn("Icon.qml:", c.errorString());
         return c.status === Component.Ready;
+    }
+
+    // Saca el foco del campo de la ventana que lo tenga: así entrega lo escrito (TextBox avisa al
+    // perderlo). Si el foco está en otro lado, por ejemplo en un panel, no se toca.
+    function _soltar() {
+        if (win.activeFocus)
+            sumidero.forceActiveFocus();
     }
 
     function subir() {
@@ -89,8 +97,19 @@ Item {
         target: Settings
 
         function onTabChanged() {
+            // Antes de cargar la otra: la sección que se va todavía está entera.
+            win._soltar();
+            Qt.callLater(nav.showCurrent);
             win.subir();
             win._cargar();
+        }
+
+        function onClosing() {
+            win._soltar();
+        }
+
+        function onOpened() {
+            Qt.callLater(nav.showCurrent);
         }
 
         function onJumpChanged() {
@@ -103,10 +122,21 @@ Item {
         }
     }
 
+    // A donde va el foco cuando se suelta.
+    Item {
+        id: sumidero
+    }
+
+    // `0 1.6rem 4rem #0008` del prototipo.
     Loader {
         anchors.fill: parent
         sourceComponent: win.shadow
-        onLoaded: item.radius = Qt.binding(() => win.radio)
+        onLoaded: {
+            item.radius = Qt.binding(() => win.radio);
+            item.offset = Qt.binding(() => 1.6 * win.em);
+            item.blur = Qt.binding(() => 4 * win.em);
+            item.color = "#88000000";
+        }
     }
 
     // El borde de 2 px, por fuera como en el CSS.
@@ -127,6 +157,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             acceptedButtons: Qt.AllButtons
+            onPressed: sumidero.forceActiveFocus()
             onWheel: wheel => wheel.accepted = true
         }
 
@@ -153,6 +184,7 @@ Item {
 
             Nav {
                 id: nav
+                objectName: "nav"
                 x: buscar.x
                 y: buscar.y + buscar.height + .7 * win.em
                 width: buscar.width
@@ -183,6 +215,7 @@ Item {
                     preventStealing: true
                     cursorShape: Settings.max ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                     onPressed: mouse => {
+                        sumidero.forceActiveFocus();
                         const p = mapToItem(win.parent, mouse.x, mouse.y);
                         agarre = Qt.point(p.x - win.x, p.y - win.y);
                     }
@@ -238,13 +271,25 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
+                // El Flickable se queda con los clics del cuerpo: el fondo va adentro.
+                MouseArea {
+                    width: cuerpo.width
+                    height: Math.max(cuerpo.height, cuerpo.contentHeight)
+                    onPressed: sumidero.forceActiveFocus()
+                }
+
                 Loader {
                     id: seccion
                     objectName: "seccion"
                     x: 1.6 * win.em
                     y: .2 * win.em
                     width: cuerpo.width - 3.2 * win.em
-                    onLoaded: Qt.callLater(win._saltar)
+                    onLoaded: {
+                        // Los grupos de la sección van separados, como el `gap` de `#setb`.
+                        if ("spacing" in item)
+                            item.spacing = Qt.binding(() => 1.4 * win.em);
+                        Qt.callLater(win._saltar);
+                    }
                 }
             }
 

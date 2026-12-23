@@ -96,6 +96,10 @@ FocusScope {
             it.start();
         }
         _cur = it.isTransient ? null : it;
+        // El foco pudo quedar en otro lado (la ventana de Ajustes): sin él, Esc no llega acá.
+        // El campo que el panel ya enfocó lo conserva.
+        if (_cur)
+            forceActiveFocus();
     }
 
     function _drop(key, it) {
@@ -120,6 +124,16 @@ FocusScope {
             b = Math.max(b, it.y + it.height);
         }
         return { x: l, y: t, w: r - l, h: b - t };
+    }
+
+    // Al cerrarse Ajustes, el foco vuelve acá: si había un panel abierto, sigue cerrándose con Esc.
+    Connections {
+        target: Settings
+
+        function onShownChanged() {
+            if (!Settings.shown)
+                host.forceActiveFocus();
+        }
     }
 
     Connections {
