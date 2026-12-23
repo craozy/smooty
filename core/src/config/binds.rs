@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::Apps;
+use super::hyprland_lua;
 use super::keys::{self, Combo};
 use crate::compositor::Kind;
 use crate::proto::BindAction;
@@ -134,13 +135,28 @@ pub fn lines(
     overrides: &BTreeMap<String, String>,
     apps: &Apps,
 ) -> (Vec<String>, Vec<String>) {
+    lines_in(kind, false, overrides, apps)
+}
+
+/// Como [`lines`], para Hyprland en Lua (≥ 0.57): una línea `hl.bind(…)` por atajo.
+pub fn lua_lines(overrides: &BTreeMap<String, String>, apps: &Apps) -> (Vec<String>, Vec<String>) {
+    lines_in(Kind::Hyprland, true, overrides, apps)
+}
+
+/// Las líneas de `kind` (con `lua`, las de Hyprland en Lua) y los errores.
+fn lines_in(
+    kind: Kind,
+    lua: bool,
+    overrides: &BTreeMap<String, String>,
+    apps: &Apps,
+) -> (Vec<String>, Vec<String>) {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
     // Qué fila usa cada combinación. Repetir una hace que Niri rechace todo el archivo.
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
     for action in ACTIONS {
         let keys = overrides.get(action.id).map_or(action.keys, String::as_str);
-        match action_lines(kind, action, keys, apps) {
+        match action_lines(kind, lua, action, keys, apps) {
             Ok(new) => match new.iter().find_map(|(combo, _)| used.get(combo)) {
                 Some(owner) => errors.push(format!(
                     "{}: la combinación ya la usa {owner}",
@@ -186,9 +202,11 @@ enum Run {
     Native(String),
 }
 
-/// Las líneas de una fila, cada una con su combinación ya escrita para `kind`.
+/// Las líneas de una fila, cada una con su combinación ya escrita para `kind` (con
+/// `lua`, para Hyprland en Lua).
 fn action_lines(
     kind: Kind,
+    lua: bool,
     action: &Action,
     keys: &str,
     apps: &Apps,
@@ -197,15 +215,34 @@ fn action_lines(
         .iter()
         .enumerate()
         .map(|(i, combo)| {
-            let combo = keys::render(kind, combo)?;
-            let line = line(kind, &combo, &run(kind, action.id, i, apps)?);
+            let mut combo = keys::render(kind, combo)?;
+            if lua {
+                combo = lua_combo(&combo);
+            }
+            let run = run(kind, lua, action.id, i, apps)?;
+            let line = if lua {
+                lua_line(&combo, &run)
+            } else {
+                line(kind, &combo, &run)
+            };
             Ok((combo, line))
         })
         .collect()
 }
 
-/// Lo que hace la combinación número `i` de la acción `id`.
-fn run(kind: Kind, id: &str, i: usize, apps: &Apps) -> Result<Run, String> {
+/// La combinación de Hyprland (`SUPER SHIFT, Q`; sin modificadores, `, Print`) como la
+/// lee `hl.bind`: las teclas separadas por `+` (`SUPER + SHIFT + Q`).
+fn lua_combo(combo: &str) -> String {
+    let (mods, key) = combo.split_once(", ").unwrap_or(("", combo));
+    mods.split_whitespace()
+        .chain([key])
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+/// Lo que hace la combinación número `i` de la acción `id` (con `lua`, la acción de
+/// Hyprland en Lua).
+fn run(kind: Kind, lua: bool, id: &str, i: usize, apps: &Apps) -> Result<Run, String> {
     let ipc = |call: &str| Ok(Run::Exec(format!("qs -c smooty ipc call {call}")));
     let app = |command: &str| {
         // Un salto de línea partiría la línea de la configuración.
@@ -230,7 +267,28 @@ fn run(kind: Kind, id: &str, i: usize, apps: &Apps) -> Result<Run, String> {
         "clip" => ipc("panel toggle clip"),
         "notes" => ipc("panel toggle notes"),
         "ajustes" => ipc("settings toggle"),
+        _ if lua => Ok(Run::Native(native_lua(id, i))),
         _ => Ok(Run::Native(native(kind, id, i))),
+    }
+}
+
+/// La acción de Hyprland en Lua (`hl.dsp`, `LuaBindingsDispatchers.cpp` de Hyprland
+/// 0.57.2). `i` es la flecha o el espacio de la fila.
+fn native_lua(id: &str, i: usize) -> String {
+    let n = i + 1;
+    match id {
+        "cerrar" => "hl.dsp.window.close()".into(),
+        "completa" => "hl.dsp.window.fullscreen()".into(),
+        "flotante" => "hl.dsp.window.float({ action = \"toggle\" })".into(),
+        "salir" => "hl.dsp.exit()".into(),
+        "foco" => format!("hl.dsp.focus({{ direction = \"{}\" }})", DIRECTIONS[i]),
+        "mover" => format!(
+            "hl.dsp.window.move({{ direction = \"{}\" }})",
+            DIRECTIONS[i]
+        ),
+        "espacio" => format!("hl.dsp.focus({{ workspace = {n} }})"),
+        "llevar" => format!("hl.dsp.window.move({{ workspace = {n} }})"),
+        _ => unreachable!("acción sin definir: {id}"),
     }
 }
 
@@ -306,6 +364,15 @@ fn direction(kind: Kind, window: bool, i: usize) -> String {
             format!("{verb},{to}")
         }
     }
+}
+
+/// La línea de un atajo de Hyprland en Lua.
+fn lua_line(combo: &str, run: &Run) -> String {
+    let action = match run {
+        Run::Exec(c) => format!("hl.dsp.exec_cmd({})", hyprland_lua::string(c)),
+        Run::Native(a) => a.clone(),
+    };
+    format!("hl.bind({}, {action})", hyprland_lua::string(combo))
 }
 
 /// La línea de configuración de un atajo.
