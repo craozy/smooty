@@ -3,13 +3,16 @@
 //! Se para con `INT`, para que el programa cierre bien el archivo, y solo si no termina
 //! a tiempo se lo mata. Su pid se anota en un archivo para pararlo en el próximo
 //! arranque si el núcleo muere sin poder hacerlo.
+//!
+//! Su stderr va a un archivo y no a una tubería: si el núcleo muere, el programa no
+//! recibe `SIGPIPE` al escribir y sigue grabando hasta que se lo pare.
 
-use std::fs;
-use std::io::Read;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,11 +38,8 @@ const STARTUP: Duration = Duration::from_millis(300);
 /// Cada cuánto se mira si el programa ya terminó.
 const POLL: Duration = Duration::from_millis(20);
 
-/// Cuánto se espera el stderr de un programa que se cerró.
-const STDERR_WAIT: Duration = Duration::from_millis(200);
-
-/// Cuánto del final del stderr se guarda.
-const STDERR_MAX: usize = 4096;
+/// Cuánto del final del stderr se cuenta en un error.
+const STDERR_MAX: u64 = 4096;
 
 /// Fuente de los errores de la grabación.
 const SOURCE: &str = "rec";
@@ -78,37 +78,42 @@ pub fn argv(tool: &str, bin: PathBuf, output: &str, file: &str) -> Vec<String> {
     argv
 }
 
-/// Lee `pipe` hasta que se cierre y entrega solo el final. Se lee siempre, aunque
-/// no interese: un programa que queda corriendo se trabaría con la tubería llena.
-fn tail(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut kept = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let mut chunk = [0; 1024];
-            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
-                kept.extend_from_slice(&chunk[..n]);
-                kept.drain(..kept.len().saturating_sub(STDERR_MAX));
-            }
+/// Crea (o vacía) el archivo donde escribe el programa. Sin él, su stderr se pierde.
+fn stderr_to(log: Option<&Path>) -> Stdio {
+    let file = log.and_then(|log| {
+        if let Some(dir) = log.parent() {
+            let _ = fs::create_dir_all(dir);
         }
-        let _ = tx.send(kept);
+        File::create(log).ok()
     });
-    rx
+    file.map_or_else(Stdio::null, Stdio::from)
+}
+
+/// El final de `log`; vacío si no se puede leer.
+fn tail(log: &Path) -> String {
+    let read = || -> std::io::Result<Vec<u8>> {
+        let mut file = File::open(log)?;
+        let len = file.metadata()?.len();
+        file.seek(SeekFrom::Start(len.saturating_sub(STDERR_MAX)))?;
+        let mut end = Vec::new();
+        file.take(STDERR_MAX).read_to_end(&mut end)?;
+        Ok(end)
+    };
+    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
 }
 
 /// Una grabación en curso.
 struct Running {
     path: String,
     child: Child,
-    stderr: Receiver<Vec<u8>>,
+    log: Option<PathBuf>,
     pid_file: Option<PathBuf>,
 }
 
 impl Running {
     /// Lo que dijo el programa al cerrarse solo, o que se cerró.
     fn last_words(&self, tool: &str) -> String {
-        let err = self.stderr.recv_timeout(STDERR_WAIT).unwrap_or_default();
-        let err = String::from_utf8_lossy(&err);
+        let err = self.log.as_deref().map(tail).unwrap_or_default();
         match err.trim() {
             "" => format!("{tool} se cerró"),
             err => err.to_string(),
@@ -148,8 +153,9 @@ impl Recorder {
         }
     }
 
-    /// Empieza a grabar `output` en `path`, anotando el pid en `pid`. Si ya graba,
-    /// contesta la grabación en curso.
+    /// Empieza a grabar `output` en `path`, anotando el pid en `pid`; el stderr del
+    /// programa queda al lado, con extensión `log`. Si ya graba, contesta la grabación
+    /// en curso.
     pub fn start(
         &mut self,
         output: &str,
@@ -169,17 +175,18 @@ impl Recorder {
                 .map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
         }
         let argv = argv(tool, bin, output, path);
-        let mut child = Command::new(&argv[0])
+        let log = pid.map(|pid| pid.with_extension("log"));
+        let child = Command::new(&argv[0])
             .args(&argv[1..])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(stderr_to(log.as_deref()))
             .spawn()
             .map_err(|e| format!("no se pudo arrancar {tool}: {e}"))?;
         let running = Running {
             path: path.to_string(),
-            stderr: tail(child.stderr.take()),
             child,
+            log,
             pid_file: pid.map(Path::to_path_buf),
         };
 
@@ -214,12 +221,15 @@ impl Recorder {
         while matches!(running.child.try_wait(), Ok(None)) && Instant::now() < limit {
             thread::sleep(POLL);
         }
+        let hung = matches!(running.child.try_wait(), Ok(None));
         // Si ya terminó, no hacen nada.
         let _ = running.child.kill();
         let _ = running.child.wait();
         running.forget_pid();
         let saved = fs::metadata(&running.path).is_ok_and(|m| m.len() > 0);
-        Some(if saved {
+        Some(if hung {
+            Err("la grabación no se cerró bien: el archivo puede estar dañado".into())
+        } else if saved {
             Ok(self.event(false, running.path))
         } else {
             Err("la grabación no quedó guardada".into())
@@ -241,6 +251,15 @@ impl Recorder {
 impl Drop for Recorder {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// No se graba ni hay archivo que contar.
+fn off() -> Event {
+    Event::Rec {
+        on: false,
+        path: String::new(),
+        tool: String::new(),
     }
 }
 
@@ -273,9 +292,11 @@ fn answer(
 /// que esté en curso.
 pub fn worker(env: Env, rx: Receiver<RecMsg>, emit: &dyn Fn(Event)) {
     let pid = pidfile::path(&env, SOURCE);
-    // La que dejó grabando un núcleo anterior que murió sin pararla.
-    if let Some(file) = &pid {
+    // La que dejó grabando un núcleo anterior que murió sin pararla. La shell puede
+    // seguir mostrándola: se le dice que ya no se graba.
+    if let Some(file) = pid.as_deref().filter(|file| file.exists()) {
         pidfile::reap(file, &COMMS, "INT", STOP_WAIT);
+        emit(off());
     }
     let which = |prog: &str| cmd::which(prog, env.get("PATH").map(String::as_str));
     let mut recorder = Recorder::new(STOP_WAIT);
@@ -284,15 +305,7 @@ pub fn worker(env: Env, rx: Receiver<RecMsg>, emit: &dyn Fn(Event)) {
             Ok(RecMsg::Start { output, path }) => answer(&mut recorder, emit, |r| {
                 Some(r.start(&output, &path, &which, pid.as_deref()))
             }),
-            Ok(RecMsg::Stop) => answer(&mut recorder, emit, |r| {
-                r.stop().or_else(|| {
-                    Some(Ok(Event::Rec {
-                        on: false,
-                        path: String::new(),
-                        tool: String::new(),
-                    }))
-                })
-            }),
+            Ok(RecMsg::Stop) => answer(&mut recorder, emit, |r| r.stop().or(Some(Ok(off())))),
             Err(RecvTimeoutError::Timeout) => answer(&mut recorder, emit, Recorder::poll),
             Err(RecvTimeoutError::Disconnected) => {
                 answer(&mut recorder, emit, Recorder::stop);
@@ -307,6 +320,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::process::Command;
+    use std::sync::mpsc;
     use std::time::Instant;
 
     /// Crea un script ejecutable. Lo escribe un subproceso: si lo escribiera este
@@ -326,6 +340,8 @@ mod tests {
         assert!(status.success());
         path
     }
+
+    const HUNG: &str = "la grabación no se cerró bien: el archivo puede estar dañado";
 
     /// Espera como un grabador, pero termina sola a los 30 s si un test falla.
     const WAIT_LOOP: &str = "i=0; while [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done";
@@ -436,10 +452,7 @@ mod tests {
             .start("", file.to_str().unwrap(), &which, None)
             .unwrap();
         let start = Instant::now();
-        assert_eq!(
-            recorder.stop(),
-            Some(Err("la grabación no quedó guardada".into()))
-        );
+        assert_eq!(recorder.stop(), Some(Err(HUNG.into())));
         assert!(
             start.elapsed() < Duration::from_secs(1),
             "{:?}",
@@ -481,6 +494,116 @@ mod tests {
             recorder.start("", file.to_str().unwrap(), &which, None),
             Err("wf-recorder se cerró".into())
         );
+    }
+
+    #[test]
+    fn killed_recording_is_an_error_even_with_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = format!(
+            "while [ $# -gt 0 ]; do [ \"$1\" = -f ] && f=$2; shift; done\n\
+             trap '' INT\necho a medias > \"$f\"\n{WAIT_LOOP}"
+        );
+        let which = only_wf(script(dir.path(), "wf-recorder", &body));
+        let file = dir.path().join("a.mp4");
+        let mut recorder = Recorder::new(Duration::from_millis(300));
+        recorder
+            .start("", file.to_str().unwrap(), &which, None)
+            .unwrap();
+        assert_eq!(recorder.stop(), Some(Err(HUNG.into())));
+    }
+
+    #[test]
+    fn missing_file_after_stop_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = format!("trap 'exit 0' INT\n{WAIT_LOOP}");
+        let which = only_wf(script(dir.path(), "wf-recorder", &body));
+        let file = dir.path().join("a.mp4");
+        let mut recorder = Recorder::new(Duration::from_secs(5));
+        recorder
+            .start("", file.to_str().unwrap(), &which, None)
+            .unwrap();
+        assert_eq!(
+            recorder.stop(),
+            Some(Err("la grabación no quedó guardada".into()))
+        );
+    }
+
+    #[test]
+    fn stderr_goes_to_a_log_truncated_on_each_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = format!("echo \"uno $$\" >&2\ntrap 'exit 0' INT\n{WAIT_LOOP}");
+        let which = only_wf(script(dir.path(), "wf-recorder", &body));
+        let file = dir.path().join("a.mp4");
+        let path = file.to_str().unwrap();
+        let pid = dir.path().join("smooty/rec.pid");
+        let log = dir.path().join("smooty/rec.log");
+        let mut recorder = Recorder::new(Duration::from_secs(5));
+        for _ in 0..2 {
+            recorder.start("", path, &which, Some(&pid)).unwrap();
+            let child = fs::read_to_string(&pid).unwrap();
+            // Solo lo de esta grabación, y en un archivo: sin tubería no hay SIGPIPE.
+            assert_eq!(
+                fs::read_to_string(&log).unwrap(),
+                format!("uno {}\n", child.trim())
+            );
+            recorder.stop();
+        }
+    }
+
+    #[test]
+    fn worker_stops_the_recording_left_by_a_dead_core() {
+        for name in TOOLS {
+            let dir = tempfile::tempdir().unwrap();
+            let (ready, got) = (dir.path().join("listo"), dir.path().join("int"));
+            let body = format!(
+                "trap 'echo INT > \"{}\"; exit 0' INT\n: > \"{}\"\n{WAIT_LOOP}",
+                got.display(),
+                ready.display()
+            );
+            let mut old = Command::new(script(dir.path(), name, &body))
+                .spawn()
+                .unwrap();
+            let limit = Instant::now() + Duration::from_secs(3);
+            while !ready.exists() {
+                assert!(Instant::now() < limit, "no arrancó");
+                thread::sleep(Duration::from_millis(20));
+            }
+            let pid = dir.path().join("smooty/rec.pid");
+            pidfile::save(&pid, old.id());
+
+            assert_eq!(run_worker(dir.path()), [off()], "{name}");
+            assert_eq!(fs::read_to_string(&got).unwrap(), "INT\n", "{name}");
+            assert!(!pid.exists());
+            old.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn worker_leaves_other_programs_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = dir.path().join("smooty/rec.pid");
+        pidfile::save(&pid, other.id());
+        // La isla igual se apaga: había una grabación anotada.
+        assert_eq!(run_worker(dir.path()), [off()]);
+        assert!(other.try_wait().unwrap().is_none(), "mató a otro programa");
+        assert!(!pid.exists());
+        other.kill().unwrap();
+        other.wait().unwrap();
+        // Sin nada anotado no se emite nada.
+        assert_eq!(run_worker(dir.path()), []);
+    }
+
+    /// Arranca el trabajador con `runtime` y la entrada ya cerrada; devuelve lo emitido.
+    fn run_worker(runtime: &Path) -> Vec<Event> {
+        let env = Env::from([(
+            "XDG_RUNTIME_DIR".to_string(),
+            runtime.to_str().unwrap().to_string(),
+        )]);
+        let events = std::cell::RefCell::new(Vec::new());
+        let (_, rx) = mpsc::channel();
+        worker(env, rx, &|event| events.borrow_mut().push(event));
+        events.into_inner()
     }
 
     #[test]
