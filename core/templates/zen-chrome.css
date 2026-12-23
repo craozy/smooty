@@ -1,0 +1,98 @@
+/*
+ * Adaptada de lucid (github.com/Sn3akyy1/lucid), support/matugen/templates/zen-userchrome.css.
+ * Smooty la llena con la paleta y la vuelve a escribir en cada cambio.
+ * Todo va con !important para ganarle al degradado del espacio. Las ventanas
+ * privadas conservan el aspecto de Zen.
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 Sn3akyy1
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+:root:not([privatebrowsingmode="temporary"]) {
+  --smooty-frame: {{colors.surface_container.default.hex}} !important;
+<* if {{mode}} == "dark" *>
+  --smooty-raised: {{colors.surface_container_highest.default.hex}} !important;
+<* else *>
+  --smooty-raised: {{colors.surface_container_lowest.default.hex}} !important;
+<* endif *>
+
+  color-scheme: {{mode}} !important;
+  --toolbar-color-scheme: {{mode}} !important;
+  --toolbox-textcolor: {{colors.on_surface.default.hex}} !important;
+
+  --zen-primary-color: {{colors.primary.default.hex}} !important;
+  --zen-colors-primary: {{colors.secondary_container.default.hex}} !important;
+  --zen-colors-secondary: {{colors.surface_container_highest.default.hex}} !important;
+  --zen-colors-tertiary: {{colors.surface_container_low.default.hex}} !important;
+  --zen-colors-hover-bg: {{colors.secondary_container.default.hex}} !important;
+  --zen-colors-primary-foreground: {{colors.primary.default.hex}} !important;
+  --zen-colors-border: {{colors.outline_variant.default.hex}} !important;
+  --zen-colors-input-bg: {{colors.surface_container_high.default.hex}} !important;
+  --zen-branding-bg: {{colors.surface.default.hex}} !important;
+  --zen-branding-bg-reverse: {{colors.on_surface.default.hex}} !important;
+  --zen-dialog-background: {{colors.surface_container_high.default.hex}} !important;
+  --zen-themed-toolbar-bg-transparent: var(--smooty-frame) !important;
+
+  --in-content-primary-button-background: {{colors.primary.default.hex}} !important;
+  --in-content-primary-button-background-hover: color-mix(in srgb, {{colors.primary.default.hex}}, {{colors.on_primary.default.hex}} 8%) !important;
+  --in-content-primary-button-background-active: color-mix(in srgb, {{colors.primary.default.hex}}, {{colors.on_primary.default.hex}} 12%) !important;
+  --in-content-primary-button-text-color: {{colors.on_primary.default.hex}} !important;
+
+  --arrowpanel-background: {{colors.surface_container.default.hex}} !important;
+  --arrowpanel-color: {{colors.on_surface.default.hex}} !important;
+  --arrowpanel-border-color: {{colors.outline_variant.default.hex}} !important;
+
+  /* Zen saca claro u oscuro del color del degradado: acá manda el modo de Smooty */
+  & #browser,
+  & panel,
+  & menupopup,
+  & .zen-browser-generic-background,
+  & #urlbar[breakout-extend] {
+    color-scheme: {{mode}} !important;
+  }
+
+  /* cada espacio trae su color de texto, su acento y su esquema */
+  & zen-workspace {
+    color-scheme: {{mode}} !important;
+    --toolbox-textcolor: {{colors.on_surface.default.hex}} !important;
+    --zen-primary-color: {{colors.primary.default.hex}} !important;
+  }
+
+  /* la ventana detrás de las barras y la página; -old es el fundido entre espacios */
+  & .zen-browser-generic-background {
+    --zen-main-browser-background: var(--smooty-frame) !important;
+    --zen-main-browser-background-toolbar: var(--smooty-frame) !important;
+    --zen-main-browser-background-old: var(--smooty-frame) !important;
+    --zen-main-browser-background-toolbar-old: var(--smooty-frame) !important;
+  }
+
+  & zen-workspace,
+  & .tabbrowser-tab[zen-essential="true"] {
+    --tab-background-color-selected: var(--smooty-raised) !important;
+  }
+
+  /* la barra de direcciones cuando flota sobre la página */
+  & .urlbar-background {
+    --zen-urlbar-background-base: var(--smooty-raised) !important;
+    --zen-urlbar-background-transparent: var(--smooty-raised) !important;
+  }
+}
