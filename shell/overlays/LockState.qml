@@ -36,11 +36,14 @@ QtObject {
     }
 
     // Esc: borra lo escrito. Mientras PAM verifica, corta la consulta (no cuenta como intento).
+    // Si PAM ya terminó (Success, la pantalla se está yendo), no hace nada.
     function clear() {
         if (!busy) {
             _set(L.edit(pw, "clear"));
             return;
         }
+        if (!pam.active)
+            return;
         pam.abort();
         _fail("", false);
     }

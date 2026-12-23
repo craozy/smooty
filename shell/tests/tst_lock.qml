@@ -86,6 +86,26 @@ TestCase {
         vista = null;
         st = null;
         pam = null;
+        // Si un test de Lock se cortó, que no arrastre su estado al siguiente.
+        Ctl.locked = false;
+        while (locks.length)
+            tirar(locks[0]);
+        Quickshell.watchFiles = true;
+    }
+
+    property var locks: []
+
+    // Destruye un Lock (sin desbloquear nada: eso lo decide cada test).
+    function tirar(l) {
+        locks = locks.filter(x => x !== l);
+        l.destroy();
+        wait(0);
+    }
+
+    function nuevoLock() {
+        const l = bloqueo.createObject(caso);
+        locks.push(l);
+        return l;
     }
 
     // Lo escribe y lo manda, y PAM pide la contraseña.
@@ -194,7 +214,7 @@ TestCase {
     function test_internal_error_stays_locked() {
         tipear("abc");
         keyClick(Qt.Key_Return);
-        pam.error(0);
+        pam.romper(0);
         compare(abre.count, 0);
         verify(!st.busy);
         compare(st.pw, "");
@@ -229,6 +249,16 @@ TestCase {
         // Lo que llegue de esa consulta ya no cuenta.
         pam.completed(PamResult.Success);
         compare(abre.count, 0);
+    }
+
+    function test_escape_after_success_does_nothing() {
+        intentar("abc");
+        pam.completed(PamResult.Success);
+        keyClick(Qt.Key_Escape);
+        compare(pam.abortos, 0);
+        compare(st.shapes.length, 3);
+        compare(st.bad, 0);
+        compare(abre.count, 1);
     }
 
     function test_long_passphrase_is_sent_whole() {
@@ -277,7 +307,7 @@ TestCase {
         pam.messageIsError = true;
         pam.pamMessage();
         pam.messageIsError = false;
-        pam.error(0);
+        pam.romper(0);
         compare(st.msg, "Cuenta bloqueada");
         compare(abre.count, 0);
     }
@@ -324,12 +354,11 @@ TestCase {
 
     function cerrar(l) {
         Ctl.locked = false;
-        l.destroy();
-        wait(0);
+        tirar(l);
     }
 
     function test_lock_follows_ctl() {
-        const l = bloqueo.createObject(caso);
+        const l = nuevoLock();
         const sesion = enLock(l, WlSessionLock);
         verify(sesion);
         verify(!sesion.locked);
@@ -341,7 +370,7 @@ TestCase {
     }
 
     function test_lock_releases_only_after_success() {
-        const l = bloqueo.createObject(caso);
+        const l = nuevoLock();
         const s = enLock(l, LockState);
         const p = findChild(s, "pam");
         Ctl.lock();
@@ -367,7 +396,7 @@ TestCase {
 
     // El compositor no deja bloquear (otro bloqueador, sin ext-session-lock) o termina el bloqueo.
     function test_refused_lock_releases_ctl() {
-        const l = bloqueo.createObject(caso);
+        const l = nuevoLock();
         const sesion = enLock(l, WlSessionLock);
         const s = enLock(l, LockState);
         s.type("abc");
@@ -392,30 +421,48 @@ TestCase {
     }
 
     // Una recarga en vivo trae un Ctl nuevo (con locked en false): la sesión sigue bloqueada.
+    // Como en Quickshell: los hijos del Scope recargan en orden; el WlSessionLock nuevo lee false
+    // hasta su propio `onReload`, que le da el bloqueo viejo con el objetivo que tenga en ese momento.
     function test_lock_survives_reload() {
-        const viejo = bloqueo.createObject(caso);
+        const viejo = nuevoLock();
         Ctl.lock();
         const guardado = enLock(viejo, PersistentProperties);
         verify(guardado);
-        compare(guardado.reloadableId, "smootyLock");
+        compare(viejo.data[0], guardado);
         verify(guardado.locked);
-        viejo.destroy();
-        wait(0);
-        // La generación nueva: Ctl y Quickshell arrancan de cero y PersistentProperties trae lo de antes.
+        tirar(viejo);
+        // La generación nueva: Ctl y Quickshell arrancan de cero; el lock todavía no tiene manager.
         Ctl.locked = false;
         Quickshell.watchFiles = true;
-        const nuevo = bloqueo.createObject(caso);
+        const nuevo = nuevoLock();
         const keep = enLock(nuevo, PersistentProperties);
+        const sesion = enLock(nuevo, WlSessionLock);
+        sesion.ready = false;
+        // keep (hijo 0) recarga: trae lo de antes y avisa `loaded`.
         keep.locked = true;
         keep.loaded();
-        verify(Ctl.locked);
-        verify(enLock(nuevo, WlSessionLock).locked);
+        // Después recarga el WlSessionLock: toma el bloqueo viejo con el objetivo de ahora.
+        sesion.ready = true;
+        // Si algo escribió false en el medio, el objetivo y lo guardado quedan en false (el stub no
+        // ve un false escrito sobre un false leído: por eso se mira también keep y Ctl).
+        tryVerify(() => Ctl.locked);
+        verify(keep.locked);
+        verify(sesion.target);
+        verify(sesion.locked);
         verify(!Quickshell.watchFiles);
+        // Y se sigue pudiendo desbloquear con la contraseña.
+        const s = enLock(nuevo, LockState);
+        const p = findChild(s, "pam");
+        s.type("abc");
+        s.submit();
+        p.completed(PamResult.Success);
+        tryVerify(() => !Ctl.locked);
+        verify(!sesion.locked);
         cerrar(nuevo);
     }
 
     function test_no_live_reload_while_locked() {
-        const l = bloqueo.createObject(caso);
+        const l = nuevoLock();
         verify(Quickshell.watchFiles);
         Ctl.lock();
         verify(!Quickshell.watchFiles);

@@ -1,6 +1,6 @@
 import QtQuick
 
-// El test contesta con `completed(...)`, `error(...)` y `pamMessage()`, y mira `arranques`, `respuestas` y `abortos`.
+// El test contesta con `completed(...)`, `romper(...)` y `pamMessage()`, y mira `arranques`, `respuestas` y `abortos`.
 QtObject {
     property string config: "login"
     property bool active: false
@@ -26,6 +26,16 @@ QtObject {
         active = true;
         return true;
     }
+    // Como el de verdad: al terminar corta la conversación.
+    onCompleted: active = false
+
+    // Un error interno, como lo manda el de verdad: `error` y después `completed(Error)`.
+    function romper(e) {
+        active = false;
+        error(e);
+        completed(2);
+    }
+
     function respond(r) { respuestas = respuestas.concat([r]); }
     function abort() {
         active = false;

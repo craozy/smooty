@@ -12,6 +12,8 @@ Scope {
 
     // Desbloqueada: las pantallas se están yendo.
     property bool leaving: false
+    // Volviendo a bloquear después de una recarga: no se suelta nada aunque `sesion` lea false.
+    property bool _restoring: false
 
     // Pasa lo que se escribió al bloqueo de la sesión y revisa si el compositor lo aceptó.
     function apply() {
@@ -19,8 +21,17 @@ Scope {
             st.reset();
         keep.locked = Ctl.locked;
         sesion.locked = Ctl.locked;
-        if (Ctl.locked && !sesion.locked)
+        if (Ctl.locked && !sesion.locked && !_restoring)
             release();
+    }
+
+    // Después de una recarga con la sesión bloqueada: vuelve a poner `Ctl.locked`.
+    function restore() {
+        if (!keep.locked || Ctl.locked)
+            return;
+        _restoring = true;
+        Ctl.locked = true;
+        _restoring = false;
     }
 
     // Suelta todo: después de PAM, o porque el compositor ya no bloquea.
@@ -32,8 +43,11 @@ Scope {
     }
 
     // Sobrevive a la recarga en vivo de Quickshell: el Ctl de la generación nueva nace sin
-    // bloquear, y sin esto la recarga soltaba la sesión sin contraseña. Va antes que el
-    // WlSessionLock: la recarga los recorre en orden y así el bloqueo nuevo ya sabe que sigue.
+    // bloquear, y sin esto la recarga soltaba la sesión sin contraseña.
+    // TIENE QUE SER EL HIJO 0 DEL SCOPE y no hay que reordenar lo que va antes del WlSessionLock:
+    // dentro de un Scope la recarga empareja los hijos por posición (reloadableId no cuenta ahí),
+    // y keep tiene que recargar antes que el WlSessionLock para que este ya tenga el objetivo en
+    // true cuando, en su propio onReload, toma el bloqueo viejo (si lo tomara con false, lo suelta).
     PersistentProperties {
         id: keep
 
@@ -41,9 +55,11 @@ Scope {
 
         property bool locked: false
 
+        // Se difiere: en este momento el WlSessionLock nuevo todavía no recargó y lee false; si
+        // apply() corriera ahora, lo tomaría por un rechazo del compositor y soltaría la sesión.
         onLoaded: {
             if (keep.locked)
-                Ctl.locked = true;
+                Qt.callLater(lock.restore);
         }
     }
 
@@ -86,7 +102,7 @@ Scope {
         locked: keep.locked
 
         onLockedChanged: {
-            if (!locked && Ctl.locked)
+            if (!locked && Ctl.locked && !lock._restoring)
                 lock.release();
         }
 
