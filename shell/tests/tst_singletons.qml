@@ -62,8 +62,9 @@ TestCase {
         Stub.proceso.escrito = [];
         Stub.proceso.started();
         compare(pedidos().map(p => p.cmd), ["workspace_count", "palette"]);
-        verify(pedidos()[1].path.startsWith("/"));
-        verify(pedidos()[1].path.endsWith("/shell/assets/fondos/cordillera.jpg"));
+        verify(Core.fondosDir.startsWith("/"));
+        verify(Core.fondosDir.endsWith("/shell/assets/fondos/"));
+        compare(pedidos()[1].path, Core.fondosDir + "cordillera.jpg");
     }
 
     function test_5_cambios_de_config_vuelven_a_pedir() {

@@ -12,8 +12,6 @@ PanelWindow {
     // Punto desde el que crece la próxima transición.
     property point origin: Qt.point(width / 2, 0)
 
-    readonly property string _fondos: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
-
     WlrLayershell.layer: WlrLayer.Background
     WlrLayershell.namespace: "smooty-fondo"
     exclusionMode: ExclusionMode.Ignore
@@ -31,7 +29,7 @@ PanelWindow {
         origin: root.origin
         still: Motion.still
         // Hasta leer config.json no se sabe cuál es: así no arranca con otro.
-        path: Config.leido ? K.wallpaperPath(Config.c, root._fondos) : ""
+        path: Config.leido ? K.wallpaperPath(Config.c, Core.fondosDir) : ""
     }
 
     MultiEffect {

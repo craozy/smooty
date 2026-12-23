@@ -16,10 +16,12 @@ Singleton {
     // Colores del último evento `palette`; los usa Theme.
     property var colors: K.initial().colors
 
+    // Carpeta de los fondos incluidos, terminada en `/`.
+    readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
+
     property var _estado: K.initial()
-    readonly property string _fondos: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
     // Cambian solo cuando cambia algo que el núcleo tiene que saber.
-    readonly property string _paleta: JSON.stringify(K.paletteRequest(Config.c, _fondos, C.TH))
+    readonly property string _paleta: JSON.stringify(K.paletteRequest(Config.c, fondosDir, C.TH))
     readonly property int _espacios: Config.c.espacios
 
     function send(obj) {
@@ -66,7 +68,7 @@ Singleton {
             onRead: line => root._recibir(line)
         }
         onStarted: {
-            for (const cmd of K.startCommands(Config.c, root._fondos, C.TH))
+            for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH))
                 root.send(cmd);
         }
         // También cubre el caso en que el binario no arranca (no hay `exited`).
