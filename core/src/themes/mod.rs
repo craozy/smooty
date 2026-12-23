@@ -81,6 +81,7 @@ pub fn worker(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event)) {
         env,
         pal: None,
         config: None,
+        zen: None,
     };
     themes.shielded(emit, |themes| themes.zen_status(emit));
     for msg in rx {
@@ -96,6 +97,8 @@ struct Themes {
     pal: Option<Pal>,
     /// Las apps prendidas y las plantillas propias.
     config: Option<(Vec<String>, Vec<Custom>)>,
+    /// El último estado de Zen emitido (`Event::Zen`).
+    zen: Option<Event>,
 }
 
 impl Themes {
@@ -129,13 +132,15 @@ impl Themes {
                 let Some(paths) = &self.paths else {
                     return emit(no_home());
                 };
-                emit(zen::install(
+                let event = zen::install(
                     &paths.home,
                     &password,
                     &|prog| self.which(prog),
                     &|args, input| self.sudo(args, input),
                     &date::today(),
-                ));
+                );
+                self.zen = Some(event.clone());
+                emit(event);
                 // En flatpak, la copia de los colores dentro del perfil recién preparado.
                 self.apply(emit);
             }
@@ -153,9 +158,20 @@ impl Themes {
         }
     }
 
-    fn zen_status(&self, emit: &dyn Fn(Event)) {
-        if let Some(paths) = &self.paths {
-            emit(zen::status(&paths.home, &|prog| self.which(prog)));
+    /// Emite cómo está Zen solo si cambió el estado desde el último aviso: repetirlo
+    /// borraría el error de la instalación.
+    fn zen_status(&mut self, emit: &dyn Fn(Event)) {
+        let Some(paths) = &self.paths else {
+            return;
+        };
+        let event = zen::status(&paths.home, &|prog| self.which(prog));
+        let state = |event: &Event| match event {
+            Event::Zen { state, .. } => Some(state.clone()),
+            _ => None,
+        };
+        if self.zen.as_ref().and_then(state) != state(&event) {
+            self.zen = Some(event.clone());
+            emit(event);
         }
     }
 
@@ -362,6 +378,24 @@ mod worker_tests {
             events.borrow_mut().push(event);
         });
         assert_eq!(states(&events.borrow()), ["sin_zen", "flatpak"]);
+    }
+
+    #[test]
+    fn zen_error_survives_the_next_config() {
+        let (dir, env) = session();
+        let root = dir.path().join(".var/app/app.zen_browser.zen/.zen");
+        // Una carpeta donde va `user.js`: el perfil no se puede preparar.
+        fs::create_dir_all(root.join("x.default/user.js")).unwrap();
+        fs::write(root.join("profiles.ini"), "[Install1]\nDefault=x.default\n").unwrap();
+        let msgs = vec![ThemeMsg::Zen(Secret(String::new())), config(&["zen"])];
+        let events = run(env, msgs);
+        let last = events.iter().rev().find_map(|event| match event {
+            Event::Zen { state, msg } => Some((state.as_str(), msg.as_str())),
+            _ => None,
+        });
+        let (state, msg) = last.expect("sin estado de Zen");
+        assert_eq!(state, "flatpak");
+        assert!(msg.contains("user.js"), "{events:?}");
     }
 
     #[test]
