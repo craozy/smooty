@@ -10,6 +10,8 @@ FocusScope {
     property real h: 3.4
     // El relleno de los costados, en em.
     property real pad: 1.2
+    // El tamaño de la letra, en em.
+    property real textSize: 1.1
     property alias text: input.text
     // Supr no edita el texto: avisa con `deletePressed`, para borrar lo elegido en una lista.
     property bool passDelete: false
@@ -70,7 +72,7 @@ FocusScope {
         selectionColor: Theme.pri
         selectedTextColor: Theme.onpri
         selectByMouse: true
-        font: Qt.font({ family: Theme.family, pixelSize: Math.round(1.1 * field.em), weight: 600 })
+        font: Qt.font({ family: Theme.family, pixelSize: Math.round(field.textSize * field.em), weight: 600 })
         onAccepted: field.accepted(text)
         Keys.onDeletePressed: event => field.suprimir(event)
 

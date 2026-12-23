@@ -38,7 +38,8 @@ Column {
         case "dnd":
             return Notifs.dnd;
         case "night":
-            return Core.night.on;
+            // El ajuste: con horario, de día la luz está apagada aunque esté prendido.
+            return Config.c.night === 1;
         case "awake":
             return Ctl.awake;
         default:
