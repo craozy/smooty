@@ -355,15 +355,23 @@ mod tests {
 
     /// Un programa de mentira que se llama `name` en `/proc/<pid>/comm`: el script
     /// queda vivo (sin `exec`), así el nombre del proceso es el del script. Termina
-    /// solo a los 30 s y no hereda la salida, por si un test falla sin cerrarlo.
+    /// solo a los 30 s y no hereda la salida, por si un test falla sin cerrarlo. Vuelve
+    /// cuando ya tiene ese nombre: `spawn` puede volver antes.
     fn impostor(dir: &Path, name: &str) -> std::process::Child {
         let tool = script(dir, name, "for i in $(seq 30); do sleep 1; done");
-        Command::new(tool)
+        let child = Command::new(tool)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .unwrap()
+            .unwrap();
+        let comm = format!("/proc/{}/comm", child.id());
+        let limit = std::time::Instant::now() + Duration::from_secs(5);
+        while fs::read_to_string(&comm).unwrap().trim() != name {
+            assert!(std::time::Instant::now() < limit, "no arrancó {name}");
+            thread::sleep(Duration::from_millis(20));
+        }
+        child
     }
 
     /// Espera hasta 2 s a que `child` termine; devuelve si terminó.
