@@ -5,6 +5,8 @@ QtObject {
     property var ejecutado: []
     // Los monitores: el test los asigna.
     property var screens: []
+    // Recarga en vivo al cambiar un .qml.
+    property bool watchFiles: true
     function env(name) {
         return name === "HOME" ? "/home/prueba" : name === "XDG_RUNTIME_DIR" ? "/run/user/1000" : null;
     }
