@@ -247,8 +247,9 @@ TestCase {
         evento({ ev: "compositor", name: "hyprland" });
     }
 
-    // La cuenta llega a 0 a los 15 s y la shell no manda nada: vuelve atrás el núcleo, y al
-    // avisarlo la barra se va. "Conservar" después de que el núcleo volvió no guarda nada.
+    // La barra cuenta hacia atrás y al llegar a 0 la shell no manda nada: vuelve atrás el
+    // núcleo, y al avisarlo la barra se va. "Conservar" después de que el núcleo volvió no
+    // guarda nada.
     function test_keep_bar_counts_and_reverts() {
         abrir();
         pantalla([dell()]);
@@ -259,10 +260,13 @@ TestCase {
         pantalla([dell({ scale: 1.5 })], "DP-1");
         verify(keep.visible);
         compare(keep.n, 15);
-        wait(14200);
-        compare(keep.n, 1);
+        wait(2100);
+        compare(keep.n, 13);
+        // El resto de la cuenta, de una.
+        keep.n = 1;
         tryCompare(keep, "n", 0, 1500);
         wait(1100);
+        compare(keep.n, 0);
         compare(pedidos("revert_display"), []);
         compare(pedidos("confirm_display"), []);
         // Se toca "Conservar" justo cuando el núcleo ya volvió atrás.
@@ -276,7 +280,7 @@ TestCase {
         compare(hijo("escala").current, 100);
     }
 
-    // Se guarda solo lo que el núcleo dice que quedó.
+    // Se guardan los monitores que el núcleo dice que conservó, con lo que dice el evento.
     function test_confirm_saves_after_core_answers() {
         abrir();
         pantalla([dell(), tele()]);
@@ -289,7 +293,12 @@ TestCase {
         compare(pedidos("confirm_display"), [{ cmd: "confirm_display" }]);
         // Todavía no respondió.
         compare(Config.c.pantallas, {});
-        pantalla([dell({ vrr: "juego" }), Object.assign(tele(), { scale: 1.25 })], "");
+        evento({
+            ev: "display",
+            outputs: [dell({ vrr: "juego" }), Object.assign(tele(), { scale: 1.25 })],
+            pending: "",
+            confirmed: ["DP-1", "HDMI-A-1"]
+        });
         compare(Config.c.pantallas, {
             "DP-1": { w: 2560, h: 1440, hz: 143.97, escala: 100, rot: 0, vrr: "juego" },
             "HDMI-A-1": { w: 1920, h: 1080, hz: 60, escala: 125, rot: 0, vrr: "no" }
@@ -297,7 +306,38 @@ TestCase {
         verify(!hijo("keep").visible);
     }
 
-    // Si la respuesta a "Conservar" muestra otra cosa que lo pendiente, el núcleo volvió atrás.
+    // Solo la frecuencia variable: también se guarda.
+    function test_vrr_only_confirm_is_saved() {
+        abrir();
+        pantalla([dell()]);
+        elegir("vrr", "si");
+        pantalla([dell({ vrr: "si" })], "DP-1");
+        mouseClick(hijo("conservar"));
+        evento({ ev: "display", outputs: [dell({ vrr: "si" })], pending: "", confirmed: ["DP-1"] });
+        compare(Config.c.pantallas, { "DP-1": { w: 2560, h: 1440, hz: 143.97, escala: 100, rot: 0, vrr: "si" } });
+    }
+
+    // Un pedido que el compositor rechazó (sin nada pendiente) no se guarda nunca, aunque
+    // después se conserve otro monitor.
+    function test_rejected_request_is_not_saved_later() {
+        abrir();
+        pantalla([dell(), tele()]);
+        elegir("vrr", "si");
+        compare(pedidos("set_display").length, 1);
+        ignoreWarning("smooty-core: no se pudo aplicar: Sway: x");
+        evento({ ev: "error", source: "display", msg: "no se pudo aplicar: Sway: x" });
+        pantalla([dell(), tele()], "");
+        compare(hijo("vrr").current, "no");
+        elegir("monitor", "HDMI-A-1");
+        elegir("escala", 125);
+        pantalla([dell(), Object.assign(tele(), { scale: 1.25 })], "HDMI-A-1");
+        mouseClick(hijo("conservar"));
+        evento({ ev: "display", outputs: [dell(), Object.assign(tele(), { scale: 1.25 })], pending: "", confirmed: ["HDMI-A-1"] });
+        compare(Config.c.pantallas, { "HDMI-A-1": { w: 1920, h: 1080, hz: 60, escala: 125, rot: 0, vrr: "no" } });
+    }
+
+    // Si el plazo venció justo antes de "Conservar", la respuesta es la vuelta atrás (sin
+    // `confirmed`) y un error: no se guarda nada.
     function test_confirm_race_with_deadline_saves_nothing() {
         abrir();
         pantalla([dell()]);
@@ -305,37 +345,69 @@ TestCase {
         pantalla([dell({ transform: 90 })], "DP-1");
         mouseClick(hijo("conservar"));
         pantalla([dell()], "");
+        ignoreWarning("smooty-core: no hay nada para confirmar: ya se volvió atrás");
+        evento({ ev: "error", source: "display", msg: "no hay nada para confirmar: ya se volvió atrás" });
         compare(Config.c.pantallas, {});
-        // Una respuesta que llega más tarde tampoco guarda.
+        // Otra respuesta sin `confirmed` tampoco guarda.
         pantalla([dell({ transform: 90 })], "");
         compare(Config.c.pantallas, {});
     }
 
-    // Si el núcleo responde a "Conservar" con un error y sin la pantalla, no se guarda y se
-    // vuelve a leer cómo quedó.
-    function test_confirm_error_rereads_display() {
+    // Otro error de la pantalla en el medio (por ejemplo, al apagarla) no anula "Conservar".
+    function test_other_error_keeps_confirm() {
         abrir();
         pantalla([dell()]);
         elegir("escala", 200);
         pantalla([dell({ scale: 2 })], "DP-1");
-        Stub.proceso.escrito = [];
         mouseClick(hijo("conservar"));
-        ignoreWarning("smooty-core: no hay nada para confirmar: ya se volvió atrás");
-        evento({ ev: "error", source: "display", msg: "no hay nada para confirmar: ya se volvió atrás" });
-        compare(pedidos(), [{ cmd: "confirm_display" }, { cmd: "display_query" }]);
+        ignoreWarning("smooty-core: no se pudo prender o apagar las pantallas: x");
+        evento({ ev: "error", source: "display", msg: "no se pudo prender o apagar las pantallas: x" });
+        evento({ ev: "display", outputs: [dell({ scale: 2 })], pending: "", confirmed: ["DP-1"] });
+        compare(Config.c.pantallas, { "DP-1": { w: 2560, h: 1440, hz: 143.97, escala: 200, rot: 0, vrr: "no" } });
+    }
+
+    // Tres toques seguidos: la respuesta a los primeros no tapa lo último pedido.
+    function test_quick_taps_keep_the_latest() {
+        abrir();
+        pantalla([dell()]);
+        elegir("escala", 150);
+        elegir("rotacion", 90);
+        elegir("vrr", "juego");
+        const ultimo = { width: 2560, height: 1440, hz: 143.97, scale: 1.5, transform: 90, vrr: "juego" };
+        compare(pedidos("set_display")[2].mode, ultimo);
+        pantalla([dell({ scale: 1.5 })], "DP-1");
+        compare(hijo("rotacion").current, 90);
+        compare(hijo("vrr").current, "juego");
+        pantalla([dell({ scale: 1.5, transform: 90 })], "DP-1");
+        compare(hijo("vrr").current, "juego");
+        // Otro toque sale de lo último pedido.
+        Stub.proceso.escrito = [];
+        elegir("frecuencia", 60);
+        compare(pedidos("set_display")[0].mode, Object.assign({}, ultimo, { hz: 60 }));
+        // Ya no queda nada pendiente: se ve lo que dice el núcleo.
         pantalla([dell()], "");
-        compare(Config.c.pantallas, {});
-        verify(!hijo("keep").visible);
+        compare(hijo("escala").current, 100);
+        compare(hijo("vrr").current, "no");
+    }
+
+    // Si el núcleo vuelve a arrancar con la sección abierta, se le piden los monitores.
+    function test_queries_again_after_core_restart() {
+        abrir();
+        Stub.proceso.escrito = [];
+        Stub.proceso.started();
+        compare(pedidos("display_query"), [{ cmd: "display_query" }]);
     }
 
     function test_sol_disabled_without_city() {
         abrir();
         const fila = hijo("fila-cuando");
         compare(fila.desc, "Escribí tu ciudad en Sistema");
+        compare(hijo("opcion-sol", hijo("cuando")).parent.opacity, .45);
         elegir("cuando", "sol");
         compare(Config.c.hor, "manual");
         Config.set("city", "Rosario");
         compare(fila.desc, "");
+        compare(hijo("opcion-sol", hijo("cuando")).parent.opacity, 1);
         elegir("cuando", "sol");
         compare(Config.c.hor, "sol");
         compare(hijo("cuando").current, "sol");

@@ -145,7 +145,12 @@ TestCase {
         Core.confirmDisplay();
         // Se guarda recién cuando el núcleo responde que lo conservó.
         compare(Config.c.pantallas, {});
+        // Una respuesta sin `confirmed` (por ejemplo, la vuelta atrás) no guarda.
         evento({ ev: "display", outputs: salidas, pending: "" });
+        compare(Config.c.pantallas, {});
+        // Los valores salen del evento: el núcleo informa "juego" si se pidió y está prendida.
+        salidas[0].vrr = "juego";
+        evento({ ev: "display", outputs: salidas, pending: "", confirmed: ["DP-1"] });
         compare(Config.c.pantallas["DP-1"], { w: 2560, h: 1440, hz: 144, escala: 125, rot: 0, vrr: "juego" });
         compare(pedidos(), [
             { cmd: "set_display", output: "DP-1", mode: modo },

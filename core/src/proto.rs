@@ -177,10 +177,13 @@ pub enum Event {
         others: Vec<String>,
         chooser: String,
     },
-    /// Los monitores; `pending` es el que espera confirmación, o `""`.
+    /// Los monitores; `pending` es el que espera confirmación, o `""`. `confirmed` son los
+    /// monitores que acaba de conservar un `confirm_display` (con su estado en `outputs`);
+    /// vacío en cualquier otra respuesta.
     Display {
         outputs: Vec<Monitor>,
         pending: String,
+        confirmed: Vec<String>,
     },
     /// Resultado de escribir la configuración del compositor. `state` es `"escrito"`,
     /// `"preguntar"`, `"no_soportado"` o `"error"`. `personal` es el archivo personal, o `""`
@@ -635,10 +638,11 @@ mod tests {
                 y: 0,
             }],
             pending: String::new(),
+            confirmed: vec!["DP-1".into()],
         };
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
-            r#"{"ev":"display","outputs":[{"name":"DP-1","desc":"Dell","modes":[{"width":2560,"height":1440,"hz":143.998}],"mode":{"width":2560,"height":1440,"hz":143.998},"scale":1.25,"transform":90,"vrr":"si","x":0,"y":0}],"pending":""}"#
+            r#"{"ev":"display","outputs":[{"name":"DP-1","desc":"Dell","modes":[{"width":2560,"height":1440,"hz":143.998}],"mode":{"width":2560,"height":1440,"hz":143.998},"scale":1.25,"transform":90,"vrr":"si","x":0,"y":0}],"pending":"","confirmed":["DP-1"]}"#
         );
     }
 

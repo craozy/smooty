@@ -30,7 +30,7 @@ fn output_commands(log: &SwayLog) -> Vec<String> {
 fn answer(serve: &Serve) -> Value {
     loop {
         let (event, _) = serve.until("display");
-        if event != json!({"ev":"display","outputs":[],"pending":""}) {
+        if event != json!({"ev":"display","outputs":[],"pending":"","confirmed":[]}) {
             return event;
         }
     }
@@ -53,11 +53,13 @@ fn set_then_confirm_through_serve() {
     serve.send(&set_display());
     let event = answer(&serve);
     assert_eq!(event["pending"], "DP-1");
+    assert_eq!(event["confirmed"], json!([]));
     assert_eq!(output_commands(&log), [CHANGE]);
 
     serve.send(r#"{"cmd":"confirm_display"}"#);
     let event = answer(&serve);
     assert_eq!(event["pending"], "");
+    assert_eq!(event["confirmed"], json!(["DP-1"]));
 
     // Confirmado: al cerrarse la entrada no vuelve atrás.
     serve.close();

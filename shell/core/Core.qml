@@ -61,12 +61,6 @@ Singleton {
     property var _vistas: ({})
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
-    // Pantalla: monitor → frecuencia variable pedida, desde que hay algo pendiente. Se guarda
-    // al confirmar (el compositor solo dice si está prendida).
-    property var _pedidos: ({})
-    // "Conservar" esperando la respuesta del núcleo: los monitores tocados y cómo los mostró el
-    // núcleo por última vez con el cambio pendiente. null: no se espera nada.
-    property var _confirmando: null
     // Las claves del estado que se copian a las propiedades del mismo nombre.
     readonly property var _claves: ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "ruido", "wallpapers"]
 
@@ -167,9 +161,6 @@ Singleton {
     }
 
     function setDisplay(output, mode) {
-        const pedidos = Object.assign({}, _pedidos);
-        pedidos[output] = mode.vrr || "";
-        _pedidos = pedidos;
         send({ cmd: "set_display", output: output, mode: mode });
     }
 
@@ -177,12 +168,6 @@ Singleton {
     // (ver _pantalla): si ya había vuelto atrás, no se guarda nada.
     function confirmDisplay() {
         send({ cmd: "confirm_display" });
-        if (display.pending === "")
-            return;
-        const nombres = Object.keys(_pedidos);
-        if (nombres.indexOf(display.pending) < 0)
-            nombres.push(display.pending);
-        _confirmando = { nombres: nombres, pedidos: _pedidos, antes: display.outputs };
     }
 
     function revertDisplay() {
@@ -233,35 +218,19 @@ Singleton {
         send({ cmd: "greeter_auto", on: on, user: user, session: session, password: password });
     }
 
-    // Antes de que `ev` (un evento `display`) reemplace a `display`. El núcleo responde a
-    // "Conservar" con los monitores y nada pendiente; pero si el plazo venció justo antes,
-    // ese evento es el de su vuelta atrás. Por eso se guarda solo el monitor que quedó igual
-    // a como estaba pendiente.
+    // El núcleo responde a "Conservar" nombrando en `confirmed` los monitores que conservó,
+    // con su estado en `outputs` (también la frecuencia variable "juego" si se pidió y está
+    // prendida). Solo esos se guardan: una vuelta atrás, un error o cualquier otra respuesta
+    // traen `confirmed` vacío.
     function _pantalla(ev) {
-        const c = _confirmando;
-        if (c && ev.pending !== "") {
-            // Lo que el núcleo mandó antes de recibir la confirmación: es lo pendiente.
-            _confirmando = Object.assign({}, c, { antes: ev.outputs });
-            return;
+        let pantallas = Config.c.pantallas;
+        for (const nombre of ev.confirmed || []) {
+            const m = (ev.outputs || []).find(o => o.name === nombre);
+            if (m)
+                pantallas = K.savedDisplays(pantallas, m, "");
         }
-        if (ev.pending !== "")
-            return;
-        if (c) {
-            _confirmando = null;
-            const forma = m => m ? JSON.stringify([m.mode.width, m.mode.height, m.mode.hz, m.scale, m.transform, m.vrr]) : "";
-            let pantallas = Config.c.pantallas;
-            for (const nombre of c.nombres) {
-                const ahora = ev.outputs.find(o => o.name === nombre);
-                const antes = c.antes.find(o => o.name === nombre);
-                if (ahora && forma(ahora) === forma(antes))
-                    pantallas = K.savedDisplays(pantallas, ahora, c.pedidos[nombre]);
-            }
-            if (pantallas !== Config.c.pantallas)
-                Config.set("pantallas", pantallas);
-        }
-        // Se conservó o se volvió atrás: lo pedido ya no está pendiente.
-        if (display.pending !== "")
-            _pedidos = {};
+        if (pantallas !== Config.c.pantallas)
+            Config.set("pantallas", pantallas);
     }
 
     function _recibir(line) {
@@ -272,12 +241,6 @@ Singleton {
         if (ev.ev === "error") {
             console.warn("smooty-core:", ev.msg);
             failed(ev.source || "", ev.msg);
-            // "Conservar" sin respuesta de la pantalla (por ejemplo, ya no había nada
-            // pendiente): no se guarda y se vuelve a leer cómo quedó.
-            if (ev.source === "display" && _confirmando) {
-                _confirmando = null;
-                queryDisplay();
-            }
             // Los de la luz cálida nombran su programa o a ella (sys/night.rs y serve.rs).
             if (/wlsunset|hyprsunset|la luz cálida/.test(ev.msg))
                 _fallo = true;

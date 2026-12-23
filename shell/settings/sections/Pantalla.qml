@@ -62,12 +62,37 @@ Column {
     }
     Component.onDestruction: Core.unwatch("brightness")
 
-    // Llegó cómo quedó: lo pedido ya no hace falta (o el núcleo lo rechazó).
+    // Lo pedido a un monitor se suelta cuando el núcleo lo muestra aplicado, o cuando ya no
+    // queda nada pendiente (se conservó, volvió atrás o lo rechazó). Así, con tres toques
+    // rápidos, la respuesta al primero no tapa los otros dos.
+    function _soltar() {
+        const queda = {};
+        if (Core.display.pending !== "") {
+            for (const nombre in _enviado) {
+                const m = outputs.find(o => o.name === nombre);
+                if (!m || !D.same(m, _enviado[nombre]))
+                    queda[nombre] = _enviado[nombre];
+            }
+        }
+        _enviado = queda;
+    }
+
     Connections {
         target: Core
 
         function onDisplayChanged() {
-            seccion._enviado = {};
+            seccion._soltar();
+        }
+
+        // Un error de la pantalla: lo pedido no se aplicó.
+        function onFailed(source, msg) {
+            if (source === "display")
+                seccion._enviado = {};
+        }
+
+        // El núcleo volvió a arrancar (y empieza sin monitores): se los vuelve a pedir.
+        function onStarted() {
+            Core.queryDisplay();
         }
     }
 
@@ -292,12 +317,9 @@ Column {
             W.Seg {
                 objectName: "cuando"
                 options: [["manual", "A mano"], ["sol", "Del atardecer al amanecer"]]
+                disabled: seccion.sinCiudad ? ["sol"] : []
                 current: seccion.c.hor === "sol" && !seccion.sinCiudad ? "sol" : "manual"
-                onPicked: v => {
-                    if (v === "sol" && seccion.sinCiudad)
-                        return;
-                    Config.set("hor", v);
-                }
+                onPicked: v => Config.set("hor", v)
             }
         }
     }

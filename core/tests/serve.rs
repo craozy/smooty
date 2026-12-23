@@ -528,7 +528,7 @@ fn display_starts_empty_without_asking() {
     let serve = Serve::start(Env::new());
     assert_eq!(
         serve.until("display").0,
-        serde_json::json!({"ev":"display","outputs":[],"pending":""})
+        serde_json::json!({"ev":"display","outputs":[],"pending":"","confirmed":[]})
     );
     serve.close();
 }

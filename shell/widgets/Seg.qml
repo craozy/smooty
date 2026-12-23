@@ -3,12 +3,14 @@ import "../core"
 import "widgets.js" as W
 
 // Botones segmentados, como `.seg`: `options` es [[valor, texto]] y el de `current` va en pri.
-// No cambia `current` solo: avisa con `picked`.
+// No cambia `current` solo: avisa con `picked`. Los valores de `disabled` se ven apagados y no
+// avisan.
 Item {
     id: seg
 
     property var options: []
     property var current
+    property var disabled: []
     signal picked(var value)
 
     readonly property real em: Config.em
@@ -41,6 +43,7 @@ Item {
             required property int index
             readonly property var place: seg._layout.items[index] || { x: 0, line: 0, w: 0 }
             readonly property bool sel: modelData[0] === seg.current
+            readonly property bool off: seg.disabled.indexOf(modelData[0]) >= 0
             readonly property bool first: index === 0
             readonly property bool last: index === seg.options.length - 1
             // El lado de afuera de los extremos siempre es redondo.
@@ -52,6 +55,7 @@ Item {
             y: place.line * (seg.rowHeight + seg.gap)
             width: place.w
             height: seg.rowHeight
+            opacity: off ? .45 : 1
 
             Behavior on fg {
                 ColorAnimation { duration: Motion.still ? 0 : 200 }
@@ -89,6 +93,7 @@ Item {
 
             MouseArea {
                 anchors.fill: parent
+                enabled: !opcion.off
                 cursorShape: Qt.PointingHandCursor
                 onClicked: seg.picked(opcion.modelData[0])
             }

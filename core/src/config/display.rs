@@ -725,9 +725,15 @@ impl<'a> Displays<'a> {
 
     /// `Display` con los monitores de ahora (ninguno si no se pudieron leer).
     pub fn event(&self) -> Event {
+        self.event_confirming(Vec::new())
+    }
+
+    /// `Display` que además nombra los monitores que se acaban de conservar.
+    fn event_confirming(&self, confirmed: Vec<String>) -> Event {
         Event::Display {
             outputs: self.monitors().unwrap_or_default(),
             pending: self.pending.clone(),
+            confirmed,
         }
     }
 
@@ -787,18 +793,19 @@ impl<'a> Displays<'a> {
         self.deadline = None;
     }
 
-    /// Se queda con los cambios. Sin nada pendiente (por ejemplo, porque ya venció el
-    /// plazo) es un error: no hay nada que guardar.
+    /// Se queda con los cambios: el evento nombra los monitores conservados, en el orden
+    /// en que se cambiaron. Sin nada pendiente (por ejemplo, porque ya venció el plazo) es
+    /// un error: no hay nada que guardar.
     pub fn confirm(&mut self) -> Result<Event, String> {
         if self.before.is_empty() {
             self.pending.clear();
             self.deadline = None;
             return Err("no hay nada para confirmar: ya se volvió atrás".into());
         }
-        self.before.clear();
+        let confirmed = self.before.drain(..).map(|b| b.output).collect();
         self.pending.clear();
         self.deadline = None;
-        Ok(self.event())
+        Ok(self.event_confirming(confirmed))
     }
 
     /// Vuelve atrás lo pendiente. Sin nada pendiente no hace nada.
@@ -838,6 +845,7 @@ pub fn worker(env: Env, rx: Receiver<DisplayMsg>, emit: &dyn Fn(Event)) {
     emit(Event::Display {
         outputs: Vec::new(),
         pending: String::new(),
+        confirmed: Vec::new(),
     });
     let live = Live {
         env: &env,
@@ -877,6 +885,7 @@ fn handle(displays: &mut Displays, live: &Live, msg: DisplayMsg) -> Result<Optio
                 Some(Event::Display {
                     outputs,
                     pending: displays.pending.clone(),
+                    confirmed: Vec::new(),
                 })
             })
             .map_err(|e| format!("no se pudo leer la pantalla: {e}")),
@@ -1255,6 +1264,13 @@ mod tests {
         pending
     }
 
+    fn confirmed(event: &Event) -> &[String] {
+        let Event::Display { confirmed, .. } = event else {
+            panic!("se esperaba display: {event:?}");
+        };
+        confirmed
+    }
+
     fn outputs(event: &Event) -> &[Monitor] {
         let Event::Display { outputs, .. } = event else {
             panic!("se esperaba display: {event:?}");
@@ -1284,6 +1300,7 @@ mod tests {
 
         let event = displays.set("DP-1", &fhd(), t0).unwrap();
         assert_eq!(pending(&event), "DP-1");
+        assert!(confirmed(&event).is_empty());
         assert_eq!(outputs(&event)[0].mode, mode(1920, 1080, 60.0));
 
         assert_eq!(displays.tick(t0 + secs(14.9)), None);
@@ -1291,6 +1308,8 @@ mod tests {
 
         let event = displays.tick(t0 + secs(15.1)).expect("venció el plazo");
         assert_eq!(pending(&event), "");
+        // Volver atrás no conserva nada.
+        assert!(confirmed(&event).is_empty());
         assert_eq!(outputs(&event), [dell(), tv()]);
         assert_eq!(
             fake.applied(),
@@ -1314,6 +1333,7 @@ mod tests {
         displays.set("DP-1", &fhd(), t0).unwrap();
         let event = displays.confirm().unwrap();
         assert_eq!(pending(&event), "");
+        assert_eq!(confirmed(&event), ["DP-1"]);
         let dp = &outputs(&event)[0];
         assert_eq!(
             (dp.mode.clone(), dp.scale, dp.transform),
@@ -1344,6 +1364,7 @@ mod tests {
 
         let event = displays.revert().expect("había algo pendiente");
         assert_eq!(pending(&event), "");
+        assert!(confirmed(&event).is_empty());
         assert_eq!(
             fake.applied(),
             vec![
@@ -1382,6 +1403,50 @@ mod tests {
                 on("DP-1", dell_before()),
             ]
         );
+    }
+
+    #[test]
+    fn confirm_names_every_kept_monitor() {
+        let fake = Fake::new();
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        let t0 = Instant::now();
+
+        displays.set("DP-1", &fhd(), t0).unwrap();
+        displays
+            .set("DP-1", &cfg(1920, 1080, 60.0, 1.5, 0, "no"), t0)
+            .unwrap();
+        displays
+            .set("HDMI-A-1", &cfg(1920, 1080, 60.0, 2.0, 0, "no"), t0)
+            .unwrap();
+        let event = displays.confirm().unwrap();
+        assert_eq!(confirmed(&event), ["DP-1", "HDMI-A-1"]);
+        assert_eq!(outputs(&event)[1].scale, 2.0);
+        // Lo próximo ya no nombra nada: lo conservado no se vuelve a conservar.
+        let event = displays.set("DP-1", &fhd(), t0).unwrap();
+        assert!(confirmed(&event).is_empty());
+        assert_eq!(confirmed(&displays.confirm().unwrap()), ["DP-1"]);
+    }
+
+    #[test]
+    fn rejected_set_is_never_confirmed() {
+        let fake = Fake::new();
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        let t0 = Instant::now();
+
+        // Un monitor que no existe se rechaza sin quedar pendiente.
+        assert!(displays.set("DP-9", &fhd(), t0).is_err());
+        displays
+            .set("HDMI-A-1", &cfg(1920, 1080, 60.0, 2.0, 0, "no"), t0)
+            .unwrap();
+        assert_eq!(confirmed(&displays.confirm().unwrap()), ["HDMI-A-1"]);
     }
 
     #[test]
