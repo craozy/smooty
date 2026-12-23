@@ -18,20 +18,40 @@ Singleton {
     readonly property bool leido: _leido
     property bool _leido: false
 
+    // Cambios hechos con set() que todavía no se guardaron: le ganan a lo del disco.
+    property var _cambios: ({})
+    // config.json no se pudo leer: antes de guardar encima se respalda lo que tenía.
+    property bool _roto: false
+    property string _textoRoto: ""
+
     function set(key, value) {
         const next = Object.assign({}, c);
         next[key] = value;
         c = C.sanitize(next);
-        guardar.restart();
+        const cambios = Object.assign({}, _cambios);
+        cambios[key] = value;
+        _cambios = cambios;
+        // Hasta leer config.json no se guarda: se pisaría lo que tiene.
+        if (_leido)
+            guardar.restart();
     }
 
     function _aplicar(text) {
-        // Un cambio sin guardar le gana a lo que haya en el disco.
-        if (guardar.running)
+        const r = C.leer(text, _cambios);
+        _roto = r.roto;
+        if (r.roto) {
+            // Se conserva lo último bueno, en vez de volver todo a los valores por defecto.
+            _textoRoto = text;
+            console.warn("config.json está roto, se conserva lo anterior:", r.error);
             return;
-        const next = C.sanitize(text);
-        if (JSON.stringify(next) !== JSON.stringify(c))
-            c = next;
+        }
+        if (JSON.stringify(r.c) !== JSON.stringify(c))
+            c = r.c;
+    }
+
+    function _guardar() {
+        _cambios = {};
+        archivo.setText(JSON.stringify(c, null, 1));
     }
 
     Binding { target: Motion; property: "rebote"; value: root.c.rebote }
@@ -45,6 +65,9 @@ Singleton {
         onFileChanged: reload()
         onLoaded: {
             root._aplicar(text());
+            // Lo cambiado antes de leer se guarda recién ahora, ya sumado al archivo.
+            if (!root._leido && Object.keys(root._cambios).length > 0)
+                guardar.restart();
             root._leido = true;
         }
         onLoadFailed: error => {
@@ -58,10 +81,26 @@ Singleton {
         onSaveFailed: error => console.warn("No se pudo guardar config.json:", FileViewError.toString(error))
     }
 
+    // Copia de un config.json roto, para no perder lo que tenía al guardar encima.
+    FileView {
+        id: respaldo
+        path: archivo.path + ".roto"
+        onSaved: {
+            root._roto = false;
+            root._guardar();
+        }
+        onSaveFailed: error => console.warn("No se pudo respaldar config.json, no se guarda:", FileViewError.toString(error))
+    }
+
     Timer {
         id: guardar
         interval: 300
-        onTriggered: archivo.setText(JSON.stringify(root.c, null, 1))
+        onTriggered: {
+            if (root._roto)
+                respaldo.setText(root._textoRoto);
+            else
+                root._guardar();
+        }
     }
 
     Component.onCompleted: Quickshell.execDetached(["mkdir", "-p", root.dir])

@@ -103,3 +103,18 @@ function sanitize(raw) {
     c.mods = cleanMods(c.mods);
     return c;
 }
+
+// Lee el texto de config.json, con los cambios que todavía no se guardaron encima.
+// Si no es un objeto JSON queda `roto` y sin `c`: así no se pisa todo con los valores
+// por defecto.
+function leer(text, cambios) {
+    let raw;
+    try {
+        raw = JSON.parse(text);
+    } catch (e) {
+        return { roto: true, error: String(e) };
+    }
+    if (!isObject(raw))
+        return { roto: true, error: 'no es un objeto JSON' };
+    return { roto: false, c: sanitize(Object.assign(raw, cambios)) };
+}

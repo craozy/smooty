@@ -14,8 +14,13 @@ QtObject {
     signal saveFailed(int error)
 
     function text() { return disco; }
-    function setText(t) { disco = t; guardados++; saved(); }
+    function setText(t) { disco = t; guardados++; Stub.escrituras.push(path); saved(); }
     function reload() { loaded(); }
 
-    Component.onCompleted: Stub.archivo = this
+    Component.onCompleted: {
+        if (path.endsWith(".roto"))
+            Stub.respaldo = this;
+        else
+            Stub.archivo = this;
+    }
 }

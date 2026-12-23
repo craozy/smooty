@@ -89,3 +89,19 @@ test('every_key_is_validated', () => {
     const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), 'mods'].sort();
     assert.deepEqual(checked, Object.keys(def).sort());
 });
+
+test('leer_marks_a_broken_file_without_defaults', () => {
+    for (const text of ['{', '', '{"alto": 44,}', 'null', '[1]', '7', '"hola"']) {
+        const r = plain(C.leer(text, {}));
+        assert.equal(r.roto, true, `texto: ${JSON.stringify(text)}`);
+        assert.equal(r.c, undefined, `texto: ${JSON.stringify(text)}`);
+        assert.ok(r.error, `texto: ${JSON.stringify(text)}`);
+    }
+});
+
+test('leer_sanitizes_and_keeps_unsaved_changes', () => {
+    assert.deepEqual(plain(C.leer('{"alto": 44, "rebote": 70}', {})), { roto: false, c: { ...def, alto: 44, rebote: 70 } });
+    // Lo cambiado con set() y todavía sin guardar le gana a lo del disco.
+    const r = plain(C.leer('{"alto": 44, "rebote": 70}', { rebote: 20, escala: 900 }));
+    assert.deepEqual(r.c, { ...def, alto: 44, rebote: 20, escala: 130 });
+});
