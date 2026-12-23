@@ -124,3 +124,8 @@ test('sanitize_stage_two_keys', () => {
     const ok = clean({ tn: '10', dnd: 1, warm: 20, city: 'Tucumán', night: 1 });
     assert.deepEqual([ok.tn, ok.dnd, ok.warm, ok.city, ok.night], ['10', 1, 20, 'Tucumán', 1]);
 });
+
+test('sanitize_rounds_warm', () => {
+    assert.equal(clean({ warm: 33.6 }).warm, 34);
+    assert.equal(clean({ warm: 33.4 }).warm, 33);
+});

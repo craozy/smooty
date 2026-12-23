@@ -99,8 +99,9 @@ function sanitize(raw) {
         const [min, max] = RANGES[k], v = c[k];
         c[k] = typeof v === 'number' && isFinite(v) ? Math.min(max, Math.max(min, v)) : DEF[k];
     }
-    // La cantidad de espacios es entera.
+    // La cantidad de espacios y la luz cálida son enteras (el núcleo espera enteros).
     c.espacios = Math.round(c.espacios);
+    c.warm = Math.round(c.warm);
     for (const k in ENUMS) {
         if (ENUMS[k].indexOf(c[k]) < 0)
             c[k] = DEF[k];
