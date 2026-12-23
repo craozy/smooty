@@ -5,23 +5,31 @@
 //! de fx-autoconfig que va en el perfil con el script que recarga los colores) y, con
 //! `sudo`, la otra mitad de fx-autoconfig en la carpeta de instalación de Zen. Lo que se
 //! reemplaza se copia antes con fecha. La contraseña va solo por la entrada de `sudo`:
-//! no se guarda y nunca sale en un mensaje.
+//! no se guarda y nunca sale en un mensaje. En flatpak no hay `sudo` ni recarga: Zen no
+//! ve `~/.config`, así que los colores van en `chrome/smooty/` del perfil (los escriben
+//! los temas, ver [`flatpak_colors`]) y se ven al reabrirlo.
 
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::proto::{Event, Secret};
 use crate::sys::Sudo;
-use crate::sys::files::{backup, backup_name, write_atomic};
+use crate::sys::files::{self, backup, backup_name, write_atomic};
 
 /// La opción que deja a Zen leer `userChrome.css` y `userContent.css`.
 const PREF: &str = r#"user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);"#;
 
 /// Dónde guarda sus datos Zen instalado como flatpak, dentro de la carpeta personal.
 const FLATPAK: &str = ".var/app/app.zen_browser.zen";
+
+/// En flatpak, la carpeta de `chrome/` del perfil donde van los colores: el flatpak de
+/// Zen no ve `~/.config`.
+const PROFILE_COLORS: &str = "smooty";
+
+const CSS: [&str; 2] = ["userChrome.css", "userContent.css"];
 
 /// Carpetas de instalación conocidas de Zen, en orden.
 const SYSTEM_DIRS: [&str; 3] = [
@@ -165,35 +173,50 @@ pub fn find_profile(home: &Path) -> Option<(PathBuf, Install)> {
     })
 }
 
-/// Si `dir` es la carpeta de instalación de Zen (tiene su `application.ini`).
-fn is_zen_dir(dir: &Path) -> bool {
-    fs::read_to_string(dir.join("application.ini"))
-        .is_ok_and(|ini| ini.lines().any(|line| line.trim().starts_with("Name=Zen")))
+/// Si `dir` es la carpeta de instalación de Zen: tiene su `application.ini` y es de
+/// `root` (`owner`) sin permiso de escritura para los demás. Una carpeta de Zen que
+/// es de la persona (Zen bajado a su carpeta personal) no se acepta: con `sudo`
+/// quedarían archivos de `root` adentro, y la sección Apps solo ofrece instalar con
+/// contraseña.
+fn is_zen_dir(dir: &Path, owner: u32) -> bool {
+    let safe = fs::metadata(dir).is_ok_and(|m| m.uid() == owner && m.mode() & 0o022 == 0);
+    safe && fs::read_to_string(dir.join("application.ini"))
+        .is_ok_and(|ini| ini.lines().any(|line| line.trim() == "Name=Zen"))
 }
 
 /// La carpeta de instalación de Zen: la primera que exista de las conocidas o, si no,
-/// la del programa `zen-browser` (o `zen`), siguiendo los enlaces.
+/// la del programa `zen-browser` (o `zen`), siguiendo los enlaces. Tiene que ser de
+/// `root` y no poder escribirla nadie más.
 pub fn install_dir(which: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
-    install_dir_in(&SYSTEM_DIRS.map(Path::new), which)
+    install_dir_in(&SYSTEM_DIRS.map(Path::new), which, 0)
 }
 
-fn install_dir_in(known: &[&Path], which: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+fn install_dir_in(
+    known: &[&Path],
+    which: &dyn Fn(&str) -> Option<PathBuf>,
+    owner: u32,
+) -> Option<PathBuf> {
     let found = known
         .iter()
         .map(|dir| dir.to_path_buf())
-        .find(|dir| is_zen_dir(dir));
+        .find(|dir| is_zen_dir(dir, owner));
     found.or_else(|| {
         ["zen-browser", "zen"]
             .into_iter()
             .filter_map(which)
             .filter_map(|bin| Some(fs::canonicalize(bin).ok()?.parent()?.to_path_buf()))
-            .find(|dir| is_zen_dir(dir))
+            .find(|dir| is_zen_dir(dir, owner))
     })
 }
 
 /// La carpeta de los temas de Smooty.
 fn themes_dir(home: &Path) -> PathBuf {
     home.join(".config/smooty/themes")
+}
+
+/// Donde los temas dejan los colores de Zen.
+fn colors_dir(home: &Path) -> PathBuf {
+    themes_dir(home).join("zen")
 }
 
 /// La ruta como URL `file://`, con lo que no sea seguro escapado con `%`.
@@ -209,9 +232,31 @@ fn file_url(path: &Path) -> String {
     url
 }
 
-/// La línea que importa `file` en un CSS del perfil.
-fn import(file: &Path) -> String {
-    format!("@import url(\"{}\");", file_url(file))
+/// Dónde lee el perfil los colores de Smooty.
+enum Colors {
+    /// En `<themes>/zen/`, importados con `file://`.
+    Themes(PathBuf),
+    /// En `chrome/smooty/` del perfil, importados con una ruta relativa (flatpak).
+    Profile,
+}
+
+impl Colors {
+    /// La línea que importa los colores de `name` en el CSS del perfil del mismo nombre.
+    fn import(&self, name: &str) -> String {
+        let url = match self {
+            Colors::Themes(zen) => file_url(&zen.join(name)),
+            Colors::Profile => format!("{PROFILE_COLORS}/{name}"),
+        };
+        format!("@import url(\"{url}\");")
+    }
+
+    /// La carpeta de los colores, para el script de recarga.
+    fn dir(&self, profile: &Path) -> PathBuf {
+        match self {
+            Colors::Themes(zen) => zen.clone(),
+            Colors::Profile => profile.join("chrome").join(PROFILE_COLORS),
+        }
+    }
 }
 
 /// Si el archivo de `path` tiene una línea igual a `line`.
@@ -307,29 +352,43 @@ fn script(zen: &Path) -> String {
 /// parte de fx-autoconfig en `chrome/utils/` y el script de recarga en `chrome/JS/`.
 /// Se puede repetir: lo que ya está no se toca ni se vuelve a copiar.
 pub fn prepare_profile(profile: &Path, themes: &Path, date: &str) -> Result<(), String> {
-    let zen = themes.join("zen");
+    prepare(profile, &Colors::Themes(themes.join("zen")), date)
+}
+
+fn prepare(profile: &Path, colors: &Colors, date: &str) -> Result<(), String> {
     add_line(&profile.join("user.js"), PREF, append, date)?;
     let chrome = profile.join("chrome");
-    for name in ["userChrome.css", "userContent.css"] {
-        add_line(&chrome.join(name), &import(&zen.join(name)), prepend, date)?;
+    for name in CSS {
+        add_line(&chrome.join(name), &colors.import(name), prepend, date)?;
     }
     sync_dir(&chrome.join("utils"), &UTILS, date)?;
     write_changed(
         &chrome.join("JS").join(SCRIPT_NAME),
-        script(&zen).as_bytes(),
+        script(&colors.dir(profile)).as_bytes(),
     )
 }
 
-/// Si el perfil ya está preparado con [`prepare_profile`].
-fn prepared(profile: &Path, themes: &Path) -> bool {
-    let zen = themes.join("zen");
+/// Si el perfil ya está preparado con [`prepare`].
+fn prepared(profile: &Path, colors: &Colors) -> bool {
     let chrome = profile.join("chrome");
     has_line(&profile.join("user.js"), PREF)
-        && ["userChrome.css", "userContent.css"]
+        && CSS
             .into_iter()
-            .all(|name| has_line(&chrome.join(name), &import(&zen.join(name))))
+            .all(|name| has_line(&chrome.join(name), &colors.import(name)))
         && chrome.join("utils/boot.sys.mjs").is_file()
         && chrome.join("JS").join(SCRIPT_NAME).is_file()
+}
+
+/// En flatpak, la carpeta del perfil donde van los colores de Zen, si el perfil ya está
+/// preparado: los temas escriben ahí una copia de `<themes>/zen/` en cada cambio. Zen
+/// la lee al abrirse (sin el cargador, el flatpak no recarga en vivo).
+pub fn flatpak_colors(home: &Path) -> Option<PathBuf> {
+    match find_profile(home)? {
+        (profile, Install::Flatpak) if prepared(&profile, &Colors::Profile) => {
+            Some(Colors::Profile.dir(&profile))
+        }
+        _ => None,
+    }
 }
 
 /// Si el cargador de fx-autoconfig está en la carpeta de instalación `dir`: `config.js`
@@ -355,7 +414,7 @@ fn status_at(home: &Path, dir: &dyn Fn() -> Option<PathBuf>) -> Event {
     let state = match find_profile(home) {
         None => "sin_zen",
         Some((_, Install::Flatpak)) => "flatpak",
-        Some((profile, _)) if !prepared(&profile, &themes_dir(home)) => "nada",
+        Some((profile, _)) if !prepared(&profile, &Colors::Themes(colors_dir(home))) => "nada",
         Some(_) if dir().is_some_and(|dir| loader_present(&dir)) => "listo",
         Some(_) => "falta_cargador",
     };
@@ -372,18 +431,14 @@ pub fn install(
     sudo: Sudo,
     date: &str,
 ) -> Event {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| PathBuf::from(dir).join("smooty/zen"));
-    install_at(
-        home,
-        password,
-        &|| install_dir(which),
-        sudo,
-        date,
-        runtime.as_deref(),
-    )
+    install_at(home, password, &|| install_dir(which), sudo, date, &|| {
+        files::private_runtime_dir("zen")
+    })
 }
+
+/// La carpeta de los temporales que copia `sudo`: solo de la persona (ver
+/// [`files::private_runtime_dir`]).
+type TempDir<'a> = &'a dyn Fn() -> io::Result<PathBuf>;
 
 fn install_at(
     home: &Path,
@@ -391,7 +446,7 @@ fn install_at(
     dir: &dyn Fn() -> Option<PathBuf>,
     sudo: Sudo,
     date: &str,
-    tmp: Option<&Path>,
+    tmp: TempDir,
 ) -> Event {
     let msg = match set_up(home, password, dir, sudo, date, tmp) {
         Ok(()) => String::new(),
@@ -409,15 +464,15 @@ fn set_up(
     dir: &dyn Fn() -> Option<PathBuf>,
     sudo: Sudo,
     date: &str,
-    tmp: Option<&Path>,
+    tmp: TempDir,
 ) -> Result<(), String> {
     let Some((profile, install)) = find_profile(home) else {
         return Ok(());
     };
-    prepare_profile(&profile, &themes_dir(home), date)?;
     if install == Install::Flatpak {
-        return Ok(());
+        return prepare(&profile, &Colors::Profile, date);
     }
+    prepare_profile(&profile, &themes_dir(home), date)?;
     let dir = dir().ok_or("No se encontró la carpeta de instalación de Zen.")?;
     put_loader(&dir, password, sudo, date, tmp)
 }
@@ -433,6 +488,10 @@ fn explain(err: &str, password: &str) -> String {
     ];
     if wrong.iter().any(|word| lower.contains(word)) {
         return WRONG_PASSWORD.into();
+    }
+    // `env` sin `sudo` en el `PATH`.
+    if lower.contains("sudo") && lower.contains("no such file") {
+        return loader_failed("no está sudo.");
     }
     let err = match password {
         "" => err.trim().to_string(),
@@ -458,7 +517,7 @@ fn put_loader(
     password: &Secret,
     sudo: Sudo,
     date: &str,
-    tmp: Option<&Path>,
+    tmp: TempDir,
 ) -> Result<(), String> {
     let pending: Vec<_> = LOADER
         .iter()
@@ -467,14 +526,8 @@ fn put_loader(
     if pending.is_empty() {
         return Ok(());
     }
-    let tmp = tmp.ok_or_else(|| loader_failed("falta XDG_RUNTIME_DIR."))?;
     // Solo de la persona: nadie más puede cambiar lo que `sudo` va a copiar.
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(tmp)
-        .and_then(|()| fs::set_permissions(tmp, fs::Permissions::from_mode(0o700)))
-        .map_err(loader_failed)?;
+    let tmp = tmp().map_err(|e| loader_failed(format!("{e}.")))?;
 
     let mut input = Vec::with_capacity(password.0.len() + 1);
     input.extend_from_slice(password.0.as_bytes());
@@ -482,9 +535,10 @@ fn put_loader(
     let mut temps = Vec::new();
     let run = |cmd: &[&str]| -> Result<(), String> {
         let args: Vec<&str> = ["-S", "-k", "-p", ""].iter().chain(cmd).copied().collect();
-        sudo(&args, &input)
-            .map(drop)
-            .map_err(|e| explain(&e.to_string(), &password.0))
+        sudo(&args, &input).map(drop).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => loader_failed("no está sudo."),
+            _ => explain(&e.to_string(), &password.0),
+        })
     };
     let result = (|| {
         for (rel, body) in pending {
@@ -514,7 +568,7 @@ fn put_loader(
 mod tests {
     use super::*;
     use std::cell::RefCell;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::process::Command;
 
     const DATE: &str = "2026-12-23";
@@ -571,12 +625,31 @@ mod tests {
             &dir.join("application.ini"),
             "[App]\nVendor=Zen\nName=Zen\n",
         );
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
         if loader {
             for (rel, body) in LOADER {
                 write(&dir.join(rel), body);
             }
         }
         dir
+    }
+
+    fn uid() -> u32 {
+        fs::metadata("/proc/self").unwrap().uid()
+    }
+
+    /// Un `XDG_RUNTIME_DIR` de mentira (0700) dentro de `home`.
+    fn runtime(home: &Path) -> PathBuf {
+        let run = home.join("run");
+        fs::create_dir_all(&run).unwrap();
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
+        run
+    }
+
+    /// Los temporales, en `<run>/smooty/zen` si es segura.
+    fn temps(run: &Path) -> impl Fn() -> io::Result<PathBuf> {
+        let run = run.to_path_buf();
+        move || files::private_dir_in(&run, "zen", uid())
     }
 
     fn no_sudo(_: &[&str], _: &[u8]) -> io::Result<Vec<u8>> {
@@ -742,7 +815,7 @@ mod tests {
             )),
             "{script}"
         );
-        assert!(prepared(&profile, &themes));
+        assert!(prepared(&profile, &Colors::Themes(themes.join("zen"))));
     }
 
     #[test]
@@ -851,7 +924,37 @@ mod tests {
 
         assert_eq!(state(&event), ("flatpak", ""));
         assert_eq!(*calls.borrow(), 0);
-        assert!(prepared(&root.join("x.default"), &themes_dir(home)));
+        let profile = root.join("x.default");
+        assert!(prepared(&profile, &Colors::Profile));
+        // El flatpak no ve `~/.config`: los colores se importan desde el perfil.
+        assert_eq!(
+            read(&profile.join("chrome/userChrome.css")),
+            "@import url(\"smooty/userChrome.css\");\n"
+        );
+        assert_eq!(
+            read(&profile.join("chrome/userContent.css")),
+            "@import url(\"smooty/userContent.css\");\n"
+        );
+        assert_eq!(flatpak_colors(home), Some(profile.join("chrome/smooty")));
+    }
+
+    #[test]
+    fn flatpak_colors_only_when_prepared() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        assert_eq!(flatpak_colors(home), None);
+        let root = home.join(".var/app/app.zen_browser.zen/.zen");
+        write(
+            &root.join("profiles.ini"),
+            "[Install1]\nDefault=x.default\n",
+        );
+        fs::create_dir_all(root.join("x.default")).unwrap();
+        assert_eq!(flatpak_colors(home), None);
+        // Uno nativo preparado tampoco: lee los colores de la carpeta de temas.
+        let other = tempfile::tempdir().unwrap();
+        let profile = native_profile(other.path());
+        prepare_profile(&profile, &themes_dir(other.path()), DATE).unwrap();
+        assert_eq!(flatpak_colors(other.path()), None);
     }
 
     #[test]
@@ -860,7 +963,7 @@ mod tests {
         let home = home.path();
         native_profile(home);
         let dir = zen_dir(home, false);
-        let runtime = home.join("run");
+        let runtime = runtime(home);
         let calls = RefCell::new(0);
         let sudo = |_: &[&str], _: &[u8]| -> io::Result<Vec<u8>> {
             *calls.borrow_mut() += 1;
@@ -876,7 +979,7 @@ mod tests {
             &found,
             &sudo,
             DATE,
-            Some(&runtime),
+            &temps(&runtime),
         );
 
         assert_eq!(
@@ -887,7 +990,7 @@ mod tests {
         assert_eq!(*calls.borrow(), 1);
         assert!(!dir.join("config.js").exists());
         // Los temporales no quedan.
-        assert_eq!(fs::read_dir(runtime).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(runtime.join("smooty/zen")).unwrap().count(), 0);
     }
 
     #[test]
@@ -922,7 +1025,7 @@ mod tests {
             &found,
             &sudo,
             DATE,
-            Some(&home.join("run")),
+            &temps(&runtime(home)),
         );
 
         let (state, msg) = state(&event);
@@ -942,7 +1045,7 @@ mod tests {
         let profile = native_profile(home);
         let dir = zen_dir(home, false);
         write(&dir.join("config.js"), "// skip 1st line\n// el de antes\n");
-        let runtime = home.join("run");
+        let runtime = runtime(home);
         let calls = RefCell::new(Vec::new());
         // Corre de verdad lo que le piden (todo queda dentro de `home`).
         let sudo = |args: &[&str], input: &[u8]| -> io::Result<Vec<u8>> {
@@ -961,11 +1064,12 @@ mod tests {
             &found,
             &sudo,
             DATE,
-            Some(&runtime),
+            &temps(&runtime),
         );
 
         assert_eq!(state(&event), ("listo", ""));
-        let tmp = runtime.display();
+        let tmp = runtime.join("smooty/zen");
+        let tmp = tmp.display();
         let zen = dir.display();
         assert_eq!(
             *calls.borrow(),
@@ -982,8 +1086,8 @@ mod tests {
         for (rel, body) in LOADER {
             assert_eq!(read(&dir.join(rel)), body, "{rel}");
         }
-        assert!(prepared(&profile, &themes_dir(home)));
-        assert_eq!(fs::read_dir(&runtime).unwrap().count(), 0);
+        assert!(prepared(&profile, &Colors::Themes(colors_dir(home))));
+        assert_eq!(fs::read_dir(runtime.join("smooty/zen")).unwrap().count(), 0);
 
         // Con todo en su lugar, no hace falta sudo.
         let event = install_at(
@@ -992,25 +1096,56 @@ mod tests {
             &found,
             &no_sudo,
             DATE,
-            Some(&runtime),
+            &temps(&runtime),
         );
         assert_eq!(state(&event), ("listo", ""));
     }
 
     #[test]
-    fn install_needs_runtime_dir() {
+    fn install_refuses_unsafe_temp_dir() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         native_profile(home);
         let dir = zen_dir(home, false);
         let found = || Some(dir.clone());
-        let event = install_at(home, &Secret(CLAVE.into()), &found, &no_sudo, DATE, None);
+        // Un `XDG_RUNTIME_DIR` que otros pueden tocar (como `/tmp`): ni se llama a sudo.
+        let run = runtime(home);
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o1777)).unwrap();
+        let event = install_at(
+            home,
+            &Secret(CLAVE.into()),
+            &found,
+            &no_sudo,
+            DATE,
+            &temps(&run),
+        );
+        let refused = (
+            "falta_cargador",
+            "No se pudo instalar el cargador: la carpeta temporal no es segura.",
+        );
+        assert_eq!(state(&event), refused);
+        assert!(!run.join("smooty").exists());
+
+        // Ni un enlace a una carpeta segura.
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
+        let link = home.join("enlace");
+        symlink(&run, &link).unwrap();
+        let event = install_at(
+            home,
+            &Secret(CLAVE.into()),
+            &found,
+            &no_sudo,
+            DATE,
+            &temps(&link),
+        );
+        assert_eq!(state(&event), refused);
+    }
+
+    #[test]
+    fn missing_sudo_is_explained() {
         assert_eq!(
-            state(&event),
-            (
-                "falta_cargador",
-                "No se pudo instalar el cargador: falta XDG_RUNTIME_DIR."
-            )
+            explain("env: 'sudo': No such file or directory", CLAVE),
+            "No se pudo instalar el cargador: no está sudo."
         );
     }
 
@@ -1019,7 +1154,15 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         native_profile(home);
-        let event = install_at(home, &Secret(CLAVE.into()), &|| None, &no_sudo, DATE, None);
+        let run = runtime(home);
+        let event = install_at(
+            home,
+            &Secret(CLAVE.into()),
+            &|| None,
+            &no_sudo,
+            DATE,
+            &temps(&run),
+        );
         assert_eq!(
             state(&event),
             (
@@ -1042,13 +1185,13 @@ mod tests {
 
         let missing = root.join("no-existe");
         assert_eq!(
-            install_dir_in(&[missing.as_path()], &which),
+            install_dir_in(&[missing.as_path()], &which, uid()),
             Some(fs::canonicalize(&dir).unwrap())
         );
         // Una de las carpetas conocidas va antes.
         let other = zen_dir(&root.join("opt"), false);
         assert_eq!(
-            install_dir_in(&[missing.as_path(), other.as_path()], &which),
+            install_dir_in(&[missing.as_path(), other.as_path()], &which, uid()),
             Some(other)
         );
     }
@@ -1064,6 +1207,133 @@ mod tests {
         );
         let bin = root.join("bin/zen-browser");
         let which = |_: &str| Some(bin.clone());
-        assert_eq!(install_dir_in(&[], &which), None);
+        assert_eq!(install_dir_in(&[], &which, uid()), None);
+    }
+
+    #[test]
+    fn install_dir_must_be_safe() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let dir = zen_dir(root, false);
+        let none = |_: &str| None;
+        assert_eq!(
+            install_dir_in(&[dir.as_path()], &none, uid()),
+            Some(dir.clone())
+        );
+        // De otro usuario (la persona, si se espera root).
+        assert_eq!(install_dir_in(&[dir.as_path()], &none, uid() + 1), None);
+        // Que otros pueden escribir.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o775)).unwrap();
+        assert_eq!(install_dir_in(&[dir.as_path()], &none, uid()), None);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o757)).unwrap();
+        assert_eq!(install_dir_in(&[dir.as_path()], &none, uid()), None);
+        // `Name=Zen` exacto.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        write(&dir.join("application.ini"), "[App]\nName=Zenith\n");
+        assert_eq!(install_dir_in(&[dir.as_path()], &none, uid()), None);
+        write(&dir.join("application.ini"), "[App]\n  Name=Zen  \n");
+        assert_eq!(install_dir_in(&[dir.as_path()], &none, uid()), Some(dir));
+    }
+
+    /// El CSS de una plantilla sin comentarios ni condiciones `<* … *>`, y con cada
+    /// `{{…}}` cambiado por `X`.
+    fn plain(tpl: &str) -> String {
+        let mut out = String::new();
+        let mut rest = tpl;
+        while let Some(start) = rest.find("/*") {
+            out.push_str(&rest[..start]);
+            let end = rest[start..].find("*/").expect("comentario sin cerrar");
+            rest = &rest[start + end + 2..];
+        }
+        out.push_str(rest);
+        let out: Vec<&str> = out
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("<*"))
+            .collect();
+        let mut out = out.join("\n");
+        while let Some(start) = out.find("{{") {
+            let end = out[start..].find("}}").expect("{{ sin cerrar") + start + 2;
+            out.replace_range(start..end, "X");
+        }
+        out
+    }
+
+    /// Cada declaración de `css` con los encabezados de los bloques que la rodean.
+    fn declarations(css: &str) -> Vec<(Vec<String>, String)> {
+        let mut found = Vec::new();
+        let mut stack: Vec<String> = Vec::new();
+        let mut text = String::new();
+        for c in css.chars() {
+            match c {
+                '{' => stack.push(std::mem::take(&mut text).trim().to_string()),
+                ';' | '}' => {
+                    let decl = std::mem::take(&mut text).trim().to_string();
+                    if !decl.is_empty() {
+                        found.push((stack.clone(), decl));
+                    }
+                    if c == '}' {
+                        stack.pop().expect("} de más");
+                    }
+                }
+                _ => text.push(c),
+            }
+        }
+        assert!(
+            stack.is_empty() && text.trim().is_empty(),
+            "{stack:?} {text}"
+        );
+        found
+    }
+
+    /// Lo que pide el script de recarga: todo `!important` (una hoja de agente le gana
+    /// así a la copia vieja), nada de `@import`/`@namespace` (no valen dentro del
+    /// `@-moz-document` con que se envuelve la de la ventana) y, en la de los sitios,
+    /// todo dentro de un `@-moz-document` (como hoja de agente llega a todas partes).
+    #[test]
+    fn bundled_templates_suit_the_reload_script() {
+        let templates = [
+            (
+                "zen-chrome.css",
+                include_str!("../../templates/zen-chrome.css"),
+            ),
+            (
+                "zen-content.css",
+                include_str!("../../templates/zen-content.css"),
+            ),
+        ];
+        for (name, tpl) in templates {
+            let css = plain(tpl);
+            assert!(
+                !css.contains("@import") && !css.contains("@namespace"),
+                "{name}"
+            );
+            let found = declarations(&css);
+            assert!(found.len() > 10, "{name}: {found:?}");
+            for (blocks, decl) in found {
+                assert!(decl.ends_with("!important"), "{name}: {decl}");
+                if name == "zen-content.css" {
+                    assert!(
+                        blocks[0].starts_with("@-moz-document"),
+                        "{name}: {blocks:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn template_checker_catches_mistakes() {
+        let css = plain("/* a; */ :root { --a: {{colors.x}} !important; --b: red; }");
+        let found = declarations(&css);
+        assert_eq!(
+            found[0],
+            (vec![":root".to_string()], "--a: X !important".to_string())
+        );
+        assert_eq!(found[1].1, "--b: red");
+        let css = plain("@-moz-document domain(\"a\") {\n<* if x *>\n a { b: c !important }\n}");
+        assert_eq!(
+            declarations(&css)[0].0,
+            ["@-moz-document domain(\"a\")", "a"]
+        );
     }
 }

@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{Pal, template};
+use super::{Pal, template, zen};
 use crate::compositor::Env;
 use crate::proto::{Custom, ThemeApp};
 use crate::sys::{date, files};
@@ -76,10 +76,18 @@ impl Paths {
             "nvim" if self.home.join(".config/nvim/.smooty").exists() => {
                 vec![(NVIM, self.home.join(".config/nvim/lua/plugins/theme.lua"))]
             }
-            "zen" => vec![
-                (ZEN_CHROME, theme("zen/userChrome.css")),
-                (ZEN_CONTENT, theme("zen/userContent.css")),
-            ],
+            "zen" => {
+                let mut out = vec![
+                    (ZEN_CHROME, theme("zen/userChrome.css")),
+                    (ZEN_CONTENT, theme("zen/userContent.css")),
+                ];
+                // El flatpak de Zen no ve `~/.config`: una copia dentro de su perfil.
+                if let Some(dir) = zen::flatpak_colors(&self.home) {
+                    out.push((ZEN_CHROME, dir.join("userChrome.css")));
+                    out.push((ZEN_CONTENT, dir.join("userContent.css")));
+                }
+                out
+            }
             _ => Vec::new(),
         }
     }
@@ -438,6 +446,32 @@ mod tests {
         assert!(read(&p.themes.join("qt6ct.conf")).contains("[ColorScheme]"));
         assert!(p.themes.join("zen/userChrome.css").is_file());
         assert!(p.themes.join("zen/userContent.css").is_file());
+    }
+
+    #[test]
+    fn zen_flatpak_gets_a_copy_in_its_profile() {
+        let (_dir, p) = setup();
+        let root = p.home.join(".var/app/app.zen_browser.zen/.zen");
+        put(
+            &root.join("profiles.ini"),
+            "[Install1]\nDefault=x.default\n",
+        );
+        fs::create_dir_all(root.join("x.default")).unwrap();
+        let colors = root.join("x.default/chrome/smooty");
+
+        // Sin preparar el perfil, no se escribe nada en él.
+        render_all(&p, &pal(), &ids(&["zen"]), &[]);
+        assert!(!colors.exists());
+
+        let no_sudo = |_: &[&str], _: &[u8]| -> io::Result<Vec<u8>> { panic!("sin sudo") };
+        let secret = crate::proto::Secret("clave".into());
+        zen::install(&p.home, &secret, &|_| None, &no_sudo, DATE);
+        render_all(&p, &pal(), &ids(&["zen"]), &[]);
+        for name in ["userChrome.css", "userContent.css"] {
+            let copy = read(&colors.join(name));
+            assert_eq!(copy, read(&p.themes.join("zen").join(name)), "{name}");
+            assert!(copy.contains(&pal().colors["pri"]), "{name}");
+        }
     }
 
     #[test]

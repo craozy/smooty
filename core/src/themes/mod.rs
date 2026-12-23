@@ -135,6 +135,8 @@ impl Themes {
                     &|args, input| self.sudo(args, input),
                     &date::today(),
                 ));
+                // En flatpak, la copia de los colores dentro del perfil recién preparado.
+                self.apply(emit);
             }
             ThemeMsg::Nvim(force) => {
                 let Some(paths) = &self.paths else {
@@ -364,6 +366,29 @@ mod worker_tests {
             )),
             "{events:?}"
         );
+    }
+
+    #[test]
+    fn zen_flatpak_install_writes_colors_in_profile() {
+        let (dir, env) = session();
+        let root = dir.path().join(".var/app/app.zen_browser.zen/.zen");
+        fs::create_dir_all(root.join("x.default")).unwrap();
+        fs::write(root.join("profiles.ini"), "[Install1]\nDefault=x.default\n").unwrap();
+        let msgs = vec![
+            palette(true),
+            config(&["zen"]),
+            ThemeMsg::Zen(Secret("clave".into())),
+        ];
+        let events = run(env, msgs);
+        assert!(
+            events.iter().any(
+                |event| matches!(event, Event::Zen { state, msg } if state == "flatpak" && msg.is_empty())
+            ),
+            "{events:?}"
+        );
+        let copy = root.join("x.default/chrome/smooty/userChrome.css");
+        let theme = dir.path().join(".config/smooty/themes/zen/userChrome.css");
+        assert_eq!(fs::read(copy).unwrap(), fs::read(theme).unwrap());
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! Escribir sin perder nada: copias fechadas y escritura atómica.
 
 use std::ffi::OsString;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// Lo que se agrega al nombre del archivo temporal.
@@ -78,6 +79,68 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// El error de una carpeta temporal que otro usuario podría tocar.
+const NOT_PRIVATE: &str = "la carpeta temporal no es segura";
+
+fn not_private() -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, NOT_PRIVATE)
+}
+
+/// Este proceso: su usuario es el dueño de `/proc/self`.
+fn my_uid() -> io::Result<u32> {
+    Ok(fs::metadata("/proc/self")?.uid())
+}
+
+/// Si `dir` es una carpeta de verdad (no un enlace) de `uid`. Con `fix`, le saca el
+/// permiso a los demás si lo tenía; sin `fix`, ese permiso la hace insegura.
+fn check_private(dir: &Path, uid: u32, fix: bool) -> io::Result<()> {
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.file_type().is_dir() || meta.uid() != uid {
+        return Err(not_private());
+    }
+    if meta.mode() & 0o077 != 0 {
+        if !fix {
+            return Err(not_private());
+        }
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// `$XDG_RUNTIME_DIR/smooty/<sub>`, creada si falta, cuando nadie más que la persona
+/// puede tocarla: lo que se deja ahí para que `sudo` lo copie no lo puede cambiar otro.
+/// Ver [`private_dir_in`].
+pub fn private_runtime_dir(sub: &str) -> io::Result<PathBuf> {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|dir| !dir.is_empty())
+        .ok_or_else(not_private)?;
+    private_dir_in(Path::new(&base), sub, my_uid()?)
+}
+
+/// `<base>/smooty/<sub>` si `base` es una carpeta de verdad (no un enlace) de `uid`
+/// sin permisos para los demás (`0700`). `smooty` y `<sub>` se crean con `0700` y tienen
+/// que ser también carpetas de `uid` (si tenían permisos para los demás, se los saca:
+/// dentro de `base` nadie más pudo entrar). Si no, el error es "la carpeta temporal no
+/// es segura".
+pub fn private_dir_in(base: &Path, sub: &str, uid: u32) -> io::Result<PathBuf> {
+    // `sub` es un nombre solo: nada de `/`, `.` ni `..`.
+    let plain = !sub.is_empty() && sub != "." && sub != ".." && !sub.contains('/');
+    if !base.is_absolute() || !plain {
+        return Err(not_private());
+    }
+    check_private(base, uid, false)?;
+    let mut dir = base.to_path_buf();
+    for name in ["smooty", sub] {
+        dir.push(name);
+        match DirBuilder::new().mode(0o700).create(&dir) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        check_private(&dir, uid, true)?;
+    }
+    Ok(dir)
 }
 
 #[cfg(test)]
@@ -182,5 +245,91 @@ mod tests {
         assert!(write_atomic(&target, b"nuevo").is_err());
         assert!(target.join("adentro").is_dir());
         assert!(!dir.path().join("ocupado.smooty-tmp").exists());
+    }
+
+    fn uid() -> u32 {
+        my_uid().unwrap()
+    }
+
+    fn private(path: &Path) {
+        fs::create_dir_all(path).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn private_dir_is_created_0700() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        private(&run);
+        // Una `smooty/` que otro trabajador creó con 0755 queda en 0700.
+        fs::create_dir(run.join("smooty")).unwrap();
+        fs::set_permissions(run.join("smooty"), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let zen = private_dir_in(&run, "zen", uid()).unwrap();
+
+        assert_eq!(zen, run.join("smooty/zen"));
+        for dir in [run.join("smooty"), zen.clone()] {
+            assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700, "{dir:?}");
+        }
+        // Otra vez, con todo hecho.
+        assert_eq!(private_dir_in(&run, "zen", uid()).unwrap(), zen);
+    }
+
+    fn refused(result: io::Result<PathBuf>) {
+        let err = result.unwrap_err();
+        assert_eq!(err.to_string(), "la carpeta temporal no es segura");
+    }
+
+    #[test]
+    fn private_dir_refuses_open_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        private(&run);
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+        refused(private_dir_in(&run, "zen", uid()));
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o1777)).unwrap();
+        refused(private_dir_in(&run, "zen", uid()));
+        assert!(!run.join("smooty").exists());
+        refused(private_dir_in(Path::new("relativa"), "zen", uid()));
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
+        for sub in ["", ".", "..", "a/b"] {
+            refused(private_dir_in(&run, sub, uid()));
+        }
+    }
+
+    #[test]
+    fn private_dir_refuses_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        private(&real);
+        let link = dir.path().join("run");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        refused(private_dir_in(&link, "zen", uid()));
+
+        // Un `smooty` o un `zen` que es un enlace, tampoco.
+        let other = dir.path().join("otra");
+        private(&other);
+        std::os::unix::fs::symlink(&other, real.join("smooty")).unwrap();
+        refused(private_dir_in(&real, "zen", uid()));
+        fs::remove_file(real.join("smooty")).unwrap();
+        private(&real.join("smooty"));
+        std::os::unix::fs::symlink(&other, real.join("smooty/zen")).unwrap();
+        refused(private_dir_in(&real, "zen", uid()));
+    }
+
+    #[test]
+    fn private_dir_refuses_other_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        private(&run);
+        // De otro usuario: con otro uid esperado (vale también sin ser root)...
+        refused(private_dir_in(&run, "zen", uid() + 1));
+        // ...y, si se puede cambiar el dueño (root), una `smooty/` ajena.
+        fs::create_dir(run.join("smooty")).unwrap();
+        fs::set_permissions(run.join("smooty"), fs::Permissions::from_mode(0o700)).unwrap();
+        if std::os::unix::fs::chown(run.join("smooty"), Some(54321), None).is_ok() {
+            refused(private_dir_in(&run, "zen", uid()));
+            assert!(!run.join("smooty/zen").exists());
+        }
     }
 }
