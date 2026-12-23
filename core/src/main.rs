@@ -102,20 +102,6 @@ fn greeter_config(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// El aspecto de fábrica de la pantalla de inicio.
-fn factory_look(session: &str) -> Look {
-    Look {
-        same: true,
-        font: "Google Sans Flex".into(),
-        redondez: 100,
-        rebote: 50,
-        velocidad: 100,
-        calma: false,
-        session: session.into(),
-        remember: true,
-    }
-}
-
 /// `greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]`: deja en
 /// la carpeta de la pantalla de inicio el aspecto de fábrica con la paleta de la imagen.
 fn greeter_sync(args: &[String]) -> ExitCode {
@@ -139,7 +125,10 @@ fn greeter_sync(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let look = factory_look(session.unwrap_or(""));
+    let look = Look {
+        session: session.unwrap_or("").into(),
+        ..Look::default()
+    };
     match greeter::sync::write(&dir, &look, Some(&pal), Some(Path::new(wallpaper))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {

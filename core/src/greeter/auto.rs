@@ -1,28 +1,247 @@
 //! Entrar sin contraseña: la sección `[initial_session]` de greetd, y la pantalla de
 //! inicio en `[default_session]`.
 
-use super::Paths;
+use std::fs;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use super::{Paths, find_session, status_with};
 use crate::proto::{Event, Secret};
 use crate::sys::Sudo;
+use crate::sys::files::{backup_name, write_atomic};
+
+/// La sección de greetd que entra sola, sin pedir contraseña.
+const INITIAL: &str = "initial_session";
+
+/// Lo que se le pasa siempre a `sudo`: la contraseña por la entrada (`-S`), sin
+/// recordarla (`-k`) y sin texto de pedido.
+const SUDO_FLAGS: [&str; 4] = ["-S", "-k", "-p", ""];
+
+/// El nombre del temporal que `install` copia sobre `config.toml`.
+const TMP_NAME: &str = "greetd-config.toml";
 
 /// El `config.toml` de greetd con `[initial_session]` (`command`, `user`) agregado o
-/// cambiado (`on`) o sacado; lo demás queda igual.
-pub fn render(old: &str, _on: bool, _user: &str, _session_cmd: &str) -> String {
-    old.to_string()
+/// cambiado (`on`) o sacado; lo demás queda igual, comentarios incluidos.
+pub fn render(old: &str, on: bool, user: &str, session_cmd: &str) -> String {
+    if on {
+        set_keys(
+            old,
+            INITIAL,
+            &[("command", &quote(session_cmd)), ("user", &quote(user))],
+            true,
+        )
+    } else {
+        remove_section(old, INITIAL)
+    }
+}
+
+/// El `user` de `[initial_session]`, o vacío.
+pub fn auto_user(text: &str) -> String {
+    value(text, INITIAL, "user").unwrap_or_default()
 }
 
 /// Prende o apaga "Entrar sin contraseña" en `paths.greetd`, con `sudo` (la contraseña
-/// va solo por stdin).
+/// va solo por stdin). La primera vez copia antes el archivo a su `backup_name`. Si
+/// la sesión no está instalada, falla sin llamar a `sudo`.
 pub fn set(
-    _on: bool,
-    _user: &str,
-    _session: &str,
-    _password: &Secret,
+    on: bool,
+    user: &str,
+    session: &str,
+    password: &Secret,
     paths: &Paths,
-    _sudo: Sudo,
-    _date: &str,
+    sudo: Sudo,
+    date: &str,
 ) -> Event {
-    super::status(paths)
+    let msg = apply(on, user, session, password, paths, sudo, date)
+        .err()
+        .unwrap_or_default();
+    status_with(paths, msg)
+}
+
+fn apply(
+    on: bool,
+    user: &str,
+    session: &str,
+    password: &Secret,
+    paths: &Paths,
+    sudo: Sudo,
+    date: &str,
+) -> Result<(), String> {
+    let command = if on {
+        let found = find_session(&paths.sessions, session)
+            .ok_or_else(|| format!("No está instalada la sesión \"{session}\"."))?;
+        if user.trim().is_empty() {
+            return Err("Falta el usuario que entra sin contraseña.".into());
+        }
+        found.exec
+    } else {
+        String::new()
+    };
+    let config = &paths.greetd;
+    let old = fs::read_to_string(config)
+        .map_err(|e| format!("No se pudo leer {}: {e}", config.display()))?;
+    let new = render(&old, on, user, &command);
+    if new == old {
+        return Ok(());
+    }
+    let dir = paths
+        .tmp
+        .as_deref()
+        .ok_or("Falta XDG_RUNTIME_DIR: no hay dónde preparar el archivo.")?;
+    let tmp = dir.join(TMP_NAME);
+    prepare(dir, &tmp, &new).map_err(|e| format!("No se pudo preparar el archivo: {e}"))?;
+    let done = install(config, &tmp, password, sudo, date);
+    let _ = fs::remove_file(&tmp);
+    done
+}
+
+/// Escribe `text` en `tmp`, dentro de `dir`, que queda solo para la persona.
+fn prepare(dir: &Path, tmp: &Path, text: &str) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    write_atomic(tmp, text.as_bytes())
+}
+
+/// Con `sudo`, copia `config` la primera vez y pone `tmp` en su lugar.
+fn install(
+    config: &Path,
+    tmp: &Path,
+    password: &Secret,
+    sudo: Sudo,
+    date: &str,
+) -> Result<(), String> {
+    let mut input = password.0.clone().into_bytes();
+    input.push(b'\n');
+    let run = |args: &[&str]| {
+        let argv: Vec<&str> = SUDO_FLAGS.iter().chain(args).copied().collect();
+        sudo(&argv, &input)
+            .map(drop)
+            .map_err(|e| sudo_error(&e, password))
+    };
+    let config_text = config.to_string_lossy();
+    if !has_backup(config) {
+        let backup = backup_name(config, date);
+        run(&["cp", "-p", &config_text, &backup.to_string_lossy()])?;
+    }
+    run(&["install", "-m644", &tmp.to_string_lossy(), &config_text])
+}
+
+/// Si ya hay alguna copia fechada (`<nombre>.bak-*`) de `path`.
+fn has_backup(path: &Path) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let prefix = format!("{}.bak-", name.to_string_lossy());
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+    })
+}
+
+/// El mensaje para la shell de un `sudo` que falló, sin la contraseña.
+fn sudo_error(e: &io::Error, password: &Secret) -> String {
+    let text = e.to_string();
+    let wrong = [
+        "incorrect password",
+        "Sorry, try again",
+        "password is required",
+        "no password was provided",
+    ];
+    if wrong.iter().any(|w| text.contains(w)) {
+        return "La contraseña no es correcta.".into();
+    }
+    let mut text = text.trim().to_string();
+    if !password.0.is_empty() {
+        text = text.replace(&password.0, "***");
+    }
+    format!("No se pudo cambiar la configuración de greetd: {text}")
+}
+
+/// El valor de `key_name` en la sección `section`, como texto (sin comillas ni
+/// escapes).
+pub(crate) fn value(text: &str, section: &str, key_name: &str) -> Option<String> {
+    let mut inside = false;
+    for line in text.lines() {
+        if let Some(name) = header(line) {
+            inside = name == section;
+            continue;
+        }
+        if inside && key(line) == Some(key_name) {
+            let (_, raw) = line.split_once('=')?;
+            return Some(unquote(raw.trim()));
+        }
+    }
+    None
+}
+
+/// Un valor de TOML de una línea como texto: cadena básica (con escapes), literal o lo
+/// que haya antes de un comentario.
+fn unquote(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix('\'') {
+        return rest.split('\'').next().unwrap_or_default().to_string();
+    }
+    let Some(rest) = raw.strip_prefix('"') else {
+        return raw.split('#').next().unwrap_or_default().trim().to_string();
+    };
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => break,
+            '\\' => match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some(other) => out.push(other),
+                None => break,
+            },
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// `text` sin el encabezado ni las claves de la sección `section`; los comentarios y
+/// las líneas vacías quedan. Si no estaba, igual.
+fn remove_section(text: &str, section: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    let mut inside = false;
+    let mut removed = false;
+    let mut skipping: Option<&str> = None;
+    for line in text.lines() {
+        if let Some(close) = skipping {
+            if line.contains(close) {
+                skipping = None;
+            }
+            continue;
+        }
+        if let Some(name) = header(line) {
+            inside = name == section;
+            removed |= inside;
+            if !inside {
+                out.push(line);
+            }
+            continue;
+        }
+        if inside && key(line).is_some() {
+            skipping = multiline_close(line);
+            continue;
+        }
+        out.push(line);
+    }
+    if !removed {
+        return text.to_string();
+    }
+    while out.last().is_some_and(|line| line.trim().is_empty()) {
+        out.pop();
+    }
+    if out.is_empty() {
+        return String::new();
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
 }
 
 /// El `config.toml` de greetd con `[default_session]` en `command` y `user`; lo demás
@@ -77,11 +296,7 @@ fn set_keys(text: &str, section: &str, keys: &[(&str, &str)], replace: bool) -> 
             continue;
         }
         out.push(format!("{name} = {value}"));
-        let old = line.split_once('=').map_or("", |(_, v)| v.trim_start());
-        skipping = ["\"\"\"", "'''"].into_iter().find(|close| {
-            old.strip_prefix(close)
-                .is_some_and(|rest| !rest.contains(close))
-        });
+        skipping = multiline_close(line);
     }
     let missing = keys
         .iter()
@@ -104,6 +319,17 @@ fn set_keys(text: &str, section: &str, keys: &[(&str, &str)], replace: bool) -> 
     let mut text = out.join("\n");
     text.push('\n');
     text
+}
+
+/// Si `line` abre un valor de varias líneas (`"""` o `'''`) que no cierra ahí, con qué
+/// se cierra.
+fn multiline_close(line: &str) -> Option<&'static str> {
+    let value = line.split_once('=').map_or("", |(_, v)| v.trim_start());
+    ["\"\"\"", "'''"].into_iter().find(|close| {
+        value
+            .strip_prefix(close)
+            .is_some_and(|rest| !rest.contains(close))
+    })
 }
 
 /// El nombre de la sección si `line` es un encabezado (`[nombre]`).

@@ -64,10 +64,22 @@ pub struct Serve {
     pub input: Option<PipeWriter>,
     pub lines: Receiver<String>,
     pub done: Receiver<()>,
+    /// La raíz de mentira de la pantalla de inicio, si el test no puso una.
+    root: Option<tempfile::TempDir>,
 }
 
 impl Serve {
-    pub fn start(env: Env) -> Serve {
+    /// Sin `SMOOTY_ROOT` en `env`, le pone una carpeta temporal: así nunca se tocan
+    /// `/var/lib/smooty/greeter` ni `/etc/greetd` de verdad.
+    pub fn start(mut env: Env) -> Serve {
+        let root = (!env.contains_key("SMOOTY_ROOT")).then(|| {
+            let root = tempfile::tempdir().unwrap();
+            env.insert(
+                "SMOOTY_ROOT".to_string(),
+                root.path().to_string_lossy().into_owned(),
+            );
+            root
+        });
         let (reader, writer) = std::io::pipe().unwrap();
         let (tx, lines) = mpsc::channel();
         let (done_tx, done) = mpsc::channel();
@@ -86,6 +98,7 @@ impl Serve {
             input: Some(writer),
             lines,
             done,
+            root,
         }
     }
 
