@@ -54,11 +54,36 @@ function calc(s) {
     return v;
 }
 
+// Los dígitos más cortos de `v` (≥ 0 y < 1e21), sin exponente: String() lo usa bajo 1e-6.
+function plainDigits(v) {
+    const [mantissa, exp] = String(v).split('e');
+    if (exp === undefined)
+        return mantissa;
+    return '0.' + '0'.repeat(-Number(exp) - 1) + mantissa.replace('.', '');
+}
+
+// Suma 1 al último dígito de un número escrito sin coma, llevando hacia la izquierda.
+function addOne(digits) {
+    let i = digits.length - 1;
+    while (i >= 0 && digits[i] === '9')
+        i--;
+    const head = i < 0 ? '1' : digits.slice(0, i) + (Number(digits[i]) + 1);
+    return head + '0'.repeat(digits.length - 1 - i);
+}
+
 // Como `toLocaleString('es-AR', {maximumFractionDigits: 8})`, que el de QML no sigue.
+// Parte de los dígitos más cortos y redondea sobre el texto: `toFixed` muestra el ruido binario.
 function fmt(v) {
     if (Math.abs(v) >= 1e21)
         return String(v);
-    const [whole, dec] = Math.abs(v).toFixed(8).split('.');
+    let [whole, dec = ''] = plainDigits(Math.abs(v)).split('.');
+    if (dec.length > 8) {
+        let digits = whole + dec.slice(0, 8);
+        if (dec[8] >= '5')
+            digits = addOne(digits);
+        whole = digits.slice(0, -8);
+        dec = digits.slice(-8);
+    }
     const frac = dec.replace(/0+$/, '');
     // Sin expresión regular de ancho cero: el motor de QML mete puntos de más.
     let head = whole, tail = '';

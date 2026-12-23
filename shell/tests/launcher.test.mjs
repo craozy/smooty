@@ -38,7 +38,8 @@ test('calc_rejects', () => {
 });
 
 test('fmt_matches_intl', () => {
-    for (const v of [60, 0.1 + 0.2, 1 / 3, 2 / 3, 1234567.891, -2.5, 1234, 1e15, 123456789.123456789])
+    for (const v of [60, 0.1 + 0.2, 1 / 3, 2 / 3, 1234567.891, -2.5, 1234, 1e15, 123456789.123456789,
+        100000000.1, 99999999.99, 0.999999999, -0.999999999, 999.999999995, 5e-7, 1.23e-7, 5e-9])
         assert.equal(L.fmt(v), v.toLocaleString('es-AR', { maximumFractionDigits: 8 }), String(v));
     assert.equal(L.fmt(-1e-9), '0');
     assert.equal(L.fmt(1e21), '1e+21');

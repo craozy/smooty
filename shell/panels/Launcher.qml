@@ -31,7 +31,10 @@ Column {
         if (h.c)
             Quickshell.execDetached(["wl-copy", "--", h.t]);
         else if (h.entry.runInTerminal)
-            Quickshell.execDetached(L.terminalCommand(h.entry.command));
+            Quickshell.execDetached({
+                command: L.terminalCommand(h.entry.command),
+                workingDirectory: h.entry.workingDirectory
+            });
         else
             h.entry.execute();
         panel.close();

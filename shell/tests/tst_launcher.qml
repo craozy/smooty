@@ -38,7 +38,7 @@ TestCase {
     function app(nombre, extra) {
         return Object.assign({
             name: nombre, genericName: "", keywords: [], icon: "", noDisplay: false,
-            runInTerminal: false, command: [nombre], execute: () => caso.lanzadas.push(nombre)
+            runInTerminal: false, command: [nombre], workingDirectory: "", execute: () => caso.lanzadas.push(nombre)
         }, extra || {});
     }
 
@@ -70,7 +70,7 @@ TestCase {
         DesktopEntries.applications = {
             values: [
                 app("Mapas", { genericName: "Navegación" }),
-                app("btop", { genericName: "Monitor", runInTerminal: true, command: ["btop"] }),
+                app("btop", { genericName: "Monitor", runInTerminal: true, command: ["btop"], workingDirectory: "/srv/datos" }),
                 app("Archivos")
             ]
         };
@@ -132,7 +132,8 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(lanzadas, []);
         compare(Quickshell.ejecutado.length, 1);
-        compare(Quickshell.ejecutado[0], L.terminalCommand(["btop"]));
+        compare(Quickshell.ejecutado[0].command, L.terminalCommand(["btop"]));
+        compare(Quickshell.ejecutado[0].workingDirectory, "/srv/datos");
         compare(cierres, 1);
     }
 
@@ -182,5 +183,12 @@ TestCase {
         compare(L.fmt(1 / 3), "0,33333333");
         compare(L.fmt(-2.5), "-2,5");
         compare(L.fmt(-1e-9), "0");
+        compare(L.fmt(100000000.1), "100.000.000,1");
+        compare(L.fmt(99999999.99), "99.999.999,99");
+        compare(L.fmt(0.999999999), "1");
+        compare(L.fmt(999.999999995), "1.000");
+        compare(L.fmt(5e-7), "0,0000005");
+        compare(L.fmt(5e-9), "0,00000001");
+        compare(L.fmt(1e21), "1e+21");
     }
 }
