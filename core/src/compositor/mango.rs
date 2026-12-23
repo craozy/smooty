@@ -1,1 +1,289 @@
 //! Adaptador de Mango.
+//!
+//! `MANGO_INSTANCE_SIGNATURE` es la ruta del socket. Cada flujo `watch ...` usa su propia
+//! conexión y manda un JSON por línea: primero el estado actual y después cada cambio.
+
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::{Env, Output, State, Window, Workspace, fill_numbered};
+
+const STREAMS: [&str; 3] = ["watch all-tags", "watch all-clients", "watch all-monitors"];
+
+/// Lo último que informó Mango por cada flujo.
+#[derive(Default)]
+pub struct Mango {
+    /// Tags de cada monitor, por nombre de salida.
+    tags: BTreeMap<String, Vec<Workspace>>,
+    window: Option<Window>,
+    focused: Option<String>,
+}
+
+impl Mango {
+    pub fn apply_tags(&mut self, msg: &Value) {
+        let Some(monitors) = msg["all_tags"].as_array() else {
+            return;
+        };
+        self.tags = monitors
+            .iter()
+            .filter_map(|m| {
+                let output = m["monitor"].as_str()?.to_string();
+                let tags = m["tags"].as_array()?.iter().filter_map(tag).collect();
+                Some((output, tags))
+            })
+            .collect();
+    }
+
+    pub fn apply_clients(&mut self, msg: &Value) {
+        let Some(clients) = msg["clients"].as_array() else {
+            return;
+        };
+        self.window = clients
+            .iter()
+            .find(|c| c["is_focused"] == true)
+            .map(|c| Window {
+                app_id: c["appid"].as_str().unwrap_or_default().to_string(),
+                title: c["title"].as_str().unwrap_or_default().to_string(),
+            });
+    }
+
+    pub fn apply_monitors(&mut self, msg: &Value) {
+        let Some(monitors) = msg["monitors"].as_array() else {
+            return;
+        };
+        self.focused = monitors
+            .iter()
+            .find(|m| m["active"] == true)
+            .and_then(|m| m["name"].as_str())
+            .map(str::to_string);
+    }
+
+    pub fn state(&self, count: u32) -> State {
+        State {
+            outputs: self
+                .tags
+                .iter()
+                .map(|(output, tags)| Output {
+                    output: output.clone(),
+                    focused: self.focused.as_ref() == Some(output),
+                    workspaces: fill_numbered(tags, count),
+                })
+                .collect(),
+            window: self.window.clone(),
+        }
+    }
+}
+
+fn tag(t: &Value) -> Option<Workspace> {
+    let index = u32::try_from(t["index"].as_u64()?).ok()?;
+    Some(Workspace {
+        id: index.to_string(),
+        index,
+        name: index.to_string(),
+        active: t["is_active"] == true,
+        occupied: t["client_count"].as_u64().is_some_and(|n| n > 0),
+    })
+}
+
+fn socket_path(env: &Env) -> io::Result<&str> {
+    env.get("MANGO_INSTANCE_SIGNATURE")
+        .map(String::as_str)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "falta MANGO_INSTANCE_SIGNATURE"))
+}
+
+fn connect(path: &str, command: &str) -> io::Result<UnixStream> {
+    let mut stream = UnixStream::connect(path)?;
+    stream.write_all(format!("{command}\n").as_bytes())?;
+    Ok(stream)
+}
+
+/// Emite el estado cada vez que cambia. Solo vuelve con error: quien llama reconecta.
+pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::Result<()> {
+    let path = socket_path(env)?;
+    let streams = STREAMS
+        .iter()
+        .map(|command| connect(path, command))
+        .collect::<io::Result<Vec<_>>>()?;
+
+    let (tx, rx) = mpsc::channel();
+    for (i, stream) in streams.iter().enumerate() {
+        let reader = BufReader::new(stream.try_clone()?);
+        let tx = tx.clone();
+        thread::spawn(move || {
+            for line in reader.lines() {
+                let failed = line.is_err();
+                if tx.send((i, line)).is_err() || failed {
+                    return;
+                }
+            }
+            let eof = io::Error::new(io::ErrorKind::UnexpectedEof, "Mango cerró el socket");
+            let _ = tx.send((i, Err(eof)));
+        });
+    }
+
+    let result = follow(&rx, count, emit);
+    // Destraba a los hilos que siguen leyendo, para no acumularlos en cada reconexión.
+    for stream in &streams {
+        let _ = stream.shutdown(Shutdown::Both);
+    }
+    result
+}
+
+fn follow(
+    rx: &mpsc::Receiver<(usize, io::Result<String>)>,
+    count: &AtomicU32,
+    emit: &mut dyn FnMut(State),
+) -> io::Result<()> {
+    let mut mango = Mango::default();
+    let mut seen = [false; STREAMS.len()];
+    let mut last = None;
+    loop {
+        let (i, line) = rx.recv().map_err(io::Error::other)?;
+        let Ok(msg) = serde_json::from_str::<Value>(&line?) else {
+            continue;
+        };
+        match i {
+            0 => mango.apply_tags(&msg),
+            1 => mango.apply_clients(&msg),
+            _ => mango.apply_monitors(&msg),
+        }
+        seen[i] = true;
+        // Hasta tener los 3 flujos no se emite, para no mandar un estado a medias.
+        if seen != [true; STREAMS.len()] {
+            continue;
+        }
+        let state = mango.state(count.load(Ordering::Relaxed));
+        if last.as_ref() != Some(&state) {
+            last = Some(state.clone());
+            emit(state);
+        }
+    }
+}
+
+/// Muestra el tag `id` en el monitor enfocado.
+pub fn focus(env: &Env, id: &str) -> io::Result<()> {
+    let n: u32 = id
+        .parse()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "tag inválido"))?;
+    let command = format!("dispatch view,{n}");
+    if dispatch(socket_path(env)?, &command).is_ok() {
+        return Ok(());
+    }
+    // Si el socket no acepta `dispatch`, se prueba con la herramienta de Mango.
+    let status = Command::new("mmsg")
+        .args(["dispatch", &format!("view,{n}")])
+        .envs(env)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("mmsg falló: {status}")))
+    }
+}
+
+fn dispatch(path: &str, command: &str) -> io::Result<()> {
+    let stream = connect(path, command)?;
+    stream.set_read_timeout(Some(Duration::from_millis(500)))?;
+    let mut reply = String::new();
+    // Sin respuesta se da por aceptado: repetir `view` podría volver al tag anterior.
+    let _ = BufReader::new(stream).read_line(&mut reply);
+    if rejected(&reply) {
+        return Err(io::Error::other(format!("Mango rechazó: {}", reply.trim())));
+    }
+    Ok(())
+}
+
+fn rejected(reply: &str) -> bool {
+    match serde_json::from_str::<Value>(reply) {
+        Ok(v) => v.get("error").is_some() || v["success"] == false,
+        Err(_) => reply.trim_start().starts_with("error"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn json(s: &str) -> Value {
+        serde_json::from_str(s).unwrap()
+    }
+
+    fn loaded() -> Mango {
+        let mut m = Mango::default();
+        m.apply_tags(&json(include_str!("../../tests/fixtures/mango/tags.json")));
+        m.apply_clients(&json(include_str!(
+            "../../tests/fixtures/mango/clients.json"
+        )));
+        m
+    }
+
+    fn indices(o: &Output, pred: fn(&Workspace) -> bool) -> Vec<u32> {
+        o.workspaces
+            .iter()
+            .filter(|w| pred(w))
+            .map(|w| w.index)
+            .collect()
+    }
+
+    #[test]
+    fn state_two_monitors() {
+        let mut m = loaded();
+        m.apply_monitors(&json(include_str!(
+            "../../tests/fixtures/mango/monitors.json"
+        )));
+        let state = m.state(5);
+        let [dp, hdmi] = &state.outputs[..] else {
+            panic!("se esperaban 2 salidas: {:?}", state.outputs);
+        };
+
+        assert_eq!(dp.output, "DP-1");
+        assert!(dp.focused);
+        assert_eq!(indices(dp, |_| true), [1, 2, 3, 4, 5, 8]);
+        assert_eq!(indices(dp, |w| w.active), [2]);
+        assert_eq!(indices(dp, |w| w.occupied), [1, 8]);
+        assert!(
+            dp.workspaces
+                .iter()
+                .all(|w| w.id == w.index.to_string() && w.name == w.id)
+        );
+
+        assert_eq!(hdmi.output, "HDMI-A-1");
+        assert!(!hdmi.focused);
+        assert_eq!(indices(hdmi, |_| true), [1, 2, 3, 4, 5]);
+        assert_eq!(indices(hdmi, |w| w.active), [1]);
+        assert_eq!(indices(hdmi, |w| w.occupied), [1]);
+
+        assert_eq!(
+            state.window,
+            Some(Window {
+                app_id: "kitty".into(),
+                title: "~".into()
+            })
+        );
+    }
+
+    #[test]
+    fn state_before_monitors() {
+        let state = loaded().state(5);
+        assert_eq!(state.outputs.len(), 2);
+        assert!(state.outputs.iter().all(|o| !o.focused));
+    }
+
+    #[test]
+    fn rejected_only_on_explicit_failure() {
+        assert!(rejected(r#"{"error":"unknown command"}"#));
+        assert!(rejected(r#"{"success":false}"#));
+        assert!(rejected("error: unknown command"));
+        assert!(!rejected(r#"{"success":true}"#));
+        assert!(!rejected(""));
+    }
+}
