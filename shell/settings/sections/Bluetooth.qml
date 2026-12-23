@@ -83,22 +83,56 @@ Column {
                 readonly property var aparato: seccion.filas.porClave[clave] || ({ name: "", desc: "", action: "conectar", device: null })
 
                 readonly property string icono: N.btIcon(aparato.device ? aparato.device.icon : "")
+                // Se pidió vincular desde acá: al quedar vinculado se conecta.
+                property bool vinculando: false
+
+                function tocar() {
+                    const d = aparato.device;
+                    if (aparato.action === "desconectar") {
+                        d.disconnect();
+                    } else if (d.paired) {
+                        d.connect();
+                    } else if (!vinculando) {
+                        vinculando = true;
+                        d.pair();
+                    }
+                }
 
                 objectName: "fila"
                 label: aparato.name
-                desc: aparato.desc
+                desc: vinculando ? "Vinculando…" : aparato.desc
                 icon: seccion._iconos ? icono : ""
 
                 W.Btn {
                     objectName: "accion"
                     text: fila.aparato.action === "desconectar" ? "Desconectar" : "Conectar"
                     kind: fila.aparato.action === "desconectar" ? "" : "t"
-                    onClicked: {
-                        if (fila.aparato.action === "desconectar")
-                            fila.aparato.device.disconnect();
-                        else
-                            fila.aparato.device.connect();
+                    onClicked: fila.tocar()
+                }
+
+                Connections {
+                    target: fila.aparato.device
+
+                    function onPairedChanged() {
+                        if (!fila.vinculando || !target.paired)
+                            return;
+                        fila.vinculando = false;
+                        target.trusted = true;
+                        target.connect();
                     }
+
+                    function onPairingChanged() {
+                        if (!target.pairing && fila.vinculando)
+                            rendirse.restart();
+                    }
+                }
+
+                // BlueZ puede avisar el fin del pedido antes que `paired`: se espera un poco
+                // antes de darlo por fallido.
+                Timer {
+                    id: rendirse
+                    interval: 2000
+                    onTriggered: fila.vinculando = false
                 }
             }
         }

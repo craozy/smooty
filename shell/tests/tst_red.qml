@@ -50,8 +50,11 @@ TestCase {
             property bool paired: false
             property bool batteryAvailable: false
             property real battery: 0
+            property bool pairing: false
+            property bool trusted: false
             property var llamadas: []
 
+            function pair() { llamadas.push("pair"); pairing = true; }
             function connect() { llamadas.push("connect"); }
             function disconnect() { llamadas.push("disconnect"); }
         }
@@ -190,11 +193,10 @@ TestCase {
         const fila = uno(s, "fila-clave");
         tryVerify(() => fila.y > filas(s)[0].y && fila.y < filas(s)[1].y);
 
-        // Vacía no hace nada.
-        clic(uno(s, "conectar-clave"));
-        compare(pedidosDe("wifi_connect").length, 0);
-
-        escribir(campo, "secreta1");
+        // Toma el foco al abrirse.
+        tryVerify(() => findChild(campo, "entrada").activeFocus);
+        for (const c of "secreta1")
+            keyClick(c);
         // Enter no manda la contraseña: solo el botón.
         keyClick(Qt.Key_Return);
         compare(pedidosDe("wifi_connect").length, 0);
@@ -213,6 +215,105 @@ TestCase {
         compare(pedidosDe("wifi_connect"), [{ cmd: "wifi_connect", ssid: "Vecino", password: "secreta1" }]);
         tryVerify(() => visibles(s, "clave").length === 0);
         compare(pedidosDe("wifi_connect").length, 1);
+    }
+
+    function error(source, msg) {
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "error", source: source, msg: msg }));
+    }
+
+    function pedirClave(s) {
+        clic(boton(filas(s)[0]));
+        const campo = uno(s, "clave");
+        tryVerify(() => findChild(campo, "entrada").activeFocus);
+        return campo;
+    }
+
+    function test_empty_password_uses_the_saved_profile() {
+        const s = crear(cRed);
+        red(true, [ap("Vecino", 80, true)]);
+        pedirClave(s);
+        clic(uno(s, "conectar-clave"));
+        compare(pedidosDe("wifi_connect"), [{ cmd: "wifi_connect", ssid: "Vecino", password: null }]);
+    }
+
+    function test_escape_closes_the_password_without_sending() {
+        const s = crear(cRed);
+        red(true, [ap("Vecino", 80, true)]);
+        pedirClave(s);
+        keyClick("a");
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => visibles(s, "clave").length === 0);
+        compare(pedidosDe("wifi_connect").length, 0);
+    }
+
+    function test_connection_failure_shows_on_the_network_row() {
+        const s = crear(cRed);
+        red(true, [ap("Vecino", 80, true), ap("Cafe", 30, false)]);
+        tryVerify(() => filas(s).length === 2);
+        pedirClave(s);
+        keyClick("x");
+        clic(uno(s, "conectar-clave"));
+        tryVerify(() => visibles(s, "clave").length === 0);
+        ignoreWarning(/no se pudo conectar a Vecino/);
+        error("net", "no se pudo conectar a Vecino: clave incorrecta");
+        compare(filas(s)[0].desc, "no se pudo conectar a Vecino: clave incorrecta");
+        verify(Qt.colorEqual(filas(s)[0].descColor, Theme.err));
+        compare(filas(s)[1].desc, "Abierta");
+        // Los errores de otros no se muestran acá.
+        ignoreWarning(/otra cosa/);
+        error("night", "otra cosa");
+        compare(filas(s)[0].desc, "no se pudo conectar a Vecino: clave incorrecta");
+        // El próximo intento lo borra.
+        clic(boton(filas(s)[1]));
+        compare(filas(s)[0].desc, "Con clave");
+        verify(Qt.colorEqual(filas(s)[0].descColor, Theme.dim));
+    }
+
+    function test_radio_failure_shows_on_the_switch_row() {
+        const s = crear(cRed);
+        red(true, []);
+        clic(uno(s, "wifi"));
+        ignoreWarning(/no se pudo apagar/);
+        error("net", "no se pudo apagar el wifi: x");
+        compare(uno(s, "wifi-fila").desc, "no se pudo apagar el wifi: x");
+        clic(uno(s, "wifi"));
+        compare(uno(s, "wifi-fila").desc, "");
+    }
+
+    function test_unpaired_device_pairs_trusts_and_connects() {
+        const a = createTemporaryObject(cAdaptador, caso);
+        const nuevo = createTemporaryObject(cAparato, caso, { address: "9", name: "Parlante" });
+        Qs.Bluetooth.devices = { values: [nuevo] };
+        Qs.Bluetooth.defaultAdapter = a;
+        const s = crear(cBt);
+        tryVerify(() => filas(s).length === 1);
+        clic(boton(filas(s)[0]));
+        compare(nuevo.llamadas, ["pair"]);
+        compare(filas(s)[0].desc, "Vinculando…");
+        // Otro toque mientras tanto no repite el pedido.
+        clic(boton(filas(s)[0]));
+        compare(nuevo.llamadas, ["pair"]);
+        // BlueZ puede avisar el fin del pedido antes que `paired`.
+        nuevo.pairing = false;
+        nuevo.paired = true;
+        compare(nuevo.llamadas, ["pair", "connect"]);
+        verify(nuevo.trusted);
+        compare(filas(s)[0].desc, "Vinculado");
+    }
+
+    function test_failed_pairing_goes_back_to_available() {
+        const a = createTemporaryObject(cAdaptador, caso);
+        const nuevo = createTemporaryObject(cAparato, caso, { address: "9", name: "Parlante" });
+        Qs.Bluetooth.devices = { values: [nuevo] };
+        Qs.Bluetooth.defaultAdapter = a;
+        const s = crear(cBt);
+        tryVerify(() => filas(s).length === 1);
+        clic(boton(filas(s)[0]));
+        nuevo.pairing = false;
+        tryVerify(() => filas(s)[0].desc === "Disponible", 4000);
+        // Vinculado después por otro lado: no se conecta solo.
+        nuevo.paired = true;
+        compare(nuevo.llamadas, ["pair"]);
     }
 
     function test_password_row_closes_with_wifi_off() {

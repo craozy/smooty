@@ -17,6 +17,11 @@ Column {
     readonly property var redes: prendido ? N.wifiRows(Core.net) : []
     // La red con clave para la que se está pidiendo la contraseña.
     property string pidiendo: ""
+    // El error del último intento y la red para la que fue ("" si no fue para una).
+    property string fallo: ""
+    property string intento: ""
+    // El que no tiene una red a la vista se muestra junto al interruptor.
+    readonly property bool _falloSuelto: fallo !== "" && !filas.porClave["r:" + intento]
 
     // Las filas del grupo, por clave: "r:<red>" y, debajo de la que la pide, "c:<red>".
     readonly property var filas: {
@@ -50,13 +55,22 @@ Column {
         marca.visible = false;
     }
 
+    // Antes de cada pedido: el error anterior deja de mostrarse.
+    function _intentar(ssid) {
+        intento = ssid;
+        fallo = "";
+    }
+
     function _tocar(red) {
-        if (red.action === "desconectar")
+        if (red.action === "desconectar") {
+            _intentar(red.ssid);
             Core.wifiDisconnect();
-        else if (red.icon === "wifi_lock")
+        } else if (red.icon === "wifi_lock") {
             pidiendo = red.ssid;
-        else
+        } else {
+            _intentar(red.ssid);
             Core.wifiConnect(red.ssid, null);
+        }
     }
 
     spacing: 1.4 * Config.em
@@ -67,6 +81,15 @@ Column {
         _actualizar();
     }
     Component.onDestruction: Core.unwatch("net")
+
+    Connections {
+        target: Core
+
+        function onFailed(source, msg) {
+            if (source === "net" || source === "wifi")
+                seccion.fallo = msg;
+        }
+    }
 
     ListModel {
         id: modelo
@@ -79,12 +102,17 @@ Column {
         W.SetRow {
             objectName: "wifi-fila"
             label: "Wi-Fi"
+            desc: seccion._falloSuelto ? seccion.fallo : ""
+            descColor: Theme.err
 
             W.Switch {
                 objectName: "wifi"
                 enabled: Core.net.available
                 checked: seccion.prendido
-                onToggled: Core.wifiRadio(!seccion.prendido)
+                onToggled: {
+                    seccion._intentar("");
+                    Core.wifiRadio(!seccion.prendido);
+                }
             }
         }
 
@@ -98,11 +126,12 @@ Column {
                 readonly property bool esClave: clave.charAt(0) === "c"
                 readonly property var red: seccion.filas.porClave[clave] || ({ ssid: "", desc: "", icon: "wifi", action: "conectar" })
 
+                readonly property bool conFallo: !esClave && seccion.fallo !== "" && seccion.intento === red.ssid
+
                 // La contraseña se manda solo con el botón: `accepted` también sale al perder
-                // el foco.
+                // el foco. Vacía, nmcli usa la que tenga guardada.
                 function conectar() {
-                    if (campo.text === "")
-                        return;
+                    seccion._intentar(red.ssid);
                     Core.wifiConnect(red.ssid, campo.text);
                     seccion.pidiendo = "";
                 }
@@ -112,8 +141,26 @@ Column {
                 objectName: esClave ? "fila-clave" : "fila"
                 full: esClave
                 label: esClave ? "" : red.ssid
-                desc: esClave ? "" : red.desc
+                desc: esClave ? "" : conFallo ? seccion.fallo : red.desc
+                descColor: conFallo ? Theme.err : Theme.dim
                 icon: seccion._iconos ? icono : ""
+
+                // Se abre con el cursor en la contraseña. TextBox no expone su entrada.
+                Component.onCompleted: {
+                    if (esClave)
+                        Qt.callLater(() => {
+                            for (let i = 0; i < campo.children.length; i++) {
+                                if (campo.children[i].objectName === "entrada")
+                                    campo.children[i].forceActiveFocus();
+                            }
+                        });
+                }
+                Keys.onEscapePressed: event => {
+                    if (esClave)
+                        seccion.pidiendo = "";
+                    else
+                        event.accepted = false;
+                }
 
                 W.Btn {
                     objectName: "accion"
