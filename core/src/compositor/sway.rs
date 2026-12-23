@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
 
-use super::{Env, Output, State, Window, Workspace, fill_numbered};
+use super::{Env, Keyboard, Output, State, Window, Workspace, fill_numbered};
 
 const MAGIC: &[u8] = b"i3-ipc";
 /// Magia + largo (u32 LE) + tipo (u32 LE).
@@ -19,8 +19,6 @@ const SUBSCRIBE: u32 = 2;
 #[allow(dead_code)]
 pub(crate) const GET_OUTPUTS: u32 = 3;
 const GET_TREE: u32 = 4;
-/// Lo usa el idioma del teclado.
-#[allow(dead_code)]
 pub(crate) const GET_INPUTS: u32 = 100;
 
 /// Arma un mensaje i3-ipc.
@@ -90,6 +88,23 @@ pub fn build(workspaces: &Value, tree: &Value, count: u32) -> State {
     }
 }
 
+/// El primer teclado de `GET_INPUTS` que tenga distribuciones.
+pub fn keyboard(inputs: &Value) -> Option<Keyboard> {
+    inputs.as_array()?.iter().find_map(|input| {
+        let names = input["xkb_layout_names"]
+            .as_array()
+            .filter(|names| input["type"] == "keyboard" && !names.is_empty())?;
+        Some(Keyboard {
+            // Una distribución sin nombre viene como `null`: se conserva su lugar.
+            layouts: names
+                .iter()
+                .map(|n| n.as_str().unwrap_or_default().to_string())
+                .collect(),
+            current: input["xkb_active_layout_index"].as_u64().unwrap_or(0) as usize,
+        })
+    })
+}
+
 /// Hijos de un nodo del árbol, en mosaico y flotantes.
 fn children(node: &Value) -> impl Iterator<Item = &Value> {
     ["nodes", "floating_nodes"]
@@ -151,7 +166,11 @@ pub(crate) fn request(stream: &mut UnixStream, kind: u32, payload: &str) -> io::
 pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
     // Los eventos y las consultas van por conexiones separadas para que no se mezclen.
     let mut events = connect(env)?;
-    let reply = request(&mut events, SUBSCRIBE, r#"["workspace","window","output"]"#)?;
+    let reply = request(
+        &mut events,
+        SUBSCRIBE,
+        r#"["workspace","window","output","input"]"#,
+    )?;
     if reply["success"] != true {
         return Err(io::Error::other("Sway rechazó la suscripción"));
     }
@@ -159,7 +178,10 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
     loop {
         let workspaces = request(&mut queries, GET_WORKSPACES, "")?;
         let tree = request(&mut queries, GET_TREE, "")?;
-        if !emit(build(&workspaces, &tree, count.load(Ordering::Relaxed))) {
+        let inputs = request(&mut queries, GET_INPUTS, "")?;
+        let mut state = build(&workspaces, &tree, count.load(Ordering::Relaxed));
+        state.keyboard = keyboard(&inputs);
+        if !emit(state) {
             return Ok(());
         }
         receive(&mut events)?;
@@ -176,6 +198,16 @@ pub fn focus(env: &Env, id: &str) -> io::Result<()> {
     let reply = request(&mut connect(env)?, RUN_COMMAND, &command)?;
     if reply[0]["success"] != true {
         return Err(io::Error::other("Sway rechazó el cambio de espacio"));
+    }
+    Ok(())
+}
+
+/// Pasa todos los teclados a la próxima distribución.
+pub(crate) fn switch_layout(env: &Env) -> io::Result<()> {
+    let command = "input type:keyboard xkb_switch_layout next";
+    let reply = request(&mut connect(env)?, RUN_COMMAND, command)?;
+    if reply[0]["success"] != true {
+        return Err(io::Error::other("Sway rechazó el cambio de teclado"));
     }
     Ok(())
 }
@@ -237,5 +269,26 @@ mod tests {
             "name": "Steam", "app_id": null, "window_properties": {"class": "Steam"}}]});
         let state = build(&json!([]), &tree, 5);
         assert_eq!(state.window.unwrap().app_id, "Steam");
+    }
+
+    #[test]
+    fn sway_keyboard_from_inputs() {
+        let inputs = json!([
+            {"type":"pointer","name":"mouse"},
+            // Los teclados virtuales pueden no tener mapa.
+            {"type":"keyboard","xkb_layout_names":[]},
+            {"type":"keyboard","xkb_layout_names":["English (US)","Spanish"],
+             "xkb_active_layout_index":1},
+            {"type":"keyboard","xkb_layout_names":["French"],"xkb_active_layout_index":0}
+        ]);
+        assert_eq!(
+            keyboard(&inputs),
+            Some(Keyboard {
+                layouts: vec!["English (US)".into(), "Spanish".into()],
+                current: 1
+            })
+        );
+        assert_eq!(keyboard(&json!([])), None);
+        assert_eq!(keyboard(&json!({"success": true})), None);
     }
 }

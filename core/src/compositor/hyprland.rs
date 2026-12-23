@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
 
-use super::{Env, Output, State, Window, Workspace, fill_numbered};
+use super::{Env, Keyboard, Output, State, Window, Workspace, fill_numbered, layout_name};
 
 /// Eventos de `.socket2.sock` que pueden cambiar el estado.
-const EVENTS: [&str; 23] = [
+const EVENTS: [&str; 24] = [
     "workspace",
     "workspacev2",
     "focusedmon",
@@ -35,6 +35,7 @@ const EVENTS: [&str; 23] = [
     "monitoraddedv2",
     "monitorremoved",
     "monitorremovedv2",
+    "activelayout",
 ];
 
 /// Arma el estado con las respuestas de `j/monitors`, `j/workspaces` y `j/activewindow`.
@@ -87,6 +88,41 @@ pub fn build(monitors: &Value, workspaces: &Value, active: &Value, count: u32) -
     }
 }
 
+/// El teclado principal de `j/devices` (o el primero). `layouts` es `input:kb_layout`:
+/// códigos separados por comas. Si no se pueden alinear con el nombre en uso (un código
+/// desconocido, una variante), la lista es solo ese nombre.
+pub fn keyboard(devices: &Value, layouts: &str) -> Option<Keyboard> {
+    let keyboards = devices["keyboards"].as_array()?;
+    let main = keyboards
+        .iter()
+        .find(|k| k["main"] == true)
+        .or_else(|| keyboards.first())?;
+    let active = main["active_keymap"].as_str().filter(|n| !n.is_empty())?;
+
+    let names: Option<Vec<&str>> = layouts
+        .split(',')
+        .map(|code| layout_name(code.trim()))
+        .collect();
+    let aligned = names.and_then(|names| {
+        let current = names.iter().position(|n| *n == active)?;
+        Some(Keyboard {
+            layouts: names.into_iter().map(String::from).collect(),
+            current,
+        })
+    });
+    Some(aligned.unwrap_or_else(|| Keyboard {
+        layouts: vec![active.to_string()],
+        current: 0,
+    }))
+}
+
+/// El teclado es un agregado: si no se puede consultar, el resto del estado sigue.
+fn query_keyboard(env: &Env) -> Option<Keyboard> {
+    let devices = query(env, "j/devices").ok()?;
+    let option = query(env, "j/getoption input:kb_layout").unwrap_or_default();
+    keyboard(&devices, option["str"].as_str().unwrap_or_default())
+}
+
 /// Indica si una línea `evento>>datos` obliga a volver a consultar.
 pub fn relevant(line: &str) -> bool {
     line.split_once(">>")
@@ -101,12 +137,13 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
     let mut events = BufReader::new(connect(env, ".socket2.sock")?);
     let mut line = Vec::new();
     loop {
-        let state = build(
+        let mut state = build(
             &query(env, "j/monitors")?,
             &query(env, "j/workspaces")?,
             &query(env, "j/activewindow")?,
             count.load(Ordering::Relaxed),
         );
+        state.keyboard = query_keyboard(env);
         if !emit(state) {
             return Ok(());
         }
@@ -138,6 +175,16 @@ pub fn focus(env: &Env, id: &str) -> io::Result<()> {
         env,
         &format!("dispatch hl.dsp.focus({{ workspace = {id} }})"),
     )?;
+    if reply == "ok" {
+        Ok(())
+    } else {
+        Err(io::Error::other(reply))
+    }
+}
+
+/// Pasa todos los teclados a la próxima distribución.
+pub(crate) fn switch_layout(env: &Env) -> io::Result<()> {
+    let reply = request(env, "switchxkblayout all next")?;
     if reply == "ok" {
         Ok(())
     } else {
@@ -262,5 +309,38 @@ mod tests {
     fn focus_rejects_non_numeric_id() {
         let err = focus(&Env::new(), "1 }) os.exit(").unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn hyprland_keyboard_from_devices() {
+        let devices = |active: &str| {
+            json!({"keyboards":[
+                {"name":"power-button","main":false,"active_keymap":"English (US)"},
+                {"name":"teclado","main":true,"active_keymap":active}
+            ]})
+        };
+        let got = |active: &str, layouts: &str| {
+            keyboard(&devices(active), layouts).map(|k| (k.layouts, k.current))
+        };
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+
+        assert_eq!(
+            got("English (US)", "es, us"),
+            Some((list(&["Spanish", "English (US)"]), 1))
+        );
+        // Un código que no se conoce o un nombre que no está en la lista (una variante):
+        // solo la distribución en uso.
+        assert_eq!(got("Spanish", "es,xx"), Some((list(&["Spanish"]), 0)));
+        assert_eq!(
+            got("English (Dvorak)", "us,es"),
+            Some((list(&["English (Dvorak)"]), 0))
+        );
+        assert_eq!(got("German", ""), Some((list(&["German"]), 0)));
+        // Sin teclado principal vale el primero; sin teclados no hay dato.
+        let first = json!({"keyboards":[{"main":false,"active_keymap":"French"}]});
+        assert_eq!(keyboard(&first, "fr").unwrap().layouts, ["French"]);
+        assert_eq!(keyboard(&json!({"keyboards":[]}), "fr"), None);
+        assert_eq!(keyboard(&json!({}), "fr"), None);
+        assert!(relevant("activelayout>>teclado,Spanish"));
     }
 }

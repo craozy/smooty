@@ -15,9 +15,14 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{Env, Output, State, Window, Workspace, fill_numbered};
+use super::{Env, Keyboard, Output, State, Window, Workspace, fill_numbered};
 
-const STREAMS: [&str; 3] = ["watch all-tags", "watch all-clients", "watch all-monitors"];
+const STREAMS: [&str; 4] = [
+    "watch all-tags",
+    "watch all-clients",
+    "watch all-monitors",
+    "watch keyboardlayout",
+];
 
 /// Lo último que informó Mango por cada flujo.
 #[derive(Default)]
@@ -26,6 +31,8 @@ pub struct Mango {
     tags: BTreeMap<String, Vec<Workspace>>,
     window: Option<Window>,
     focused: Option<String>,
+    /// Nombre XKB de la distribución en uso; Mango no informa la lista.
+    layout: Option<String>,
 }
 
 impl Mango {
@@ -67,6 +74,13 @@ impl Mango {
             .map(str::to_string);
     }
 
+    pub fn apply_keyboard(&mut self, msg: &Value) {
+        let Some(layout) = msg["layout"].as_str() else {
+            return;
+        };
+        self.layout = Some(layout.to_string()).filter(|l| !l.is_empty());
+    }
+
     pub fn state(&self, count: u32) -> State {
         State {
             outputs: self
@@ -79,7 +93,10 @@ impl Mango {
                 })
                 .collect(),
             window: self.window.clone(),
-            keyboard: None,
+            keyboard: self.layout.as_ref().map(|layout| Keyboard {
+                layouts: vec![layout.clone()],
+                current: 0,
+            }),
         }
     }
 }
@@ -107,7 +124,7 @@ fn connect(path: &str, command: &str) -> io::Result<UnixStream> {
     Ok(stream)
 }
 
-/// Entrega el estado con cada mensaje, desde que llegaron los 3 flujos (quien lo recibe
+/// Entrega el estado con cada mensaje, desde que llegaron los 4 flujos (quien lo recibe
 /// descarta lo repetido). Vuelve con Ok cuando `emit` devuelve false; si no, solo con
 /// error: quien llama reconecta.
 pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
@@ -156,10 +173,11 @@ fn follow(
         match i {
             0 => mango.apply_tags(&msg),
             1 => mango.apply_clients(&msg),
-            _ => mango.apply_monitors(&msg),
+            2 => mango.apply_monitors(&msg),
+            _ => mango.apply_keyboard(&msg),
         }
         seen[i] = true;
-        // Hasta tener los 3 flujos no se emite, para no mandar un estado a medias.
+        // Hasta tener los 4 flujos no se emite, para no mandar un estado a medias.
         if seen != [true; STREAMS.len()] {
             continue;
         }
@@ -188,6 +206,11 @@ pub fn focus(env: &Env, id: &str) -> io::Result<()> {
     } else {
         Err(io::Error::other(format!("mmsg falló: {status}")))
     }
+}
+
+/// Pasa a la próxima distribución del teclado.
+pub(crate) fn switch_layout(env: &Env) -> io::Result<()> {
+    dispatch(socket_path(env)?, "dispatch switch_keyboard_layout")
 }
 
 fn dispatch(path: &str, command: &str) -> io::Result<()> {
@@ -285,5 +308,21 @@ mod tests {
         assert!(rejected("error: unknown command"));
         assert!(!rejected(r#"{"success":true}"#));
         assert!(!rejected(""));
+    }
+
+    #[test]
+    fn mango_keyboard_from_layout_stream() {
+        let mut m = Mango::default();
+        assert_eq!(m.state(5).keyboard, None);
+        m.apply_keyboard(&json(r#"{"layout":"Spanish"}"#));
+        assert_eq!(
+            m.state(5).keyboard,
+            Some(Keyboard {
+                layouts: vec!["Spanish".into()],
+                current: 0
+            })
+        );
+        m.apply_keyboard(&json(r#"{"layout":""}"#));
+        assert_eq!(m.state(5).keyboard, None);
     }
 }

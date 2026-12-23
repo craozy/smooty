@@ -81,14 +81,44 @@ pub struct State {
     pub keyboard: Option<Keyboard>,
 }
 
+/// Distribuciones conocidas: código XKB, nombre XKB y nombre corto.
+const LAYOUTS: [(&str, &str, &str); 10] = [
+    ("us", "English (US)", "US"),
+    ("gb", "English (UK)", "GB"),
+    ("es", "Spanish", "ES"),
+    ("latam", "Spanish (Latin American)", "LA"),
+    ("br", "Portuguese (Brazil)", "BR"),
+    ("pt", "Portuguese", "PT"),
+    ("fr", "French", "FR"),
+    ("de", "German", "DE"),
+    ("it", "Italian", "IT"),
+    ("ru", "Russian", "RU"),
+];
+
+/// El nombre XKB de una distribución conocida: `es` → `Spanish`.
+fn layout_name(code: &str) -> Option<&'static str> {
+    LAYOUTS
+        .iter()
+        .find(|(known, _, _)| *known == code)
+        .map(|(_, name, _)| *name)
+}
+
 /// Pasa a la próxima distribución del teclado.
-pub fn switch_layout(_kind: Kind, _env: &Env) -> io::Result<()> {
-    Ok(())
+pub fn switch_layout(kind: Kind, env: &Env) -> io::Result<()> {
+    match kind {
+        Kind::Hyprland => hyprland::switch_layout(env),
+        Kind::Niri => niri::switch_layout(env),
+        Kind::Sway => sway::switch_layout(env),
+        Kind::Mango => mango::switch_layout(env),
+    }
 }
 
 /// Nombre corto de una distribución, para la isla: `Spanish` → `ES`.
 pub fn short_layout(name: &str) -> String {
-    name.chars().take(2).collect::<String>().to_uppercase()
+    match LAYOUTS.iter().find(|(_, known, _)| *known == name) {
+        Some((_, _, short)) => short.to_string(),
+        None => name.chars().take(2).collect::<String>().to_uppercase(),
+    }
 }
 
 /// Compositor en uso: primero por la variable de su socket, después por el nombre del escritorio.
@@ -218,5 +248,97 @@ mod tests {
             vec![1, 2, 3, 4, 5, 7]
         );
         assert!(got[1].active && got[1].occupied && !got[0].occupied);
+    }
+
+    #[test]
+    fn short_layout_table_and_fallback() {
+        for (name, short) in [
+            ("English (US)", "US"),
+            ("English (UK)", "GB"),
+            ("Spanish", "ES"),
+            ("Spanish (Latin American)", "LA"),
+            ("Portuguese (Brazil)", "BR"),
+            ("Portuguese", "PT"),
+            ("French", "FR"),
+            ("German", "DE"),
+            ("Italian", "IT"),
+            ("Russian", "RU"),
+            ("ukrainian", "UK"),
+            ("English (Dvorak)", "EN"),
+            ("", ""),
+        ] {
+            assert_eq!(short_layout(name), short, "{name}");
+        }
+    }
+
+    /// Atiende una conexión en `path`: contesta `reply` y devuelve el pedido.
+    fn answer(path: &std::path::Path, reply: Vec<u8>) -> std::thread::JoinHandle<Vec<u8>> {
+        use std::io::{Read, Write};
+        let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0; 256];
+            let n = stream.read(&mut buf).unwrap();
+            stream.write_all(&reply).unwrap();
+            buf[..n].to_vec()
+        })
+    }
+
+    #[test]
+    fn switch_layout_sends_each_compositor_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().to_str().unwrap();
+        std::fs::create_dir_all(dir.path().join("hypr/x")).unwrap();
+        let niri_action = "{\"Action\":{\"SwitchLayout\":{\"layout\":\"Next\"}}}\n";
+        let cases = [
+            (
+                Kind::Hyprland,
+                "hypr/x/.socket.sock",
+                b"switchxkblayout all next".to_vec(),
+                b"ok".to_vec(),
+            ),
+            (
+                Kind::Niri,
+                "niri.sock",
+                niri_action.as_bytes().to_vec(),
+                b"{\"Ok\":\"Handled\"}\n".to_vec(),
+            ),
+            (
+                Kind::Sway,
+                "sway.sock",
+                sway::encode(0, "input type:keyboard xkb_switch_layout next"),
+                sway::encode(0, r#"[{"success":true}]"#),
+            ),
+            (
+                Kind::Mango,
+                "mango.sock",
+                b"dispatch switch_keyboard_layout\n".to_vec(),
+                b"{\"success\":true}\n".to_vec(),
+            ),
+        ];
+        for (kind, socket, request, reply) in cases {
+            let path = dir.path().join(socket);
+            let path_text = path.to_str().unwrap();
+            let env = env(&[
+                ("HYPRLAND_INSTANCE_SIGNATURE", "x"),
+                ("XDG_RUNTIME_DIR", runtime),
+                ("NIRI_SOCKET", path_text),
+                ("SWAYSOCK", path_text),
+                ("MANGO_INSTANCE_SIGNATURE", path_text),
+            ]);
+            let server = answer(&path, reply);
+            switch_layout(kind, &env).unwrap();
+            assert_eq!(server.join().unwrap(), request, "{}", kind.name());
+        }
+    }
+
+    #[test]
+    fn switch_layout_reports_a_rejection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sway.sock");
+        let env = env(&[("SWAYSOCK", path.to_str().unwrap())]);
+        let server = answer(&path, sway::encode(0, r#"[{"success":false}]"#));
+        assert!(switch_layout(Kind::Sway, &env).is_err());
+        server.join().unwrap();
     }
 }

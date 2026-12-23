@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicU32;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Env, Output, State, Window, Workspace};
+use super::{Env, Keyboard, Output, State, Window, Workspace};
 
 #[derive(Deserialize)]
 struct NiriWorkspace {
@@ -29,6 +29,12 @@ struct NiriWindow {
     is_focused: bool,
 }
 
+#[derive(Deserialize)]
+struct NiriLayouts {
+    names: Vec<String>,
+    current_idx: usize,
+}
+
 /// Eventos de Niri que cambian lo que muestra la barra.
 #[derive(Deserialize)]
 enum Event {
@@ -38,6 +44,8 @@ enum Event {
     WindowOpenedOrChanged { window: NiriWindow },
     WindowClosed { id: u64 },
     WindowFocusChanged { id: Option<u64> },
+    KeyboardLayoutsChanged { keyboard_layouts: NiriLayouts },
+    KeyboardLayoutSwitched { idx: usize },
 }
 
 /// Copia local de los espacios y ventanas de Niri.
@@ -45,6 +53,7 @@ enum Event {
 pub struct Niri {
     workspaces: Vec<NiriWorkspace>,
     windows: BTreeMap<u64, NiriWindow>,
+    keyboard: Option<Keyboard>,
 }
 
 impl Niri {
@@ -70,6 +79,17 @@ impl Niri {
                 self.windows.remove(&id);
             }
             Event::WindowFocusChanged { id } => self.focus_window(id),
+            Event::KeyboardLayoutsChanged { keyboard_layouts } => {
+                self.keyboard = Some(Keyboard {
+                    layouts: keyboard_layouts.names,
+                    current: keyboard_layouts.current_idx,
+                });
+            }
+            Event::KeyboardLayoutSwitched { idx } => {
+                if let Some(keyboard) = &mut self.keyboard {
+                    keyboard.current = idx;
+                }
+            }
         }
         self.state() != before
     }
@@ -108,7 +128,7 @@ impl Niri {
                     app_id: w.app_id.clone().unwrap_or_default(),
                     title: w.title.clone().unwrap_or_default(),
                 }),
-            keyboard: None,
+            keyboard: self.keyboard.clone(),
         }
     }
 
@@ -171,6 +191,12 @@ pub fn focus(env: &Env, id: &str) -> io::Result<()> {
         )
     })?;
     let action = json!({"Action":{"FocusWorkspace":{"reference":{"Id":id}}}});
+    request(env, &action).map(drop)
+}
+
+/// Pasa a la próxima distribución del teclado.
+pub(crate) fn switch_layout(env: &Env) -> io::Result<()> {
+    let action = json!({"Action":{"SwitchLayout":{"layout":"Next"}}});
     request(env, &action).map(drop)
 }
 
@@ -265,5 +291,30 @@ mod tests {
     #[test]
     fn unknown_event_ignored() {
         assert!(!Niri::default().apply(&json!({"KeyboardLayoutsChanged":{}})));
+    }
+
+    #[test]
+    fn niri_layout_events() {
+        let mut niri = Niri::default();
+        assert_eq!(niri.state().keyboard, None);
+        let switched = |idx: u8| json!({"KeyboardLayoutSwitched":{"idx":idx}});
+        // Sin la lista todavía no hay a qué cambiar.
+        assert!(!niri.apply(&switched(1)));
+
+        assert!(
+            niri.apply(&json!({"KeyboardLayoutsChanged":{"keyboard_layouts":
+            {"names":["Spanish","English (US)"],"current_idx":0}}}))
+        );
+        let expected = |current| {
+            Some(Keyboard {
+                layouts: vec!["Spanish".into(), "English (US)".into()],
+                current,
+            })
+        };
+        assert_eq!(niri.state().keyboard, expected(0));
+
+        assert!(niri.apply(&switched(1)));
+        assert_eq!(niri.state().keyboard, expected(1));
+        assert!(!niri.apply(&switched(1)));
     }
 }
