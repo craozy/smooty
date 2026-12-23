@@ -132,6 +132,9 @@ TestCase {
     // con 127, se avisa y se espera cada vez más.
     function test_9_sin_nucleo_avisa_y_espera_mas() {
         Stub.proceso.started();
+        // 126: está pero no se puede ejecutar.
+        ignoreWarning("no se puede ejecutar smooty-core (¿SMOOTY_CORE sin permiso de ejecución?)");
+        Stub.proceso.exited(126, 0);
         ignoreWarning("no se encontró smooty-core (PATH o SMOOTY_CORE)");
         Stub.proceso.running = false;
         Stub.proceso.exited(127, 0);

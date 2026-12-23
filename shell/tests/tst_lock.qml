@@ -53,6 +53,11 @@ TestCase {
     }
 
     SignalSpy {
+        id: medio
+        signalName: "pressed"
+    }
+
+    SignalSpy {
         id: abre
         signalName: "unlocked"
     }
@@ -91,6 +96,7 @@ TestCase {
     }
 
     function cleanup() {
+        Motion.rebote = 50;
         vista.destroy();
         st.destroy();
         vista = null;
@@ -171,12 +177,44 @@ TestCase {
         // Qt.Key_Paste, y con la plataforma de los tests F18 no pega.
         keyClick(Qt.Key_V, Qt.ControlModifier);
         compare(st.pw, "");
-        // Queda fuera de la pantalla: un clic no lo alcanza.
-        const p = entrada.mapToItem(vista, 0, 0);
-        verify(p.x + entrada.width <= 0 && p.y + entrada.height <= 0, p.x + "," + p.y);
-        mouseClick(vista, 0, 0, Qt.MiddleButton);
+    }
+
+    // El botón del medio pegaría la selección primaria (en Wayland el TextInput lo acepta).
+    // Al entrar, la pantalla se achica con el resorte y el campo, que está afuera, entra un
+    // rato en la superficie: ahí, y en cualquier otro lado, el botón del medio no le llega.
+    function test_middle_button_never_reaches_the_field() {
+        const entrada = findChild(vista, "entrada");
+        const tapa = findChild(vista, "sinMedio");
+        verify(tapa);
+        tryCompare(vista, "opacity", 1);
+        // Con el rebote más alto que se puede elegir, en el punto del resorte donde más se achica.
+        Motion.rebote = 90;
+        let pico = 0;
+        let menor = 2;
+        for (let i = 0; i <= 100; i++) {
+            vista._in = i / 100;
+            if (vista.scale < menor) {
+                menor = vista.scale;
+                pico = i / 100;
+            }
+        }
+        vista._in = pico;
+        verify(vista.scale < 1, String(vista.scale));
+        const p = entrada.mapToItem(null, 0, 0);
+        verify(p.x >= 0 && p.y >= 0, p.x + "," + p.y);
+        // Sobre el campo lo toma su tapa; en el resto de la pantalla, la de toda la vista.
+        medio.target = findChild(entrada, "sinMedioCampo");
+        mousePress(caso, p.x + .5, p.y + .5, Qt.MiddleButton);
+        mouseRelease(caso, p.x + .5, p.y + .5, Qt.MiddleButton);
+        compare(medio.count, 1);
+        medio.clear();
+        medio.target = tapa;
+        mouseClick(vista, 600, 100, Qt.MiddleButton);
+        compare(medio.count, 1);
         compare(st.pw, "");
         verify(entrada.activeFocus);
+        vista._in = 1;
+        Motion.rebote = 50;
     }
 
     // Un método de entrada (o compose, con una tecla muerta) entrega el texto ya armado, de una

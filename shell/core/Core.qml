@@ -180,10 +180,12 @@ Singleton {
             for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home))
                 root.send(cmd);
         }
-        // `sh` sale con 127 si no encuentra el núcleo.
+        // `sh` sale con 127 si no encuentra el núcleo y con 126 si no lo puede ejecutar.
         onExited: code => {
             if (code === 127)
                 console.warn("no se encontró smooty-core (PATH o SMOOTY_CORE)");
+            else if (code === 126)
+                console.warn("no se puede ejecutar smooty-core (¿SMOOTY_CORE sin permiso de ejecución?)");
         }
         // Al terminar, y también si ni `sh` arranca (no hay `exited`), se reintenta.
         onRunningChanged: {

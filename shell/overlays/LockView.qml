@@ -82,7 +82,8 @@ FocusScope {
     TextInput {
         id: campo
         objectName: "entrada"
-        // Fuera de la pantalla: ningún clic lo alcanza (el botón del medio pegaría).
+        // Fuera de la pantalla, y además el botón del medio, que pegaría la selección primaria,
+        // no le llega: al entrar, el resorte achica la vista y el campo entra un rato.
         x: -2
         y: -2
         width: 1
@@ -91,6 +92,13 @@ FocusScope {
         focus: true
         echoMode: TextInput.Password
         cursorVisible: false
+
+        // Encima del campo, esté donde esté.
+        MouseArea {
+            objectName: "sinMedioCampo"
+            anchors.fill: parent
+            acceptedButtons: Qt.MiddleButton
+        }
 
         onTextChanged: {
             if (text === "")
@@ -301,5 +309,12 @@ FocusScope {
             text: "Desbloquear"
             onClicked: view.lockState.submit()
         }
+    }
+
+    // Encima de todo: el botón del medio no le llega a nada (el izquierdo pasa como siempre).
+    MouseArea {
+        objectName: "sinMedio"
+        anchors.fill: parent
+        acceptedButtons: Qt.MiddleButton
     }
 }
