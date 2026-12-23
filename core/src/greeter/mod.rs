@@ -49,32 +49,32 @@ pub struct Paths {
     pub greetd: PathBuf,
     pub sessions: PathBuf,
     pub passwd: PathBuf,
-    /// Carpeta propia para los temporales (`$XDG_RUNTIME_DIR/smooty`, que es solo de
-    /// la persona). Sin ella no se cambia `config.toml`: un temporal en `/tmp` lo
-    /// podría cambiar otro usuario antes de que `sudo` lo instale.
-    pub tmp: Option<PathBuf>,
+    /// `$XDG_RUNTIME_DIR`: el temporal de `config.toml` va en `smooty/greetd` adentro,
+    /// solo si es seguro (ver `files::private_dir_in`). Sin ella no se cambia
+    /// `config.toml`: un temporal que otro usuario pudiera cambiar lo instalaría `sudo`.
+    pub runtime: Option<PathBuf>,
 }
 
 impl Paths {
     /// Las rutas de `env`. Con `SMOOTY_ROOT` (no vacío) cuelgan de esa carpeta en vez
-    /// de `/`; vale siempre, no solo en las pruebas. Los temporales van en
-    /// `$XDG_RUNTIME_DIR/smooty`.
+    /// de `/`; vale siempre, no solo en las pruebas. `runtime` es su
+    /// `XDG_RUNTIME_DIR`.
     pub fn from_env(env: &Env) -> Paths {
         let root = env
             .get("SMOOTY_ROOT")
             .filter(|root| !root.is_empty())
             .map_or(Path::new("/"), Path::new);
-        let tmp = env
+        let runtime = env
             .get("XDG_RUNTIME_DIR")
             .filter(|dir| !dir.is_empty())
-            .map(|dir| Path::new(dir).join("smooty"));
+            .map(PathBuf::from);
         Paths {
-            tmp,
+            runtime,
             ..Paths::under(root)
         }
     }
 
-    /// Las rutas de siempre, colgando de `root`, sin carpeta de temporales.
+    /// Las rutas de siempre, colgando de `root`, sin `XDG_RUNTIME_DIR`.
     pub fn under(root: &Path) -> Paths {
         let at = |path: &str| root.join(path.trim_start_matches('/'));
         Paths {
@@ -83,7 +83,7 @@ impl Paths {
             greetd: at(GREETD),
             sessions: at(SESSIONS),
             passwd: at(PASSWD),
-            tmp: None,
+            runtime: None,
         }
     }
 }
@@ -445,7 +445,7 @@ mod tests {
             Paths::from_env(&Env::from([("SMOOTY_ROOT".to_string(), String::new())])),
             real
         );
-        assert_eq!(real.tmp, None);
+        assert_eq!(real.runtime, None);
 
         // Los temporales, en la carpeta de la sesión.
         let env = Env::from([
@@ -453,10 +453,10 @@ mod tests {
             ("SMOOTY_ROOT".to_string(), "/tmp/raiz".to_string()),
         ]);
         assert_eq!(
-            Paths::from_env(&env).tmp,
-            Some(PathBuf::from("/run/user/1000/smooty"))
+            Paths::from_env(&env).runtime,
+            Some(PathBuf::from("/run/user/1000"))
         );
         let env = Env::from([("XDG_RUNTIME_DIR".to_string(), String::new())]);
-        assert_eq!(Paths::from_env(&env).tmp, None);
+        assert_eq!(Paths::from_env(&env).runtime, None);
     }
 }

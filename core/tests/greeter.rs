@@ -496,8 +496,12 @@ fn auto_user_reads_it() {
 /// Una raíz de mentira con greetd configurado, dos sesiones y su carpeta de temporales.
 fn root() -> (tempfile::TempDir, Paths) {
     let root = tempfile::tempdir().unwrap();
+    // Un `XDG_RUNTIME_DIR` de mentira: de quien corre los tests y 0700.
+    let run = root.path().join("run");
+    fs::create_dir(&run).unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
     let paths = Paths {
-        tmp: Some(root.path().join("run/smooty")),
+        runtime: Some(run),
         ..Paths::under(root.path())
     };
     fs::create_dir_all(paths.greetd.parent().unwrap()).unwrap();
@@ -538,6 +542,15 @@ fn fake_sudo(calls: &Calls) -> impl Fn(&[&str], &[u8]) -> io::Result<Vec<u8>> + 
     }
 }
 
+/// Donde va el `config.toml` que copia `sudo`.
+fn temp_file(paths: &Paths) -> PathBuf {
+    paths
+        .runtime
+        .as_ref()
+        .unwrap()
+        .join("smooty/greetd/config.toml")
+}
+
 fn greeter_event(event: &Event) -> Value {
     let value = serde_json::to_value(event).unwrap();
     assert_eq!(value["ev"], "greeter", "{value}");
@@ -557,13 +570,7 @@ fn set_backs_up_once_and_installs() {
     assert_eq!(event["msg"], "", "{event}");
     let config = paths.greetd.to_string_lossy().into_owned();
     let backup = format!("{config}.bak-{DATE}");
-    let tmp = paths
-        .tmp
-        .as_ref()
-        .unwrap()
-        .join("greetd-config.toml")
-        .to_string_lossy()
-        .into_owned();
+    let tmp = temp_file(&paths).to_string_lossy().into_owned();
     let input = format!("{PASSWORD}\n").into_bytes();
     assert_eq!(
         *calls.borrow(),
@@ -712,6 +719,42 @@ fn set_rejects_accounts_that_are_not_people() {
 }
 
 #[test]
+fn set_refuses_unsafe_temp_dir() {
+    let (root, mut paths) = root();
+    let refused =
+        "No se pudo cambiar la configuración de greetd: la carpeta temporal no es segura.";
+    let set = |paths: &Paths| {
+        let event = auto::set(
+            true,
+            "ana",
+            "Niri",
+            &Secret(PASSWORD.into()),
+            paths,
+            &no_sudo,
+            DATE,
+        );
+        greeter_event(&event)["msg"].clone()
+    };
+    // Un `XDG_RUNTIME_DIR` que otros pueden tocar (como `/tmp`): ni se llama a sudo.
+    let run = paths.runtime.clone().unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o1777)).unwrap();
+    assert_eq!(set(&paths), refused);
+    assert!(!run.join("smooty").exists());
+
+    // Ni un enlace a una carpeta segura.
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
+    let link = root.path().join("enlace");
+    std::os::unix::fs::symlink(&run, &link).unwrap();
+    paths.runtime = Some(link);
+    assert_eq!(set(&paths), refused);
+
+    // Ni sin `XDG_RUNTIME_DIR`.
+    paths.runtime = None;
+    assert_eq!(set(&paths), refused);
+    assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
+}
+
+#[test]
 fn set_wrong_password_message() {
     let (_root, paths) = root();
     let called = RefCell::new(0);
@@ -735,14 +778,7 @@ fn set_wrong_password_message() {
     assert_eq!(event["auto_user"], "");
     assert_eq!(*called.borrow(), 1, "después de la copia fallida no sigue");
     assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
-    assert!(
-        !paths
-            .tmp
-            .as_ref()
-            .unwrap()
-            .join("greetd-config.toml")
-            .exists()
-    );
+    assert!(!temp_file(&paths).exists());
 }
 
 #[test]

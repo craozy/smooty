@@ -3,13 +3,13 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 
 use super::{Paths, find_session, is_person, status_with};
 use crate::proto::{Event, Secret};
 use crate::sys::Sudo;
-use crate::sys::files::{backup_name, write_atomic};
+use crate::sys::files::{backup_name, private_dir_in, write_atomic};
 
 /// La sección de greetd que entra sola, sin pedir contraseña.
 const INITIAL: &str = "initial_session";
@@ -19,7 +19,7 @@ const INITIAL: &str = "initial_session";
 const SUDO_FLAGS: [&str; 4] = ["-S", "-k", "-p", ""];
 
 /// El nombre del temporal que `install` copia sobre `config.toml`.
-const TMP_NAME: &str = "greetd-config.toml";
+const TMP_NAME: &str = "config.toml";
 
 /// El `config.toml` de greetd con `[initial_session]` (`command`, `user`) agregado o
 /// cambiado (`on`) o sacado; lo demás queda igual, comentarios incluidos.
@@ -93,24 +93,29 @@ fn apply(
     if new == old {
         return Ok(());
     }
-    let dir = paths
-        .tmp
-        .as_deref()
-        .ok_or("Falta XDG_RUNTIME_DIR: no hay dónde preparar el archivo.")?;
-    let tmp = dir.join(TMP_NAME);
-    prepare(dir, &tmp, &new).map_err(|e| format!("No se pudo preparar el archivo: {e}"))?;
+    let tmp = temp_file(paths.runtime.as_deref())
+        .and_then(|tmp| write_atomic(&tmp, new.as_bytes()).map(|()| tmp))
+        .map_err(|e| format!("No se pudo cambiar la configuración de greetd: {e}."))?;
     let done = install(config, &tmp, password, sudo, date);
     let _ = fs::remove_file(&tmp);
     done
 }
 
-/// Escribe `text` en `tmp`, dentro de `dir`, que queda solo para la persona.
-// TODO: cuando esté en la rama, usar `sys::files::private_runtime_dir` (Tarea 11), que
-// además comprueba que la carpeta sea de la persona y 0700.
-fn prepare(dir: &Path, tmp: &Path, text: &str) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    write_atomic(tmp, text.as_bytes())
+/// Dónde va el `config.toml` que copia `sudo`: `<runtime>/smooty/greetd/config.toml`,
+/// solo si nadie más que la persona puede tocar esas carpetas. Es
+/// `files::private_runtime_dir("greetd")`, pero con el `XDG_RUNTIME_DIR` del `Env` del
+/// núcleo (el mismo del proceso fuera de las pruebas). Sin `runtime`, tampoco es
+/// segura: "la carpeta temporal no es segura".
+fn temp_file(runtime: Option<&Path>) -> io::Result<PathBuf> {
+    // Este proceso: su usuario es el dueño de `/proc/self`.
+    let uid = fs::metadata("/proc/self")?.uid();
+    let base = runtime.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "la carpeta temporal no es segura",
+        )
+    })?;
+    Ok(private_dir_in(base, "greetd", uid)?.join(TMP_NAME))
 }
 
 /// Con `sudo`, copia `config` la primera vez y pone `tmp` en su lugar.
