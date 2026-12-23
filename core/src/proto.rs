@@ -46,8 +46,12 @@ pub enum Event {
         seeds: Vec<(f64, f64)>,
         colors: BTreeMap<String, String>,
     },
+    /// `source` dice de quién es (`"night"`, `"net"`, `"rec"`…), para que la shell lo
+    /// ubique sin leer el texto. Sin fuente (un pedido inválido) no se manda.
     Error {
         msg: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
     },
     /// Uso del sistema, en porcentajes; la temperatura en grados.
     Sys {
@@ -93,6 +97,24 @@ pub enum Event {
         path: String,
         tool: String,
     },
+}
+
+impl Event {
+    /// Un error que no es de ninguna fuente.
+    pub fn error(msg: impl Into<String>) -> Event {
+        Event::Error {
+            msg: msg.into(),
+            source: None,
+        }
+    }
+
+    /// Un error de `source`.
+    pub fn error_from(source: &str, msg: impl Into<String>) -> Event {
+        Event::Error {
+            msg: msg.into(),
+            source: Some(source.into()),
+        }
+    }
 }
 
 /// Lo que la shell le pide al núcleo.
@@ -260,6 +282,18 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
             r#"{"ev":"clip","available":true,"pins":[],"items":[{"id":"3","kind":"text","text":"hola","image":"","info":""}]}"#
+        );
+    }
+
+    #[test]
+    fn error_names_its_source_only_when_it_has_one() {
+        assert_eq!(
+            serde_json::to_string(&Event::error("pedido inválido")).unwrap(),
+            r#"{"ev":"error","msg":"pedido inválido"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::error_from("night", "no está wlsunset")).unwrap(),
+            r#"{"ev":"error","msg":"no está wlsunset","source":"night"}"#
         );
     }
 

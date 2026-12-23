@@ -1,10 +1,15 @@
 //! Pids de los programas que deja corriendo el núcleo, anotados en
 //! `$XDG_RUNTIME_DIR/smooty/<nombre>.pid` para cerrarlos en el próximo arranque si el
 //! núcleo muere sin poder hacerlo.
+//!
+//! Lo ideal sería que el sistema los matara junto con el núcleo (`PR_SET_PDEATHSIG`),
+//! pero eso pide `prctl` en un `pre_exec`, que es `unsafe` y necesita `libc`: por eso
+//! se anotan y se cosechan.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,7 +20,17 @@ const POLL: Duration = Duration::from_millis(20);
 
 /// Dónde se anota el pid de `name`: `$XDG_RUNTIME_DIR/smooty/<name>.pid`.
 pub fn path(env: &Env, name: &str) -> Option<PathBuf> {
-    env.get("XDG_RUNTIME_DIR")
+    under(env.get("XDG_RUNTIME_DIR").map(String::as_str), name)
+}
+
+/// Como `path`, con el entorno de este proceso: para las fuentes, que no reciben un
+/// `Env`. En `serve` los dos son el mismo.
+pub fn path_from_process(name: &str) -> Option<PathBuf> {
+    under(std::env::var("XDG_RUNTIME_DIR").ok().as_deref(), name)
+}
+
+fn under(runtime: Option<&str>, name: &str) -> Option<PathBuf> {
+    runtime
         .filter(|dir| !dir.is_empty())
         .map(|dir| Path::new(dir).join(format!("smooty/{name}.pid")))
 }
@@ -73,6 +88,43 @@ pub fn reap(file: &Path, comms: &[&str], sig: &str, wait: Duration) {
     let limit = Instant::now() + wait;
     while alive(pid) && Instant::now() < limit {
         thread::sleep(POLL);
+    }
+}
+
+/// Un programa hijo que queda corriendo, con su pid anotado en `file` mientras vive.
+/// Al soltarlo se lo mata, se lo espera y se borra el archivo; también si el hilo que
+/// lo tenía entra en pánico.
+pub struct Tracked {
+    child: Child,
+    file: Option<PathBuf>,
+}
+
+impl Tracked {
+    /// Arranca `command` y anota su pid en `file`, si hay dónde.
+    pub fn spawn(command: &mut Command, file: Option<PathBuf>) -> io::Result<Tracked> {
+        let child = command.spawn()?;
+        if let Some(file) = &file {
+            save(file, child.id());
+        }
+        Ok(Tracked { child, file })
+    }
+
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub fn child(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+
+impl Drop for Tracked {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(file) = &self.file {
+            clear(file);
+        }
     }
 }
 
@@ -163,6 +215,43 @@ mod tests {
         assert!(!file.exists());
         other.kill().unwrap();
         other.wait().unwrap();
+    }
+
+    #[test]
+    fn tracked_child_is_written_down_and_killed_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("smooty/net.pid");
+        let tracked = Tracked::spawn(
+            Command::new("sleep").arg("30").stdin(Stdio::null()),
+            Some(file.clone()),
+        )
+        .unwrap();
+        let pid = tracked.id();
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), pid.to_string());
+        assert!(alive(pid));
+        drop(tracked);
+        assert!(!alive(pid));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn tracked_child_dies_with_a_panicking_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("net.pid");
+        let thread_file = file.clone();
+        let pid = std::thread::spawn(move || {
+            let tracked = Tracked::spawn(
+                Command::new("sleep").arg("30").stdin(Stdio::null()),
+                Some(thread_file),
+            )
+            .unwrap();
+            std::panic::panic_any(tracked.id());
+        })
+        .join()
+        .unwrap_err();
+        let pid = *pid.downcast::<u32>().unwrap();
+        assert!(!alive(pid));
+        assert!(!file.exists());
     }
 
     #[test]

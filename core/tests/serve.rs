@@ -415,6 +415,7 @@ fn night_without_tools_reports_error() {
     serve.send(r#"{"cmd":"night","on":true,"warm":60}"#);
     let error = serve.next();
     assert_eq!(error["ev"], "error", "{error}");
+    assert_eq!(error["source"], "night", "{error}");
     assert!(
         error["msg"].as_str().unwrap().contains("wlsunset"),
         "{error}"
@@ -441,5 +442,51 @@ fn watch_clip_is_not_a_feed() {
         error["msg"].as_str().unwrap().contains("pedido inválido"),
         "{error}"
     );
+    // Un pedido inválido no es de ninguna fuente.
+    assert!(error.get("source").is_none(), "{error}");
+    serve.close();
+}
+
+/// Crea un script ejecutable que se queda vivo 30 s; su proceso se llama `name`. Lo
+/// escribe un subproceso, para que ningún `fork` de otro test herede el archivo
+/// abierto ("Text file busy").
+fn impostor(dir: &std::path::Path, name: &str) -> std::process::Child {
+    let path = dir.join(name);
+    let status = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "printf '#!/bin/sh\\nfor i in $(seq 30); do sleep 1; done\\n' > \"$0\" && chmod +x \"$0\"",
+        ])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    std::process::Command::new(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+fn stale_nmcli_monitor_is_reaped_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut old = impostor(dir.path(), "nmcli");
+    let file = dir.path().join("smooty/net.pid");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, old.id().to_string()).unwrap();
+    let env = Env::from([(
+        "XDG_RUNTIME_DIR".to_string(),
+        dir.path().to_string_lossy().into_owned(),
+    )]);
+    let serve = Serve::start(env);
+    serve.next();
+    let limit = Instant::now() + WAIT;
+    while old.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < limit, "el nmcli viejo sigue vivo");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!file.exists());
     serve.close();
 }

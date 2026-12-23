@@ -13,6 +13,12 @@ use crate::proto::Event;
 /// Cuánto se espera, en total, a que las fuentes se cierren.
 const STOP_WAIT: Duration = Duration::from_secs(1);
 
+/// Cuánto se espera para volver a arrancar una fuente que entró en pánico.
+const RESTART_DELAY: Duration = Duration::from_secs(1);
+
+/// Cada cuánto se mira `stop` mientras se espera para volver a arrancar.
+const POLL: Duration = Duration::from_millis(20);
+
 /// Una fuente corriendo en su hilo.
 struct Feed {
     stop: Arc<AtomicBool>,
@@ -62,9 +68,10 @@ impl Feeds {
             return;
         }
         let Some(source) = (self.lookup)(name) else {
-            (self.emit)(Event::Error {
-                msg: format!("no conozco la fuente {name}"),
-            });
+            (self.emit)(Event::error_from(
+                name,
+                format!("no conozco la fuente {name}"),
+            ));
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));
@@ -103,14 +110,35 @@ impl Drop for Feeds {
     }
 }
 
-/// Corre una fuente; si entra en pánico, avisa con un `Error` que la nombra.
+/// Corre una fuente; si entra en pánico, avisa con un `Error` que la nombra. Como la
+/// shell vuelve a pedir `watch` solo cuando alguien empieza a mirarla, la fuente se
+/// vuelve a arrancar sola una vez, a `RESTART_DELAY`, si todavía se la mira. Si
+/// vuelve a fallar, queda parada hasta el próximo `watch`.
 fn run(name: &str, source: Source, stop: &AtomicBool, emit: &Emit) {
-    let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| source(stop, &**emit))) else {
-        return;
-    };
-    emit(Event::Error {
-        msg: format!("falló la fuente {name}: {}", panic_text(&*payload)),
-    });
+    for restart in [true, false] {
+        let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| source(stop, &**emit))) else {
+            return;
+        };
+        emit(Event::error_from(
+            name,
+            format!("falló la fuente {name}: {}", panic_text(&*payload)),
+        ));
+        if !restart || !still_watched(stop, RESTART_DELAY) {
+            return;
+        }
+    }
+}
+
+/// Espera `wait` mirando `stop`; devuelve si todavía se mira la fuente.
+fn still_watched(stop: &AtomicBool, wait: Duration) -> bool {
+    let limit = Instant::now() + wait;
+    while Instant::now() < limit {
+        if stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        thread::sleep(POLL);
+    }
+    !stop.load(Ordering::Relaxed)
 }
 
 #[cfg(test)]
@@ -124,10 +152,13 @@ mod tests {
     /// Cuántas veces arrancó `counted`.
     static STARTS: AtomicUsize = AtomicUsize::new(0);
 
+    /// Cuántas veces arrancó cada una de las fuentes `flaky`.
+    static FLAKY_STARTS: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+
     /// Emite `tic` cada 20 ms hasta que se levanta `stop`.
     fn tick(stop: &AtomicBool, emit: &dyn Fn(Event)) {
         while !stop.load(Ordering::Relaxed) {
-            emit(Event::Error { msg: "tic".into() });
+            emit(Event::error("tic"));
             thread::sleep(Duration::from_millis(20));
         }
     }
@@ -142,6 +173,14 @@ mod tests {
         panic!("se rompió la fuente");
     }
 
+    /// Entra en pánico la primera vez y después emite `tic` como `tick`.
+    fn flaky<const N: usize>(stop: &AtomicBool, emit: &dyn Fn(Event)) {
+        if FLAKY_STARTS[N].fetch_add(1, Ordering::SeqCst) == 0 {
+            panic!("tropezó");
+        }
+        tick(stop, emit);
+    }
+
     /// Cuáles de las fuentes `slow` terminaron de cerrarse.
     static CLOSED: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
 
@@ -154,7 +193,7 @@ mod tests {
 
     /// No mira `stop`.
     fn stuck(_stop: &AtomicBool, emit: &dyn Fn(Event)) {
-        emit(Event::Error { msg: "tic".into() });
+        emit(Event::error("tic"));
         thread::sleep(Duration::from_secs(5));
     }
 
@@ -163,6 +202,8 @@ mod tests {
             "x" | "y" => Some(tick),
             "contada" => Some(counted),
             "rota" => Some(broken),
+            "floja" => Some(flaky::<0>),
+            "floja parada" => Some(flaky::<1>),
             "lenta" => Some(slow::<0>),
             "lenta parada" => Some(slow::<1>),
             "trabada" => Some(stuck),
@@ -174,7 +215,7 @@ mod tests {
     fn feeds() -> (Feeds, Receiver<String>) {
         let (tx, rx) = mpsc::channel();
         let emit: Emit = Arc::new(move |event| {
-            if let Event::Error { msg } = event {
+            if let Event::Error { msg, .. } = event {
                 let _ = tx.send(msg);
             }
         });
@@ -263,21 +304,76 @@ mod tests {
     }
 
     #[test]
-    fn panic_reports_and_can_be_watched_again() {
+    fn panic_reports_with_its_source() {
+        let (tx, rx) = mpsc::channel();
+        let emit: Emit = Arc::new(move |event| {
+            let _ = tx.send(event);
+        });
+        let mut feeds = Feeds::with_lookup(emit, lookup);
+        feeds.set("rota", true);
+        let Event::Error { msg, source } = rx.recv_timeout(SOON).unwrap() else {
+            panic!("no fue un error");
+        };
+        assert!(msg.contains("se rompió la fuente"), "{msg}");
+        assert_eq!(source.as_deref(), Some("rota"));
+        feeds.set("nada", true);
+        let unknown = rx.recv_timeout(SOON).unwrap();
+        assert_eq!(
+            unknown,
+            Event::error_from("nada", "no conozco la fuente nada")
+        );
+    }
+
+    #[test]
+    fn panicked_feed_restarts_by_itself_while_watched() {
+        let (mut feeds, rx) = feeds();
+        feeds.set("floja", true);
+        let msg = rx.recv_timeout(SOON).expect("no avisó del pánico");
+        assert!(msg.contains("floja") && msg.contains("tropezó"), "{msg}");
+        // Vuelve sola después de `RESTART_DELAY`, sin otro `watch`.
+        let start = Instant::now();
+        assert_eq!(rx.recv_timeout(RESTART_DELAY + SOON).unwrap(), "tic");
+        assert!(start.elapsed() >= RESTART_DELAY - Duration::from_millis(50));
+        assert_eq!(FLAKY_STARTS[0].load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn panicked_feed_is_not_restarted_once_unwatched() {
+        let (mut feeds, rx) = feeds();
+        feeds.set("floja parada", true);
+        rx.recv_timeout(SOON).expect("no avisó del pánico");
+        feeds.set("floja parada", false);
+        assert_eq!(
+            rx.recv_timeout(RESTART_DELAY + Duration::from_millis(300)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        assert_eq!(FLAKY_STARTS[1].load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn panic_restarts_once_and_can_be_watched_again() {
         let (mut feeds, rx) = feeds();
         for _ in 0..2 {
             feeds.set("rota", true);
-            let msg = rx.recv_timeout(SOON).expect("no avisó del pánico");
-            assert!(
-                msg.contains("rota") && msg.contains("se rompió la fuente"),
-                "{msg}"
-            );
-            // El hilo termina enseguida después de avisar.
+            // El pánico y el de la vuelta automática; después la fuente queda parada.
+            for _ in 0..2 {
+                let msg = rx
+                    .recv_timeout(RESTART_DELAY + SOON)
+                    .expect("no avisó del pánico");
+                assert!(
+                    msg.contains("rota") && msg.contains("se rompió la fuente"),
+                    "{msg}"
+                );
+            }
             let limit = Instant::now() + SOON;
             while !feeds.running["rota"].thread.is_finished() {
                 assert!(Instant::now() < limit, "el hilo no terminó");
                 thread::sleep(Duration::from_millis(5));
             }
+            assert_eq!(
+                rx.recv_timeout(Duration::from_millis(100)),
+                Err(RecvTimeoutError::Timeout)
+            );
         }
     }
 }

@@ -254,7 +254,7 @@ fn shielded<T>(job: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 }
 
 fn error(msg: String) -> Event {
-    Event::Error { msg }
+    Event::error_from("brightness", msg)
 }
 
 /// Fuente `brightness`: emite el brillo al empezar y, con backlight, cada 2 s. Por
@@ -633,9 +633,7 @@ mod tests {
                 Err("no anda".into())
             }
         });
-        let error = Event::Error {
-            msg: "no anda".into(),
-        };
+        let error = Event::error_from("brightness", "no anda");
         assert_eq!(events, [error.clone(), brightness(3), error]);
     }
 
@@ -647,7 +645,7 @@ mod tests {
             }
             Ok(brightness(value))
         });
-        let Event::Error { msg } = &events[0] else {
+        let Event::Error { msg, .. } = &events[0] else {
             panic!("{events:?}");
         };
         assert!(

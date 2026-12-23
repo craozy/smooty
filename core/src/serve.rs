@@ -28,6 +28,9 @@ type Worker<M> = fn(Env, mpsc::Receiver<M>, &dyn Fn(Event));
 /// La fuente que mira el trabajador del portapapeles, no `Feeds`.
 const CLIP: &str = "clip";
 
+/// Fuente de los errores de la conexión con el compositor y del cambio de espacio.
+const COMPOSITOR: &str = "compositor";
+
 /// Espera entre un error del compositor y el próximo intento.
 const RETRY: Duration = Duration::from_secs(1);
 
@@ -136,7 +139,7 @@ impl<W: Write> Shared<W> {
             return false;
         }
         if let Some(msg) = msg {
-            out.write(&Event::Error { msg });
+            out.write(&Event::error_from(COMPOSITOR, msg));
         }
         // Al reconectarse se vuelve a mandar el estado entero.
         out.workspaces = None;
@@ -252,12 +255,14 @@ fn spawn_palettes<W: Write + Send + 'static>(
     spawn_palettes_with(shared, answer_palette)
 }
 
-/// Corre un pedido de un hilo de trabajo y devuelve lo que hay que emitir. Si `job`
-/// entra en pánico, el estado del hilo vuelve a `fresh()` (pudo quedar a medias) y se
-/// avisa con un `Error` que nombra `what`: así el hilo sigue atendiendo los que vengan.
+/// Corre un pedido de un hilo de trabajo y devuelve lo que hay que emitir; los errores
+/// van con `source`. Si `job` entra en pánico, el estado del hilo vuelve a `fresh()`
+/// (pudo quedar a medias) y se avisa con un `Error` que nombra `what`: así el hilo
+/// sigue atendiendo los que vengan.
 fn shielded<S>(
     state: &mut S,
     fresh: impl FnOnce() -> S,
+    source: &str,
     what: &str,
     job: impl FnOnce(&mut S) -> Result<Event, String>,
 ) -> Event {
@@ -266,7 +271,7 @@ fn shielded<S>(
             *state = fresh();
             Err(format!("falló {what}: {}", panic_text(&*payload)))
         })
-        .unwrap_or_else(|msg| Event::Error { msg })
+        .unwrap_or_else(|msg| Event::error_from(source, msg))
 }
 
 /// Como `spawn_palettes`, contestando con `job`.
@@ -281,6 +286,7 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
             shared.emit(&shielded(
                 &mut seeds,
                 Seeds::new,
+                "palette",
                 "el cálculo de la paleta",
                 |seeds| job(seeds, request),
             ));
@@ -305,6 +311,7 @@ fn spawn_net<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
             shared.emit(&shielded(
                 &mut (),
                 || (),
+                "net",
                 "el pedido de red",
                 |()| {
                     match action {
@@ -362,7 +369,7 @@ fn spawn_night_with<W: Write + Send + 'static>(
             let (on, warm) = request;
             // Tras un pánico se arranca de cero: al soltarse el `Night` anterior se
             // cierra su programa.
-            let event = shielded(&mut night, fresh, "la luz cálida", |night| {
+            let event = shielded(&mut night, fresh, "night", "la luz cálida", |night| {
                 job(night, on, warm)
             });
             let failed = matches!(event, Event::Error { .. });
@@ -404,6 +411,7 @@ fn spawn_weather_with<W: Write + Send + 'static>(
             shared.emit(&shielded(
                 &mut cache,
                 weather::Cache::new,
+                "weather",
                 "la consulta del clima",
                 |cache| job(cache, &city),
             ));
@@ -434,6 +442,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     if let Some(kind) = kind {
         spawn_watch(shared.clone(), kind, 0);
     }
+    net::reap_stale(&shared.env);
 
     let emit: Emit = {
         let shared = shared.clone();
@@ -456,18 +465,17 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         let command = match serde_json::from_slice::<Command>(&line) {
             Ok(command) => command,
             Err(e) => {
-                shared.emit(&Event::Error {
-                    msg: format!("pedido inválido: {e}"),
-                });
+                shared.emit(&Event::error(format!("pedido inválido: {e}")));
                 continue;
             }
         };
         match command {
             Command::FocusWorkspace { id } => {
                 let Some(kind) = kind else {
-                    shared.emit(&Event::Error {
-                        msg: "no se puede cambiar de espacio: compositor desconocido".into(),
-                    });
+                    shared.emit(&Event::error_from(
+                        COMPOSITOR,
+                        "no se puede cambiar de espacio: compositor desconocido",
+                    ));
                     continue;
                 };
                 // Sin tiempo límite en el adaptador: un compositor colgado no frena los pedidos.
@@ -475,9 +483,10 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 thread::spawn(move || {
                     let (_, focus) = adapter(kind);
                     if let Err(e) = focus(&shared.env, &id) {
-                        shared.emit(&Event::Error {
-                            msg: format!("no se pudo cambiar al espacio {id}: {e}"),
-                        });
+                        shared.emit(&Event::error_from(
+                            COMPOSITOR,
+                            format!("no se pudo cambiar al espacio {id}: {e}"),
+                        ));
                     }
                 });
             }
@@ -722,9 +731,7 @@ mod tests {
     /// Trabajador de prueba: contesta cada pedido con un `Error` que lo repite.
     fn echo(env: Env, rx: mpsc::Receiver<String>, emit: &dyn Fn(Event)) {
         for msg in rx {
-            emit(Event::Error {
-                msg: format!("{msg} {}", env["NOMBRE"]),
-            });
+            emit(Event::error(format!("{msg} {}", env["NOMBRE"])));
         }
     }
 
@@ -766,6 +773,7 @@ mod tests {
         let lines = events(&shared);
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert_eq!(lines[0]["ev"], "error", "{lines:?}");
+        assert_eq!(lines[0]["source"], "night", "{lines:?}");
         assert_eq!(lines[1], night_off());
     }
 
