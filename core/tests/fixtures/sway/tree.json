@@ -1,0 +1,33 @@
+{
+  "type": "root", "name": "root", "focused": false,
+  "nodes": [
+    {
+      "type": "output", "name": "DP-1", "focused": false,
+      "nodes": [
+        {
+          "type": "workspace", "name": "1", "num": 1, "focused": false,
+          "nodes": [
+            {"type": "con", "name": "~", "app_id": "kitty", "focused": true, "nodes": [], "floating_nodes": []}
+          ],
+          "floating_nodes": []
+        },
+        {"type": "workspace", "name": "2", "num": 2, "focused": false, "nodes": [], "floating_nodes": []}
+      ],
+      "floating_nodes": []
+    },
+    {
+      "type": "output", "name": "HDMI-A-1", "focused": false,
+      "nodes": [
+        {
+          "type": "workspace", "name": "6", "num": 6, "focused": false,
+          "nodes": [],
+          "floating_nodes": [
+            {"type": "floating_con", "name": "Mozilla Firefox", "app_id": "firefox", "focused": false, "nodes": [], "floating_nodes": []}
+          ]
+        }
+      ],
+      "floating_nodes": []
+    }
+  ],
+  "floating_nodes": []
+}

@@ -1,0 +1,5 @@
+[
+  {"num":1,"name":"1","visible":true,"focused":true,"output":"DP-1"},
+  {"num":2,"name":"2","visible":false,"focused":false,"output":"DP-1"},
+  {"num":6,"name":"6","visible":true,"focused":false,"output":"HDMI-A-1"}
+]
