@@ -76,3 +76,23 @@ function parse(text) {
             time: n.time, urgent: n.urgent === true, reply: false, transient: false
         }));
 }
+
+// Arrastre de una tarjeta, en px del prototipo: se va apagando y, pasados los 90, se descarta.
+function swipeOpacity(dx) {
+    return 1 - Math.min(1, Math.abs(dx) / 260);
+}
+
+function swipeDismiss(dx) {
+    return Math.abs(dx) > 90;
+}
+
+// La imagen de una tarjeta: la del aviso o, si no trae, el ícono de la app, que puede ser
+// una ruta, una URL o un nombre del tema (`theme(nombre)` da '' si no está).
+function iconSource(image, icon, theme) {
+    const s = image || icon;
+    if (!s)
+        return '';
+    if (s.charAt(0) === '/')
+        return 'file://' + s.split('/').map(encodeURIComponent).join('/');
+    return s.indexOf(':') >= 0 ? s : theme(s);
+}
