@@ -92,8 +92,9 @@ pub fn reap(file: &Path, comms: &[&str], sig: &str, wait: Duration) {
 }
 
 /// Un programa hijo que queda corriendo, con su pid anotado en `file` mientras vive.
-/// Al soltarlo se lo mata, se lo espera y se borra el archivo; también si el hilo que
-/// lo tenía entra en pánico.
+/// Al soltarlo se lo mata, se lo espera y se borra el archivo (si todavía tiene su
+/// pid: otro arrancado después puede haberlo pisado); también si el hilo que lo tenía
+/// entra en pánico.
 pub struct Tracked {
     child: Child,
     file: Option<PathBuf>,
@@ -122,7 +123,10 @@ impl Drop for Tracked {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        if let Some(file) = &self.file {
+        let own = |file: &&PathBuf| {
+            fs::read_to_string(file).is_ok_and(|text| text.trim().parse() == Ok(self.child.id()))
+        };
+        if let Some(file) = self.file.as_ref().filter(own) {
             clear(file);
         }
     }
@@ -231,6 +235,28 @@ mod tests {
         assert!(alive(pid));
         drop(tracked);
         assert!(!alive(pid));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn an_old_child_does_not_erase_the_new_one_s_pid() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("net.pid");
+        let spawn = || {
+            Tracked::spawn(
+                Command::new("sleep").arg("30").stdin(Stdio::null()),
+                Some(file.clone()),
+            )
+            .unwrap()
+        };
+        let old = spawn();
+        let new = spawn();
+        drop(old);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap().trim(),
+            new.id().to_string()
+        );
+        drop(new);
         assert!(!file.exists());
     }
 

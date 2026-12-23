@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { load, plain } from './run.mjs';
 
 const S = load(new URL('../overlays/shot.js', import.meta.url));
@@ -31,7 +35,6 @@ test('geometry_adds_screen_offset', () => {
 });
 
 test('command_shape', () => {
-    assert.equal(S.SCRIPT, 'mkdir -p "$1" && grim "$3" "$4" "$2" && wl-copy -t image/png < "$2" >/dev/null 2>&1');
     assert.deepEqual(plain(S.command('-g', '0,0 10x10', '/d/a b.png', '/d')),
         ['sh', '-c', S.SCRIPT, 'sh', '/d', '/d/a b.png', '-g', '0,0 10x10']);
     assert.equal(S.DELAY, 150);
@@ -42,4 +45,24 @@ test('fail_body_last_line', () => {
     assert.equal(S.failBody('uno\ngrim: no output\n\n'), 'grim: no output');
     for (const vacio of ['', '\n  \n'])
         assert.equal(S.failBody(vacio), 'Revisá que estén instalados grim y wl-clipboard.');
+});
+
+// El script de verdad, con un grim y un wl-copy de mentira.
+test('script_tells_saved_from_copied', () => {
+    const run = (grim, copy) => {
+        const dir = mkdtempSync(join(tmpdir(), 'smooty-shot-'));
+        try {
+            for (const [name, code] of [['grim', grim], ['wl-copy', copy]]) {
+                writeFileSync(join(dir, name), `#!/bin/sh\n[ "$0" = "\${0%grim}" ] || : > "$3"\nexit ${code}\n`);
+                chmodSync(join(dir, name), 0o755);
+            }
+            const [cmd, ...args] = S.command('-g', '0,0 10x10', join(dir, 'a.png'), dir);
+            return spawnSync(cmd, args, { env: { PATH: `${dir}:/usr/bin:/bin` } }).status;
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+    assert.equal(run(0, 0), 0);
+    assert.equal(run(3, 0), 1);
+    assert.equal(run(0, 1), S.COPY_FAILED);
 });

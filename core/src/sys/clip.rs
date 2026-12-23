@@ -531,9 +531,22 @@ fn refresh(view: &mut View, p: &Paths, t: &Tools, force: bool, emit: &dyn Fn(Eve
             emit(Event::error_from(SOURCE, msg.clone()));
         }
         view.error = error;
-        // Queda lo que ya se mostraba y no se toca ninguna miniatura. Si todavía no se
-        // mostró nada, el panel igual recibe los fijados.
-        if view.last.is_none() {
+        // Queda el historial que ya se mostraba y no se toca ninguna miniatura, pero
+        // los fijados se mandan igual: no salen de `cliphist`.
+        let event = match (&view.last, event) {
+            (
+                Some(Event::Clip {
+                    available, items, ..
+                }),
+                Event::Clip { pins, .. },
+            ) => Event::Clip {
+                available: *available,
+                pins,
+                items: items.clone(),
+            },
+            (_, event) => event,
+        };
+        if view.last.as_ref() != Some(&event) {
             view.last = Some(event.clone());
             emit(event);
         }
@@ -547,9 +560,11 @@ fn refresh(view: &mut View, p: &Paths, t: &Tools, force: bool, emit: &dyn Fn(Eve
     if let Event::Clip { items, .. } = &event
         && fill_thumbs(p, items, t, THUMBS)
     {
-        let event = snapshot(p, t);
-        view.last = Some(event.clone());
-        emit(event);
+        // Si ahora no se puede listar, queda lo que se acaba de mandar.
+        if let (event, None) = read(p, t) {
+            view.last = Some(event.clone());
+            emit(event);
+        }
     }
 }
 
@@ -1173,6 +1188,64 @@ mod tests {
         let got = events.borrow();
         assert_eq!(got.len(), 2);
         assert!(matches!(&got[1], Event::Error { .. }));
+    }
+
+    #[test]
+    fn a_failing_list_still_sends_new_pins() {
+        let (_dir, p) = paths();
+        let failing = std::cell::Cell::new(false);
+        let fake = Fake::new(|_, _, _| {
+            if failing.get() {
+                Err(io::Error::other("base trabada"))
+            } else {
+                Ok(b"1\thola\n".to_vec())
+            }
+        });
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        let mut view = View::default();
+        fake.with(|t| handle(ClipMsg::Watch(true), &mut view, Some(&p), t, &emit));
+        failing.set(true);
+        fs::write(p.pins.join("x.txt"), "fijo").unwrap();
+        fake.with(|t| refresh(&mut view, &p, t, false, &emit));
+        let got = events.borrow();
+        assert_eq!(got.len(), 3, "{got:?}");
+        let (available, pins, items) = parts(got[2].clone());
+        assert!(available);
+        assert_eq!(pins[0].text, "fijo");
+        assert_eq!(items[0].text, "hola");
+    }
+
+    #[test]
+    fn a_list_failing_after_the_thumbs_blanks_nothing() {
+        let (_dir, p) = paths();
+        let lists = std::cell::Cell::new(0);
+        let fake = Fake::new(|_, args, _| match args.first() {
+            Some(&"list") => {
+                lists.set(lists.get() + 1);
+                if lists.get() == 1 {
+                    Ok(b"1\t[[ binary data 1 KiB png 2x2 ]]\n".to_vec())
+                } else {
+                    Err(io::Error::other("base trabada"))
+                }
+            }
+            _ => Ok(PNG.to_vec()),
+        });
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        fake.with(|t| {
+            handle(
+                ClipMsg::Watch(true),
+                &mut View::default(),
+                Some(&p),
+                t,
+                &emit,
+            );
+        });
+        assert_eq!(lists.get(), 2);
+        let got = events.borrow();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(parts(got[0].clone()).2.len(), 1);
     }
 
     #[test]

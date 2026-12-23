@@ -461,6 +461,20 @@ TestCase {
         cerrar(nuevo);
     }
 
+    // Si después de la recarga no se pudo volver a tomar, queda avisado y no se suelta nada.
+    function test_restore_without_lock_warns() {
+        const l = nuevoLock();
+        const keep = enLock(l, PersistentProperties);
+        const sesion = enLock(l, WlSessionLock);
+        sesion.ready = false;
+        ignoreWarning("Bloqueo: después de la recarga la sesión sigue sin bloquear.");
+        keep.locked = true;
+        keep.loaded();
+        tryVerify(() => Ctl.locked);
+        verify(keep.locked);
+        cerrar(l);
+    }
+
     function test_no_live_reload_while_locked() {
         const l = nuevoLock();
         verify(Quickshell.watchFiles);

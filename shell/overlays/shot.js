@@ -22,9 +22,13 @@ function geometry(screen, r) {
         Math.round(r.w) + 'x' + Math.round(r.h);
 }
 
+// El código de salida cuando la imagen se guardó pero no se pudo copiar.
+var COPY_FAILED = 3;
+
 // $1 carpeta, $2 archivo, $3 y $4 qué capturar. wl-copy queda sirviendo el portapapeles: sin
 // soltar sus salidas, el proceso no terminaría.
-var SCRIPT = 'mkdir -p "$1" && grim "$3" "$4" "$2" && wl-copy -t image/png < "$2" >/dev/null 2>&1';
+var SCRIPT = 'mkdir -p "$1" && grim "$3" "$4" "$2" || exit 1; ' +
+    'wl-copy -t image/png < "$2" >/dev/null 2>&1 || exit ' + COPY_FAILED;
 
 // `flag` es '-g' (una geometría) o '-o' (un monitor).
 function command(flag, value, file, dir) {
@@ -35,6 +39,9 @@ function command(flag, value, file, dir) {
 // enseguida; un panel abierto tarda más en cerrarse.
 var DELAY = 150;
 var DELAY_PANEL = 600;
+
+// Cuánto dura el destello.
+var FLASH = 300;
 
 // El cuerpo del aviso cuando falla: la última línea de lo que dijo el programa.
 function failBody(stderr) {

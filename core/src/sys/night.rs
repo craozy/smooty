@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::compositor::{Env, Kind};
 use crate::proto::Event;
-use crate::sys::pidfile;
+use crate::sys::{cmd, pidfile};
 
 /// Cuánto se espera para ver si el programa se cayó al arrancar.
 const STARTUP: Duration = Duration::from_millis(300);
@@ -87,20 +87,13 @@ pub fn command(
     pick(kind, which).map(|(tool, path)| argv(tool, path, warm))
 }
 
-/// Lee `pipe` hasta que se cierre y entrega solo el final. Se lee siempre, aunque
-/// no interese: un programa que queda corriendo se trabaría con la tubería llena.
-fn tail(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+/// Lee `pipe` en un hilo hasta que se cierre y entrega solo el final. Se lee siempre,
+/// aunque no interese: un programa que queda corriendo se trabaría con la tubería llena.
+fn follow(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let mut kept = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let mut chunk = [0; 1024];
-            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
-                kept.extend_from_slice(&chunk[..n]);
-                kept.drain(..kept.len().saturating_sub(STDERR_MAX));
-            }
-        }
-        let _ = tx.send(kept);
+        let end = pipe.map(|pipe| cmd::tail(pipe, STDERR_MAX));
+        let _ = tx.send(end.unwrap_or_default());
     });
     rx
 }
@@ -170,7 +163,7 @@ impl Night {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("no se pudo arrancar {tool}: {e}"))?;
-        let stderr = tail(child.stderr.take());
+        let stderr = follow(child.stderr.take());
 
         thread::sleep(STARTUP);
         match child.try_wait() {

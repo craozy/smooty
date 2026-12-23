@@ -166,7 +166,33 @@ Item {
             compare(Notifs.list[0].title, "Captura copiada");
             compare(Notifs.list[0].body, "300 × 200, también en Pictures/Screenshots");
             compare(Notifs.list[0].symbol, "screenshot_region");
+            // Ocupada hasta que termina el destello.
+            verify(Shot.busy);
+            wait(150);
+            verify(Shot.busy);
+            tryVerify(() => !Shot.busy, 1000);
+        }
+
+        function test_no_flash_frees_at_once() {
+            Motion.still = true;
+            Shot.capture("DP-1", 100, 50, 300, 200);
+            tryVerify(() => proceso().running, 1000);
+            termina(0);
             verify(!Shot.busy);
+            Motion.still = false;
+        }
+
+        // grim guardó el archivo pero wl-copy falló.
+        function test_saved_but_not_copied() {
+            Shot.capture("DP-1", 100, 50, 300, 200);
+            tryVerify(() => proceso().running, 1000);
+            const archivo = proceso().command[5];
+            termina(3);
+            compare(Notifs.list[0].title, "Captura guardada");
+            compare(Notifs.list[0].body, archivo.slice("/home/prueba/".length));
+            compare(Notifs.list[0].symbol, "screenshot_region");
+            compare(destello.count, 1);
+            tryVerify(() => !Shot.busy, 1000);
         }
 
         function test_failure_notice() {

@@ -303,6 +303,16 @@ TestCase {
         verify(host.busy);
     }
 
+    // Al abrirse uno en otro monitor, el de este suelta el teclado.
+    function test_another_screen_takes_over() {
+        Panels.toggle("run", "DP-1");
+        verify(host.opened);
+        verify(host.typing);
+        Panels.toggle("ctl", "HDMI-A-1");
+        verify(!host.opened);
+        verify(!host.typing);
+    }
+
     function test_typing_only_for_run_and_clip() {
         verify(!host.typing);
         Panels.toggle("run", "DP-1");

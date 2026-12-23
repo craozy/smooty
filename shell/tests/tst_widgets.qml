@@ -42,12 +42,35 @@ TestCase {
         text: "Conservar"
     }
 
-    Field {
-        id: campo
+    // El que recibe lo que el campo no se queda.
+    Item {
+        id: afueraDelCampo
         x: 10
         y: 160
         width: 300
-        placeholder: "Buscar"
+        height: campo.height
+
+        signal escapado
+
+        Keys.onEscapePressed: escapado()
+
+        Field {
+            id: campo
+            width: 300
+            placeholder: "Buscar"
+        }
+    }
+
+    SignalSpy {
+        id: escapes
+        target: afueraDelCampo
+        signalName: "escapado"
+    }
+
+    SignalSpy {
+        id: borrados
+        target: campo
+        signalName: "deletePressed"
     }
 
     // Con el ancho atado al de afuera, como en los paneles.
@@ -359,6 +382,39 @@ TestCase {
         compare(aceptado.count, 1);
         compare(aceptado.signalArguments[0][0], "hola");
         campo.text = "";
+    }
+
+    function test_field_without_passDelete_still_deletes_text() {
+        borrados.clear();
+        campo.forceActiveFocus();
+        campo.text = "hola";
+        keyClick(Qt.Key_Home);
+        keyClick(Qt.Key_Delete);
+        compare(campo.text, "ola");
+        compare(borrados.count, 0);
+        campo.text = "";
+    }
+
+    function test_field_escape_leaves_the_field() {
+        campo.forceActiveFocus();
+        escapes.clear();
+        keyClick(Qt.Key_Escape);
+        compare(escapes.count, 1);
+    }
+
+    // QtTest no sabe mandar teclas repetidas: se le pasa el evento al manejador.
+    function test_field_delete_ignores_autorepeat() {
+        campo.passDelete = true;
+        borrados.clear();
+        const primero = { isAutoRepeat: false, accepted: false };
+        campo.suprimir(primero);
+        compare(borrados.count, 1);
+        const repetido = { isAutoRepeat: true, accepted: false };
+        campo.suprimir(repetido);
+        compare(borrados.count, 1);
+        // Igual no edita el texto.
+        verify(repetido.accepted);
+        campo.passDelete = false;
     }
 
     function test_seg_picks() {

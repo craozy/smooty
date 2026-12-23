@@ -12,16 +12,27 @@ Column {
     // Lo pone PanelHost: {name, transient, close}.
     property var panel: null
 
-    // La fila elegida.
+    // La fila elegida, y a qué entrada corresponde ({id, pinned}).
     property int sel: 0
-    readonly property var rows: C.rows(Core.clip, search.text)
+    property var _elegida: null
+    // Lo buscado. Se copia del campo recién después de olvidar la elegida.
+    property string _busqueda: ""
+    readonly property var rows: C.rows(Core.clip, _busqueda)
 
     spacing: .9 * Config.em
 
-    // Si la lista se achica (se borró algo), la elección no se va del final.
+    function _elegir(i) {
+        sel = i;
+        const row = rows[i];
+        _elegida = row ? { id: row.id, pinned: row.pinned } : null;
+    }
+
+    // Puede entrar otra copia con el panel abierto: se sigue a la entrada elegida. Si ya no
+    // está (se borró o se fijó), queda la que ocupó su lugar.
     onRowsChanged: {
-        if (sel >= rows.length)
-            sel = Math.max(0, rows.length - 1);
+        const e = _elegida;
+        const i = e ? rows.findIndex(r => r.id === e.id && r.pinned === e.pinned) : -1;
+        _elegir(i >= 0 ? i : Math.max(0, Math.min(sel, rows.length - 1)));
     }
 
     Component.onCompleted: {
@@ -51,15 +62,19 @@ Column {
         icon: "search"
         placeholder: "Buscar en el historial"
         passDelete: true
-        onTextChanged: view.sel = 0
+        onTextChanged: {
+            view._elegida = null;
+            view.sel = 0;
+            view._busqueda = text;
+        }
         onAccepted: view._copy(view.rows[view.sel])
         onDeletePressed: {
             const row = view.rows[view.sel];
             if (row)
                 Core.clipDelete(row.id, row.pinned);
         }
-        Keys.onUpPressed: view.sel = T.step(view.sel, view.rows.length, -1)
-        Keys.onDownPressed: view.sel = T.step(view.sel, view.rows.length, 1)
+        Keys.onUpPressed: view._elegir(T.step(view.sel, view.rows.length, -1))
+        Keys.onDownPressed: view._elegir(T.step(view.sel, view.rows.length, 1))
     }
 
     Column {

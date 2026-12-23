@@ -8,7 +8,7 @@
 //! recibe `SIGPIPE` al escribir y sigue grabando hasta que se lo pare.
 
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Seek, SeekFrom};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -39,7 +39,7 @@ const STARTUP: Duration = Duration::from_millis(300);
 const POLL: Duration = Duration::from_millis(20);
 
 /// Cuánto del final del stderr se cuenta en un error.
-const STDERR_MAX: u64 = 4096;
+const STDERR_MAX: usize = 4096;
 
 /// Fuente de los errores de la grabación.
 const SOURCE: &str = "rec";
@@ -90,14 +90,13 @@ fn stderr_to(log: Option<&Path>) -> Stdio {
 }
 
 /// El final de `log`; vacío si no se puede leer.
-fn tail(log: &Path) -> String {
+fn log_end(log: &Path) -> String {
     let read = || -> std::io::Result<Vec<u8>> {
         let mut file = File::open(log)?;
         let len = file.metadata()?.len();
-        file.seek(SeekFrom::Start(len.saturating_sub(STDERR_MAX)))?;
-        let mut end = Vec::new();
-        file.take(STDERR_MAX).read_to_end(&mut end)?;
-        Ok(end)
+        // Se salta al final: el registro de una grabación larga puede ser grande.
+        file.seek(SeekFrom::Start(len.saturating_sub(STDERR_MAX as u64)))?;
+        Ok(cmd::tail(file, STDERR_MAX))
     };
     String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
 }
@@ -113,7 +112,7 @@ struct Running {
 impl Running {
     /// Lo que dijo el programa al cerrarse solo, o que se cerró.
     fn last_words(&self, tool: &str) -> String {
-        let err = self.log.as_deref().map(tail).unwrap_or_default();
+        let err = self.log.as_deref().map(log_end).unwrap_or_default();
         match err.trim() {
             "" => format!("{tool} se cerró"),
             err => err.to_string(),

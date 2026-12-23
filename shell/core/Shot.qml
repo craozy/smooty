@@ -12,7 +12,7 @@ Singleton {
 
     // Se está eligiendo un área en alguna pantalla.
     property bool selecting: false
-    // Hay una captura en curso.
+    // Hay una captura en curso, hasta que termina su destello.
     property bool busy: false
 
     // Se hizo una captura en ese monitor: el destello.
@@ -97,9 +97,17 @@ Singleton {
                 root.busy = false;
                 return;
             }
-            grim.command = S.command(root._toma.flag, root._toma.value, Dirs.shotFile(new Date()), Dirs.shots);
+            root._toma.file = Dirs.shotFile(new Date());
+            grim.command = S.command(root._toma.flag, root._toma.value, root._toma.file, Dirs.shots);
             grim.running = true;
         }
+    }
+
+    // El destello lo dibuja la capa de cada monitor; recién cuando termina se libera.
+    Timer {
+        id: fin
+        interval: S.FLASH
+        onTriggered: root.busy = false
     }
 
     Process {
@@ -109,13 +117,21 @@ Singleton {
             id: errores
         }
         onExited: exitCode => {
-            if (exitCode === 0) {
-                root.flashed(root._toma.screen);
-                root._avisar("Captura copiada", root._toma.size + ", también en " + D.relHome(Dirs.shots, Config.home), root._toma.symbol);
-            } else {
+            const copiada = exitCode === 0;
+            if (!copiada && exitCode !== S.COPY_FAILED) {
                 root._avisar("No se pudo hacer la captura", S.failBody(errores.text), "broken_image");
+                root.busy = false;
+                return;
             }
-            root.busy = false;
+            root.flashed(root._toma.screen);
+            if (copiada)
+                root._avisar("Captura copiada", root._toma.size + ", también en " + D.relHome(Dirs.shots, Config.home), root._toma.symbol);
+            else
+                root._avisar("Captura guardada", D.relHome(root._toma.file, Config.home), root._toma.symbol);
+            if (Motion.still)
+                root.busy = false;
+            else
+                fin.restart();
         }
     }
 }

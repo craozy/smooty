@@ -32,6 +32,9 @@ Scope {
         _restoring = true;
         Ctl.locked = true;
         _restoring = false;
+        // No se suelta nada: se avisa, por si la sesión quedó a la vista.
+        if (!sesion.locked)
+            console.warn("Bloqueo: después de la recarga la sesión sigue sin bloquear.");
     }
 
     // Suelta todo: después de PAM, o porque el compositor ya no bloquea.

@@ -191,6 +191,18 @@ TestCase {
         verify(todos(p, "fila")[0].selected);
     }
 
+    // Con el panel abierto puede entrar otra copia: la elegida sigue siendo la misma entrada.
+    function test_la_elegida_sigue_a_su_entrada() {
+        const p = lleno();
+        keyClick(Qt.Key_Down);
+        iconos(8);
+        historial(true, [texto("a.txt", "fijado")], [texto("13", "trece"), texto("12", "doce"), texto("11", "once")]);
+        compare(p.sel, 2);
+        tryVerify(() => todos(p, "fila")[2].selected);
+        keyClick(Qt.Key_Return);
+        compare(mandado(), [{ cmd: "clip_copy", id: "12", pinned: false }]);
+    }
+
     function test_boton_fija_sin_cerrar() {
         const p = lleno();
         const filas = todos(p, "fila");

@@ -19,6 +19,14 @@ FocusScope {
     signal accepted(string text)
     signal deletePressed
 
+    // El TextInput se queda con Supr: se ataja antes que él. Con la tecla apretada no se
+    // repite, para no borrar la lista en cadena.
+    function suprimir(event) {
+        event.accepted = passDelete;
+        if (passDelete && !event.isAutoRepeat)
+            deletePressed();
+    }
+
     implicitWidth: 16 * em
     implicitHeight: h * em
 
@@ -64,12 +72,7 @@ FocusScope {
         selectByMouse: true
         font: Qt.font({ family: Theme.family, pixelSize: Math.round(1.1 * field.em), weight: 600 })
         onAccepted: field.accepted(text)
-        // El TextInput se queda con Supr: se ataja antes que él.
-        Keys.onDeletePressed: event => {
-            event.accepted = field.passDelete;
-            if (field.passDelete)
-                field.deletePressed();
-        }
+        Keys.onDeletePressed: event => field.suprimir(event)
 
         Label {
             anchors.fill: parent

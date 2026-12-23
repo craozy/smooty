@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../core"
+import "shot.js" as S
 
 // La capa de captura de un monitor, `ShotOverlay { screen: modelData }`: mientras se elige un
 // área cubre la pantalla; después de capturar, el destello.
@@ -59,7 +60,7 @@ PanelWindow {
             property: "opacity"
             from: .6
             to: 0
-            duration: 300
+            duration: S.FLASH
             onFinished: capa.flashing = false
         }
     }

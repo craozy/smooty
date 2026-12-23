@@ -26,6 +26,18 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
     rx
 }
 
+/// Lee `pipe` hasta el final (o hasta el primer error) y devuelve solo los últimos
+/// `max` bytes.
+pub fn tail(mut pipe: impl Read, max: usize) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut chunk = [0; 1024];
+    while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+        kept.extend_from_slice(&chunk[..n]);
+        kept.drain(..kept.len().saturating_sub(max));
+    }
+    kept
+}
+
 fn timed_out(prog: &OsStr, timeout: Duration) -> io::Error {
     io::Error::new(
         ErrorKind::TimedOut,
@@ -173,6 +185,13 @@ pub fn installed(prog: &str) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn tail_keeps_only_the_end() {
+        let long: Vec<u8> = (0..5000u32).map(|n| (n % 251) as u8).collect();
+        assert_eq!(tail(&long[..], 4096), long[long.len() - 4096..]);
+        assert_eq!(tail(&b"corto"[..], 4096), b"corto");
+    }
 
     #[test]
     fn run_returns_stdout() {
