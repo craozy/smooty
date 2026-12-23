@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::color::{self, Style};
@@ -192,6 +192,50 @@ pub fn palette_event(seeds: Vec<(f64, f64)>, seed: usize, style: Style, dark: bo
     }
 }
 
+/// Pedido de paleta, tal como llega de la shell.
+struct PaletteRequest {
+    path: Option<String>,
+    hue: f64,
+    chroma: f64,
+    seed: usize,
+    style: String,
+    dark: bool,
+}
+
+/// Contesta los pedidos de paleta en un hilo propio, de a uno y en el orden en que
+/// llegan: decodificar una imagen tarda y no tiene que frenar los otros pedidos.
+/// Termina cuando se suelta el `Sender`, después de contestar lo que quedaba.
+fn spawn_palettes<W: Write + Send + 'static>(
+    shared: Arc<Shared<W>>,
+) -> (mpsc::Sender<PaletteRequest>, JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel::<PaletteRequest>();
+    let worker = thread::spawn(move || {
+        // Semillas ya extraídas, por ruta.
+        let mut seeds: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+        for request in rx {
+            let style = Style::parse(&request.style);
+            let (seed, dark) = (request.seed, request.dark);
+            let event = match request.path {
+                None => Ok(palette_event(
+                    vec![(request.hue, request.chroma)],
+                    0,
+                    style,
+                    dark,
+                )),
+                Some(path) => match seeds.get(&path) {
+                    Some(found) => Ok(palette_event(found.clone(), seed, style, dark)),
+                    None => image_seeds(&path).map(|found| {
+                        seeds.insert(path, found.clone());
+                        palette_event(found, seed, style, dark)
+                    }),
+                },
+            };
+            shared.emit(&event.unwrap_or_else(|msg| Event::Error { msg }));
+        }
+    });
+    (tx, worker)
+}
+
 /// Atiende al compositor y a los pedidos que llegan por `input`, uno por línea, y
 /// escribe los eventos en `out`. Termina cuando se cierra `input`.
 pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + Send + 'static) {
@@ -205,8 +249,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         spawn_watch(shared.clone(), kind, 0);
     }
 
-    // Semillas ya extraídas, por ruta.
-    let mut seeds: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+    let (palettes, palette_worker) = spawn_palettes(shared.clone());
 
     for line in input.split(b'\n') {
         let Ok(line) = line else { break };
@@ -263,22 +306,22 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 style,
                 dark,
             } => {
-                let style = Style::parse(&style);
-                let event = match path {
-                    None => Ok(palette_event(vec![(hue, chroma)], 0, style, dark)),
-                    Some(path) => match seeds.get(&path) {
-                        Some(found) => Ok(palette_event(found.clone(), seed, style, dark)),
-                        None => image_seeds(&path).map(|found| {
-                            seeds.insert(path, found.clone());
-                            palette_event(found, seed, style, dark)
-                        }),
-                    },
-                };
-                shared.emit(&event.unwrap_or_else(|msg| Event::Error { msg }));
+                // El hilo de paletas vive hasta que se suelta `palettes`, más abajo.
+                let _ = palettes.send(PaletteRequest {
+                    path,
+                    hue,
+                    chroma,
+                    seed,
+                    style,
+                    dark,
+                });
             }
         }
     }
 
+    // Se contestan las paletas que quedaban antes de cerrar la salida.
+    drop(palettes);
+    let _ = palette_worker.join();
     // Lo que siga llegando de hilos sueltos ya no se escribe.
     shared.out().closed = true;
 }

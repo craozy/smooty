@@ -392,6 +392,56 @@ fn palette_command() {
 }
 
 #[test]
+fn focus_does_not_wait_for_a_palette() {
+    let mut serve = Serve::start(Env::new());
+    serve.next();
+    let cmd = serde_json::json!({
+        "cmd": "palette", "path": salar(), "hue": 0, "chroma": 0,
+        "seed": 0, "style": "vibrante", "dark": true,
+    });
+    serve.send(&cmd.to_string());
+    serve.send(r#"{"cmd":"focus_workspace","id":"1"}"#);
+    // La imagen tarda en decodificarse: el cambio de espacio contesta antes.
+    let first = serve.next_within(Duration::from_secs(60));
+    assert_eq!(first["ev"], "error", "{first}");
+    assert!(
+        first["msg"]
+            .as_str()
+            .unwrap()
+            .contains("compositor desconocido"),
+        "{first}"
+    );
+    assert_palette(&serve.next_within(Duration::from_secs(60)));
+    serve.close();
+}
+
+#[test]
+fn palettes_answer_in_order() {
+    let mut serve = Serve::start(Env::new());
+    serve.next();
+    let cmd = serde_json::json!({
+        "cmd": "palette", "path": salar(), "hue": 0, "chroma": 0,
+        "seed": 0, "style": "vibrante", "dark": true,
+    });
+    serve.send(&cmd.to_string());
+    serve.send(r#"{"cmd":"palette","path":null,"hue":302,"chroma":0.14,"seed":0,"style":"vibrante","dark":true}"#);
+    let image = serve.next_within(Duration::from_secs(60));
+    assert_palette(&image);
+    assert_ne!(
+        image["seeds"],
+        serde_json::json!([[302.0, 0.14]]),
+        "{image}"
+    );
+    let theme = serve.next_within(Duration::from_secs(60));
+    assert_eq!(
+        theme["seeds"],
+        serde_json::json!([[302.0, 0.14]]),
+        "{theme}"
+    );
+    serve.close();
+}
+
+#[test]
 fn palette_unreadable_image() {
     let mut serve = Serve::start(Env::new());
     serve.next();
