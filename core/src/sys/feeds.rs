@@ -5,9 +5,13 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use super::{Emit, Source};
 use crate::proto::Event;
+
+/// Cuánto se espera, en total, a que las fuentes se cierren.
+const STOP_WAIT: Duration = Duration::from_secs(1);
 
 /// Una fuente corriendo en su hilo.
 struct Feed {
@@ -20,6 +24,8 @@ pub struct Feeds {
     emit: Emit,
     lookup: fn(&str) -> Option<Source>,
     running: HashMap<String, Feed>,
+    /// Hilos de fuentes paradas que pueden no haber terminado.
+    stopping: Vec<JoinHandle<()>>,
 }
 
 impl Feeds {
@@ -33,6 +39,7 @@ impl Feeds {
             emit,
             lookup,
             running: HashMap::new(),
+            stopping: Vec::new(),
         }
     }
 
@@ -41,6 +48,8 @@ impl Feeds {
         if !on {
             if let Some(feed) = self.running.remove(name) {
                 feed.stop.store(true, Ordering::Relaxed);
+                self.stopping.retain(|thread| !thread.is_finished());
+                self.stopping.push(feed.thread);
             }
             return;
         }
@@ -66,11 +75,25 @@ impl Feeds {
         self.running.insert(name.to_string(), Feed { stop, thread });
     }
 
-    /// Para todas las fuentes. No espera a que sus hilos terminen.
+    /// Para todas las fuentes y espera hasta `STOP_WAIT` a que sus hilos terminen,
+    /// para que no queden programas hijos sueltos. A las que no lleguen se las abandona.
     pub fn stop_all(&mut self) {
         for (_, feed) in self.running.drain() {
             feed.stop.store(true, Ordering::Relaxed);
+            self.stopping.push(feed.thread);
         }
+        let limit = Instant::now() + STOP_WAIT;
+        while !self.stopping.is_empty() && Instant::now() < limit {
+            let (done, pending): (Vec<_>, Vec<_>) =
+                self.stopping.drain(..).partition(JoinHandle::is_finished);
+            for thread in done {
+                // Los pánicos ya los atrapa `run`.
+                let _ = thread.join();
+            }
+            self.stopping = pending;
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.stopping.clear();
     }
 }
 
@@ -124,11 +147,30 @@ mod tests {
         panic!("se rompió la fuente");
     }
 
+    /// Cuáles de las fuentes `slow` terminaron de cerrarse.
+    static CLOSED: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+
+    /// Tarda 100 ms en cerrarse, como una que tiene que matar un programa hijo.
+    fn slow<const N: usize>(stop: &AtomicBool, emit: &dyn Fn(Event)) {
+        tick(stop, emit);
+        thread::sleep(Duration::from_millis(100));
+        CLOSED[N].store(true, Ordering::SeqCst);
+    }
+
+    /// No mira `stop`.
+    fn stuck(_stop: &AtomicBool, emit: &dyn Fn(Event)) {
+        emit(Event::Error { msg: "tic".into() });
+        thread::sleep(Duration::from_secs(5));
+    }
+
     fn lookup(name: &str) -> Option<Source> {
         match name {
             "x" | "y" => Some(tick),
             "contada" => Some(counted),
             "rota" => Some(broken),
+            "lenta" => Some(slow::<0>),
+            "lenta parada" => Some(slow::<1>),
+            "trabada" => Some(stuck),
             _ => None,
         }
     }
@@ -195,6 +237,37 @@ mod tests {
     }
 
     #[test]
+    fn drop_waits_for_sources_to_close() {
+        let (mut feeds, rx) = feeds();
+        feeds.set("lenta", true);
+        rx.recv_timeout(SOON).unwrap();
+        drop(feeds);
+        assert!(CLOSED[0].load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn drop_waits_for_unwatched_sources_too() {
+        let (mut feeds, rx) = feeds();
+        feeds.set("lenta parada", true);
+        rx.recv_timeout(SOON).unwrap();
+        let before = Instant::now();
+        feeds.set("lenta parada", false);
+        assert!(before.elapsed() < Duration::from_millis(50), "set esperó");
+        drop(feeds);
+        assert!(CLOSED[1].load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn drop_gives_up_on_a_stuck_source() {
+        let (mut feeds, rx) = feeds();
+        feeds.set("trabada", true);
+        rx.recv_timeout(SOON).unwrap();
+        let before = Instant::now();
+        drop(feeds);
+        assert!(before.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
     fn panic_reports_and_can_be_watched_again() {
         let (mut feeds, rx) = feeds();
         for _ in 0..2 {
@@ -205,7 +278,11 @@ mod tests {
                 "{msg}"
             );
             // El hilo termina enseguida después de avisar.
-            thread::sleep(Duration::from_millis(100));
+            let limit = Instant::now() + SOON;
+            while !feeds.running["rota"].thread.is_finished() {
+                assert!(Instant::now() < limit, "el hilo no terminó");
+                thread::sleep(Duration::from_millis(5));
+            }
         }
     }
 }
