@@ -6,16 +6,18 @@
 //! copia), se escribe con temporal + `rename` y el archivo personal se crea una sola vez.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use super::{Ctx, Gen, binds, comment, generate, marker};
-use crate::compositor::{self, Env, Kind, hyprland, niri, sway};
+use crate::compositor::{self, Env, Kind, hyprland, mango, niri, sway};
 use crate::proto::Event;
 use crate::sys::{cmd, date, files};
 
@@ -25,7 +27,8 @@ const CAPTURE_DEADLINE: Duration = Duration::from_secs(15);
 /// El submapa (Hyprland) o modo (Sway) vacío que se usa mientras se captura.
 const CAPTURE: &str = "smooty-captura";
 
-/// Cuánto se espera a un programa externo (versión, `localectl`, `mmsg`).
+/// Cuánto se espera a un programa externo (versión, `localectl`, `niri validate`) o a la
+/// respuesta de Niri.
 const PROGRAM_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `GET_VERSION` de i3-ipc.
@@ -40,6 +43,17 @@ pub const LUA_NOT_SUPPORTED: &str =
 
 /// La primera línea del archivo personal recién creado (después del comentario).
 const PERSONAL_NOTE: &str = "Lo tuyo va acá. Smooty no toca este archivo.";
+
+/// Los nodos de Niri que pueden estar más de una vez en el archivo.
+const NIRI_REPEATABLE: &[&str] = &[
+    "spawn-at-startup",
+    "spawn-sh-at-startup",
+    "window-rule",
+    "layer-rule",
+    "output",
+    "workspace",
+    "include",
+];
 
 /// Pedidos para el trabajador de la configuración.
 #[derive(Clone, Debug, PartialEq)]
@@ -184,10 +198,34 @@ pub fn supports_include(kind: Kind, version: &str) -> bool {
     }
 }
 
+/// Dónde está `prog` en el `PATH` de `env`.
+fn find(env: &Env, prog: &str) -> Option<PathBuf> {
+    cmd::which(prog, env.get("PATH").map(String::as_str))
+}
+
+/// Corre `prog`, buscado en el `PATH` de `env`, y devuelve lo que escribió.
+fn run_program(env: &Env, prog: &str, args: &[&str]) -> io::Result<String> {
+    let path = find(env, prog)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("falta {prog}")))?;
+    cmd::run(path, args, PROGRAM_TIMEOUT)
+}
+
 /// La primera línea de lo que escribió un programa, o `None` si falló.
-fn program_version(prog: &str, arg: &str) -> Option<String> {
-    let out = cmd::run(prog, &[arg], PROGRAM_TIMEOUT).ok()?;
+fn program_version(env: &Env, prog: &str, arg: &str) -> Option<String> {
+    let out = run_program(env, prog, &[arg]).ok()?;
     Some(out.lines().next().unwrap_or_default().trim().to_string())
+}
+
+/// La versión del Niri que corre, por su socket (`niri::request` no deja leer la
+/// respuesta).
+fn niri_running_version(env: &Env) -> Option<String> {
+    let mut stream = UnixStream::connect(env.get("NIRI_SOCKET")?).ok()?;
+    stream.set_read_timeout(Some(PROGRAM_TIMEOUT)).ok()?;
+    stream.write_all(b"\"Version\"\n").ok()?;
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).ok()?;
+    let reply: Value = serde_json::from_str(&reply).ok()?;
+    reply["Ok"]["Version"].as_str().map(String::from)
 }
 
 /// La versión del compositor: primero se le pregunta al que corre; si no contesta, al
@@ -202,15 +240,16 @@ fn version(kind: Kind, env: &Env) -> String {
             .and_then(|mut stream| sway::request(&mut stream, SWAY_GET_VERSION, ""))
             .ok()
             .and_then(|v| v["human_readable"].as_str().map(String::from)),
-        Kind::Niri | Kind::Mango => None,
+        Kind::Niri => niri_running_version(env),
+        Kind::Mango => None,
     };
     running
         .filter(|v| !v.is_empty())
         .or_else(|| match kind {
-            Kind::Hyprland => program_version("Hyprland", "--version"),
-            Kind::Niri => program_version("niri", "--version"),
-            Kind::Sway => program_version("sway", "--version"),
-            Kind::Mango => program_version("mango", "-v"),
+            Kind::Hyprland => program_version(env, "Hyprland", "--version"),
+            Kind::Niri => program_version(env, "niri", "--version"),
+            Kind::Sway => program_version(env, "sway", "--version"),
+            Kind::Mango => program_version(env, "mango", "-v"),
         })
         .unwrap_or_default()
 }
@@ -227,7 +266,7 @@ pub fn context(kind: Kind, env: &Env, home: &Path, layout: &str) -> Ctx {
         fs::read_to_string(&personal).unwrap_or_default()
     };
     let layout = if layout.trim().is_empty() {
-        system_layout(&cmd::run("localectl", &["status"], PROGRAM_TIMEOUT).unwrap_or_default())
+        system_layout(&run_program(env, "localectl", &["status"]).unwrap_or_default())
     } else {
         layout.to_string()
     };
@@ -250,6 +289,95 @@ pub fn render(kind: Kind, settings: &Gen, env: &Env, home: &Path) -> (String, Ct
     (text, ctx, problems)
 }
 
+/// Los nombres de los nodos de primer nivel de un archivo KDL, en orden. Saltea lo que
+/// está entre comillas y los comentarios `//` (alcanza para los archivos de Niri).
+fn top_level_nodes(kdl: &str) -> Vec<String> {
+    let mut nodes = Vec::new();
+    let mut depth = 0usize;
+    for line in kdl.lines() {
+        if depth == 0 {
+            let name: String = line
+                .trim_start()
+                .chars()
+                .take_while(|c| !c.is_whitespace() && !matches!(c, '{' | '}' | ';' | '"'))
+                .collect();
+            if !name.is_empty() && !name.starts_with("//") {
+                nodes.push(name);
+            }
+        }
+        let (mut quoted, mut escaped) = (false, false);
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' if quoted => escaped = true,
+                '"' => quoted = !quoted,
+                '/' if !quoted && chars.peek() == Some(&'/') => break,
+                '{' if !quoted => depth += 1,
+                '}' if !quoted => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    nodes
+}
+
+/// Las secciones del personal que el archivo generado (que ya lo trae al final) tiene
+/// más de una vez: Niri sin `include` rechaza el archivo entero.
+fn repeated_sections(generated: &str, personal: &str) -> Vec<String> {
+    let (all, mine) = (top_level_nodes(generated), top_level_nodes(personal));
+    let count = |nodes: &[String], name: &str| nodes.iter().filter(|n| *n == name).count();
+    let mut repeated: Vec<String> = Vec::new();
+    for name in &mine {
+        if !NIRI_REPEATABLE.contains(&name.as_str())
+            && !repeated.contains(name)
+            && count(&all, name) > count(&mine, name)
+        {
+            repeated.push(name.clone());
+        }
+    }
+    repeated
+}
+
+/// Lo que se avisa si el personal de Niri repite `sections`.
+fn repeated_warning(sections: &[String]) -> String {
+    format!(
+        "Tu archivo personal de Niri repite {}, que Smooty ya escribe: Niri puede rechazar el archivo entero. Desde Niri 25.11 no pasa.",
+        sections.join(", ")
+    )
+}
+
+/// Le pide a `niri validate` (si está instalado) que revise `text` antes de escribirlo:
+/// sin `include`, el personal va pegado al final y un error ahí haría que Niri rechace
+/// todo. El archivo de prueba va en `$XDG_RUNTIME_DIR/smooty/` y se borra.
+fn check_niri(env: &Env, text: &str) -> Result<(), String> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let Some(niri) = find(env, "niri") else {
+        return Ok(());
+    };
+    let dir = env
+        .get("XDG_RUNTIME_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join("smooty");
+    let file = dir.join(format!(
+        "niri-check-{}-{}.kdl",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    files::write_atomic(&file, text.as_bytes())
+        .map_err(|e| format!("No se pudo revisar la configuración de Niri: {e}"))?;
+    let checked = cmd::run(
+        niri,
+        &["validate", "-c", &file.to_string_lossy()],
+        PROGRAM_TIMEOUT,
+    );
+    let _ = fs::remove_file(&file);
+    checked
+        .map(drop)
+        .map_err(|e| format!("Niri rechaza la configuración con tu archivo personal: {e}"))
+}
+
 /// El contenido de `path`, o `None` si no existe.
 fn read_existing(path: &Path) -> io::Result<Option<String>> {
     match fs::read(path) {
@@ -259,14 +387,21 @@ fn read_existing(path: &Path) -> io::Result<Option<String>> {
     }
 }
 
-/// Crea el archivo personal con su comentario, solo si no hay nada con ese nombre.
-fn create_personal(kind: Kind, path: &Path) -> io::Result<()> {
+/// Crea el archivo personal, solo si no hay nada con ese nombre. Si se incluye y la
+/// persona ya tenía el que se pegaba al final (Niri que pasó a la 25.11), empieza con lo
+/// de ese; si no, con su comentario.
+fn create_personal(kind: Kind, home: &Path, path: &Path) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
+    let inline = personal_path(kind, home, false);
+    let first = Some(&inline)
+        .filter(|inline| path != inline.as_path())
+        .and_then(|inline| fs::read_to_string(inline).ok())
+        .unwrap_or_else(|| format!("{} {PERSONAL_NOTE}\n", comment(kind)));
     // `create_new` no sigue enlaces ni pisa nada: lo que haya es de la persona.
     match OpenOptions::new().write(true).create_new(true).open(path) {
-        Ok(mut file) => file.write_all(format!("{} {PERSONAL_NOTE}\n", comment(kind)).as_bytes()),
+        Ok(mut file) => file.write_all(first.as_bytes()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e),
     }
@@ -308,7 +443,7 @@ pub fn apply(
         });
     }
     // Antes que el principal, que lo incluye: el compositor no arranca si falta.
-    create_personal(kind, personal)
+    create_personal(kind, home, personal)
         .map_err(|e| format!("No se pudo crear {}: {e}", personal.display()))?;
     let backup = match owner {
         Owner::Absent | Owner::Ours => None,
@@ -360,8 +495,9 @@ pub fn reload(kind: Kind, env: &Env) -> Result<(), String> {
             Ok(())
         }
         Kind::Sway => sway_ok(env, "reload"),
-        Kind::Mango => cmd::run("mmsg", &["-d", "reload_config"], PROGRAM_TIMEOUT)
-            .map(drop)
+        // `mmsg` sale con 0 aunque Mango no entienda el pedido: se habla con el socket.
+        Kind::Mango => mango::socket_path(env)
+            .and_then(|path| mango::dispatch(path, "dispatch reload_config"))
             .map_err(|e| e.to_string()),
     };
     result.map_err(|e| format!("No se pudo recargar {}: {e}", pretty(kind)))
@@ -406,7 +542,11 @@ impl Config<'_> {
         match msg {
             ConfigMsg::Write { settings, force } => (self.emit)(self.write(&settings, force)),
             ConfigMsg::Capture(true) => {
-                let Some(kind) = self.kind else { return };
+                let Some(kind) = self.kind else {
+                    let msg =
+                        "No se pudo empezar la captura de teclas: no hay un compositor conocido.";
+                    return (self.emit)(Event::error_from(SOURCE, msg));
+                };
                 match capture(kind, &self.env, true) {
                     Ok(()) => self.capturing = Some(Instant::now() + self.deadline),
                     Err(msg) => (self.emit)(Event::error_from(SOURCE, msg)),
@@ -457,6 +597,17 @@ impl Config<'_> {
         };
         let home = Path::new(home);
         let (text, ctx, mut problems) = render(kind, settings, &self.env, home);
+        if kind == Kind::Niri && !ctx.include {
+            let repeated = repeated_sections(&text, &ctx.personal_text);
+            if !repeated.is_empty() {
+                problems.push(repeated_warning(&repeated));
+            }
+            if let Err(msg) = check_niri(&self.env, &text) {
+                problems.insert(0, msg);
+                let path = main_path(kind, home);
+                return report("error", &path, None, problems.join("; "));
+            }
+        }
         let factory = factory_texts(kind);
         match apply(
             kind,
@@ -500,6 +651,11 @@ fn run_with(env: Env, rx: Receiver<ConfigMsg>, emit: &dyn Fn(Event), deadline: D
     emit(Event::Binds {
         actions: binds::actions(kind),
     });
+    // Si el núcleo se reinició en medio de una captura, el submapa vacío quedó puesto y el
+    // teclado no responde: se sale por las dudas. Sin compositor que conteste, nada.
+    if let Some(kind) = kind {
+        let _ = capture(kind, &env, false);
+    }
     let mut config = Config {
         env,
         kind,
@@ -541,7 +697,7 @@ fn run_with(env: Env, rx: Receiver<ConfigMsg>, emit: &dyn Fn(Event), deadline: D
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write as _};
+    use std::io::{BufRead, BufReader, Read, Write as _};
     use std::os::unix::net::UnixListener;
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
@@ -763,7 +919,7 @@ mod tests {
         let path = home.path().join(".config/mango/config.conf");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "lo mío\n").unwrap();
-        // Una copia de otro día que no se pisa.
+        // Una copia del mismo día que ya estaba: no se pisa.
         let old = home.path().join(".config/mango/config.conf.bak-2026-12-23");
         fs::write(&old, "copia vieja\n").unwrap();
 
@@ -976,20 +1132,16 @@ mod tests {
         let (tx, worker, _) = start(env, Duration::from_millis(300));
         let started = Instant::now();
         tx.send(ConfigMsg::Capture(true)).unwrap();
-        wait_for(&log, 2);
+        wait_for(&log, 3);
         let waited = started.elapsed();
-        assert_eq!(
-            *log.lock().unwrap(),
-            ["mode smooty-captura", "mode default"]
-        );
+        // Al arrancar sale de una captura que pudo quedar de antes.
+        let expected = ["mode default", "mode smooty-captura", "mode default"];
+        assert_eq!(*log.lock().unwrap(), expected);
         assert!(waited >= Duration::from_millis(300), "{waited:?}");
         // El canal sigue abierto: salió por el plazo. Al cerrarlo no vuelve a salir.
         drop(tx);
         worker.join().unwrap();
-        assert_eq!(
-            *log.lock().unwrap(),
-            ["mode smooty-captura", "mode default"]
-        );
+        assert_eq!(*log.lock().unwrap(), expected);
     }
 
     #[test]
@@ -998,14 +1150,261 @@ mod tests {
         let (tx, worker, _) = start(env, Duration::from_secs(60));
         tx.send(ConfigMsg::Capture(true)).unwrap();
         tx.send(ConfigMsg::Capture(false)).unwrap();
-        wait_for(&log, 2);
-        assert_eq!(
-            *log.lock().unwrap(),
-            ["mode smooty-captura", "mode default"]
-        );
+        wait_for(&log, 3);
+        let expected = ["mode default", "mode smooty-captura", "mode default"];
+        assert_eq!(*log.lock().unwrap(), expected);
         drop(tx);
         worker.join().unwrap();
-        assert_eq!(log.lock().unwrap().len(), 2);
+        assert_eq!(*log.lock().unwrap(), expected);
+    }
+
+    #[test]
+    fn startup_frees_a_stuck_capture() {
+        // Un núcleo que se reinició en medio de una captura: el modo vacío quedó puesto.
+        let (_dir, env, log) = fake_sway();
+        let (tx, worker, _) = start(env, CAPTURE_DEADLINE);
+        wait_for(&log, 1);
+        assert_eq!(*log.lock().unwrap(), ["mode default"]);
+        drop(tx);
+        worker.join().unwrap();
+        assert_eq!(*log.lock().unwrap(), ["mode default"]);
+    }
+
+    #[test]
+    fn capture_without_compositor_is_an_error() {
+        let (tx, worker, events) = start(Env::new(), CAPTURE_DEADLINE);
+        tx.send(ConfigMsg::Capture(true)).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        assert_eq!(
+            events.lock().unwrap()[1],
+            Event::error_from(
+                "config",
+                "No se pudo empezar la captura de teclas: no hay un compositor conocido."
+            )
+        );
+    }
+
+    /// Mango de mentira: anota cada línea que recibe y contesta `reply`.
+    fn fake_mango(reply: &'static str) -> (tempfile::TempDir, Env, Arc<Mutex<Vec<String>>>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mango.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let lines = log.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut line = String::new();
+                let _ = BufReader::new(&stream).read_line(&mut line);
+                lines.lock().unwrap().push(line);
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        let env = Env::from([(
+            "MANGO_INSTANCE_SIGNATURE".into(),
+            path.to_string_lossy().into_owned(),
+        )]);
+        (dir, env, log)
+    }
+
+    #[test]
+    fn mango_reload_dispatches_over_the_socket() {
+        let (_dir, env, log) = fake_mango("{\"success\":true}\n");
+        assert_eq!(reload(Kind::Mango, &env), Ok(()));
+        assert_eq!(*log.lock().unwrap(), ["dispatch reload_config\n"]);
+
+        // Un pedido que Mango no entiende sale con 0 pero con un error en el texto.
+        let (_dir, env, log) = fake_mango("{\"error\":\"unknown command\"}\n");
+        assert_eq!(
+            reload(Kind::Mango, &env),
+            Err(
+                "No se pudo recargar Mango: Mango rechazó: {\"error\":\"unknown command\"}"
+                    .to_string()
+            )
+        );
+        assert_eq!(*log.lock().unwrap(), ["dispatch reload_config\n"]);
+    }
+
+    #[test]
+    fn niri_top_level_nodes_ignore_strings_and_comments() {
+        let kdl = "input {\n    keyboard { xkb { layout \"us\"; } }\n}\n// binds {\nspawn-sh-at-startup \"echo { hola\"\nbinds {\n    Mod+T { spawn \"foot\"; }\n}\nprefer-no-csd\n";
+        assert_eq!(
+            top_level_nodes(kdl),
+            ["input", "spawn-sh-at-startup", "binds", "prefer-no-csd"]
+        );
+    }
+
+    #[test]
+    fn niri_repeated_sections_are_found() {
+        let personal = "input {\n    touchpad { tap; }\n}\nwindow-rule {\n    opacity 0.9\n}\nspawn-at-startup \"waybar\"\nbinds {\n}\n";
+        // El generado ya trae el personal al final.
+        let generated = format!(
+            "spawn-at-startup \"qs\"\ninput {{\n}}\nwindow-rule {{\n}}\nbinds {{\n}}\n{personal}"
+        );
+        assert_eq!(repeated_sections(&generated, personal), ["input", "binds"]);
+        assert!(repeated_sections(personal, personal).is_empty());
+    }
+
+    #[test]
+    fn niri_personal_seeded_from_the_inline_one() {
+        // Niri pasó a la 25.11: lo que la persona tenía en la carpeta de Smooty pasa al
+        // personal que ahora se incluye.
+        let home = tempfile::tempdir().unwrap();
+        let inline = personal_path(Kind::Niri, home.path(), false);
+        fs::create_dir_all(inline.parent().unwrap()).unwrap();
+        fs::write(&inline, "prefer-no-csd\n").unwrap();
+        let included = personal_path(Kind::Niri, home.path(), true);
+        let text = marked(Kind::Niri);
+        apply(Kind::Niri, home.path(), &text, false, DATE, &[], &included).unwrap();
+        assert_eq!(read(&included), "prefer-no-csd\n");
+        assert_eq!(read(&inline), "prefer-no-csd\n");
+        // Ya existe: nunca más se toca.
+        fs::write(&inline, "otra cosa\n").unwrap();
+        apply(Kind::Niri, home.path(), &text, false, DATE, &[], &included).unwrap();
+        assert_eq!(read(&included), "prefer-no-csd\n");
+    }
+
+    /// Crea un script ejecutable. Lo escribe un subproceso: si lo escribiera este
+    /// proceso, un `fork` de otro test podría heredar el archivo abierto y el script
+    /// fallaría al arrancar con "Text file busy".
+    fn script(dir: &Path, name: &str, body: &str) {
+        let status = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$0\" && chmod +x \"$0\"",
+            ])
+            .arg(dir.join(name))
+            .arg(body)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    /// Niri de mentira. El que corre dice `running` por IPC y contesta `Ok` a lo demás.
+    /// En `bin/` hay un `niri` que dice ser la 25.11 y, en `validate`, anota lo que
+    /// validó en `validated` y rechaza un archivo con `ROMPE`.
+    fn fake_niri(running: Option<&'static str>) -> (tempfile::TempDir, Env) {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        let validated = dir.path().join("validated");
+        script(
+            &bin,
+            "niri",
+            &format!(
+                "if [ \"$1\" = validate ]; then\n  cat \"$3\" >> '{}'\n  if grep -q ROMPE \"$3\"; then echo 'error: input está dos veces' >&2; exit 1; fi\n  exit 0\nfi\necho 'niri 25.11 (abc)'",
+                validated.display()
+            ),
+        );
+        let mut env = Env::from([
+            ("PATH".into(), bin.to_string_lossy().into_owned()),
+            (
+                "XDG_RUNTIME_DIR".into(),
+                dir.path().to_string_lossy().into_owned(),
+            ),
+        ]);
+        if let Some(version) = running {
+            let path = dir.path().join("niri.sock");
+            let listener = UnixListener::bind(&path).unwrap();
+            thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { return };
+                    let mut line = String::new();
+                    let _ = BufReader::new(&stream).read_line(&mut line);
+                    let reply = if line.trim() == "\"Version\"" {
+                        format!("{{\"Ok\":{{\"Version\":\"{version}\"}}}}\n")
+                    } else {
+                        "{\"Ok\":\"Handled\"}\n".to_string()
+                    };
+                    let _ = stream.write_all(reply.as_bytes());
+                }
+            });
+            env.insert("NIRI_SOCKET".into(), path.to_string_lossy().into_owned());
+        }
+        (dir, env)
+    }
+
+    #[test]
+    fn niri_version_asks_the_running_one_first() {
+        let home = tempfile::tempdir().unwrap();
+        let (_dir, env) = fake_niri(Some("25.08 (abc)"));
+        let ctx = context(Kind::Niri, &env, home.path(), "us");
+        assert_eq!(ctx.version, "25.08 (abc)");
+        assert!(!ctx.include);
+        // Sin el que corre, el programa instalado.
+        let (_dir, env) = fake_niri(None);
+        let ctx = context(Kind::Niri, &env, home.path(), "us");
+        assert_eq!(ctx.version, "niri 25.11 (abc)");
+        assert!(ctx.include);
+    }
+
+    /// Una carpeta personal con la configuración de Niri de Smooty y un personal sin
+    /// incluir que dice `personal`.
+    fn niri_home(personal: &str) -> (tempfile::TempDir, PathBuf) {
+        let home = tempfile::tempdir().unwrap();
+        let main = main_path(Kind::Niri, home.path());
+        fs::create_dir_all(main.parent().unwrap()).unwrap();
+        fs::write(&main, marked(Kind::Niri)).unwrap();
+        let inline = personal_path(Kind::Niri, home.path(), false);
+        fs::create_dir_all(inline.parent().unwrap()).unwrap();
+        fs::write(&inline, personal).unwrap();
+        (home, main)
+    }
+
+    /// Lo que contesta el trabajador a un `Write` de fábrica en `home`.
+    fn write_niri(env: &mut Env, home: &Path) -> (String, String, String) {
+        env.insert("HOME".into(), home.to_string_lossy().into_owned());
+        let (tx, worker, events) = start(env.clone(), CAPTURE_DEADLINE);
+        tx.send(ConfigMsg::Write {
+            settings: Box::default(),
+            force: false,
+        })
+        .unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        match events.lock().unwrap()[1].clone() {
+            Event::CompositorConfig {
+                state, backup, msg, ..
+            } => (state, backup, msg),
+            other => panic!("no es compositor_config: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn niri_rejected_personal_keeps_the_old_file() {
+        let (home, main) = niri_home("input {\n    ROMPE\n}\n");
+        let (dir, mut env) = fake_niri(Some("25.08"));
+        let (state, backup, msg) = write_niri(&mut env, home.path());
+        assert_eq!(state, "error");
+        assert_eq!(backup, "");
+        assert!(
+            msg.starts_with(
+                "Niri rechaza la configuración con tu archivo personal: error: input está dos veces"
+            ),
+            "{msg}"
+        );
+        assert!(msg.contains("repite input"), "{msg}");
+        assert_eq!(read(&main), marked(Kind::Niri));
+        // Validó el archivo entero, con el personal al final, y no dejó el temporal.
+        let validated = read(&dir.path().join("validated"));
+        assert!(validated.starts_with(&marker(Kind::Niri)), "{validated}");
+        assert!(validated.contains("ROMPE"), "{validated}");
+        assert_eq!(fs::read_dir(dir.path().join("smooty")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn niri_repeated_section_warns_but_writes() {
+        let (home, main) = niri_home("input {\n    touchpad { tap; }\n}\n");
+        let (_dir, mut env) = fake_niri(Some("25.08"));
+        let (state, _, msg) = write_niri(&mut env, home.path());
+        assert_eq!(state, "escrito");
+        // Después de los avisos de los atajos (sin apps elegidas).
+        assert!(
+            msg.ends_with("; Tu archivo personal de Niri repite input, que Smooty ya escribe: Niri puede rechazar el archivo entero. Desde Niri 25.11 no pasa."),
+            "{msg}"
+        );
+        assert!(read(&main).contains("touchpad { tap; }"));
     }
 
     #[test]

@@ -34,7 +34,8 @@ fn write_config_through_serve() {
         std::fs::read_to_string(home.path().join(".config/sway/personal.conf")).unwrap(),
         "# Lo tuyo va acá. Smooty no toca este archivo.\n"
     );
-    assert_eq!(sway_commands(&log), ["reload"]);
+    // Al arrancar, el trabajador sale de una captura que pudo quedar de antes.
+    assert_eq!(sway_commands(&log), ["mode default", "reload"]);
     serve.close();
 }
 
@@ -66,7 +67,7 @@ fn write_config_asks_before_replacing_what_is_yours() {
         std::fs::read_to_string(backup).unwrap(),
         "bindsym Mod4+Return exec foot\n"
     );
-    assert_eq!(sway_commands(&log), ["reload"]);
+    assert_eq!(sway_commands(&log), ["mode default", "reload"]);
     serve.close();
 }
 
@@ -89,7 +90,10 @@ fn capture_resets_on_eof() {
     serve.send(r#"{"cmd":"capture_binds","on":true}"#);
     // Al cerrarse la entrada, `serve` espera al trabajador, que sale de la captura.
     serve.close();
-    assert_eq!(sway_commands(&log), ["mode smooty-captura", "mode default"]);
+    assert_eq!(
+        sway_commands(&log),
+        ["mode default", "mode smooty-captura", "mode default"]
+    );
 }
 
 /// Corre `smooty-core` con `HOME` en `home` y `input` por la entrada.

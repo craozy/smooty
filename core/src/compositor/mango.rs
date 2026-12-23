@@ -190,7 +190,7 @@ pub fn focus(env: &Env, id: &str) -> io::Result<()> {
     }
 }
 
-fn dispatch(path: &str, command: &str) -> io::Result<()> {
+pub(crate) fn dispatch(path: &str, command: &str) -> io::Result<()> {
     let stream = connect(path, command)?;
     stream.set_read_timeout(Some(Duration::from_millis(500)))?;
     let mut reply = String::new();
