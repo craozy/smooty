@@ -6,11 +6,17 @@ QtObject {
     property bool watchChanges
     property bool printErrors: true
     property string disco: ""
+    // Si el archivo está en el disco; si no, reload() avisa loadFailed.
+    property bool existe: true
     property int guardados: 0
     // Si es true, setText falla: como el FileView real, el texto queda en memoria aunque no esté en el disco.
     property bool falla: false
+    // Si es true, setText avisa `saved` pero no llega al disco, como un commit atómico que falla.
+    property bool pierde: false
     // Lo que tiene en memoria si no coincide con el disco; null si coincide.
     property var memoria: null
+    // Avisando el fin de una escritura: como el real, mientras tanto reload() no lee.
+    property bool _operando: false
 
     signal fileChanged
     signal loaded
@@ -23,20 +29,34 @@ QtObject {
     function setText(t) {
         if (t === text())
             return;
+        _operando = true;
         if (falla) {
             memoria = t;
             saveFailed(FileViewError.Unknown);
-            return;
+        } else if (pierde) {
+            memoria = t;
+            saved();
+        } else {
+            disco = t;
+            existe = true;
+            memoria = null;
+            guardados++;
+            Stub.escrituras.push(path);
+            saved();
         }
-        disco = t;
-        memoria = null;
-        guardados++;
-        Stub.escrituras.push(path);
-        saved();
+        _operando = false;
     }
     function reload() {
+        if (_operando)
+            return;
         memoria = null;
-        loaded();
+        if (existe) {
+            loaded();
+        } else {
+            // Una lectura fallida deja el texto vacío.
+            disco = "";
+            loadFailed(FileViewError.FileNotFound);
+        }
     }
 
     Component.onCompleted: {
