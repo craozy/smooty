@@ -4,16 +4,19 @@
 //! confirmación a tiempo, si la shell pide volver o si se cierra la entrada del núcleo,
 //! cada monitor vuelve a como estaba antes del **primer** cambio sin confirmar.
 
-use std::io::{BufRead, BufReader, Write};
+use std::cell::Cell;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use super::OutputCfg;
-use crate::compositor::{self, Env, Kind, hyprland, niri, sway};
+use crate::compositor::{self, Env, Kind, sway};
 use crate::proto::{Event, Mode, Monitor};
 use crate::sys::{cmd, panic_text};
 
@@ -23,6 +26,8 @@ const SOURCE: &str = "display";
 const WAIT: Duration = Duration::from_secs(15);
 /// Cada cuánto se mira si venció el plazo.
 const TICK: Duration = Duration::from_millis(250);
+/// Límite para leer o escribir en el socket del compositor.
+const SOCKET_WAIT: Duration = Duration::from_secs(5);
 /// Límite para `wlr-randr` y `wlopm`.
 const PROGRAM_WAIT: Duration = Duration::from_secs(5);
 /// Diferencia de Hz que se toma como el mismo modo: Hyprland redondea a 2 decimales.
@@ -267,29 +272,76 @@ fn rotation(degrees: u16) -> String {
     }
 }
 
-/// Lo que se manda para usar `output` como dice `m`.
-pub fn apply_args(kind: Kind, output: &str, m: &OutputCfg) -> Applied {
+/// Posición de un monitor en el escritorio: `(x, y)`.
+pub type Pos = (i32, i32);
+
+/// Cómo se le habla al compositor. Hyprland, desde la 0.57, ya no acepta `keyword` y
+/// se configura con Lua por `eval`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    Hyprland,
+    HyprlandLua,
+    Niri,
+    Sway,
+    Mango,
+}
+
+impl From<Kind> for Dialect {
+    /// Hyprland con la forma vieja: la de Lua se elige mirando la versión.
+    fn from(kind: Kind) -> Dialect {
+        match kind {
+            Kind::Hyprland => Dialect::Hyprland,
+            Kind::Niri => Dialect::Niri,
+            Kind::Sway => Dialect::Sway,
+            Kind::Mango => Dialect::Mango,
+        }
+    }
+}
+
+/// Si esa versión de Hyprland (`"v0.57.2"`, `"0.56.0"`…) se configura con Lua (≥ 0.57).
+pub fn hyprland_lua(version: &str) -> bool {
+    let mut parts = version.trim().trim_start_matches('v').split('.');
+    let mut next = || parts.next().and_then(|p| p.parse::<u32>().ok());
+    match (next(), next()) {
+        (Some(major), Some(minor)) => (major, minor) >= (0, 57),
+        _ => false,
+    }
+}
+
+/// Una cadena de Lua entre comillas.
+fn lua_str(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Lo que se manda para usar `output` como dice `m`, en la posición `pos` (Hyprland la
+/// pide siempre; con `auto` movería el monitor a la derecha de los demás).
+pub fn apply_args(dialect: Dialect, output: &str, m: &OutputCfg, (x, y): Pos) -> Applied {
     let size = format!("{}x{}", m.width, m.height);
     let on = m.vrr == "si" || m.vrr == "juego";
-    match kind {
-        Kind::Hyprland => {
-            let vrr = match m.vrr.as_str() {
-                "si" => 1,
-                "juego" => 2,
-                _ => 0,
-            };
-            Applied::Hypr(format!(
-                "keyword monitor {output},{size}@{},auto,{},transform,{},vrr,{vrr}",
-                num(m.hz),
-                num(m.scale),
-                m.transform % 360 / 90,
-            ))
-        }
-        Kind::Niri => {
+    let hypr_vrr = match m.vrr.as_str() {
+        "si" => 1,
+        "juego" => 2,
+        _ => 0,
+    };
+    match dialect {
+        Dialect::Hyprland => Applied::Hypr(format!(
+            "keyword monitor {output},{size}@{},{x}x{y},{},transform,{},vrr,{hypr_vrr}",
+            num(m.hz),
+            num(m.scale),
+            m.transform % 360 / 90,
+        )),
+        Dialect::HyprlandLua => Applied::Hypr(format!(
+            "eval hl.monitor({{output={}, mode=\"{size}@{}\", position=\"{x}x{y}\", scale={}, transform={}, vrr={hypr_vrr}}})",
+            lua_str(output),
+            num(m.hz),
+            num(m.scale),
+            m.transform % 360 / 90,
+        )),
+        Dialect::Niri => {
             let transform = match m.transform % 360 / 90 {
-                1 => "_90",
-                2 => "_180",
-                3 => "_270",
+                1 => "90",
+                2 => "180",
+                3 => "270",
                 _ => "Normal",
             };
             let action = |action: Value| json!({"Output": {"output": output, "action": action}});
@@ -302,14 +354,14 @@ pub fn apply_args(kind: Kind, output: &str, m: &OutputCfg) -> Applied {
                 action(json!({"Vrr": {"vrr": {"vrr": on, "on_demand": m.vrr == "juego"}}})),
             ])
         }
-        Kind::Sway => Applied::Sway(format!(
+        Dialect::Sway => Applied::Sway(format!(
             "output {output} mode {size}@{}Hz scale {} transform {} adaptive_sync {}",
             num(m.hz),
             num(m.scale),
             rotation(m.transform),
             if on { "on" } else { "off" },
         )),
-        Kind::Mango => Applied::Randr(vec![
+        Dialect::Mango => Applied::Randr(vec![
             "wlr-randr".into(),
             "--output".into(),
             output.into(),
@@ -326,11 +378,14 @@ pub fn apply_args(kind: Kind, output: &str, m: &OutputCfg) -> Applied {
 }
 
 /// Prende o apaga todas las pantallas.
-pub fn power_args(kind: Kind, on: bool) -> Applied {
+pub fn power_args(dialect: Dialect, on: bool) -> Applied {
     let word = if on { "on" } else { "off" };
-    match kind {
-        Kind::Hyprland => Applied::Hypr(format!("dispatch dpms {word}")),
-        Kind::Niri => {
+    match dialect {
+        Dialect::Hyprland => Applied::Hypr(format!("dispatch dpms {word}")),
+        Dialect::HyprlandLua => {
+            Applied::Hypr(format!("dispatch hl.dsp.dpms({{action=\"{word}\"}})"))
+        }
+        Dialect::Niri => {
             let action = if on {
                 "PowerOnMonitors"
             } else {
@@ -338,16 +393,74 @@ pub fn power_args(kind: Kind, on: bool) -> Applied {
             };
             Applied::Niri(vec![json!({"Action": {action: {}}})])
         }
-        Kind::Sway => Applied::Sway(format!("output * power {word}")),
-        Kind::Mango => Applied::Randr(vec!["wlopm".into(), format!("--{word}"), "*".into()]),
+        Dialect::Sway => Applied::Sway(format!("output * power {word}")),
+        Dialect::Mango => Applied::Randr(vec!["wlopm".into(), format!("--{word}"), "*".into()]),
     }
+}
+
+/// Si el monitor quedó como se pidió (Hyprland con Lua contesta `ok` aunque un campo
+/// esté mal). El VRR no se mira: con "juego" se prende solo en pantalla completa.
+pub fn took_effect(monitor: &Monitor, m: &OutputCfg) -> bool {
+    monitor.mode.width == m.width
+        && monitor.mode.height == m.height
+        && (monitor.mode.hz - m.hz).abs() <= 1.0
+        && (monitor.scale - m.scale).abs() < 0.01
+        && monitor.transform == m.transform % 360
+}
+
+/// Un pedido al socket de Hyprland, con tiempo límite.
+fn hypr_request(env: &Env, command: &str) -> io::Result<String> {
+    let signature = env.get("HYPRLAND_INSTANCE_SIGNATURE").ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "falta HYPRLAND_INSTANCE_SIGNATURE")
+    })?;
+    let runtime = match env.get("XDG_RUNTIME_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(format!(
+            "/run/user/{}",
+            std::fs::metadata("/proc/self")?.uid()
+        )),
+    };
+    let path = runtime.join("hypr").join(signature).join(".socket.sock");
+    let mut stream = limited(UnixStream::connect(path)?)?;
+    stream.write_all(command.as_bytes())?;
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply)?;
+    Ok(reply)
+}
+
+/// Un pedido al socket de Niri, con tiempo límite. Da lo que contestó dentro de `Ok`.
+fn niri_request(env: &Env, message: &Value) -> io::Result<Value> {
+    let path = env
+        .get("NIRI_SOCKET")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "falta NIRI_SOCKET"))?;
+    let mut stream = limited(UnixStream::connect(path)?)?;
+    stream.write_all(format!("{message}\n").as_bytes())?;
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply)?;
+    let mut reply: Value = serde_json::from_str(&reply)?;
+    match reply.get_mut("Ok") {
+        Some(ok) => Ok(ok.take()),
+        None => Err(io::Error::other(format!("Niri rechazó el pedido: {reply}"))),
+    }
+}
+
+/// Un pedido al socket de Sway, con tiempo límite.
+fn sway_request(env: &Env, kind: u32, payload: &str) -> io::Result<Value> {
+    sway::request(&mut limited(sway::connect(env)?)?, kind, payload)
+}
+
+/// Un compositor colgado no traba al trabajador (ni su plazo de 15 s) para siempre.
+fn limited(stream: UnixStream) -> io::Result<UnixStream> {
+    stream.set_read_timeout(Some(SOCKET_WAIT))?;
+    stream.set_write_timeout(Some(SOCKET_WAIT))?;
+    Ok(stream)
 }
 
 /// Le manda `applied` al compositor.
 fn run(env: &Env, applied: &Applied) -> Result<(), String> {
     match applied {
         Applied::Hypr(command) => {
-            let reply = hyprland::request(env, command).map_err(|e| e.to_string())?;
+            let reply = hypr_request(env, command).map_err(|e| e.to_string())?;
             if reply.trim() == "ok" {
                 Ok(())
             } else {
@@ -355,14 +468,12 @@ fn run(env: &Env, applied: &Applied) -> Result<(), String> {
             }
         }
         Applied::Niri(requests) => requests.iter().try_for_each(|request| {
-            niri::request(env, request)
+            niri_request(env, request)
                 .map(drop)
                 .map_err(|e| e.to_string())
         }),
         Applied::Sway(command) => {
-            let mut stream = sway::connect(env).map_err(|e| e.to_string())?;
-            let reply = sway::request(&mut stream, sway::RUN_COMMAND, command)
-                .map_err(|e| e.to_string())?;
+            let reply = sway_request(env, sway::RUN_COMMAND, command).map_err(|e| e.to_string())?;
             if reply[0]["success"] == true {
                 Ok(())
             } else {
@@ -384,21 +495,21 @@ fn run(env: &Env, applied: &Applied) -> Result<(), String> {
 
 /// Lee los monitores del compositor.
 fn read(kind: Kind, env: &Env) -> Result<Vec<Monitor>, String> {
-    let fail = |e: std::io::Error| e.to_string();
+    let fail = |e: io::Error| e.to_string();
     let invalid = |e: serde_json::Error| format!("respuesta inválida: {e}");
     match kind {
         Kind::Hyprland => {
-            let reply = hyprland::request(env, "j/monitors all").map_err(fail)?;
+            let reply = hypr_request(env, "j/monitors all").map_err(fail)?;
             Ok(parse_hyprland(
                 &serde_json::from_str(&reply).map_err(invalid)?,
             ))
         }
-        Kind::Niri => Ok(parse_niri(&niri_outputs(env).map_err(fail)?)),
-        Kind::Sway => {
-            let mut stream = sway::connect(env).map_err(fail)?;
-            let reply = sway::request(&mut stream, sway::GET_OUTPUTS, "").map_err(fail)?;
-            Ok(parse_sway(&reply))
-        }
+        Kind::Niri => Ok(parse_niri(
+            &niri_request(env, &json!("Outputs")).map_err(fail)?,
+        )),
+        Kind::Sway => Ok(parse_sway(
+            &sway_request(env, sway::GET_OUTPUTS, "").map_err(fail)?,
+        )),
         Kind::Mango => {
             let path = cmd::which("wlr-randr", env.get("PATH").map(String::as_str))
                 .ok_or("no está instalado wlr-randr")?;
@@ -410,16 +521,81 @@ fn read(kind: Kind, env: &Env) -> Result<Vec<Monitor>, String> {
     }
 }
 
-/// La respuesta de Niri a `"Outputs"` (`niri::request` se queda con la línea).
-fn niri_outputs(env: &Env) -> std::io::Result<Value> {
-    let path = env
-        .get("NIRI_SOCKET")
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "falta NIRI_SOCKET"))?;
-    let mut stream = UnixStream::connect(path)?;
-    stream.write_all(b"\"Outputs\"\n")?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply)?;
-    Ok(serde_json::from_str(&reply)?)
+/// Si el Hyprland que corre se configura con Lua, mirando `j/version`.
+fn hyprland_is_lua(env: &Env) -> bool {
+    let Ok(reply) = hypr_request(env, "j/version") else {
+        return false;
+    };
+    let Ok(version) = serde_json::from_str::<Value>(&reply) else {
+        return false;
+    };
+    ["version", "tag"]
+        .iter()
+        .filter_map(|key| version[key].as_str())
+        .any(hyprland_lua)
+}
+
+/// El compositor que corre y, para Hyprland, si usa Lua (se averigua al primer uso: al
+/// arrancar no se le pregunta nada al compositor).
+struct Live<'a> {
+    env: &'a Env,
+    kind: Option<Kind>,
+    lua: Cell<Option<bool>>,
+}
+
+impl Live<'_> {
+    fn dialect(&self) -> Result<Dialect, String> {
+        let kind = self.kind.ok_or("compositor desconocido")?;
+        if kind != Kind::Hyprland {
+            return Ok(kind.into());
+        }
+        let lua = match self.lua.get() {
+            Some(lua) => lua,
+            None => {
+                let lua = hyprland_is_lua(self.env);
+                self.lua.set(Some(lua));
+                lua
+            }
+        };
+        Ok(if lua {
+            Dialect::HyprlandLua
+        } else {
+            Dialect::Hyprland
+        })
+    }
+
+    /// Manda lo que arma `args`. Si Hyprland no conoce `keyword`, pasa a Lua y reintenta.
+    /// Da la forma que se usó.
+    fn send(&self, args: impl Fn(Dialect) -> Applied) -> Result<Dialect, String> {
+        let dialect = self.dialect()?;
+        match run(self.env, &args(dialect)) {
+            Err(e) if dialect == Dialect::Hyprland && e.contains("unknown request") => {
+                self.lua.set(Some(true));
+                run(self.env, &args(Dialect::HyprlandLua)).map(|()| Dialect::HyprlandLua)
+            }
+            result => result.map(|()| dialect),
+        }
+    }
+
+    fn query(&self) -> Result<Vec<Monitor>, String> {
+        read(self.kind.ok_or("compositor desconocido")?, self.env)
+    }
+
+    /// Aplica y, con Lua, comprueba que haya quedado así.
+    fn apply(&self, output: &str, m: &OutputCfg, pos: Pos) -> Result<(), String> {
+        if self.send(|d| apply_args(d, output, m, pos))? != Dialect::HyprlandLua {
+            return Ok(());
+        }
+        let monitors = self.query()?;
+        match monitors.iter().find(|monitor| monitor.name == output) {
+            Some(monitor) if took_effect(monitor, m) => Ok(()),
+            _ => Err(format!("Hyprland no aplicó el cambio en {output}")),
+        }
+    }
+
+    fn power(&self, on: bool) -> Result<(), String> {
+        self.send(|d| power_args(d, on)).map(drop)
+    }
 }
 
 /// Cómo se está usando un monitor, para poder volver a eso.
@@ -434,14 +610,27 @@ fn current(monitor: &Monitor) -> OutputCfg {
     }
 }
 
+/// Cómo estaba un monitor antes de su primer cambio sin confirmar.
+#[derive(Clone, Debug, PartialEq)]
+struct Before {
+    output: String,
+    cfg: OutputCfg,
+    pos: Pos,
+}
+
+/// Lee los monitores.
+pub type Query<'a> = &'a dyn Fn() -> Result<Vec<Monitor>, String>;
+/// Aplica un modo en un monitor, en una posición.
+pub type Apply<'a> = &'a dyn Fn(&str, &OutputCfg, Pos) -> Result<(), String>;
+
 /// Los cambios en vivo y su vuelta atrás.
 pub struct Displays<'a> {
-    pub query: &'a dyn Fn() -> Result<Vec<Monitor>, String>,
-    pub apply: &'a dyn Fn(&str, &OutputCfg) -> Result<(), String>,
+    pub query: Query<'a>,
+    pub apply: Apply<'a>,
     pub wait: Duration,
     /// Cómo estaba cada monitor antes de su primer cambio sin confirmar, en el orden en
     /// que se cambiaron. Vacío = nada pendiente.
-    before: Vec<(String, OutputCfg)>,
+    before: Vec<Before>,
     /// El último monitor cambiado, mientras haya algo pendiente.
     pending: String,
     deadline: Option<Instant>,
@@ -452,11 +641,7 @@ pub struct Displays<'a> {
 }
 
 impl<'a> Displays<'a> {
-    pub fn new(
-        query: &'a dyn Fn() -> Result<Vec<Monitor>, String>,
-        apply: &'a dyn Fn(&str, &OutputCfg) -> Result<(), String>,
-        wait: Duration,
-    ) -> Self {
+    pub fn new(query: Query<'a>, apply: Apply<'a>, wait: Duration) -> Self {
         Displays {
             query,
             apply,
@@ -501,52 +686,73 @@ impl<'a> Displays<'a> {
     /// Aplica `m` en `output` y da 15 s para confirmarlo. Si el compositor lo rechaza,
     /// todo vuelve a como estaba antes del primer cambio sin confirmar.
     pub fn set(&mut self, output: &str, m: &OutputCfg, now: Instant) -> Result<Event, String> {
-        if !self.before.iter().any(|(name, _)| name == output) {
-            let monitors = self
-                .monitors()
-                .map_err(|e| format!("no se pudo leer la pantalla: {e}"))?;
-            // Solo un monitor que existe: el nombre termina dentro de un comando.
-            let monitor = monitors
-                .iter()
-                .find(|monitor| monitor.name == output)
-                .ok_or_else(|| format!("no hay un monitor {output}"))?;
-            self.before.push((output.into(), current(monitor)));
-        }
-        if let Err(e) = (self.apply)(output, m) {
+        let saved = self.before.iter().find(|b| b.output == output);
+        let pos = match saved {
+            Some(before) => before.pos,
+            None => {
+                let monitors = self
+                    .monitors()
+                    .map_err(|e| format!("no se pudo leer la pantalla: {e}"))?;
+                // Solo un monitor que existe: el nombre termina dentro de un comando.
+                let monitor = monitors
+                    .iter()
+                    .find(|monitor| monitor.name == output)
+                    .ok_or_else(|| format!("no hay un monitor {output}"))?;
+                let pos = (monitor.x, monitor.y);
+                self.before.push(Before {
+                    output: output.into(),
+                    cfg: current(monitor),
+                    pos,
+                });
+                pos
+            }
+        };
+        // El plazo corre desde antes de aplicar: si algo se traba a la mitad, igual vence.
+        self.deadline = Some(now + self.wait);
+        if let Err(e) = (self.apply)(output, m, pos) {
             self.restore();
             return Err(format!("no se pudo aplicar: {e}"));
         }
         self.remember_vrr(output, &m.vrr);
         self.pending = output.into();
-        self.deadline = Some(now + self.wait);
         Ok(self.event())
     }
 
-    /// Vuelve cada monitor pendiente a como estaba, del último cambiado al primero.
+    /// Vuelve cada monitor pendiente a como estaba, del último cambiado al primero. Los
+    /// saca de a uno: si algo entra en pánico a la mitad, los que faltan siguen
+    /// pendientes (con el plazo vencido) y el próximo `tick` los vuelve atrás.
     fn restore(&mut self) {
-        for (output, m) in std::mem::take(&mut self.before).into_iter().rev() {
-            match (self.apply)(&output, &m) {
-                Ok(()) => self.remember_vrr(&output, &m.vrr),
+        while let Some(before) = self.before.pop() {
+            match (self.apply)(&before.output, &before.cfg, before.pos) {
+                Ok(()) => self.remember_vrr(&before.output, &before.cfg.vrr),
                 Err(e) => self
                     .errors
-                    .push(format!("no se pudo volver atrás en {output}: {e}")),
+                    .push(format!("no se pudo volver atrás en {}: {e}", before.output)),
             }
         }
         self.pending.clear();
         self.deadline = None;
     }
 
-    /// Se queda con los cambios.
-    pub fn confirm(&mut self) -> Event {
+    /// Se queda con los cambios. Sin nada pendiente (por ejemplo, porque ya venció el
+    /// plazo) es un error: no hay nada que guardar.
+    pub fn confirm(&mut self) -> Result<Event, String> {
+        if self.before.is_empty() {
+            self.pending.clear();
+            self.deadline = None;
+            return Err("no hay nada para confirmar: ya se volvió atrás".into());
+        }
         self.before.clear();
         self.pending.clear();
         self.deadline = None;
-        self.event()
+        Ok(self.event())
     }
 
     /// Vuelve atrás lo pendiente. Sin nada pendiente no hace nada.
     pub fn revert(&mut self) -> Option<Event> {
         if self.before.is_empty() {
+            self.pending.clear();
+            self.deadline = None;
             return None;
         }
         self.restore();
@@ -580,35 +786,35 @@ pub fn worker(env: Env, rx: Receiver<DisplayMsg>, emit: &dyn Fn(Event)) {
         outputs: Vec::new(),
         pending: String::new(),
     });
-    let kind = compositor::detect(&env);
-    let unknown = || "compositor desconocido".to_string();
-    let query = || read(kind.ok_or_else(unknown)?, &env);
-    let apply =
-        |output: &str, m: &OutputCfg| run(&env, &apply_args(kind.ok_or_else(unknown)?, output, m));
+    let live = Live {
+        env: &env,
+        kind: compositor::detect(&env),
+        lua: Cell::new(None),
+    };
+    let query = || live.query();
+    let apply = |output: &str, m: &OutputCfg, pos: Pos| live.apply(output, m, pos);
     let mut displays = Displays::new(&query, &apply, WAIT);
     loop {
         let msg = match rx.recv_timeout(TICK) {
             Ok(msg) => Some(msg),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => {
-                answer(&mut displays, emit, |d| Ok(d.finish()));
+                answer(&mut displays, emit, false, |d| Ok(d.finish()));
                 return;
             }
         };
         if let Some(msg) = msg {
-            answer(&mut displays, emit, |d| handle(d, kind, &env, msg));
+            // Después de un `set` que falló, la pantalla pudo volver atrás: se manda cómo
+            // quedó. En los demás pedidos, el error solo.
+            let changes = matches!(msg, DisplayMsg::Set { .. });
+            answer(&mut displays, emit, changes, |d| handle(d, &live, msg));
         }
         // También entre pedidos seguidos: el plazo no espera a que haya silencio.
-        answer(&mut displays, emit, |d| Ok(d.tick(Instant::now())));
+        answer(&mut displays, emit, false, |d| Ok(d.tick(Instant::now())));
     }
 }
 
-fn handle(
-    displays: &mut Displays,
-    kind: Option<Kind>,
-    env: &Env,
-    msg: DisplayMsg,
-) -> Result<Option<Event>, String> {
+fn handle(displays: &mut Displays, live: &Live, msg: DisplayMsg) -> Result<Option<Event>, String> {
     match msg {
         DisplayMsg::Query => displays
             .monitors()
@@ -620,28 +826,32 @@ fn handle(
             })
             .map_err(|e| format!("no se pudo leer la pantalla: {e}")),
         DisplayMsg::Set { output, mode } => displays.set(&output, &mode, Instant::now()).map(Some),
-        DisplayMsg::Confirm => Ok(Some(displays.confirm())),
+        DisplayMsg::Confirm => displays.confirm().map(Some),
         DisplayMsg::Revert => Ok(displays.revert()),
-        DisplayMsg::Power(on) => {
-            let kind = kind.ok_or("no se pueden apagar las pantallas: compositor desconocido")?;
-            run(env, &power_args(kind, on)).map(|()| None)
-        }
+        DisplayMsg::Power(on) => live
+            .power(on)
+            .map(|()| None)
+            .map_err(|e| format!("no se pudo prender o apagar las pantallas: {e}")),
     }
 }
 
-/// Corre `job` y emite lo que dé. Un error va seguido de las vueltas atrás que
-/// fallaron y del estado (pudo quedar vuelto atrás). Si entra en pánico se avisa y se
-/// sigue: lo pendiente se conserva para poder volver atrás igual.
+/// Corre `job` y emite lo que dé: primero el error, si hubo, y los de las vueltas atrás
+/// que fallaron. Con `state_after_error`, o si `job` entró en pánico, sigue el estado
+/// (pudo quedar vuelto atrás). Después de un pánico se sigue: lo pendiente se conserva
+/// para poder volver atrás igual.
 fn answer(
     displays: &mut Displays,
     emit: &dyn Fn(Event),
+    state_after_error: bool,
     job: impl FnOnce(&mut Displays) -> Result<Option<Event>, String>,
 ) {
-    let result = panic::catch_unwind(AssertUnwindSafe(|| job(displays)))
-        .unwrap_or_else(|payload| Err(format!("falló la pantalla: {}", panic_text(&*payload))));
-    let (failed, event) = match result {
-        Ok(event) => (None, event),
-        Err(msg) => (Some(msg), Some(displays.event())),
+    let (failed, event) = match panic::catch_unwind(AssertUnwindSafe(|| job(displays))) {
+        Ok(Ok(event)) => (None, event),
+        Ok(Err(msg)) => (Some(msg), state_after_error.then(|| displays.event())),
+        Err(payload) => (
+            Some(format!("falló la pantalla: {}", panic_text(&*payload))),
+            Some(displays.event()),
+        ),
     };
     for msg in failed.into_iter().chain(displays.take_errors()) {
         emit(Event::error_from(SOURCE, msg));
@@ -654,6 +864,8 @@ fn answer(
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::os::unix::net::UnixListener;
+    use std::sync::{Arc, Mutex};
 
     use serde_json::json;
 
@@ -736,26 +948,26 @@ mod tests {
     fn apply_args_each_compositor() {
         let m = cfg(2560, 1440, 144.0, 1.5, 90, "juego");
         assert_eq!(
-            apply_args(Kind::Hyprland, "DP-1", &m),
-            Applied::Hypr("keyword monitor DP-1,2560x1440@144,auto,1.5,transform,1,vrr,2".into())
+            apply_args(Dialect::Hyprland, "DP-1", &m, (1920, 0)),
+            Applied::Hypr("keyword monitor DP-1,2560x1440@144,1920x0,1.5,transform,1,vrr,2".into())
         );
         assert_eq!(
-            apply_args(Kind::Niri, "DP-1", &m),
+            apply_args(Dialect::Niri, "DP-1", &m, (1920, 0)),
             Applied::Niri(vec![
                 json!({"Output":{"output":"DP-1","action":{"Mode":{"mode":{"Specific":{"width":2560,"height":1440,"refresh":144.0}}}}}}),
                 json!({"Output":{"output":"DP-1","action":{"Scale":{"scale":{"Specific":1.5}}}}}),
-                json!({"Output":{"output":"DP-1","action":{"Transform":{"transform":"_90"}}}}),
+                json!({"Output":{"output":"DP-1","action":{"Transform":{"transform":"90"}}}}),
                 json!({"Output":{"output":"DP-1","action":{"Vrr":{"vrr":{"vrr":true,"on_demand":true}}}}}),
             ])
         );
         assert_eq!(
-            apply_args(Kind::Sway, "DP-1", &m),
+            apply_args(Dialect::Sway, "DP-1", &m, (1920, 0)),
             Applied::Sway(
                 "output DP-1 mode 2560x1440@144Hz scale 1.5 transform 90 adaptive_sync on".into()
             )
         );
         assert_eq!(
-            apply_args(Kind::Mango, "DP-1", &m),
+            apply_args(Dialect::Mango, "DP-1", &m, (1920, 0)),
             Applied::Randr(
                 [
                     "wlr-randr",
@@ -778,12 +990,12 @@ mod tests {
         // Sin rotar, con decimales y sin VRR.
         let m = cfg(1920, 1080, 59.951, 1.25, 0, "no");
         assert_eq!(
-            apply_args(Kind::Hyprland, "HDMI-A-1", &m),
+            apply_args(Dialect::Hyprland, "HDMI-A-1", &m, (1920, 0)),
             Applied::Hypr(
-                "keyword monitor HDMI-A-1,1920x1080@59.951,auto,1.25,transform,0,vrr,0".into()
+                "keyword monitor HDMI-A-1,1920x1080@59.951,1920x0,1.25,transform,0,vrr,0".into()
             )
         );
-        let Applied::Niri(niri) = apply_args(Kind::Niri, "HDMI-A-1", &m) else {
+        let Applied::Niri(niri) = apply_args(Dialect::Niri, "HDMI-A-1", &m, (1920, 0)) else {
             panic!("Niri da pedidos de Niri");
         };
         assert_eq!(
@@ -795,13 +1007,13 @@ mod tests {
             json!({"vrr":false,"on_demand":false})
         );
         assert_eq!(
-            apply_args(Kind::Sway, "HDMI-A-1", &m),
+            apply_args(Dialect::Sway, "HDMI-A-1", &m, (1920, 0)),
             Applied::Sway(
                 "output HDMI-A-1 mode 1920x1080@59.951Hz scale 1.25 transform normal adaptive_sync off"
                     .into()
             )
         );
-        let Applied::Randr(randr) = apply_args(Kind::Mango, "HDMI-A-1", &m) else {
+        let Applied::Randr(randr) = apply_args(Dialect::Mango, "HDMI-A-1", &m, (1920, 0)) else {
             panic!("Mango da wlr-randr");
         };
         assert_eq!(randr[8..], ["normal", "--adaptive-sync", "disabled"]);
@@ -809,16 +1021,13 @@ mod tests {
         // "Siempre": VRR sin el modo de pantalla completa.
         let m = cfg(2560, 1440, 144.0, 1.0, 270, "si");
         assert_eq!(
-            apply_args(Kind::Hyprland, "DP-1", &m),
-            Applied::Hypr("keyword monitor DP-1,2560x1440@144,auto,1,transform,3,vrr,1".into())
+            apply_args(Dialect::Hyprland, "DP-1", &m, (1920, 0)),
+            Applied::Hypr("keyword monitor DP-1,2560x1440@144,1920x0,1,transform,3,vrr,1".into())
         );
-        let Applied::Niri(niri) = apply_args(Kind::Niri, "DP-1", &m) else {
+        let Applied::Niri(niri) = apply_args(Dialect::Niri, "DP-1", &m, (1920, 0)) else {
             panic!("Niri da pedidos de Niri");
         };
-        assert_eq!(
-            niri[2]["Output"]["action"]["Transform"]["transform"],
-            "_270"
-        );
+        assert_eq!(niri[2]["Output"]["action"]["Transform"]["transform"], "270");
         assert_eq!(
             niri[3]["Output"]["action"]["Vrr"]["vrr"],
             json!({"vrr":true,"on_demand":false})
@@ -826,30 +1035,100 @@ mod tests {
     }
 
     #[test]
+    fn apply_args_hyprland_lua() {
+        let m = cfg(2560, 1440, 144.0, 1.5, 90, "juego");
+        assert_eq!(
+            apply_args(Dialect::HyprlandLua, "DP-1", &m, (1920, 0)),
+            Applied::Hypr(
+                r#"eval hl.monitor({output="DP-1", mode="2560x1440@144", position="1920x0", scale=1.5, transform=1, vrr=2})"#
+                    .into()
+            )
+        );
+        let m = cfg(1920, 1080, 59.951, 1.0, 0, "no");
+        assert_eq!(
+            apply_args(Dialect::HyprlandLua, "HDMI-A-1", &m, (-1920, 360)),
+            Applied::Hypr(
+                r#"eval hl.monitor({output="HDMI-A-1", mode="1920x1080@59.951", position="-1920x360", scale=1, transform=0, vrr=0})"#
+                    .into()
+            )
+        );
+        // Un nombre raro no rompe la cadena de Lua.
+        let Applied::Hypr(eval) = apply_args(Dialect::HyprlandLua, r#"a"b\c"#, &m, (0, 0)) else {
+            panic!("Hyprland da un pedido de Hyprland");
+        };
+        assert!(eval.contains(r#"output="a\"b\\c""#), "{eval}");
+    }
+
+    #[test]
+    fn hyprland_lua_by_version() {
+        assert!(hyprland_lua("v0.57.2"));
+        assert!(hyprland_lua("0.57.0"));
+        assert!(hyprland_lua("0.60.1"));
+        assert!(hyprland_lua("1.0.0"));
+        assert!(!hyprland_lua("v0.56.3"));
+        assert!(!hyprland_lua("0.53.1"));
+        assert!(!hyprland_lua(""));
+        assert!(!hyprland_lua("raro"));
+    }
+
+    #[test]
+    fn took_effect_compares_mode_scale_and_rotation() {
+        // Pedido a 144 Hz, quedó en 143,998: es lo mismo.
+        assert!(took_effect(
+            &dell(),
+            &cfg(2560, 1440, 144.0, 1.25, 90, "no")
+        ));
+        assert!(!took_effect(
+            &dell(),
+            &cfg(1920, 1080, 60.0, 1.25, 90, "si")
+        ));
+        assert!(!took_effect(
+            &dell(),
+            &cfg(2560, 1440, 60.0, 1.25, 90, "si")
+        ));
+        assert!(!took_effect(
+            &dell(),
+            &cfg(2560, 1440, 143.998, 1.5, 90, "si")
+        ));
+        assert!(!took_effect(
+            &dell(),
+            &cfg(2560, 1440, 143.998, 1.25, 0, "si")
+        ));
+    }
+
+    #[test]
     fn power_args_each_compositor() {
         assert_eq!(
-            power_args(Kind::Hyprland, false),
+            power_args(Dialect::Hyprland, false),
             Applied::Hypr("dispatch dpms off".into())
         );
         assert_eq!(
-            power_args(Kind::Hyprland, true),
+            power_args(Dialect::Hyprland, true),
             Applied::Hypr("dispatch dpms on".into())
         );
         assert_eq!(
-            power_args(Kind::Niri, false),
+            power_args(Dialect::Niri, false),
             Applied::Niri(vec![json!({"Action":{"PowerOffMonitors":{}}})])
         );
         assert_eq!(
-            power_args(Kind::Niri, true),
+            power_args(Dialect::Niri, true),
             Applied::Niri(vec![json!({"Action":{"PowerOnMonitors":{}}})])
         );
         assert_eq!(
-            power_args(Kind::Sway, false),
+            power_args(Dialect::Sway, false),
             Applied::Sway("output * power off".into())
         );
         assert_eq!(
-            power_args(Kind::Mango, true),
+            power_args(Dialect::Mango, true),
             Applied::Randr(["wlopm", "--on", "*"].map(String::from).to_vec())
+        );
+        assert_eq!(
+            power_args(Dialect::HyprlandLua, false),
+            Applied::Hypr(r#"dispatch hl.dsp.dpms({action="off"})"#.into())
+        );
+        assert_eq!(
+            power_args(Dialect::HyprlandLua, true),
+            Applied::Hypr(r#"dispatch hl.dsp.dpms({action="on"})"#.into())
         );
     }
 
@@ -857,7 +1136,7 @@ mod tests {
     fn missing_program_is_reported() {
         let env = Env::from([("PATH".to_string(), String::new())]);
         assert_eq!(
-            run(&env, &power_args(Kind::Mango, false)),
+            run(&env, &power_args(Dialect::Mango, false)),
             Err("no está instalado wlopm".to_string())
         );
     }
@@ -867,7 +1146,11 @@ mod tests {
     struct Fake {
         monitors: RefCell<Vec<Monitor>>,
         applied: RefCell<Vec<(String, OutputCfg)>>,
+        /// La posición de cada `apply`, en el mismo orden.
+        positions: RefCell<Vec<Pos>>,
         broken: RefCell<bool>,
+        /// Entra en pánico al aplicar en este monitor.
+        panics_on: RefCell<String>,
     }
 
     impl Fake {
@@ -875,7 +1158,9 @@ mod tests {
             Fake {
                 monitors: RefCell::new(vec![dell(), tv()]),
                 applied: RefCell::default(),
+                positions: RefCell::default(),
                 broken: RefCell::new(false),
+                panics_on: RefCell::default(),
             }
         }
 
@@ -883,8 +1168,10 @@ mod tests {
             Ok(self.monitors.borrow().clone())
         }
 
-        fn apply(&self, output: &str, m: &OutputCfg) -> Result<(), String> {
+        fn apply(&self, output: &str, m: &OutputCfg, pos: Pos) -> Result<(), String> {
             self.applied.borrow_mut().push((output.into(), m.clone()));
+            self.positions.borrow_mut().push(pos);
+            assert_ne!(*self.panics_on.borrow(), output, "pánico de prueba");
             if m.width == 1 || *self.broken.borrow() {
                 return Err("modo no admitido".into());
             }
@@ -933,7 +1220,10 @@ mod tests {
     #[test]
     fn revert_after_deadline() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
         let t0 = Instant::now();
 
@@ -959,12 +1249,15 @@ mod tests {
     #[test]
     fn confirm_keeps() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
         let t0 = Instant::now();
 
         displays.set("DP-1", &fhd(), t0).unwrap();
-        let event = displays.confirm();
+        let event = displays.confirm().unwrap();
         assert_eq!(pending(&event), "");
         let dp = &outputs(&event)[0];
         assert_eq!(
@@ -981,7 +1274,10 @@ mod tests {
     #[test]
     fn second_set_keeps_first_previous() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
         let t0 = Instant::now();
         let second = cfg(2560, 1440, 60.0, 1.5, 180, "si");
@@ -1007,7 +1303,10 @@ mod tests {
     #[test]
     fn two_monitors_revert_all() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
         let t0 = Instant::now();
         let tv_new = cfg(1920, 1080, 60.0, 2.0, 0, "no");
@@ -1033,12 +1332,15 @@ mod tests {
     #[test]
     fn revert_without_pending_does_nothing() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
 
         assert_eq!(displays.revert(), None);
         displays.set("DP-1", &fhd(), Instant::now()).unwrap();
-        displays.confirm();
+        displays.confirm().unwrap();
         assert_eq!(displays.revert(), None);
         assert_eq!(displays.finish(), None);
         assert_eq!(fake.applied(), vec![on("DP-1", fhd())]);
@@ -1047,7 +1349,10 @@ mod tests {
     #[test]
     fn apply_error_reports_and_clears() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
         let t0 = Instant::now();
         let bad = cfg(1, 1, 60.0, 1.0, 0, "no");
@@ -1085,7 +1390,10 @@ mod tests {
     #[test]
     fn failed_revert_is_reported() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
 
         displays.set("DP-1", &fhd(), Instant::now()).unwrap();
@@ -1102,7 +1410,10 @@ mod tests {
     #[test]
     fn unknown_monitor_is_not_touched() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
 
         assert_eq!(
@@ -1116,7 +1427,10 @@ mod tests {
     #[test]
     fn finish_reverts_pending() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
 
         displays.set("DP-1", &fhd(), Instant::now()).unwrap();
@@ -1131,7 +1445,10 @@ mod tests {
     #[test]
     fn juego_is_kept_when_on() {
         let fake = Fake::new();
-        let (query, apply) = (|| fake.query(), |o: &str, m: &OutputCfg| fake.apply(o, m));
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
         let mut displays = Displays::new(&query, &apply, WAIT);
         let t0 = Instant::now();
         let game = cfg(2560, 1440, 143.998, 1.25, 90, "juego");
@@ -1140,7 +1457,7 @@ mod tests {
         // El compositor solo dice "prendido"; como lo último pedido fue "juego", queda así.
         assert_eq!(outputs(&event)[0].vrr, "juego");
         assert_eq!(outputs(&event)[1].vrr, "no");
-        let event = displays.confirm();
+        let event = displays.confirm().unwrap();
         assert_eq!(outputs(&event)[0].vrr, "juego");
 
         // Lo de antes de otro cambio también se guarda con "juego".
@@ -1153,5 +1470,205 @@ mod tests {
         // Si el compositor dice apagado, es "no" aunque se haya pedido "juego".
         fake.monitors.borrow_mut()[0].vrr = "no".into();
         assert_eq!(outputs(&displays.event())[0].vrr, "no");
+    }
+
+    #[test]
+    fn confirm_without_pending_is_an_error() {
+        let fake = Fake::new();
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        let t0 = Instant::now();
+        let late = Err("no hay nada para confirmar: ya se volvió atrás".to_string());
+
+        assert_eq!(displays.confirm(), late);
+        // Venció el plazo y volvió atrás: un "Mantener" tardío no guarda nada.
+        displays.set("DP-1", &fhd(), t0).unwrap();
+        assert!(displays.tick(t0 + secs(15.1)).is_some());
+        assert_eq!(displays.confirm(), late);
+        assert_eq!(
+            fake.applied(),
+            vec![on("DP-1", fhd()), on("DP-1", dell_before())]
+        );
+    }
+
+    #[test]
+    fn position_is_kept_on_apply_and_revert() {
+        let fake = Fake::new();
+        {
+            // DP-1 a la izquierda, la tele a la derecha.
+            let mut monitors = fake.monitors.borrow_mut();
+            (monitors[0].x, monitors[0].y) = (0, 0);
+            (monitors[1].x, monitors[1].y) = (2560, 180);
+        }
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        let t0 = Instant::now();
+
+        displays.set("DP-1", &fhd(), t0).unwrap();
+        displays
+            .set("DP-1", &cfg(2560, 1440, 60.0, 1.0, 0, "no"), t0)
+            .unwrap();
+        displays.set("HDMI-A-1", &fhd(), t0).unwrap();
+        displays.revert().unwrap();
+        assert_eq!(
+            fake.applied(),
+            vec![
+                on("DP-1", fhd()),
+                on("DP-1", cfg(2560, 1440, 60.0, 1.0, 0, "no")),
+                on("HDMI-A-1", fhd()),
+                on("HDMI-A-1", cfg(1920, 1080, 60.0, 1.0, 0, "no")),
+                on("DP-1", dell_before()),
+            ]
+        );
+        assert_eq!(
+            *fake.positions.borrow(),
+            [(0, 0), (0, 0), (2560, 180), (2560, 180), (0, 0)]
+        );
+        // Y así lo pide Hyprland: con la posición, no con `auto`.
+        assert_eq!(
+            apply_args(Dialect::Hyprland, "DP-1", &dell_before(), (0, 0)),
+            Applied::Hypr(
+                "keyword monitor DP-1,2560x1440@143.998,0x0,1.25,transform,1,vrr,1".into()
+            )
+        );
+    }
+
+    #[test]
+    fn panic_while_reverting_keeps_the_rest() {
+        let fake = Fake::new();
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        let t0 = Instant::now();
+
+        displays.set("DP-1", &fhd(), t0).unwrap();
+        displays
+            .set("HDMI-A-1", &cfg(1920, 1080, 60.0, 2.0, 0, "no"), t0)
+            .unwrap();
+        *fake.panics_on.borrow_mut() = "HDMI-A-1".into();
+        let reverted = panic::catch_unwind(AssertUnwindSafe(|| displays.revert()));
+        assert!(reverted.is_err());
+        fake.panics_on.borrow_mut().clear();
+
+        // DP-1 sigue pendiente y vuelve con el próximo `tick` (el plazo ya corría).
+        let event = displays.tick(t0 + secs(15.1)).expect("quedaba DP-1");
+        assert_eq!(pending(&event), "");
+        assert_eq!(fake.applied().last(), Some(&on("DP-1", dell_before())));
+        assert_eq!(displays.tick(t0 + secs(30.0)), None);
+    }
+
+    /// Un Hyprland de mentira en `<dir>/hypr/sig/.socket.sock`: anota cada pedido y
+    /// contesta con `version`, sin `keyword` si `lua`, y con el fixture de monitores.
+    fn fake_hyprland(
+        version: &str,
+        lua: bool,
+    ) -> (tempfile::TempDir, Env, Arc<Mutex<Vec<String>>>) {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("hypr/sig");
+        std::fs::create_dir_all(&socket).unwrap();
+        let listener = UnixListener::bind(socket.join(".socket.sock")).unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let version = json!({"version": version}).to_string();
+        {
+            let log = log.clone();
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { return };
+                    let mut buf = [0; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let reply = match request.as_str() {
+                        "j/version" => version.as_str(),
+                        "j/monitors all" => {
+                            include_str!("../../tests/fixtures/display/hyprland.json")
+                        }
+                        r if r.starts_with("keyword") && lua => "unknown request",
+                        _ => "ok",
+                    };
+                    log.lock().unwrap().push(request);
+                    let _ = stream.write_all(reply.as_bytes());
+                }
+            });
+        }
+        let env = Env::from([
+            ("HYPRLAND_INSTANCE_SIGNATURE".to_string(), "sig".to_string()),
+            (
+                "XDG_RUNTIME_DIR".to_string(),
+                dir.path().to_string_lossy().into_owned(),
+            ),
+        ]);
+        (dir, env, log)
+    }
+
+    fn live(env: &Env) -> Live<'_> {
+        Live {
+            env,
+            kind: Some(Kind::Hyprland),
+            lua: Cell::new(None),
+        }
+    }
+
+    #[test]
+    fn hyprland_old_uses_keyword() {
+        let (_dir, env, log) = fake_hyprland("0.56.1", false);
+        let live = live(&env);
+        assert_eq!(live.apply("DP-1", &fhd(), (1920, 0)), Ok(()));
+        assert_eq!(live.power(false), Ok(()));
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "j/version",
+                "keyword monitor DP-1,1920x1080@60,1920x0,1,transform,0,vrr,0",
+                "dispatch dpms off",
+            ]
+        );
+    }
+
+    #[test]
+    fn hyprland_lua_checks_that_it_took_effect() {
+        let (_dir, env, log) = fake_hyprland("v0.57.2", true);
+        let live = live(&env);
+        // El fixture no cambia: lo de antes "quedó", el modo nuevo no.
+        assert_eq!(live.apply("DP-1", &dell_before(), (1920, 0)), Ok(()));
+        assert_eq!(
+            live.apply("DP-1", &fhd(), (1920, 0)),
+            Err("Hyprland no aplicó el cambio en DP-1".to_string())
+        );
+        assert_eq!(live.power(true), Ok(()));
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "j/version",
+                r#"eval hl.monitor({output="DP-1", mode="2560x1440@143.998", position="1920x0", scale=1.25, transform=1, vrr=1})"#,
+                "j/monitors all",
+                r#"eval hl.monitor({output="DP-1", mode="1920x1080@60", position="1920x0", scale=1, transform=0, vrr=0})"#,
+                "j/monitors all",
+                r#"dispatch hl.dsp.dpms({action="on"})"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn hyprland_without_keyword_switches_to_lua() {
+        // La versión no dice nada útil, pero `keyword` ya no existe.
+        let (_dir, env, log) = fake_hyprland("git", true);
+        let live = live(&env);
+        assert_eq!(live.apply("DP-1", &dell_before(), (1920, 0)), Ok(()));
+        assert_eq!(live.power(false), Ok(()));
+        let log = log.lock().unwrap();
+        assert_eq!(log[0], "j/version");
+        assert!(log[1].starts_with("keyword monitor DP-1,"), "{log:?}");
+        assert!(log[2].starts_with("eval hl.monitor("), "{log:?}");
+        assert_eq!(log[3], "j/monitors all");
+        // Ya sabe que es Lua: no vuelve a probar `keyword`.
+        assert_eq!(log[4..], [r#"dispatch hl.dsp.dpms({action="off"})"#]);
     }
 }

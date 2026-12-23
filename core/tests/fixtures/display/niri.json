@@ -13,7 +13,7 @@
     "current_mode": 0,
     "vrr_supported": true,
     "vrr_enabled": true,
-    "logical": {"x": 1920, "y": 0, "width": 1152, "height": 2048, "scale": 1.25, "transform": "_90"}
+    "logical": {"x": 1920, "y": 0, "width": 1152, "height": 2048, "scale": 1.25, "transform": "90"}
   },
   "HDMI-A-1": {
     "name": "HDMI-A-1",
