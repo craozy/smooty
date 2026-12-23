@@ -1,9 +1,12 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import "dirs.js" as D
 
 // Estado de los botones del Centro de control que no dependen del sistema.
 Singleton {
+    id: root
+
     // `Date.now()` del comienzo de la grabación; 0 = no graba.
     property real rec: 0
     // No dejar que la pantalla se apague.
@@ -20,7 +23,36 @@ Singleton {
         locked = true;
     }
 
+    // La isla cambia enseguida, sin esperar al núcleo.
     function toggleRec() {
-        rec = rec ? 0 : Date.now();
+        if (rec) {
+            rec = 0;
+            Core.record(false, "", "");
+        } else {
+            rec = Date.now();
+            Core.record(true, Panels.focusedScreen(), Dirs.recFile(new Date()));
+        }
+    }
+
+    // El núcleo dice si de verdad se graba; al guardar el archivo, se avisa.
+    Connections {
+        target: Core
+
+        function onRecChanged() {
+            if (Core.rec.on) {
+                if (!root.rec)
+                    root.rec = Date.now();
+                return;
+            }
+            root.rec = 0;
+            if (Core.rec.path !== "")
+                Notifs.push({
+                    id: "smooty",
+                    appName: "Smooty",
+                    summary: "Grabación guardada",
+                    body: D.relHome(Dirs.recordings, Config.home),
+                    symbol: "videocam"
+                }, null);
+        }
     }
 }
