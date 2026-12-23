@@ -158,7 +158,8 @@ Singleton {
 
     Process {
         id: nucleo
-        command: [Quickshell.env("SMOOTY_CORE") || "smooty-core", "serve"]
+        // A través de `sh`, para que al cerrar o recargar la shell el núcleo cierre bien lo suyo.
+        command: K.coreCommand(Quickshell.env("SMOOTY_CORE"))
         running: true
         stdinEnabled: true
         stdout: SplitParser {

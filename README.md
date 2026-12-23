@@ -47,7 +47,7 @@ El audio (Pipewire), la música (Mpris), el Bluetooth (BlueZ) y las notificacion
 
 Mientras la luz cálida está prendida, el núcleo anota el pid de su programa en `$XDG_RUNTIME_DIR/smooty/night.pid`: si el núcleo se cae sin cerrarlo, lo cierra en el próximo arranque.
 
-Mientras corre, el núcleo también anota en esa carpeta los pid del vigía del portapapeles (`clip.pid`) y del grabador (`rec.pid`). No abras dos Smooty a la vez en la misma sesión: los dos núcleos usan los mismos archivos y se pisan los programas hijos (el que arranca cierra el vigía, la grabación y la luz cálida del otro).
+Mientras corre, el núcleo también anota en esa carpeta los pid del vigía del portapapeles (`clip.pid`), del que sigue los cambios de la red (`net.pid`) y del grabador (`rec.pid`), y lo que dice el grabador al fallar (`rec.log`). No abras dos Smooty a la vez en la misma sesión: los dos núcleos usan los mismos archivos y se pisan los programas hijos (el que arranca cierra el vigía, la grabación y la luz cálida del otro).
 
 ### Notificaciones
 
@@ -178,7 +178,7 @@ Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una c
 
 - Las capturas van a `Screenshots` dentro de tu carpeta de imágenes, y las grabaciones a `Recordings` dentro de la de videos. Las dos carpetas salen de `~/.config/user-dirs.dirs` (`XDG_PICTURES_DIR` y `XDG_VIDEOS_DIR`); si no dice nada, `~/Pictures` y `~/Videos`.
 - La captura también queda copiada. Para capturar un área se arrastra dentro de un monitor; Esc cancela.
-- Se graba el monitor con el foco, sin audio. Al parar o al cerrar la shell, el grabador recibe `INT` para que cierre bien el archivo.
+- Se graba el monitor con el foco, sin audio. Al parar, el grabador recibe `INT` para que cierre bien el archivo. Al cerrar o recargar la shell, Quickshell mata con `KILL` a `sh`, el intermediario con que lanzó el núcleo: el núcleo ve que se cerró su entrada y para igual la grabación con `INT` (y el vigía del portapapeles). Si al que matan es el núcleo mismo (un `kill -9`, un cuelgue), el grabador sigue hasta el próximo arranque del núcleo, que lo para con `INT` y avisa "Grabación guardada".
 
 ### Bloqueo
 
@@ -244,7 +244,8 @@ Las herramientas, en cada compositor:
 - **Grabación:**
   - la línea de comando real de `gpu-screen-recorder` y de `wf-recorder` (que acepten las opciones que les pasa Smooty);
   - el mp4 se reproduce después de parar;
-  - grabá y cerrá la shell: el mp4 también se tiene que reproducir.
+  - grabá y cerrá la shell (`qs kill -c smooty`): el mp4 también se tiene que reproducir, y no tiene que quedar corriendo ningún grabador ni `wl-paste --watch` (`pgrep -af 'recorder|wl-paste'`);
+  - grabá y recargá la shell: el mp4 se tiene que reproducir, sale "Grabación guardada" y queda un solo `wl-paste --watch`.
 - **Captura:**
   - Esc cancela con varios monitores, estés en el que estés;
   - la capa oscura no sale en la imagen (se esperan 150 ms antes de capturar; "Capturar pantalla" espera 600 si había un panel abierto);

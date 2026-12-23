@@ -58,7 +58,7 @@ TestCase {
     }
 
     function test_4_al_arrancar_pide_espacios_y_paleta() {
-        compare(Stub.proceso.command, ["smooty-core", "serve"]);
+        compare(Stub.proceso.command, ["sh", "-c", '"$0" serve; exit $?', "smooty-core"]);
         Stub.proceso.escrito = [];
         Stub.proceso.started();
         compare(pedidos().map(p => p.cmd), ["workspace_count", "palette"]);

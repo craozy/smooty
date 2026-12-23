@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load, plain } from './run.mjs';
 
@@ -220,3 +223,41 @@ test('weather_request_only_with_city', () => {
     assert.equal(K.weatherRequest(C.sanitize({})), null);
     assert.equal(K.weatherRequest(C.sanitize({ city: '   ' })), null);
 });
+
+test('core_command_goes_through_sh', () => {
+    assert.deepEqual(plain(K.coreCommand('')), ['sh', '-c', '"$0" serve; exit $?', 'smooty-core']);
+    assert.deepEqual(plain(K.coreCommand('/opt/a b/smooty-core')), ['sh', '-c', '"$0" serve; exit $?', '/opt/a b/smooty-core']);
+});
+
+// Quickshell mata con SIGKILL el proceso que lanzó al cerrar o recargar la shell. Tiene que
+// ser `sh` y no el núcleo: así el núcleo ve que se cerró su entrada y para lo suyo. Con bash
+// como `sh` (Arch), sin el `exit` de después, bash se reemplazaría por el núcleo.
+for (const shell of ['sh', 'bash']) {
+    test(`core_sees_eof_when_${shell}_is_killed`, async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'smooty-core-'));
+        const fin = join(dir, 'fin');
+        const nucleo = join(dir, 'smooty-core');
+        writeFileSync(nucleo, `#!/bin/sh\n[ "$1" = serve ] || exit 9\ncat > /dev/null\necho eof > "${fin}"\n`, { mode: 0o755 });
+        // La entrada es una FIFO: así este proceso guarda la punta de escritura, como QProcess
+        // (Node cierra sola la tubería de un hijo cuando este termina).
+        const fifo = join(dir, 'entrada');
+        assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+        const escribe = openSync(fifo, 'r+');
+        const lee = openSync(fifo, 'r');
+        const [, ...rest] = plain(K.coreCommand(nucleo));
+        const p = spawn(shell, rest, { stdio: [lee, 'ignore', 'ignore'] });
+        closeSync(lee);
+        await new Promise(r => setTimeout(r, 200));
+        p.kill('SIGKILL');
+        await new Promise(r => p.once('exit', r));
+        // El núcleo sigue vivo mientras Quickshell tenga la tubería abierta…
+        await new Promise(r => setTimeout(r, 100));
+        assert.ok(!existsSync(fin), 'el núcleo murió con sh');
+        // …y al soltarla ve el final de su entrada.
+        closeSync(escribe);
+        for (let i = 0; i < 100 && !existsSync(fin); i++)
+            await new Promise(r => setTimeout(r, 20));
+        assert.equal(readFileSync(fin, 'utf8'), 'eof\n');
+        rmSync(dir, { recursive: true, force: true });
+    });
+}

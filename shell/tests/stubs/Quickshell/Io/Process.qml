@@ -17,8 +17,8 @@ QtObject {
 
     Component.onCompleted: {
         Stub.procesos.push(this);
-        // `proceso` es solo el del núcleo: `smooty-core serve`.
-        if (Array.isArray(command) && command[command.length - 1] === "serve")
+        // `proceso` es solo el del núcleo: `sh -c '"$0" serve; …' smooty-core`.
+        if (Array.isArray(command) && command[0] === "sh" && /^"\$0" serve/.test(command[2]))
             Stub.proceso = this;
     }
 }

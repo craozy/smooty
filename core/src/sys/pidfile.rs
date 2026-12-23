@@ -49,6 +49,14 @@ pub fn clear(file: &Path) {
     let _ = fs::remove_file(file);
 }
 
+/// Borra `file` solo si todavía tiene `pid`: en una recarga de la shell conviven un rato el
+/// núcleo viejo y el nuevo, y el nuevo puede haber anotado ya el suyo.
+pub fn clear_own(file: &Path, pid: u32) {
+    if fs::read_to_string(file).is_ok_and(|text| text.trim().parse() == Ok(pid)) {
+        clear(file);
+    }
+}
+
 /// Si el proceso `pid` existe y no es un zombi.
 pub fn alive(pid: u32) -> bool {
     fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
@@ -123,11 +131,8 @@ impl Drop for Tracked {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let own = |file: &&PathBuf| {
-            fs::read_to_string(file).is_ok_and(|text| text.trim().parse() == Ok(self.child.id()))
-        };
-        if let Some(file) = self.file.as_ref().filter(own) {
-            clear(file);
+        if let Some(file) = &self.file {
+            clear_own(file, self.child.id());
         }
     }
 }
@@ -278,6 +283,19 @@ mod tests {
         let pid = *pid.downcast::<u32>().unwrap();
         assert!(!alive(pid));
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn clear_own_leaves_another_pid() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("rec.pid");
+        save(&file, 1234);
+        // En una recarga, el núcleo nuevo puede haber anotado ya el suyo.
+        clear_own(&file, 99);
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), "1234");
+        clear_own(&file, 1234);
+        assert!(!file.exists());
+        clear_own(&file, 1234);
     }
 
     #[test]

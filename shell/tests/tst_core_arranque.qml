@@ -15,6 +15,12 @@ TestCase {
         Stub.proceso.stdout.read(JSON.stringify(o));
     }
 
+    function test_0_el_nucleo_se_lanza_con_sh() {
+        verify(Core);
+        // Quickshell mata con SIGKILL a `sh`, y el núcleo ve que se cerró su entrada.
+        compare(Stub.proceso.command, ["sh", "-c", '"$0" serve; exit $?', "smooty-core"]);
+    }
+
     function test_1_espera_a_leer_la_config() {
         verify(Core);
         verify(!Config.leido);

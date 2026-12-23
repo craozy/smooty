@@ -13,6 +13,14 @@ function nextRetry(ms) {
     return Math.min(30000, ms * 2);
 }
 
+// Cómo se lanza el núcleo `core` (vacío: `smooty-core` del PATH). Al cerrar o recargar la
+// shell, Quickshell mata con SIGKILL el proceso que lanzó: así ese es `sh`, el núcleo ve que se
+// cerró su entrada y para bien lo suyo (la grabación con INT, el vigía del portapapeles). El
+// `exit` de después hace falta: sin él, bash (el `sh` de Arch) se reemplaza por el núcleo.
+function coreCommand(core) {
+    return ['sh', '-c', '"$0" serve; exit $?', core || 'smooty-core'];
+}
+
 // Estado antes del primer evento; los colores son los iniciales del prototipo.
 function initial() {
     return {
