@@ -131,3 +131,19 @@ test('icon_source_prefers_the_image_then_the_app_icon', () => {
     assert.equal(N.iconSource('', 'no-existe', tema), '');
     assert.equal(N.iconSource('', '', tema), '');
 });
+
+test('muted_app_no_toast_unless_critical', () => {
+    // (dnd, crit, urgente, panel abierto, app silenciada)
+    assert.equal(N.shouldToast(0, 1, false, false, true), false);
+    assert.equal(N.shouldToast(0, 1, true, false, true), true);
+    assert.equal(N.shouldToast(0, 0, true, false, true), false);
+    assert.equal(N.shouldToast(1, 1, true, false, true), true);
+    assert.equal(N.shouldToast(0, 1, true, true, true), false);
+    assert.equal(N.shouldToast(0, 1, false, false, false), true);
+});
+
+test('apps_union_sorted', () => {
+    const list = [nota(1, { app: 'Correo' }), nota(2, { app: 'Chat' }), nota(3, { app: 'Correo' }), nota(4, { app: '' })];
+    assert.deepEqual(plain(N.apps(list, ['Juegos', 'Chat'])), ['Chat', 'Correo', 'Juegos']);
+    assert.deepEqual(plain(N.apps([], [])), []);
+});
