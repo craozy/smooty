@@ -46,10 +46,17 @@ function ago(now, time) {
     return 'hace ' + Math.floor(min / 1440) + ' d';
 }
 
-// Con un panel abierto el aviso se ve en la lista; con No molestar solo pasan los urgentes,
-// si `crit` lo permite.
-function shouldToast(dnd, crit, urgent, panelOpen) {
-    return !panelOpen && (!dnd || !!(urgent && crit));
+// Con un panel abierto el aviso se ve en la lista; con No molestar o desde una app silenciada
+// solo pasan los urgentes, si `crit` lo permite.
+function shouldToast(dnd, crit, urgent, panelOpen, muted) {
+    return !panelOpen && ((!dnd && !muted) || !!(urgent && crit));
+}
+
+// Las apps de "Por app": las de la lista y las silenciadas, sin repetir y por nombre.
+function apps(list, mudas) {
+    return list.map(n => n.app).concat(mudas)
+        .filter((app, i, todas) => app !== '' && todas.indexOf(app) === i)
+        .sort((a, b) => a.localeCompare(b));
 }
 
 // El texto de avisos.json. Lo guardado ya no se puede responder, y las imágenes que

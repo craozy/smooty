@@ -183,12 +183,14 @@ pub enum Event {
         pending: String,
     },
     /// Resultado de escribir la configuración del compositor. `state` es `"escrito"`,
-    /// `"preguntar"`, `"no_soportado"` o `"error"`.
+    /// `"preguntar"`, `"no_soportado"` o `"error"`. `personal` es el archivo personal, o `""`
+    /// si no se llegó a saber cuál es.
     CompositorConfig {
         state: String,
         path: String,
         backup: String,
         msg: String,
+        personal: String,
     },
     /// La lista de atajos.
     Binds {

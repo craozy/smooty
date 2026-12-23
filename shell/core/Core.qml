@@ -42,6 +42,8 @@ Singleton {
     signal logind(string event)
     // Arrancó el proceso del núcleo (también al volver a lanzarlo).
     signal started
+    // Cada `error` del núcleo; `source` vacío si no es de ninguna fuente.
+    signal failed(string source, string msg)
 
     // Carpeta de los fondos incluidos, terminada en `/`.
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
@@ -269,6 +271,7 @@ Singleton {
             return;
         if (ev.ev === "error") {
             console.warn("smooty-core:", ev.msg);
+            failed(ev.source || "", ev.msg);
             // "Conservar" sin respuesta de la pantalla (por ejemplo, ya no había nada
             // pendiente): no se guarda y se vuelve a leer cómo quedó.
             if (ev.source === "display" && _confirmando) {

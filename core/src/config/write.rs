@@ -578,22 +578,25 @@ impl Config<'_> {
     }
 
     fn write(&self, settings: &Gen, force: bool) -> Event {
-        let report = |state: &str, path: &Path, backup: Option<&Path>, msg: String| {
-            Event::CompositorConfig {
-                state: state.into(),
-                path: path.display().to_string(),
-                backup: backup.map(|b| b.display().to_string()).unwrap_or_default(),
-                msg,
-            }
-        };
+        // `personal` vacío: todavía no se sabe cuál es.
+        let report =
+            |state: &str, path: &Path, backup: Option<&Path>, msg: String, personal: &Path| {
+                Event::CompositorConfig {
+                    state: state.into(),
+                    path: path.display().to_string(),
+                    backup: backup.map(|b| b.display().to_string()).unwrap_or_default(),
+                    msg,
+                    personal: personal.display().to_string(),
+                }
+            };
         let none = Path::new("");
         let Some(kind) = self.kind else {
             let msg = "No hay un compositor conocido: Smooty no sabe qué configuración escribir.";
-            return report("error", none, None, msg.into());
+            return report("error", none, None, msg.into(), none);
         };
         let Some(home) = self.env.get("HOME").filter(|home| !home.is_empty()) else {
             let msg = "Falta HOME: Smooty no sabe dónde está tu configuración.";
-            return report("error", none, None, msg.into());
+            return report("error", none, None, msg.into(), none);
         };
         let home = Path::new(home);
         let (text, ctx, mut problems) = render(kind, settings, &self.env, home);
@@ -605,7 +608,7 @@ impl Config<'_> {
             if let Err(msg) = check_niri(&self.env, &text) {
                 problems.insert(0, msg);
                 let path = main_path(kind, home);
-                return report("error", &path, None, problems.join("; "));
+                return report("error", &path, None, problems.join("; "), &ctx.personal);
             }
         }
         let factory = factory_texts(kind);
@@ -618,7 +621,7 @@ impl Config<'_> {
             &factory,
             &ctx.personal,
         ) {
-            Err(msg) => report("error", &main_path(kind, home), None, msg),
+            Err(msg) => report("error", &main_path(kind, home), None, msg, &ctx.personal),
             Ok(outcome) => {
                 match outcome.state {
                     "escrito" => {
@@ -634,6 +637,7 @@ impl Config<'_> {
                     &outcome.path,
                     outcome.backup.as_deref(),
                     problems.join("; "),
+                    &ctx.personal,
                 )
             }
         }
@@ -1408,6 +1412,33 @@ mod tests {
     }
 
     #[test]
+    fn event_names_the_personal_file() {
+        // Niri sin `include` (antes de la 25.11): el personal está en la carpeta de Smooty.
+        let (home, _main) = niri_home("");
+        let (_dir, mut env) = fake_niri(Some("25.08"));
+        env.insert("HOME".into(), home.path().to_string_lossy().into_owned());
+        let (tx, worker, events) = start(env, CAPTURE_DEADLINE);
+        tx.send(ConfigMsg::Write {
+            settings: Box::default(),
+            force: false,
+        })
+        .unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        let personal = match events.lock().unwrap()[1].clone() {
+            Event::CompositorConfig {
+                state, personal, ..
+            } => {
+                assert_eq!(state, "escrito");
+                personal
+            }
+            other => panic!("no es compositor_config: {other:?}"),
+        };
+        let expected = home.path().join(".config/smooty/personal/niri");
+        assert_eq!(personal, expected.display().to_string());
+    }
+
+    #[test]
     fn write_without_home_is_an_error() {
         let (_dir, env, _log) = fake_sway();
         let (tx, worker, events) = start(env, CAPTURE_DEADLINE);
@@ -1427,6 +1458,7 @@ mod tests {
                 path: String::new(),
                 backup: String::new(),
                 msg: "Falta HOME: Smooty no sabe dónde está tu configuración.".into(),
+                personal: String::new(),
             }
         );
     }
@@ -1452,6 +1484,7 @@ mod tests {
                 backup: String::new(),
                 msg: "No hay un compositor conocido: Smooty no sabe qué configuración escribir."
                     .into(),
+                personal: String::new(),
             }
         );
         // No escribió nada.
