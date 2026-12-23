@@ -73,7 +73,8 @@ pub enum ThemeMsg {
 }
 
 /// Atiende los pedidos hasta que se suelta el `Sender`. Con la última paleta y la
-/// última configuración escribe los temas; al arrancar cuenta cómo está Zen.
+/// última configuración escribe los temas; al arrancar, y cuando la configuración trae
+/// Zen prendido, cuenta cómo está Zen.
 pub fn worker(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event)) {
     let mut themes = Themes {
         paths: Paths::from_env(&env),
@@ -81,11 +82,7 @@ pub fn worker(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event)) {
         pal: None,
         config: None,
     };
-    themes.shielded(emit, |themes| {
-        if let Some(paths) = &themes.paths {
-            emit(zen::status(&paths.home, &|prog| themes.which(prog)));
-        }
-    });
+    themes.shielded(emit, |themes| themes.zen_status(emit));
     for msg in rx {
         themes.shielded(emit, |themes| themes.handle(msg, emit));
     }
@@ -120,6 +117,10 @@ impl Themes {
                 self.apply(emit);
             }
             ThemeMsg::Config { apps, custom } => {
+                // Al prender Zen se vuelve a mirar: su perfil puede haber aparecido.
+                if apps.iter().any(|app| app == "zen") {
+                    self.zen_status(emit);
+                }
                 self.config = Some((apps, custom));
                 self.apply(emit);
             }
@@ -149,6 +150,12 @@ impl Themes {
                     self.apply(emit);
                 }
             }
+        }
+    }
+
+    fn zen_status(&self, emit: &dyn Fn(Event)) {
+        if let Some(paths) = &self.paths {
+            emit(zen::status(&paths.home, &|prog| self.which(prog)));
         }
     }
 
@@ -324,6 +331,37 @@ mod worker_tests {
         let (_dir, env) = session();
         let events = run(env, Vec::new());
         assert!(matches!(&events[..], [Event::Zen { .. }]), "{events:?}");
+    }
+
+    #[test]
+    fn zen_status_again_when_config_turns_zen_on() {
+        let (dir, env) = session();
+        let states = |events: &[Event]| -> Vec<String> {
+            events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Zen { state, .. } => Some(state.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            states(&run(env.clone(), vec![config(&["kitty"])])),
+            ["sin_zen"]
+        );
+        // El perfil aparece después de que el núcleo arrancó.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let root = dir.path().join(".var/app/app.zen_browser.zen/.zen");
+        let events = std::cell::RefCell::new(Vec::new());
+        tx.send(config(&["zen"])).unwrap();
+        drop(tx);
+        worker(env, rx, &|event| {
+            // Con el primer estado ya emitido, la persona abre Zen.
+            fs::create_dir_all(root.join("x.default")).unwrap();
+            fs::write(root.join("profiles.ini"), "[Install1]\nDefault=x.default\n").unwrap();
+            events.borrow_mut().push(event);
+        });
+        assert_eq!(states(&events.borrow()), ["sin_zen", "flatpak"]);
     }
 
     #[test]

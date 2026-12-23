@@ -180,6 +180,33 @@ TestCase {
         compare(hijo("tema-zen").desc, "Zen está instalado como flatpak: los colores se aplican al reabrirlo.");
     }
 
+    function test_zen_que_aparece_despues_pide_la_contrasena() {
+        evento({ ev: "zen", state: "sin_zen", msg: "" });
+        prender("zen");
+        verify(!hijo("zen-instalar").visible);
+        evento({ ev: "zen", state: "nada", msg: "" });
+        verify(hijo("zen-instalar").visible);
+        // Con Zen nativo no se manda nada sin la contraseña.
+        compare(pedidos("zen_install").length, 0);
+    }
+
+    function test_zen_que_aparece_despues_como_flatpak_se_prepara() {
+        evento({ ev: "zen", state: "sin_zen", msg: "" });
+        prender("zen");
+        compare(pedidos("zen_install").length, 0);
+        evento({ ev: "zen", state: "flatpak", msg: "" });
+        compare(pedidos("zen_install"), [{ cmd: "zen_install", password: "" }]);
+        // La respuesta repite el estado: no se vuelve a pedir.
+        evento({ ev: "zen", state: "flatpak", msg: "" });
+        compare(pedidos("zen_install").length, 1);
+    }
+
+    function test_la_linea_de_gtk_nombra_los_dos_archivos() {
+        Config.set("temas", { kitty: 0, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 });
+        evento({ ev: "themes", apps: [{ id: "gtk", on: true, linked: false, file: "/home/prueba/.config/gtk-3.0/gtk.css", msg: "" }] });
+        compare(hijo("linea-gtk").label, "¿Agregar la línea en ~/.config/gtk-3.0/gtk.css y ~/.config/gtk-4.0/gtk.css?");
+    }
+
     function test_sumar_y_borrar_una_plantilla() {
         const chooser = hijo("selector");
         const antes = Stub.procesos.length;

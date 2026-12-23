@@ -40,6 +40,12 @@ Column {
         nueva = "";
     }
 
+    // Con Zen prendido, el núcleo puede encontrar recién ahora un flatpak: hay que prepararlo.
+    onZenChanged: {
+        if (zen === "flatpak" && navegadorZen.on)
+            Core.zenInstall("");
+    }
+
     spacing: 1.4 * Config.em
 
     W.Group {

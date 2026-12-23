@@ -29,11 +29,13 @@ SetRow {
         const file = _info ? _info.file : "";
         return file.startsWith(Config.home + "/") ? "~" + file.slice(Config.home.length) : file;
     }
+    // En GTK la línea va en los dos archivos; el núcleo informa el de 3.0.
+    readonly property string _files: app === "gtk" ? _file + " y " + _file.replace("/gtk-3.0/", "/gtk-4.0/") : _file
     readonly property bool _asks: on && _file !== "" && !_info.linked && Config.c.sinLinea.indexOf(app) < 0
 
     objectName: (question ? "linea-" : "tema-") + app
     visible: shown && (!question || _asks)
-    label: question ? "¿Agregar la línea en " + _file + "?" : name
+    label: question ? "¿Agregar la línea en " + _files + "?" : name
     desc: question ? "" : _error || note
     descColor: !question && _error !== "" ? Theme.err : Theme.dim
 
