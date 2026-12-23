@@ -16,6 +16,10 @@ Column {
     property int capturing: -1
     // Lo que dura la captura sin que se presione nada: lo mismo que el submapa del núcleo.
     property int plazo: 15000
+    // Por qué no sirvió la última tecla de la captura; vacío si nada.
+    property string hint: ""
+    // Lo escrito en "Distribución" no es una distribución de XKB.
+    property bool tecladoMal: false
 
     readonly property var rows: K.current(Core.binds, Config.c.atajos)
     readonly property var dupes: K.dupes(rows)
@@ -27,6 +31,7 @@ Column {
         if (!otra)
             return;
         capturing = i;
+        hint = "";
         Settings.capturing = true;
         Core.captureBinds(true);
         captura.forceActiveFocus();
@@ -37,6 +42,7 @@ Column {
         if (capturing < 0)
             return;
         capturing = -1;
+        hint = "";
         reloj.stop();
         Settings.capturing = false;
         Core.captureBinds(false);
@@ -51,12 +57,21 @@ Column {
             stop();
             return true;
         }
-        const row = rows[capturing];
-        // Un modificador solo, o una tecla desconocida, no termina la captura.
-        const combo = K.combo(modifiers, key, code);
-        const keys = combo === null ? null : row.mods_only ? mods : combo;
-        if (keys === null)
+        // Un modificador solo no termina la captura.
+        if (K.isModifier(key))
             return true;
+        const row = rows[capturing];
+        // En las filas de solo modificadores la tecla no importa.
+        const name = row.mods_only ? "" : K.keyName(modifiers, key, code);
+        if (name === null) {
+            hint = "Esa tecla no se puede usar";
+            return true;
+        }
+        if (K.needsModifier(modifiers, name)) {
+            hint = "Usá Super, Ctrl o Alt con esa tecla";
+            return true;
+        }
+        const keys = row.mods_only ? mods : K.combo(modifiers, key, code);
         const atajos = Object.assign({}, Config.c.atajos);
         atajos[row.id] = keys;
         Config.set("atajos", atajos);
@@ -88,6 +103,7 @@ Column {
                 row: modelData.row
                 dupe: seccion.dupes[modelData.row.id] || ""
                 capturing: seccion.capturing === modelData.index
+                hint: capturing ? seccion.hint : ""
                 onPicked: seccion.pick(modelData.index)
             }
         }
@@ -154,13 +170,19 @@ Column {
         SetRow {
             objectName: "teclado"
             label: "Distribución"
-            desc: "Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia."
+            desc: seccion.tecladoMal ? "Eso no es una distribución de XKB. Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia." : "Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia."
+            descColor: seccion.tecladoMal ? Theme.err : Theme.dim
 
             TextBox {
                 text: Config.c.teclado
                 placeholder: "latam"
                 // Vacío también vale: usa la del sistema.
-                onAccepted: text => Config.set("teclado", text.trim())
+                onAccepted: text => {
+                    const t = text.trim();
+                    seccion.tecladoMal = !K.validLayout(t);
+                    if (!seccion.tecladoMal && t !== Config.c.teclado)
+                        Config.set("teclado", t);
+                }
             }
         }
     }

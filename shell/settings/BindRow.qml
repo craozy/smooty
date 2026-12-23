@@ -13,12 +13,14 @@ SetRow {
     // La etiqueta de la otra fila que usa la misma combinación; vacía si ninguna.
     property string dupe: ""
     property bool capturing: false
+    // Por qué no sirvió la tecla que se presionó al capturar; vacío si nada.
+    property string hint: ""
 
     signal picked
 
     objectName: "atajo-" + row.id
     label: row.label
-    desc: dupe !== "" ? "También la usa " + dupe : ""
+    desc: hint !== "" ? hint : dupe !== "" ? "También la usa " + dupe : ""
     descColor: Theme.err
 
     Btn {

@@ -13,11 +13,13 @@ var QT = {
     KeypadModifier: 0x20000000,
     Key_Escape: 0x01000000,
     Key_Tab: 0x01000001,
+    Key_Backtab: 0x01000002,
     Key_Backspace: 0x01000003,
     Key_Return: 0x01000004,
     Key_Enter: 0x01000005,
     Key_Delete: 0x01000007,
     Key_Print: 0x01000009,
+    Key_SysReq: 0x0100000a,
     Key_Left: 0x01000012,
     Key_Up: 0x01000013,
     Key_Right: 0x01000014,
@@ -44,6 +46,7 @@ var QT = {
     Key_0: 0x30,
     Key_1: 0x31,
     Key_9: 0x39,
+    Key_Less: 0x3c,
     Key_At: 0x40,
     Key_A: 0x41,
     Key_B: 0x42,
@@ -58,19 +61,24 @@ var QT = {
 var ORDER = ['Super', 'Ctrl', 'Alt', 'Mayús'];
 var _BITS = [QT.MetaModifier, QT.ControlModifier, QT.AltModifier, QT.ShiftModifier];
 
-// Las teclas que no se escriben como su letra.
+// Las teclas que no se escriben como su letra: las mismas que entiende el núcleo
+// (core/tests/fixtures/key-names.json). El Enter del teclado numérico no está: los compositores
+// lo ven como otra tecla.
 var NAMES = (function () {
     const n = {};
     n[QT.Key_Space] = 'Espacio';
     n[QT.Key_Print] = 'Impr';
+    // Alt + Impr.
+    n[QT.Key_SysReq] = 'Impr';
     n[QT.Key_Up] = '↑';
     n[QT.Key_Down] = '↓';
     n[QT.Key_Left] = '←';
     n[QT.Key_Right] = '→';
     n[QT.Key_Return] = 'Enter';
-    n[QT.Key_Enter] = 'Enter';
     n[QT.Key_Escape] = 'Esc';
     n[QT.Key_Tab] = 'Tab';
+    // Mayús + Tab.
+    n[QT.Key_Backtab] = 'Tab';
     n[QT.Key_Backspace] = 'Retroceso';
     n[QT.Key_Delete] = 'Supr';
     n[QT.Key_Comma] = ',';
@@ -80,11 +88,22 @@ var NAMES = (function () {
     return n;
 })();
 
-// Las teclas físicas de letras y números, por `nativeScanCode` (código evdev + 8). Con Mayús,
-// Qt da el símbolo que pone la distribución (`Key_Exclam`, `Key_At`…) y no el número.
+// Por `nativeScanCode` (código evdev + 8). Los compositores atan por la letra de la distribución
+// activa, así que la tecla física solo manda en la fila de números: con Mayús, Qt da el símbolo
+// que pone la distribución (`Key_Exclam`, `Key_At`…) y no el número.
+var DIGIT_CODES = (function () {
+    const c = {};
+    const keys = '1234567890';
+    for (let i = 0; i < keys.length; i++)
+        c[2 + i + 8] = keys[i];
+    return c;
+})();
+
+// La posición QWERTY de letras, coma y punto: solo cuando Qt da una tecla que no se conoce
+// (una distribución no latina, Mayús + , que llega como `Key_Less`…).
 var CODES = (function () {
     const c = {};
-    const rows = [[2, '1234567890'], [16, 'QWERTYUIOP'], [30, 'ASDFGHJKL'], [44, 'ZXCVBNM']];
+    const rows = [[16, 'QWERTYUIOP'], [30, 'ASDFGHJKL'], [44, 'ZXCVBNM,.']];
     for (const [first, keys] of rows) {
         for (let i = 0; i < keys.length; i++)
             c[first + i + 8] = keys[i];
@@ -100,14 +119,37 @@ var GROUPS = [['shell', 'Tocá una combinación y presioná la nueva'], ['ventan
 var _DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 var _ARROWS = ['←', '→', '↑', '↓'];
 
-function _name(key, code) {
-    if (Object.prototype.hasOwnProperty.call(CODES, code))
-        return CODES[code];
-    if (Object.prototype.hasOwnProperty.call(NAMES, key))
+function _has(table, k) {
+    return Object.prototype.hasOwnProperty.call(table, k);
+}
+
+// Si `key` es un modificador (o Bloq Mayús, AltGr…): con él solo la captura sigue esperando.
+function isModifier(key) {
+    return _MODIFIER_KEYS.indexOf(key) >= 0;
+}
+
+// El nombre de la tecla en la notación de Smooty; null si es un modificador o no se conoce.
+// Las del teclado numérico no se usan: los compositores las ven como otras teclas.
+function keyName(modifiers, key, code) {
+    if (isModifier(key) || (modifiers & QT.KeypadModifier) !== 0)
+        return null;
+    if (_has(DIGIT_CODES, code))
+        return DIGIT_CODES[code];
+    if (_has(NAMES, key))
         return NAMES[key];
     if ((key >= QT.Key_A && key <= QT.Key_Z) || (key >= QT.Key_0 && key <= QT.Key_9))
         return String.fromCharCode(key);
+    if (_has(CODES, code))
+        return CODES[code];
     return null;
+}
+
+// Si a la tecla `name` le falta Super, Ctrl o Alt para ser un atajo (con `name` vacío, en las
+// filas de solo modificadores, si faltan). Las teclas de función e Impr valen solas. AltGr no es
+// un modificador para Qt: AltGr + 2 llega como `@` y sería un 2 suelto.
+function needsModifier(modifiers, name) {
+    const strong = QT.MetaModifier | QT.ControlModifier | QT.AltModifier;
+    return (modifiers & strong) === 0 && !/^(F([1-9]|1[0-2])|Impr)$/.test(name);
 }
 
 // Los modificadores de `modifiers` en orden; null si no hay ninguno.
@@ -119,9 +161,7 @@ function modsOnly(modifiers) {
 // La combinación de lo presionado: `key` de Qt y `code`, el `nativeScanCode` (0 si no se sabe).
 // null si es un modificador o una tecla que no se conoce.
 function combo(modifiers, key, code) {
-    if (_MODIFIER_KEYS.indexOf(key) >= 0)
-        return null;
-    const name = _name(key, code);
+    const name = keyName(modifiers, key, code);
     if (name === null)
         return null;
     const mods = modsOnly(modifiers);
@@ -174,4 +214,10 @@ function shown(row) {
     if (!row.mods_only)
         return row.keys;
     return row.keys + (row.group === 'espacios' ? ' + 1…9' : ' + flechas');
+}
+
+// Si `text` es una lista de distribuciones de XKB (`latam`, `us,es`, `de(nodeadkeys)`) o está
+// vacío (la del sistema).
+function validLayout(text) {
+    return text === '' || /^[a-z]+(\([a-z0-9_-]+\))?(,[a-z]+(\([a-z0-9_-]+\))?)*$/.test(text);
 }

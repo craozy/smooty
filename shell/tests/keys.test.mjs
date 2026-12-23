@@ -45,6 +45,13 @@ test('combo_orders_modifiers', () => {
     assert.equal(K.combo(SUPER, Q.Key_Left, 0), 'Super + ←');
     assert.equal(K.combo(CTRL, Q.Key_F12, 0), 'Ctrl + F12');
     assert.equal(K.combo(SUPER, Q.Key_Escape, 0), 'Super + Esc');
+    // Mayús + Tab llega como Backtab y Alt + Impr como SysReq.
+    assert.equal(K.combo(SUPER | SHIFT, Q.Key_Backtab, 23), 'Super + Mayús + Tab');
+    assert.equal(K.combo(ALT, Q.Key_SysReq, 107), 'Alt + Impr');
+    // El Enter y los números del teclado numérico no los distingue el compositor: no valen.
+    assert.equal(K.combo(SUPER | Q.KeypadModifier, Q.Key_Enter, 104), null);
+    assert.equal(K.combo(SUPER, Q.Key_Enter, 104), null);
+    assert.equal(K.combo(SUPER | Q.KeypadModifier, Q.Key_1, 87), null);
     // Un modificador solo, o una tecla que no se conoce, no es una combinación.
     assert.equal(K.combo(SUPER, Q.Key_Meta, 0), null);
     assert.equal(K.combo(SUPER | SHIFT, Q.Key_Shift, 0), null);
@@ -54,26 +61,66 @@ test('combo_orders_modifiers', () => {
 
 test('combo_shift_digit_uses_code', () => {
     assert.equal(K.combo(SHIFT, Q.Key_1, 0), 'Mayús + 1');
-    // Con Mayús, Qt da el símbolo de la distribución (Key_Exclam, Key_At…): vale la tecla física.
+    // Con Mayús, Qt da el símbolo de la distribución (Key_Exclam, Key_At…): la fila de números
+    // va por la tecla física.
     assert.equal(K.combo(SHIFT, Q.Key_Exclam, 10), 'Mayús + 1');
     assert.equal(K.combo(SUPER | SHIFT, Q.Key_At, 11), 'Super + Mayús + 2');
     assert.equal(K.combo(SUPER, Q.Key_ParenRight, 19), 'Super + 0');
-    // Las letras también, en mayúscula aunque Qt dé otra cosa.
-    assert.equal(K.combo(SUPER | SHIFT, Q.Key_B, 56), 'Super + Mayús + B');
-    assert.equal(K.combo(CTRL, 0x01001250, 54), 'Ctrl + C');
-    assert.equal(K.combo(SUPER, Q.Key_Q, 24), 'Super + Q');
-    assert.equal(K.combo(SUPER, Q.Key_M, 58), 'Super + M');
-    // Un código que no es letra ni número deja la tecla de Qt.
+    // Un código que no es de la fila de números deja la tecla de Qt.
     assert.equal(K.combo(SUPER, Q.Key_Space, 65), 'Super + Espacio');
 });
 
-test('scan_codes_cover_letters_and_digits', () => {
+test('letters_follow_the_layout', () => {
+    // El compositor ata por la letra de la distribución activa, no por la posición.
+    // QWERTZ: la Z está donde la Y de QWERTY.
+    assert.equal(K.combo(SUPER, Q.Key_Z, 29), 'Super + Z');
+    // AZERTY: la A está donde la Q, y con Mayús Qt sigue dando Key_A.
+    assert.equal(K.combo(SUPER | SHIFT, Q.Key_A, 24), 'Super + Mayús + A');
+    // Una distribución no latina (la С cirílica): solo ahí vale la posición QWERTY.
+    assert.equal(K.combo(SUPER, 0x421, 54), 'Super + C');
+    // Mayús + , da Key_Less: también por la posición.
+    assert.equal(K.combo(SUPER | SHIFT, Q.Key_Less, 59), 'Super + Mayús + ,');
+});
+
+test('scan_code_tables', () => {
+    assert.deepEqual(plain(Object.keys(K.DIGIT_CODES).map(c => K.DIGIT_CODES[c])), '1234567890'.split(''));
+    // evdev + 8: KEY_1 = 2, KEY_0 = 11.
+    assert.equal(K.DIGIT_CODES[10], '1');
+    assert.equal(K.DIGIT_CODES[19], '0');
     const names = Object.keys(K.CODES).map(c => K.CODES[c]).sort();
-    assert.deepEqual(plain(names), '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''));
-    // evdev + 8: KEY_A = 30, KEY_Z = 44, KEY_1 = 2.
+    assert.deepEqual(plain(names), ',.ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''));
+    // KEY_A = 30, KEY_Z = 44, KEY_COMMA = 51.
     assert.equal(K.CODES[38], 'A');
     assert.equal(K.CODES[52], 'Z');
-    assert.equal(K.CODES[10], '1');
+    assert.equal(K.CODES[59], ',');
+});
+
+test('names_match_core', () => {
+    // Las teclas con nombre son las que entiende el núcleo (key_name en keys.rs).
+    const core = JSON.parse(readFileSync(new URL('../../core/tests/fixtures/key-names.json', import.meta.url), 'utf8'));
+    const shell = [...new Set(Object.keys(K.NAMES).map(k => K.NAMES[k]))];
+    assert.deepEqual(plain(shell).sort(), [...core].sort());
+});
+
+test('needs_a_real_modifier', () => {
+    // Sin Super, Ctrl ni Alt una tecla de escribir no vale (AltGr + 2 sería un 2 suelto).
+    assert.equal(K.needsModifier(0, '2'), true);
+    assert.equal(K.needsModifier(SHIFT, 'A'), true);
+    assert.equal(K.needsModifier(0, 'Espacio'), true);
+    assert.equal(K.needsModifier(SHIFT, ''), true);
+    assert.equal(K.needsModifier(CTRL, 'A'), false);
+    assert.equal(K.needsModifier(ALT | SHIFT, '2'), false);
+    assert.equal(K.needsModifier(SUPER, ''), false);
+    // Las teclas de función e Impr valen solas.
+    assert.equal(K.needsModifier(0, 'F5'), false);
+    assert.equal(K.needsModifier(SHIFT, 'Impr'), false);
+    assert.equal(K.needsModifier(0, 'F12'), false);
+});
+
+test('is_modifier', () => {
+    assert.equal(K.isModifier(Q.Key_Meta), true);
+    assert.equal(K.isModifier(Q.Key_AltGr), true);
+    assert.equal(K.isModifier(Q.Key_A), false);
 });
 
 test('mods_only_requires_modifier', () => {
@@ -132,4 +179,11 @@ test('shown_texts', () => {
 test('groups', () => {
     assert.deepEqual(plain(K.GROUPS), [['shell', 'Tocá una combinación y presioná la nueva'], ['ventanas', 'Ventanas'], ['espacios', 'Espacios']]);
     assert.deepEqual(plain(K.ORDER), ['Super', 'Ctrl', 'Alt', 'Mayús']);
+});
+
+test('valid_layout', () => {
+    for (const ok of ['', 'latam', 'us,es', 'de(nodeadkeys)', 'us,us(intl)'])
+        assert.equal(K.validLayout(ok), true, ok);
+    for (const bad of ['US', 'us, es', 'us;rm', 'us,', '(intl)', 'es(Ñ)'])
+        assert.equal(K.validLayout(bad), false, bad);
 });

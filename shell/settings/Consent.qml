@@ -12,13 +12,11 @@ Group {
     readonly property bool no: Config.c.generar === "no"
     readonly property bool preguntar: !no && !!Core.compositorConfig && Core.compositorConfig.state === "preguntar"
 
-    // El archivo personal, junto al principal y con `~` por la carpeta personal.
+    // El archivo personal que dice el núcleo, con `~` por la carpeta personal.
     function personal(path) {
         if (!path)
             return "tu archivo personal";
-        const archivo = /\.lua$/.test(path) ? "personal.lua" : Core.compositor === "niri" ? "personal.kdl" : "personal.conf";
-        const ruta = path.slice(0, path.lastIndexOf("/") + 1) + archivo;
-        return Config.home && ruta.indexOf(Config.home + "/") === 0 ? "~" + ruta.slice(Config.home.length) : ruta;
+        return Config.home && path.indexOf(Config.home + "/") === 0 ? "~" + path.slice(Config.home.length) : path;
     }
 
     objectName: "permiso"
@@ -26,7 +24,7 @@ Group {
 
     SetRow {
         label: permiso.no ? "Smooty no maneja la configuración de " + permiso.nombre + "." : "Smooty quiere manejar la configuración de " + permiso.nombre
-        desc: permiso.preguntar ? "Tu configuración de " + permiso.nombre + " tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a " + permiso.personal(Core.compositorConfig.path) + "." : ""
+        desc: permiso.preguntar ? "Tu configuración de " + permiso.nombre + " tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a " + permiso.personal(Core.compositorConfig.personal) + "." : ""
 
         Btn {
             objectName: "reemplazar"

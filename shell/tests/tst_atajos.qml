@@ -60,8 +60,16 @@ TestCase {
         return Stub.proceso.escrito.map(l => JSON.parse(l)).filter(p => p.cmd === cmd);
     }
 
-    function permiso(state, msg) {
-        evento({ ev: "compositor_config", state: state, path: Config.home + "/.config/sway/config", backup: "", msg: msg || "" });
+    // `personal` es la ruta que manda el núcleo (por defecto, una que no sale del principal).
+    function permiso(state, msg, personal) {
+        evento({
+            ev: "compositor_config",
+            state: state,
+            path: Config.home + "/.config/sway/config",
+            backup: "",
+            msg: msg || "",
+            personal: personal === undefined ? Config.home + "/.config/smooty/personal/sway" : personal
+        });
     }
 
     function pieza(nombre, dentro) {
@@ -232,11 +240,19 @@ TestCase {
         verify(pieza("permiso").visible);
         const t = textos(pieza("permiso"));
         verify(t.indexOf("Smooty quiere manejar la configuración de Sway") >= 0, t);
-        verify(t.indexOf("Tu configuración de Sway tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a ~/.config/sway/personal.conf.") >= 0, t);
+        verify(t.indexOf("Tu configuración de Sway tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a ~/.config/smooty/personal/sway.") >= 0, t);
         mouseClick(pieza("reemplazar"));
         // Puede haber también uno común pendiente de antes: cuenta el forzado.
         tryVerify(() => pedidos("write_config").filter(p => p.force).length === 1);
         compare(Config.c.generar, "si");
+    }
+
+    function test_consent_personal_unknown() {
+        permiso("preguntar", "", "");
+        verify(textos(pieza("permiso")).indexOf("Tu configuración de Sway tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a tu archivo personal.") >= 0);
+        // Fuera de la carpeta personal va la ruta entera.
+        permiso("preguntar", "", "/etc/smooty/personal");
+        verify(textos(pieza("permiso")).indexOf("Tu configuración de Sway tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a /etc/smooty/personal.") >= 0);
     }
 
     function test_consent_not_now_and_back() {
@@ -284,5 +300,46 @@ TestCase {
         keyClick(Qt.Key_S);
         keyClick(Qt.Key_Return);
         compare(Config.c.teclado, "us");
+        // Algo que no es de XKB no se guarda y la fila lo dice.
+        entrada.text = "us; rm";
+        keyClick(Qt.Key_Return);
+        compare(Config.c.teclado, "us");
+        compare(fila.desc, "Eso no es una distribución de XKB. Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia.");
+        compare(fila.descColor, Theme.err);
+        entrada.text = "us,de(nodeadkeys)";
+        keyClick(Qt.Key_Return);
+        compare(Config.c.teclado, "us,de(nodeadkeys)");
+        compare(fila.desc, "Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia.");
+        // Vacío vale: la del sistema.
+        entrada.text = "";
+        keyClick(Qt.Key_Return);
+        compare(Config.c.teclado, "");
+    }
+
+    function test_typing_key_needs_modifier() {
+        mouseClick(boton("ctl"));
+        // AltGr + 2 llega como `@` sin modificadores: no se guarda un 2 suelto.
+        verify(atajos.press(Qt.Key_At, 0, 11));
+        compare(atajos.capturing, 10);
+        compare(pieza("atajo-ctl").desc, "Usá Super, Ctrl o Alt con esa tecla");
+        compare(pieza("atajo-ctl").descColor, Theme.err);
+        verify(atajos.press(Qt.Key_A, Qt.ShiftModifier, 38));
+        compare(atajos.capturing, 10);
+        compare(Config.c.atajos.ctl, undefined);
+        // Una tecla que no se puede usar.
+        verify(atajos.press(Qt.Key_Enter, Qt.MetaModifier | Qt.KeypadModifier, 104));
+        compare(pieza("atajo-ctl").desc, "Esa tecla no se puede usar");
+        compare(atajos.capturing, 10);
+        // Las de función valen solas.
+        verify(atajos.press(Qt.Key_F5, 0, 71));
+        compare(Config.c.atajos.ctl, "F5");
+        compare(atajos.capturing, -1);
+        compare(pieza("atajo-ctl").desc, "");
+        compare(pedidos("capture_binds").map(p => p.on), [true, false]);
+        // En una fila de solo modificadores, Mayús sola no alcanza.
+        mouseClick(boton("espacio"));
+        verify(atajos.press(Qt.Key_K, Qt.ShiftModifier, 45));
+        compare(atajos.capturing, 19);
+        compare(pieza("atajo-espacio").desc, "Usá Super, Ctrl o Alt con esa tecla");
     }
 }
