@@ -16,6 +16,13 @@ function pct(v) {
     return v + ' %';
 }
 
+// Ícono de un deslizador de audio (`volume_up` o `mic`): tachado mientras está silenciado.
+function sliderIcon(icon, muted) {
+    if (!muted)
+        return icon;
+    return icon === 'mic' ? 'mic_off' : 'volume_off';
+}
+
 // Decide si una lectura del volumen muestra el OSD. `st` es lo que devolvió la anterior
 // (null al empezar). El primer valor de cada salida es la base y no muestra nada;
 // mientras no está listo, no se toca.

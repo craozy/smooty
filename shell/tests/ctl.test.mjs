@@ -39,3 +39,10 @@ test('pct_text', () => {
     assert.equal(K.pct(0), '0 %');
     assert.equal(K.pct(64), '64 %');
 });
+
+test('slider_icon_shows_mute', () => {
+    assert.equal(K.sliderIcon('volume_up', false), 'volume_up');
+    assert.equal(K.sliderIcon('volume_up', true), 'volume_off');
+    assert.equal(K.sliderIcon('mic', false), 'mic');
+    assert.equal(K.sliderIcon('mic', true), 'mic_off');
+});

@@ -165,11 +165,14 @@ Column {
 
         Slider {
             width: parent.width
-            icon: vol.icon
+            icon: K.sliderIcon(vol.icon, vol.ready && vol.node.audio.muted)
             value: Math.min(100, vol.percent)
             onMoved: v => {
-                if (vol.ready)
+                // Mover el volumen quita el silencio.
+                if (vol.ready) {
+                    vol.node.audio.muted = false;
                     vol.node.audio.volume = v / 100;
+                }
             }
         }
     }

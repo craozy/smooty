@@ -26,11 +26,14 @@ Item {
         id: slider
         objectName: "volumen"
         width: parent.width - value.width - .9 * osd.em
-        icon: "volume_up"
+        icon: K.sliderIcon("volume_up", osd.ready && osd.sink.audio.muted)
         value: Math.min(100, osd.percent)
         onMoved: v => {
-            if (osd.ready)
+            // Mover el volumen quita el silencio.
+            if (osd.ready) {
+                osd.sink.audio.muted = false;
                 osd.sink.audio.volume = v / 100;
+            }
             // Que no se cierre mientras se usa.
             Panels.flash("osd");
         }
