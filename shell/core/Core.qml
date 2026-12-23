@@ -35,6 +35,8 @@ Singleton {
     readonly property string _noche: Config.leido ? JSON.stringify(K.nightRequest(Config.c)) : ""
     // Cuántos miran cada fuente del núcleo (`sys`, `net`, `brightness`).
     property var _vistas: ({})
+    // Llegó un error de la luz cálida y todavía ningún evento `night`.
+    property bool _fallo: false
 
     function send(obj) {
         // Si el núcleo no está corriendo, al arrancar recibe lo vigente.
@@ -98,7 +100,17 @@ Singleton {
             return;
         if (ev.ev === "error") {
             console.warn("smooty-core:", ev.msg);
+            // Los de la luz cálida nombran su programa o a ella (sys/night.rs y serve.rs).
+            if (/wlsunset|hyprsunset|la luz cálida/.test(ev.msg))
+                _fallo = true;
             return;
+        }
+        // Si la luz cálida falló, el ajuste vuelve a apagado. Sin un error antes, un `off`
+        // con el ajuste prendido es la respuesta a un pedido anterior.
+        if (ev.ev === "night") {
+            if (_fallo && !ev.on && Config.c.night === 1)
+                Config.set("night", 0);
+            _fallo = false;
         }
         const s = K.reduce(_estado, ev);
         const antes = _estado;

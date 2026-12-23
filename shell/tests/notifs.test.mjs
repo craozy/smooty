@@ -90,3 +90,23 @@ test('parse_keeps_valid_entries', () => {
     const many = JSON.stringify(Array.from({ length: 80 }, (_, i) => nota(i)));
     assert.equal(N.parse(many).length, 50);
 });
+
+test('swipe_rules', () => {
+    assert.equal(N.swipeOpacity(0), 1);
+    assert.equal(N.swipeOpacity(130), .5);
+    assert.equal(N.swipeOpacity(-130), .5);
+    assert.equal(N.swipeOpacity(400), 0);
+    assert.equal(N.swipeDismiss(91), true);
+    assert.equal(N.swipeDismiss(-91), true);
+    assert.equal(N.swipeDismiss(90), false);
+});
+
+test('icon_source_prefers_the_image_then_the_app_icon', () => {
+    const tema = name => name === 'chat' ? 'image://icon/chat' : '';
+    assert.equal(N.iconSource('image://qsimage/1', 'chat', tema), 'image://qsimage/1');
+    assert.equal(N.iconSource('/tmp/a #1.png', '', tema), 'file:///tmp/a%20%231.png');
+    assert.equal(N.iconSource('', 'file:///x.png', tema), 'file:///x.png');
+    assert.equal(N.iconSource('', 'chat', tema), 'image://icon/chat');
+    assert.equal(N.iconSource('', 'no-existe', tema), '');
+    assert.equal(N.iconSource('', '', tema), '');
+});

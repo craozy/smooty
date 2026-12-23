@@ -27,6 +27,8 @@ Item {
     readonly property string side: M.anchor(name, entry ? entry.zone : undefined)
     readonly property var geo: host ? host.geo : ({})
     readonly property Item content: _cur.content
+    // El contenido puede pedir que un panel de paso no se cierre todavía (`hold`).
+    readonly property bool held: !!content && content.hold === true
 
     // Ya volvió a la isla: PanelHost lo destruye.
     signal finished
@@ -152,11 +154,11 @@ Item {
         onTriggered: pi._check()
     }
 
-    // Los de paso se cierran solos; con el puntero encima esperan.
+    // Los de paso se cierran solos; con el puntero encima o si el contenido lo pide, esperan.
     Timer {
         id: cuenta
         interval: P.duration(pi.name, Config.c)
-        running: pi.isTransient && pi.on && !puntero.hovered
+        running: pi.isTransient && pi.on && !puntero.hovered && !pi.held
         onTriggered: pi.shut()
     }
 
