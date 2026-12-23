@@ -249,8 +249,24 @@ fn panic_text(payload: &(dyn Any + Send)) -> &str {
         .unwrap_or("error desconocido")
 }
 
-/// Como `spawn_palettes`, contestando con `job`. Si `job` entra en pánico se avisa con
-/// un `Error` y el hilo sigue atendiendo los pedidos que vengan.
+/// Corre un pedido de un hilo de trabajo y devuelve lo que hay que emitir. Si `job`
+/// entra en pánico, el estado del hilo vuelve a `fresh()` (pudo quedar a medias) y se
+/// avisa con un `Error` que nombra `what`: así el hilo sigue atendiendo los que vengan.
+fn shielded<S>(
+    state: &mut S,
+    fresh: fn() -> S,
+    what: &str,
+    job: impl FnOnce(&mut S) -> Result<Event, String>,
+) -> Event {
+    panic::catch_unwind(AssertUnwindSafe(|| job(state)))
+        .unwrap_or_else(|payload| {
+            *state = fresh();
+            Err(format!("falló {what}: {}", panic_text(&*payload)))
+        })
+        .unwrap_or_else(|msg| Event::Error { msg })
+}
+
+/// Como `spawn_palettes`, contestando con `job`.
 fn spawn_palettes_with<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
     job: PaletteJob,
@@ -259,16 +275,12 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
     let worker = thread::spawn(move || {
         let mut seeds = Seeds::new();
         for request in rx {
-            let event = panic::catch_unwind(AssertUnwindSafe(|| job(&mut seeds, request)))
-                .unwrap_or_else(|payload| {
-                    // Lo guardado pudo quedar a medias.
-                    seeds.clear();
-                    Err(format!(
-                        "falló el cálculo de la paleta: {}",
-                        panic_text(&*payload)
-                    ))
-                });
-            shared.emit(&event.unwrap_or_else(|msg| Event::Error { msg }));
+            shared.emit(&shielded(
+                &mut seeds,
+                Seeds::new,
+                "el cálculo de la paleta",
+                |seeds| job(seeds, request),
+            ));
         }
     });
     (tx, worker)
@@ -287,15 +299,21 @@ fn spawn_net<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
     let (tx, rx) = mpsc::channel::<NetAction>();
     thread::spawn(move || {
         for action in rx {
-            let result = match action {
-                NetAction::Radio(on) => net::radio(on),
-                NetAction::Connect(ssid, password) => net::connect(&ssid, password.as_deref()),
-                NetAction::Disconnect => net::disconnect(),
-            };
-            shared.emit(&match result {
-                Ok(()) => net::snapshot(),
-                Err(msg) => Event::Error { msg },
-            });
+            shared.emit(&shielded(
+                &mut (),
+                || (),
+                "el pedido de red",
+                |()| {
+                    match action {
+                        NetAction::Radio(on) => net::radio(on),
+                        NetAction::Connect(ssid, password) => {
+                            net::connect(&ssid, password.as_deref())
+                        }
+                        NetAction::Disconnect => net::disconnect(),
+                    }
+                    .map(|()| net::snapshot())
+                },
+            ));
         }
     });
     tx
@@ -312,25 +330,50 @@ fn spawn_night<W: Write + Send + 'static>(
         let path = shared.env.get("PATH").cloned();
         let mut night = Night::new();
         for (on, warm) in rx {
-            let result = night.apply(kind, on, warm, &|prog| cmd::which(prog, path.as_deref()));
-            shared.emit(&result.unwrap_or_else(|msg| Event::Error { msg }));
+            // Tras un pánico se arranca de cero: al soltarse el `Night` anterior se
+            // cierra su programa, así que la luz cálida queda apagada.
+            shared.emit(&shielded(
+                &mut night,
+                Night::new,
+                "la luz cálida",
+                |night| night.apply(kind, on, warm, &|prog| cmd::which(prog, path.as_deref())),
+            ));
         }
     });
     (tx, worker)
 }
 
+/// Lo que contesta un pedido de clima.
+type WeatherJob = fn(&mut weather::Cache, &str) -> Result<Event, String>;
+
+fn answer_weather(cache: &mut weather::Cache, city: &str) -> Result<Event, String> {
+    cache.get(city, Instant::now(), &weather::fetch)
+}
+
 /// Consulta el clima en un hilo propio, de a una ciudad y en orden, con las
 /// respuestas recientes guardadas.
 fn spawn_weather<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<String> {
+    spawn_weather_with(shared, answer_weather).0
+}
+
+/// Como `spawn_weather`, contestando con `job`.
+fn spawn_weather_with<W: Write + Send + 'static>(
+    shared: Arc<Shared<W>>,
+    job: WeatherJob,
+) -> (mpsc::Sender<String>, JoinHandle<()>) {
     let (tx, rx) = mpsc::channel::<String>();
-    thread::spawn(move || {
+    let worker = thread::spawn(move || {
         let mut cache = weather::Cache::new();
         for city in rx {
-            let result = cache.get(&city, Instant::now(), &weather::fetch);
-            shared.emit(&result.unwrap_or_else(|msg| Event::Error { msg }));
+            shared.emit(&shielded(
+                &mut cache,
+                weather::Cache::new,
+                "la consulta del clima",
+                |cache| job(cache, &city),
+            ));
         }
     });
-    tx
+    (tx, worker)
 }
 
 /// Atiende al compositor y a los pedidos que llegan por `input`, uno por línea, y
@@ -546,5 +589,49 @@ mod tests {
             "{msg}"
         );
         assert_eq!(lines[1]["ev"], "palette", "{out}");
+    }
+
+    /// Clima de mentira, sin red.
+    fn fake_weather(city: &str) -> Result<Event, String> {
+        Ok(Event::Weather {
+            city: city.into(),
+            temp: 26,
+            max: 31,
+            icon: "cloud".into(),
+            desc: "Nublado".into(),
+        })
+    }
+
+    /// Entra en pánico con la ciudad `pánico`; si no, contesta con `fake_weather`.
+    fn panicky_weather(cache: &mut weather::Cache, city: &str) -> Result<Event, String> {
+        if city == "pánico" {
+            panic!("se cayó el cielo");
+        }
+        cache.get(city, Instant::now(), &fake_weather)
+    }
+
+    #[test]
+    fn weather_panic_reports_and_keeps_answering() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let (tx, worker) = spawn_weather_with(shared.clone(), panicky_weather);
+        tx.send("pánico".into()).unwrap();
+        tx.send("Tucumán".into()).unwrap();
+        drop(tx);
+        worker.join().expect("el hilo del clima no tiene que morir");
+
+        let out = written(&shared);
+        let lines: Vec<serde_json::Value> = out
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert_eq!(lines[0]["ev"], "error", "{out}");
+        let msg = lines[0]["msg"].as_str().unwrap();
+        assert!(
+            msg.contains("clima") && msg.contains("se cayó el cielo"),
+            "{msg}"
+        );
+        assert_eq!(lines[1]["ev"], "weather", "{out}");
+        assert_eq!(lines[1]["city"], "Tucumán", "{out}");
     }
 }
