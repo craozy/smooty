@@ -34,11 +34,6 @@ TestCase {
         Config.set("calma", "si");
         Config.set("mods", { izq: ["run", "tags", "title"], cen: ["clock"], der: ["mus", "tray", "ctl", "bell", "set"] });
         Config.set("fecha", "si");
-        // Con Qt < 6.7 Icon.qml no carga: los dos botones de "Orden" lo avisan.
-        if (Qt.createComponent("../bar/Icon.qml").status === Component.Error) {
-            ignoreWarning(new RegExp("variableAxes"));
-            ignoreWarning(new RegExp("variableAxes"));
-        }
         barra = createTemporaryObject(cBarra, caso);
         verify(barra);
         waitForRendering(barra);

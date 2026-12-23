@@ -17,6 +17,8 @@ Item {
 
     readonly property var c: Config.c
     readonly property real em: Config.em
+    // Icon.qml pide Qt ≥ 6.7: con un Qt más viejo (el de los tests) "Orden" queda sin íconos.
+    readonly property bool _iconos: Qt.createComponent("../bar/Icon.qml").status === Component.Ready
     readonly property var zonas: [["izq", "Izquierda"], ["cen", "Centro"], ["der", "Derecha"]]
     // El módulo que se arrastra, o ''; mientras, se dibuja la copia de trabajo `_work`.
     property string _dragged: ""
@@ -233,14 +235,14 @@ Item {
                     W.Btn {
                         objectName: "antes"
                         square: true
-                        icon: "arrow_back"
+                        icon: editor._iconos ? "arrow_back" : ""
                         onClicked: editor._set(E.step(editor.c.mods, editor.sel, -1))
                     }
 
                     W.Btn {
                         objectName: "despues"
                         square: true
-                        icon: "arrow_forward"
+                        icon: editor._iconos ? "arrow_forward" : ""
                         onClicked: editor._set(E.step(editor.c.mods, editor.sel, 1))
                     }
                 }
