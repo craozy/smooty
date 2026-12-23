@@ -24,6 +24,24 @@ Singleton {
     // Historial del portapapeles (solo mientras se mira) y estado de la grabación.
     property var clip: null
     property var rec: K.initial().rec
+    // Etapa 4, para Ajustes: el último evento de cada trabajador del núcleo, sin `ev`.
+    property var greeter: null
+    property var caps: null
+    property var display: K.initial().display
+    property var compositorConfig: null
+    property var binds: []
+    property var keyboard: null
+    property var themes: []
+    property var zen: K.initial().zen
+    property var nvim: K.initial().nvim
+    property var ruido: K.initial().ruido
+    property var wallpapers: K.initial().wallpapers
+
+    // El núcleo avisa que se bloqueó la sesión, que se va a suspender o que se despertó:
+    // `lock`, `sleep` o `wake`.
+    signal logind(string event)
+    // Arrancó el proceso del núcleo (también al volver a lanzarlo).
+    signal started
 
     // Carpeta de los fondos incluidos, terminada en `/`.
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
@@ -40,6 +58,10 @@ Singleton {
     property var _vistas: ({})
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
+    // La frecuencia variable pedida en el último setDisplay: se guarda al confirmar.
+    property string _vrrPedido: ""
+    // Las claves del estado que se copian a las propiedades del mismo nombre.
+    readonly property var _claves: ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "ruido", "wallpapers"]
 
     function send(obj) {
         // Si el núcleo no está corriendo, al arrancar recibe lo vigente.
@@ -115,6 +137,87 @@ Singleton {
         send({ cmd: "rec", on: on, output: output, path: path });
     }
 
+    // Configuración del compositor: `settings` es lo que arma Gen; `force` la reemplaza aunque
+    // tenga cambios de la persona (con copia).
+    function writeConfig(settings, force) {
+        send({ cmd: "write_config", settings: settings, force: !!force });
+    }
+
+    function captureBinds(on) {
+        send({ cmd: "capture_binds", on: on });
+    }
+
+    function switchLayout() {
+        send({ cmd: "switch_layout" });
+    }
+
+    // Pantalla: lo aplicado vuelve atrás solo si no se confirma.
+    function queryDisplay() {
+        send({ cmd: "display_query" });
+    }
+
+    function setDisplay(output, mode) {
+        _vrrPedido = mode.vrr || "";
+        send({ cmd: "set_display", output: output, mode: mode });
+    }
+
+    // Lo pendiente queda guardado en `pantallas`, con la frecuencia variable que se pidió.
+    function confirmDisplay() {
+        send({ cmd: "confirm_display" });
+        const pending = display.pending;
+        const m = pending ? display.outputs.find(o => o.name === pending) : null;
+        if (m)
+            Config.set("pantallas", K.savedDisplays(Config.c.pantallas, m, _vrrPedido));
+    }
+
+    function revertDisplay() {
+        send({ cmd: "revert_display" });
+    }
+
+    function screenPower(on) {
+        send({ cmd: "screen_power", on: on });
+    }
+
+    // Temas para otras apps.
+    function setThemes(apps, custom) {
+        send({ cmd: "themes", apps: apps, custom: custom });
+    }
+
+    function themeLink(id) {
+        send({ cmd: "theme_link", id: id });
+    }
+
+    // La contraseña va directo al núcleo: no se guarda.
+    function zenInstall(password) {
+        send({ cmd: "zen_install", password: password });
+    }
+
+    function nvimInstall(force) {
+        send({ cmd: "nvim_install", force: force });
+    }
+
+    // Ya se bloqueó: el núcleo suelta el inhibidor y deja suspender.
+    function sleepReady() {
+        send({ cmd: "sleep_ready" });
+    }
+
+    function setRuido(on) {
+        send({ cmd: "ruido", on: on });
+    }
+
+    function wallpaperDir(path) {
+        send({ cmd: "wallpaper_dir", path: path });
+    }
+
+    // Pantalla de inicio: el aspecto, y "Entrar sin contraseña" (la contraseña no se guarda).
+    function greeterSync(look) {
+        send({ cmd: "greeter_sync", look: look });
+    }
+
+    function greeterAuto(on, user, session, password) {
+        send({ cmd: "greeter_auto", on: on, user: user, session: session, password: password });
+    }
+
     function _recibir(line) {
         const ev = K.parseLine(line);
         if (!ev)
@@ -133,11 +236,15 @@ Singleton {
                 Config.set("night", 0);
             _fallo = false;
         }
+        if (ev.ev === "logind") {
+            logind(ev.event);
+            return;
+        }
         const s = K.reduce(_estado, ev);
         const antes = _estado;
         _estado = s;
         // Solo se asigna lo que cambió, para no redibujar de más.
-        for (const k of ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec"]) {
+        for (const k of _claves) {
             if (s[k] !== antes[k])
                 root[k] = s[k];
         }
@@ -170,10 +277,11 @@ Singleton {
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);
             // Si todavía no se leyó config.json, se manda al leerlo.
-            if (!Config.leido)
-                return;
-            for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home))
-                root.send(cmd);
+            if (Config.leido) {
+                for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home, root.compositor))
+                    root.send(cmd);
+            }
+            root.started();
         }
         // También cubre el caso en que el binario no arranca (no hay `exited`).
         onRunningChanged: {

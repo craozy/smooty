@@ -86,7 +86,7 @@ test('sanitize_fondo_propio_is_a_string', () => {
 });
 
 test('every_key_is_validated', () => {
-    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), 'mods'].sort();
+    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), ...Object.keys(C.COMPOUND), 'mods'].sort();
     assert.deepEqual(checked, Object.keys(def).sort());
 });
 
@@ -128,4 +128,77 @@ test('sanitize_stage_two_keys', () => {
 test('sanitize_rounds_warm', () => {
     assert.equal(clean({ warm: 33.6 }).warm, 34);
     assert.equal(clean({ warm: 33.4 }).warm, 33);
+});
+
+test('stage_four_defaults', () => {
+    const want = {
+        motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [], lk: '10', so: '12', su: 'nunca',
+        nav: '', ter: '', arc: '', ed: '', temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 },
+        sinLinea: [], plantillas: [], atajos: {}, teclado: '', generar: '', pantallas: {}, ses: '', dmw: 1, dmu: 1
+    };
+    for (const [k, v] of Object.entries(want)) assert.deepEqual(def[k], v, k);
+    assert.deepEqual(plain(C.MIN), [['nunca', 'Nunca'], ['1', '1 minuto'], ['5', '5 minutos'], ['10', '10 minutos'],
+        ['12', '12 minutos'], ['20', '20 minutos'], ['30', '30 minutos'], ['60', '1 hora']]);
+    const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
+    assert.deepEqual(plain(C.MIN), plain(vm.runInNewContext(html.match(/^const min=(\[.*?\]);/m)[1])));
+    const minutos = plain(C.MIN).map(m => m[0]);
+    const enums = {
+        motor: ['smooty', 'matugen'], hor: ['manual', 'sol'], mas: [0, 1], ruido: [0, 1],
+        lk: minutos, so: minutos, su: minutos, generar: ['', 'si', 'no'], dmw: [0, 1], dmu: [0, 1]
+    };
+    for (const [k, v] of Object.entries(enums)) assert.deepEqual(plain(C.ENUMS[k]), v, k);
+    for (const k of ['carpeta', 'nav', 'ter', 'arc', 'ed', 'teclado', 'ses']) {
+        assert.ok(C.STRINGS.indexOf(k) >= 0, k);
+        assert.equal(clean({ [k]: 'x' })[k], 'x', k);
+        assert.equal(clean({ [k]: 3 })[k], '', k);
+    }
+    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+});
+
+test('sanitize_compound_keys', () => {
+    assert.deepEqual(clean({ mudas: ['a', 'a', 3] }).mudas, ['a']);
+    assert.deepEqual(clean({ sinLinea: ['kitty', '', null, 'gtk', 'kitty'] }).sinLinea, ['kitty', 'gtk']);
+    for (const bad of [null, 'a', 3, { a: 1 }]) {
+        assert.deepEqual(clean({ mudas: bad }).mudas, [], JSON.stringify(bad));
+        assert.deepEqual(clean({ sinLinea: bad }).sinLinea, [], JSON.stringify(bad));
+    }
+
+    assert.deepEqual(clean({ temas: { kitty: 5, otro: 1 } }).temas, def.temas);
+    assert.deepEqual(clean({ temas: { qt: 1, zen: 1, gtk: 0 } }).temas, { kitty: 1, gtk: 0, qt: 1, bordes: 1, nvim: 0, zen: 1 });
+    for (const bad of [null, [1], 'x']) assert.deepEqual(clean({ temas: bad }).temas, def.temas);
+
+    assert.deepEqual(clean({ atajos: { run: 7 } }).atajos, {});
+    const largo = 'Super + ' + 'x'.repeat(53);
+    assert.deepEqual(clean({ atajos: { run: 'Super + D', lock: largo, ctl: 'x'.repeat(60) } }).atajos, { run: 'Super + D', ctl: 'x'.repeat(60) });
+    for (const bad of [null, ['Super'], 'x']) assert.deepEqual(clean({ atajos: bad }).atajos, {});
+
+    const dp = { w: 2560, h: 1440, hz: 144, escala: 150, rot: 90, vrr: 'juego' };
+    assert.deepEqual(clean({ pantallas: { 'DP-1': dp, 'X': { w: -1 } } }).pantallas, { 'DP-1': dp });
+    const malos = [
+        { ...dp, w: 0 }, { ...dp, h: 1.5 }, { ...dp, hz: 0 }, { ...dp, hz: '60' }, { ...dp, escala: 49 },
+        { ...dp, escala: 301 }, { ...dp, rot: 45 }, { ...dp, vrr: 'a veces' }, null, 'DP-1'
+    ];
+    for (const m of malos) assert.deepEqual(clean({ pantallas: { 'DP-1': m } }).pantallas, {}, JSON.stringify(m));
+    // Solo las claves conocidas.
+    assert.deepEqual(clean({ pantallas: { 'DP-1': { ...dp, otra: 1 } } }).pantallas, { 'DP-1': dp });
+    for (const bad of [null, [dp], 'x']) assert.deepEqual(clean({ pantallas: bad }).pantallas, {});
+
+    const plantilla = i => ({ entrada: `/t/${i}.txt`, salida: `/o/${i}.txt` });
+    const muchas = clean({ plantillas: Array.from({ length: 25 }, (_, i) => plantilla(i)) }).plantillas;
+    assert.equal(muchas.length, 20);
+    assert.deepEqual(muchas[19], plantilla(19));
+    assert.deepEqual(clean({ plantillas: [plantilla(1), { entrada: '', salida: '/o' }, { entrada: '/t' }, 'x', { ...plantilla(2), otra: 1 }] }).plantillas,
+        [plantilla(1), plantilla(2)]);
+    for (const bad of [null, 'x', { entrada: '/t', salida: '/o' }]) assert.deepEqual(clean({ plantillas: bad }).plantillas, []);
+});
+
+test('sanitize_does_not_share_compound_values', () => {
+    const raw = { mudas: ['a'], temas: { kitty: 0 }, pantallas: {}, plantillas: [], atajos: {}, sinLinea: [] };
+    const c = C.sanitize(raw);
+    for (const k of Object.keys(raw)) assert.notEqual(c[k], raw[k], k);
+    const d = C.sanitize(null);
+    d.temas.kitty = 0;
+    d.mudas.push('x');
+    assert.deepEqual(plain(C.DEF.temas), def.temas);
+    assert.deepEqual(plain(C.DEF.mudas), []);
 });

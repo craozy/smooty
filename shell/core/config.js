@@ -10,8 +10,19 @@ var DEF = {
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
     espacios: 5,
     // Etapa 2: clima, notificaciones y luz cálida.
-    city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60
+    city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60,
+    // Etapa 4: Ajustes.
+    motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [],
+    lk: '10', so: '12', su: 'nunca',
+    nav: '', ter: '', arc: '', ed: '',
+    temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 }, sinLinea: [], plantillas: [],
+    atajos: {}, teclado: '', generar: '', pantallas: {},
+    ses: '', dmw: 1, dmu: 1
 };
+
+// Tiempos de Energía: [valor, texto], como `min` del prototipo.
+var MIN = [['nunca', 'Nunca'], ['1', '1 minuto'], ['5', '5 minutos'], ['10', '10 minutos'], ['12', '12 minutos'], ['20', '20 minutos'], ['30', '30 minutos'], ['60', '1 hora']];
+var MINUTOS = MIN.map(m => m[0]);
 
 var MO_KEYS = ['run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
 var ZONES = ['izq', 'cen', 'der'];
@@ -32,8 +43,10 @@ var TH = {
     jacaranda: ['Jacarandá', 302, 0.14]
 };
 
-// Claves de texto libre (fondoPropio: ruta de una imagen propia, o vacío; city: ciudad del clima).
-var STRINGS = ['fondoPropio', 'city'];
+// Claves de texto libre (fondoPropio: ruta de una imagen propia, o vacío; city: ciudad del clima;
+// carpeta: la de fondos, vacía = la de fábrica; nav, ter, arc, ed: apps predeterminadas;
+// teclado: distribución XKB; ses: sesión de la pantalla de inicio, vacía = la del compositor).
+var STRINGS = ['fondoPropio', 'city', 'carpeta', 'nav', 'ter', 'arc', 'ed', 'teclado', 'ses'];
 
 // Claves con opciones fijas.
 var ENUMS = {
@@ -60,7 +73,17 @@ var ENUMS = {
     tn: ['3', '5', '10'],
     hist: [0, 1],
     crit: [0, 1],
-    night: [0, 1]
+    night: [0, 1],
+    motor: ['smooty', 'matugen'],
+    hor: ['manual', 'sol'],
+    mas: [0, 1],
+    ruido: [0, 1],
+    lk: MINUTOS,
+    so: MINUTOS,
+    su: MINUTOS,
+    generar: ['', 'si', 'no'],
+    dmw: [0, 1],
+    dmu: [0, 1]
 };
 
 function copy(o) {
@@ -84,6 +107,73 @@ function cleanMods(raw) {
     }
     return seen.length ? mods : copy(DEF.mods);
 }
+
+function isText(v) {
+    return typeof v === 'string' && v !== '';
+}
+
+// Textos no vacíos y sin repetir.
+function cleanNames(raw) {
+    return (Array.isArray(raw) ? raw : []).filter((v, i, a) => isText(v) && a.indexOf(v) === i);
+}
+
+// Las apps de Temas para otras apps, 0 o 1; las que falten, de fábrica.
+function cleanTemas(raw) {
+    const t = isObject(raw) ? raw : {}, out = {};
+    for (const k in DEF.temas)
+        out[k] = t[k] === 0 || t[k] === 1 ? t[k] : DEF.temas[k];
+    return out;
+}
+
+// Atajos cambiados: id de la acción → combinación, de hasta 60 letras.
+function cleanAtajos(raw) {
+    const out = {};
+    if (!isObject(raw))
+        return out;
+    for (const k of Object.keys(raw)) {
+        if (typeof raw[k] === 'string' && raw[k].length <= 60)
+            out[k] = raw[k];
+    }
+    return out;
+}
+
+function isScreen(p) {
+    return isObject(p) && Number.isInteger(p.w) && p.w > 0 && Number.isInteger(p.h) && p.h > 0 &&
+        typeof p.hz === 'number' && isFinite(p.hz) && p.hz > 0 &&
+        typeof p.escala === 'number' && p.escala >= 50 && p.escala <= 300 &&
+        [0, 90, 180, 270].indexOf(p.rot) >= 0 && ['no', 'juego', 'si'].indexOf(p.vrr) >= 0;
+}
+
+// Pantallas guardadas: monitor → {w, h, hz, escala, rot, vrr}.
+function cleanPantallas(raw) {
+    const out = {};
+    if (!isObject(raw))
+        return out;
+    for (const k of Object.keys(raw)) {
+        const p = raw[k];
+        if (isScreen(p))
+            out[k] = { w: p.w, h: p.h, hz: p.hz, escala: p.escala, rot: p.rot, vrr: p.vrr };
+    }
+    return out;
+}
+
+// Plantillas propias: hasta 20 {entrada, salida}.
+function cleanPlantillas(raw) {
+    return (Array.isArray(raw) ? raw : [])
+        .filter(p => isObject(p) && isText(p.entrada) && isText(p.salida))
+        .slice(0, 20)
+        .map(p => ({ entrada: p.entrada, salida: p.salida }));
+}
+
+// Claves compuestas → su limpieza. Lo inválido se descarta.
+var COMPOUND = {
+    mudas: cleanNames,
+    sinLinea: cleanNames,
+    temas: cleanTemas,
+    atajos: cleanAtajos,
+    pantallas: cleanPantallas,
+    plantillas: cleanPlantillas
+};
 
 // Acepta un objeto o el texto de config.json. Siempre devuelve un objeto nuevo.
 function sanitize(raw) {
@@ -110,6 +200,8 @@ function sanitize(raw) {
         if (typeof c[k] !== 'string')
             c[k] = DEF[k];
     }
+    for (const k in COMPOUND)
+        c[k] = COMPOUND[k](c[k]);
     c.mods = cleanMods(c.mods);
     return c;
 }

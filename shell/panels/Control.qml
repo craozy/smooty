@@ -6,7 +6,7 @@ import "../widgets"
 import "../bar/bar.js" as B
 import "ctl.js" as K
 
-// El Centro de control, como `ctl()` del prototipo. El botón de Ajustes llega en la etapa 4.
+// El Centro de control, como `ctl()` del prototipo.
 Column {
     id: control
 
@@ -89,6 +89,14 @@ Column {
             icon: "lock"
             // También cierra el panel.
             onClicked: Ctl.lock()
+        }
+
+        Btn {
+            objectName: "ajustes"
+            square: true
+            icon: "tune"
+            // Abre o cierra Ajustes en el monitor del panel; al abrirla, se cierra el panel.
+            onClicked: Settings.toggle(Panels.shown.screen || Panels.focusedScreen())
         }
     }
 

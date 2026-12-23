@@ -47,7 +47,22 @@ TestCase {
     }
 
     function test_objetivos() {
-        compare(blancos().map(o => o.target).sort(), ["lock", "panel", "rec", "shot"]);
+        compare(blancos().map(o => o.target).sort(), ["lock", "panel", "rec", "settings", "shot"]);
+    }
+
+    function test_settings_toggle_y_open() {
+        blanco("panel").toggle("ctl");
+        blanco("settings").open("fondo");
+        verify(Settings.shown);
+        compare(Settings.screen, "HDMI-A-1");
+        compare(Settings.tab, "apariencia");
+        compare(Panels.current, "");
+        blanco("settings").toggle();
+        verify(!Settings.shown);
+        blanco("settings").toggle();
+        verify(Settings.shown);
+        compare(Settings.screen, "HDMI-A-1");
+        Settings.close();
     }
 
     function test_toggle_en_el_monitor_con_foco() {

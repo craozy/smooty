@@ -23,6 +23,15 @@ PanelWindow {
     }
     color: Theme.surface
 
+    Connections {
+        target: Ctl
+
+        function onWallFrom(screen, x, y) {
+            if (root.screen && root.screen.name === screen)
+                root.origin = Qt.point(x, y);
+        }
+    }
+
     CircleReveal {
         id: reveal
         anchors.fill: parent

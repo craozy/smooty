@@ -15,7 +15,7 @@ const COLORS = ['surface', 's1', 's2', 's3', 'on', 'dim', 'pri', 'onpri', 'pric'
 test('palette_request_uses_the_bundled_wallpaper', () => {
     assert.deepEqual(req({}), {
         cmd: 'palette', path: DIR + 'cordillera.jpg', hue: 302, chroma: 0.14,
-        seed: 0, style: 'vibrante', dark: true
+        seed: 0, style: 'vibrante', dark: true, engine: 'smooty'
     });
     for (const [i, name] of ['cordillera', 'salar', 'quebrada', 'noche'].entries()) {
         assert.equal(req({ fondo: i }).path, `${DIR}${name}.jpg`);
@@ -48,13 +48,19 @@ test('wallpaper_path_expands_the_home_tilde', () => {
 
 test('palette_request_for_a_fixed_theme_has_no_path', () => {
     const r = req({ fuente: 'tema', tema: 'ceibo', fondoPropio: '/x.png', modo: 'claro', semilla: 2, estilo: 'intenso' });
-    assert.deepEqual(r, { cmd: 'palette', path: null, hue: 22, chroma: 0.15, seed: 2, style: 'intenso', dark: false });
+    assert.deepEqual(r, { cmd: 'palette', path: null, hue: 22, chroma: 0.15, seed: 2, style: 'intenso', dark: false, engine: 'smooty' });
 });
 
 test('start_commands_ask_for_workspaces_and_palette', () => {
     const c = C.sanitize({ espacios: 7, fondoPropio: '~/x.jpg' });
-    const cmds = plain(K.startCommands(c, DIR, C.TH, HOME));
-    assert.deepEqual(cmds, [{ cmd: 'workspace_count', n: 7 }, plain(K.paletteRequest(c, DIR, C.TH, HOME))]);
+    const cmds = plain(K.startCommands(c, DIR, C.TH, HOME, 'niri'));
+    assert.deepEqual(cmds, [
+        { cmd: 'workspace_count', n: 7 },
+        plain(K.paletteRequest(c, DIR, C.TH, HOME)),
+        plain(K.themesRequest(c)),
+        { cmd: 'greeter_sync', look: plain(K.greeterLook(c, 'niri')) },
+        { cmd: 'wallpaper_dir', path: '' }
+    ]);
     assert.equal(cmds[1].path, '/home/a/x.jpg');
 });
 
@@ -188,25 +194,24 @@ test('watch_commands_only_positive', () => {
 });
 
 test('night_request_from_config', () => {
-    assert.deepEqual(plain(K.nightRequest(C.sanitize({ night: 1, warm: 30 }))), { cmd: 'night', on: true, warm: 30 });
-    assert.deepEqual(plain(K.nightRequest(C.sanitize({}))), { cmd: 'night', on: false, warm: 60 });
+    assert.deepEqual(plain(K.nightRequest(C.sanitize({ night: 1, warm: 30 }))), { cmd: 'night', on: true, warm: 30, city: '' });
+    assert.deepEqual(plain(K.nightRequest(C.sanitize({}))), { cmd: 'night', on: false, warm: 60, city: '' });
 });
 
 test('start_commands_resend_night', () => {
-    const on = plain(K.startCommands(C.sanitize({ night: 1 }), DIR, C.TH, HOME));
-    assert.deepEqual(on[on.length - 1], { cmd: 'night', on: true, warm: 60 });
-    assert.equal(on.length, 3);
-    const off = plain(K.startCommands(C.sanitize({ night: 0 }), DIR, C.TH, HOME));
-    assert.deepEqual(off.map(p => p.cmd), ['workspace_count', 'palette']);
+    const on = plain(K.startCommands(C.sanitize({ night: 1 }), DIR, C.TH, HOME, ''));
+    assert.deepEqual(on.filter(p => p.cmd === 'night'), [{ cmd: 'night', on: true, warm: 60, city: '' }]);
+    const off = plain(K.startCommands(C.sanitize({ night: 0 }), DIR, C.TH, HOME, ''));
+    assert.deepEqual(off.map(p => p.cmd), ['workspace_count', 'palette', 'themes', 'greeter_sync', 'wallpaper_dir']);
 });
 
 test('start_commands_ask_for_the_weather_with_a_city', () => {
     // Si config.json se leyó antes de que arranque el núcleo, la isla no espera al próximo minuto.
-    const con = plain(K.startCommands(C.sanitize({ city: 'Tucumán', night: 1 }), DIR, C.TH, HOME));
-    assert.deepEqual(con.map(p => p.cmd), ['workspace_count', 'palette', 'weather', 'night']);
+    const con = plain(K.startCommands(C.sanitize({ city: 'Tucumán', night: 1 }), DIR, C.TH, HOME, ''));
+    assert.deepEqual(con.map(p => p.cmd), ['workspace_count', 'palette', 'weather', 'night', 'themes', 'greeter_sync', 'wallpaper_dir']);
     assert.deepEqual(con[2], { cmd: 'weather', city: 'Tucumán' });
-    const sin = plain(K.startCommands(C.sanitize({ city: '  ' }), DIR, C.TH, HOME));
-    assert.deepEqual(sin.map(p => p.cmd), ['workspace_count', 'palette']);
+    const sin = plain(K.startCommands(C.sanitize({ city: '  ' }), DIR, C.TH, HOME, ''));
+    assert.deepEqual(sin.map(p => p.cmd), ['workspace_count', 'palette', 'themes', 'greeter_sync', 'wallpaper_dir']);
 });
 
 test('focused_output', () => {
@@ -219,4 +224,111 @@ test('weather_request_only_with_city', () => {
     assert.deepEqual(plain(K.weatherRequest(C.sanitize({ city: 'Tucumán' }))), { cmd: 'weather', city: 'Tucumán' });
     assert.equal(K.weatherRequest(C.sanitize({})), null);
     assert.equal(K.weatherRequest(C.sanitize({ city: '   ' })), null);
+});
+
+test('initial_has_the_stage_four_state', () => {
+    const s = plain(K.initial());
+    assert.equal(s.greeter, null);
+    assert.equal(s.caps, null);
+    assert.deepEqual(s.display, { outputs: [], pending: '' });
+    assert.equal(s.compositorConfig, null);
+    assert.deepEqual(s.binds, []);
+    assert.equal(s.keyboard, null);
+    assert.deepEqual(s.themes, []);
+    assert.deepEqual(s.zen, { state: '', msg: '' });
+    assert.deepEqual(s.nvim, { state: '', backup: '', msg: '' });
+    assert.deepEqual(s.ruido, { available: false, on: false });
+    assert.deepEqual(s.wallpapers, { dir: '', files: [] });
+});
+
+test('reduce_stage_four_events', () => {
+    const monitor = { name: 'DP-1', desc: 'Dell', modes: [], mode: { width: 2560, height: 1440, hz: 144 }, scale: 1, transform: 0, vrr: 'no', x: 0, y: 0 };
+    const action = { id: 'run', label: 'Launcher', group: 'Smooty', keys: 'Super + Espacio', mods_only: false };
+    const app = { id: 'kitty', on: true, linked: false, file: '/h/.config/kitty/kitty.conf', msg: '' };
+    const events = {
+        greeter: [{ installed: true, writable: true, auto_user: '', msg: '', sessions: ['Hyprland'] }, 'greeter'],
+        caps: [{ os: 'Arch Linux', matugen: true, rnnoise: false, nvim: true, zen: 'nativo', others: [], chooser: 'zenity' }, 'caps'],
+        display: [{ outputs: [monitor], pending: 'DP-1' }, 'display'],
+        compositor_config: [{ state: 'escrito', path: '/h/.config/niri/config.kdl', backup: '', msg: '' }, 'compositorConfig'],
+        keyboard: [{ layouts: ['latam', 'us'], current: 1, short: 'US' }, 'keyboard'],
+        zen: [{ state: 'listo', msg: '' }, 'zen'],
+        nvim: [{ state: 'preguntar', backup: '', msg: '' }, 'nvim'],
+        ruido: [{ available: true, on: true }, 'ruido'],
+        wallpapers: [{ dir: '/h/Pictures/Wallpapers', files: ['a.jpg'] }, 'wallpapers']
+    };
+    const s0 = K.initial();
+    for (const [ev, [body, key]] of Object.entries(events)) {
+        const s1 = K.reduce(s0, { ev, ...body });
+        assert.deepEqual(plain(s1[key]), body, ev);
+        // Solo cambia su clave.
+        for (const k of Object.keys(s0)) if (k !== key) assert.equal(s1[k], s0[k], `${ev}: ${k}`);
+    }
+    assert.deepEqual(plain(K.reduce(s0, { ev: 'binds', actions: [action] }).binds), [action]);
+    assert.deepEqual(plain(K.reduce(s0, { ev: 'themes', apps: [app] }).themes), [app]);
+    assert.equal(K.reduce(s0, { ev: 'logind', event: 'lock' }), s0);
+});
+
+test('palette_request_engine', () => {
+    assert.equal(req({ motor: 'matugen', fuente: 'tema' }).engine, 'smooty');
+    assert.equal(req({ motor: 'matugen', fuente: 'wallpaper' }).engine, 'matugen');
+    assert.equal(req({ motor: 'smooty', fuente: 'wallpaper' }).engine, 'smooty');
+});
+
+test('night_request_city', () => {
+    assert.equal(K.nightRequest(C.sanitize({ hor: 'sol', city: ' Salta ' })).city, 'Salta');
+    assert.equal(K.nightRequest(C.sanitize({ hor: 'manual', city: ' Salta ' })).city, '');
+});
+
+test('themes_request', () => {
+    assert.deepEqual(plain(K.themesRequest(C.sanitize({}))), { cmd: 'themes', apps: ['kitty', 'gtk'], custom: [] });
+    const c = C.sanitize({
+        temas: { kitty: 0, gtk: 1, qt: 1, bordes: 1, nvim: 1, zen: 1 },
+        plantillas: [{ entrada: '/t/a.txt', salida: '/o/a.txt' }]
+    });
+    assert.deepEqual(plain(K.themesRequest(c)), {
+        cmd: 'themes', apps: ['gtk', 'qt', 'nvim', 'zen'], custom: [{ input: '/t/a.txt', output: '/o/a.txt' }]
+    });
+});
+
+test('start_commands_stage_four', () => {
+    const c = C.sanitize({ ruido: 1, carpeta: '~/Fondos', ses: 'Sway' });
+    const cmds = plain(K.startCommands(c, DIR, C.TH, HOME, 'hyprland'));
+    assert.deepEqual(cmds.filter(p => p.cmd === 'ruido'), [{ cmd: 'ruido', on: true }]);
+    assert.deepEqual(cmds.filter(p => p.cmd === 'wallpaper_dir'), [{ cmd: 'wallpaper_dir', path: '~/Fondos' }]);
+    assert.deepEqual(cmds.filter(p => p.cmd === 'themes'), [plain(K.themesRequest(c))]);
+    assert.deepEqual(cmds.find(p => p.cmd === 'greeter_sync').look.session, 'Sway');
+    const sin = plain(K.startCommands(C.sanitize({}), DIR, C.TH, HOME, 'hyprland'));
+    assert.equal(sin.filter(p => p.cmd === 'ruido').length, 0);
+});
+
+test('session_name', () => {
+    assert.equal(K.sessionName('hyprland'), 'Hyprland');
+    assert.equal(K.sessionName('niri'), 'Niri');
+    assert.equal(K.sessionName('mango'), 'MangoWC');
+    assert.equal(K.sessionName('sway'), 'Sway');
+    assert.equal(K.sessionName(''), '');
+    assert.equal(K.sessionName('otro'), 'otro');
+    assert.equal(K.sessionName('toString'), 'toString');
+});
+
+test('greeter_look', () => {
+    assert.deepEqual(plain(K.greeterLook(C.sanitize({}), 'mango')), {
+        same: true, font: 'Google Sans Flex', redondez: 100, rebote: 50, velocidad: 100, calma: false, session: 'MangoWC', remember: true
+    });
+    const c = C.sanitize({ dmw: 0, dmu: 0, letra: 'Rubik', redondez: 40, rebote: 10, velocidad: 150, calma: 'si', ses: 'Niri' });
+    assert.deepEqual(plain(K.greeterLook(c, 'hyprland')), {
+        same: false, font: 'Rubik', redondez: 40, rebote: 10, velocidad: 150, calma: true, session: 'Niri', remember: false
+    });
+});
+
+test('saved_displays', () => {
+    const m = { name: 'DP-1', mode: { width: 2560, height: 1440, hz: 143.9 }, scale: 1.25, transform: 0, vrr: 'si' };
+    const otro = { w: 1920, h: 1080, hz: 60, escala: 100, rot: 0, vrr: 'no' };
+    const antes = { 'HDMI-A-1': otro };
+    const r = plain(K.savedDisplays(antes, m, 'juego'));
+    assert.deepEqual(r, { 'HDMI-A-1': otro, 'DP-1': { w: 2560, h: 1440, hz: 143.9, escala: 125, rot: 0, vrr: 'juego' } });
+    // Copia nueva: no toca lo que recibe.
+    assert.deepEqual(plain(antes), { 'HDMI-A-1': otro });
+    // Sin VRR pedido, el del monitor.
+    assert.equal(K.savedDisplays({}, m, '')['DP-1'].vrr, 'si');
 });

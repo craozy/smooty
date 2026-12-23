@@ -14,6 +14,9 @@ Singleton {
     // La sesión está bloqueada: lo muestra Lock y lo vuelve a false al desbloquear.
     property bool locked: false
 
+    // El próximo cambio de fondo del monitor `screen` crece desde (x, y): donde se eligió.
+    signal wallFrom(string screen, real x, real y)
+
     // Bloquea la sesión: antes cierra el panel abierto y la captura que se estaba eligiendo.
     function lock() {
         if (locked)

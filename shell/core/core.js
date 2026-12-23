@@ -31,7 +31,19 @@ function initial() {
         night: { on: false, tool: '' },
         weather: null,
         clip: null,
-        rec: { on: false, path: '', tool: '' }
+        rec: { on: false, path: '', tool: '' },
+        // Etapa 4: lo que cada trabajador del núcleo informa para Ajustes.
+        greeter: null,
+        caps: null,
+        display: { outputs: [], pending: '' },
+        compositorConfig: null,
+        binds: [],
+        keyboard: null,
+        themes: [],
+        zen: { state: '', msg: '' },
+        nvim: { state: '', backup: '', msg: '' },
+        ruido: { available: false, on: false },
+        wallpapers: { dir: '', files: [] }
     };
 }
 
@@ -42,7 +54,7 @@ function wallpaperPath(c, fondosDir, home) {
     return c.fondoPropio.startsWith('~/') ? home + c.fondoPropio.slice(1) : c.fondoPropio;
 }
 
-// Pedido de paleta según la configuración. Con tema fijo no va imagen.
+// Pedido de paleta según la configuración. Con tema fijo no va imagen, y el motor es el de Smooty.
 function paletteRequest(c, fondosDir, th, home) {
     const tema = th[c.tema];
     return {
@@ -52,13 +64,60 @@ function paletteRequest(c, fondosDir, th, home) {
         chroma: tema[2],
         seed: c.semilla,
         style: c.estilo,
-        dark: c.modo === 'oscuro'
+        dark: c.modo === 'oscuro',
+        engine: c.fuente === 'wallpaper' ? c.motor : 'smooty'
     };
 }
 
-// Pedido de luz cálida según la configuración.
+// Pedido de luz cálida según la configuración. Con `city`, el núcleo la prende solo de noche.
 function nightRequest(c) {
-    return { cmd: 'night', on: c.night === 1, warm: c.warm };
+    return { cmd: 'night', on: c.night === 1, warm: c.warm, city: c.hor === 'sol' ? c.city.trim() : '' };
+}
+
+// Temas para otras apps: las prendidas (los bordes los escribe la configuración del
+// compositor) y las plantillas propias.
+function themesRequest(c) {
+    return {
+        cmd: 'themes',
+        apps: Object.keys(c.temas).filter(k => c.temas[k] === 1 && k !== 'bordes'),
+        custom: c.plantillas.map(p => ({ input: p.entrada, output: p.salida }))
+    };
+}
+
+// Nombre de la sesión del compositor, como el `Name` de su `.desktop`.
+var SESSIONS = { hyprland: 'Hyprland', niri: 'Niri', mango: 'MangoWC', sway: 'Sway' };
+
+function sessionName(compositor) {
+    return Object.prototype.hasOwnProperty.call(SESSIONS, compositor) ? SESSIONS[compositor] : compositor;
+}
+
+// El aspecto que se manda a la pantalla de inicio.
+function greeterLook(c, compositor) {
+    return {
+        same: c.dmw === 1,
+        font: c.letra,
+        redondez: c.redondez,
+        rebote: c.rebote,
+        velocidad: c.velocidad,
+        calma: c.calma === 'si',
+        session: c.ses || sessionName(compositor),
+        remember: c.dmu === 1
+    };
+}
+
+// `pantallas` con el monitor `m` (como lo da el evento `display`) guardado; `vrr` es el pedido,
+// que gana al del monitor. Devuelve una copia nueva.
+function savedDisplays(pantallas, m, vrr) {
+    const next = Object.assign({}, pantallas);
+    next[m.name] = {
+        w: m.mode.width,
+        h: m.mode.height,
+        hz: m.mode.hz,
+        escala: Math.round(m.scale * 100),
+        rot: m.transform,
+        vrr: vrr || m.vrr
+    };
+    return next;
 }
 
 // Pedido del clima; null sin ciudad: sin ciudad no se consulta.
@@ -66,15 +125,20 @@ function weatherRequest(c) {
     return c.city.trim() ? { cmd: 'weather', city: c.city } : null;
 }
 
-// Lo que se le manda al núcleo cada vez que arranca. La luz cálida apagada y el clima sin
-// ciudad no se mandan.
-function startCommands(c, fondosDir, th, home) {
+// Lo que se le manda al núcleo cada vez que arranca. La luz cálida apagada, el clima sin
+// ciudad y la reducción de ruido apagada no se mandan.
+function startCommands(c, fondosDir, th, home, compositor) {
     const cmds = [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th, home)];
     const weather = weatherRequest(c);
     if (weather)
         cmds.push(weather);
     if (c.night === 1)
         cmds.push(nightRequest(c));
+    cmds.push(themesRequest(c));
+    if (c.ruido === 1)
+        cmds.push({ cmd: 'ruido', on: true });
+    cmds.push({ cmd: 'greeter_sync', look: greeterLook(c, compositor) });
+    cmds.push({ cmd: 'wallpaper_dir', path: c.carpeta });
     return cmds;
 }
 
@@ -129,9 +193,24 @@ function reduce(state, event) {
     case 'weather':
     case 'clip':
     case 'rec':
+    case 'greeter':
+    case 'caps':
+    case 'display':
+    case 'keyboard':
+    case 'zen':
+    case 'nvim':
+    case 'ruido':
+    case 'wallpapers':
         return withEvent(state, event.ev, event);
     case 'network':
         return withEvent(state, 'net', event);
+    case 'compositor_config':
+        return withEvent(state, 'compositorConfig', event);
+    case 'binds':
+        return Object.assign({}, state, { binds: event.actions });
+    case 'themes':
+        return Object.assign({}, state, { themes: event.apps });
+    // `logind` no es estado: Core lo avisa con una señal.
     default:
         return state;
     }

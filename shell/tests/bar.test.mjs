@@ -18,11 +18,22 @@ test('modules_cover_every_config_key_with_the_prototype_selector', () => {
     assert.deepEqual(plain(B.ZONES), plain(C.ZONES));
 });
 
-test('module_files_exist_and_only_lang_has_none', () => {
-    assert.equal(B.file('lang'), '');
+test('labels_match_prototype_mo', () => {
+    const MO = proto(html.match(/const MO=(\{.*?\}),ZN=/)[1]);
+    assert.deepEqual(Object.keys(plain(B.LABEL)), plain(C.MO_KEYS));
+    for (const k of C.MO_KEYS)
+        assert.deepEqual(plain(B.LABEL[k]), MO[k].slice(0, 2), k);
+});
+
+test('lang_has_file', () => {
+    assert.equal(B.file('lang'), 'Lang.qml');
+    assert.ok(existsSync(new URL('../bar/Lang.qml', import.meta.url)));
+});
+
+test('module_files_exist', () => {
     const files = {
         run: 'Run', tags: 'Tags', title: 'Title', clock: 'Clock', mus: 'Music', sys: 'Sys', wea: 'Weather',
-        tray: 'Tray', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn', pow: 'Power'
+        tray: 'Tray', lang: 'Lang', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn', pow: 'Power'
     };
     for (const [k, f] of Object.entries(files)) {
         assert.equal(B.file(k), `${f}.qml`);

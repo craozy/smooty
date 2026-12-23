@@ -8,3 +8,7 @@ singleton Notifs 1.0 Notifs.qml
 singleton Ctl 1.0 Ctl.qml
 singleton Dirs 1.0 Dirs.qml
 singleton Shot 1.0 Shot.qml
+singleton Settings 1.0 Settings.qml
+singleton Gen 1.0 Gen.qml
+Idle 1.0 Idle.qml
+Login 1.0 Login.qml

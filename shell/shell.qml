@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import "background"
 import "bar"
+import "core"
 import "overlays"
 import "panels"
 
@@ -18,6 +19,15 @@ ShellRoot {
 
     // Muestra el OSD cuando cambia el volumen.
     VolumeWatch {}
+
+    // Bloquear, apagar la pantalla y suspender por inactividad.
+    Idle {}
+
+    // Manda el aspecto a la pantalla de inicio.
+    Login {}
+
+    // La configuración del compositor la arma Gen.
+    Component.onCompleted: Gen.start()
 
     Variants {
         model: Quickshell.screens

@@ -3,11 +3,12 @@ import Quickshell
 import Quickshell.Wayland
 import "../core"
 import "../panels"
+import "../settings"
 import "bar.js" as B
 
 // La barra de islas de un monitor y la superficie de sus paneles: `Bar { screen: modelData }`.
-// Ocupa la pantalla entera; la máscara de entrada deja pasar el mouse fuera de la barra y de
-// los paneles. El lugar de la barra lo guarda Reserve.
+// Ocupa la pantalla entera; la máscara de entrada deja pasar el mouse fuera de la barra, de
+// los paneles y de la ventana de Ajustes. El lugar de la barra lo guarda Reserve.
 PanelWindow {
     id: bar
 
@@ -36,11 +37,13 @@ PanelWindow {
     // Con un panel de verdad abierto, todo el teclado: con OnDemand el compositor no lo da hasta
     // un clic, y un panel abierto por atajo o por la isla no se cerraría con Esc (ni se podría
     // escribir en el lanzador o el portapapeles). `host.typing` es parte de `host.opened`.
-    // Con uno de paso (OSD, aviso) basta OnDemand; sin paneles, nada.
-    WlrLayershell.keyboardFocus: host.opened ? WlrKeyboardFocus.Exclusive : host.busy ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // También mientras Ajustes captura una combinación acá: si no, el compositor se la quedaría.
+    // Con uno de paso (OSD, aviso) o con Ajustes a la vista basta OnDemand; si no, nada.
+    WlrLayershell.keyboardFocus: host.opened || (Settings.capturing && ajustes.visibleHere) ? WlrKeyboardFocus.Exclusive : host.busy || ajustes.visibleHere ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     // Con un panel de verdad abierto, la pantalla entera, así el clic afuera lo cierra.
-    // Si no, la barra; y siempre cada panel por separado, para no comerse los clics entre dos.
+    // Si no, la barra; y siempre cada panel por separado, para no comerse los clics entre dos,
+    // y la ventana de Ajustes si se ve en este monitor.
     mask: Region {
         item: B.fullMask(Panels.current) ? afuera : fila
         regions: cajas.instances
@@ -98,10 +101,10 @@ PanelWindow {
 
     Variants {
         id: cajas
-        model: host.instances
+        model: ajustes.visibleHere ? host.instances.concat([ajustes.region]) : host.instances
 
         Region {
-            // Lo asigna Variants: un PanelItem.
+            // Lo asigna Variants: un PanelItem, o la ventana de Ajustes.
             property Item modelData
 
             item: modelData
@@ -115,6 +118,13 @@ PanelWindow {
         enabled: B.fullMask(Panels.current)
         acceptedButtons: Qt.AllButtons
         onPressed: Panels.close()
+    }
+
+    // La ventana de Ajustes, debajo de las islas y de los paneles.
+    SettingsHost {
+        id: ajustes
+        anchors.fill: parent
+        bar: bar
     }
 
     Item {
@@ -145,7 +155,6 @@ PanelWindow {
                 readonly property string sel: B.MO[modelData][0]
                 readonly property bool placed: bar.lay.x[sel] !== undefined
 
-                // Las islas sin archivo llegan en otra etapa.
                 active: B.file(modelData) !== ""
                 source: B.file(modelData)
                 x: placed ? bar.lay.x[sel] : 0
@@ -162,6 +171,9 @@ PanelWindow {
                     const panel = B.OPEN[modelData];
                     if (panel)
                         item.activated.connect(() => Panels.toggle(panel, bar.screen.name));
+                    // La isla de Ajustes no abre un panel: abre o cierra la ventana en este monitor.
+                    if (modelData === "set")
+                        item.activated.connect(() => Settings.toggle(bar.screen.name));
                     bar._cargadas[modelData] = carga;
                     bar.relayout();
                 }

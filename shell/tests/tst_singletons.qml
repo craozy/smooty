@@ -61,7 +61,7 @@ TestCase {
         compare(Stub.proceso.command, ["smooty-core", "serve"]);
         Stub.proceso.escrito = [];
         Stub.proceso.started();
-        compare(pedidos().map(p => p.cmd), ["workspace_count", "palette"]);
+        compare(pedidos().map(p => p.cmd), ["workspace_count", "palette", "themes", "greeter_sync", "wallpaper_dir"]);
         verify(Core.fondosDir.startsWith("/"));
         verify(Core.fondosDir.endsWith("/shell/assets/fondos/"));
         compare(pedidos()[1].path, Core.fondosDir + "cordillera.jpg");

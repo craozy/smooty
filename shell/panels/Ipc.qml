@@ -50,4 +50,18 @@ Scope {
             Ctl.lock();
         }
     }
+
+    // `settings toggle` y `settings open <sección>` (una clave de las secciones, o `fondo`).
+    IpcHandler {
+        target: "settings"
+
+        // Abre Ajustes en el monitor con el foco, o la cierra donde esté.
+        function toggle(): void {
+            Settings.toggle("");
+        }
+
+        function open(section: string): void {
+            Settings.open(section, "");
+        }
+    }
 }

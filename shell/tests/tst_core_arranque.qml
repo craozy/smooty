@@ -31,7 +31,7 @@ TestCase {
         compare(cmds.map(p => p.cmd).sort(), ["night", "palette", "workspace_count"]);
         compare(cmds.find(p => p.cmd === "workspace_count").n, 7);
         compare(cmds.find(p => p.cmd === "palette").dark, false);
-        compare(cmds.find(p => p.cmd === "night"), { cmd: "night", on: false, warm: 60 });
+        compare(cmds.find(p => p.cmd === "night"), { cmd: "night", on: false, warm: 60, city: "" });
     }
 
     function test_2_las_fuentes_se_cuentan() {
@@ -48,7 +48,7 @@ TestCase {
         // Al volver a arrancar, primero las fuentes y después lo de config.json.
         Stub.proceso.escrito = [];
         Stub.proceso.started();
-        compare(pedidos().map(p => p.cmd), ["watch", "workspace_count", "palette"]);
+        compare(pedidos().map(p => p.cmd), ["watch", "workspace_count", "palette", "themes", "greeter_sync", "wallpaper_dir"]);
         compare(pedidos()[0].source, "net");
     }
 
@@ -72,12 +72,12 @@ TestCase {
             { cmd: "wifi_connect", ssid: "Bar", password: "clave" },
             { cmd: "wifi_disconnect" },
             { cmd: "weather", city: "Tucumán" },
-            { cmd: "night", on: true, warm: 60 }
+            { cmd: "night", on: true, warm: 60, city: "" }
         ]);
         // Con la luz cálida prendida, se vuelve a pedir al arrancar.
         Stub.proceso.escrito = [];
         Stub.proceso.started();
-        compare(pedidos()[pedidos().length - 1], { cmd: "night", on: true, warm: 60 });
+        compare(pedidos().filter(p => p.cmd === "night"), [{ cmd: "night", on: true, warm: 60, city: "" }]);
         // Con ciudad, también el clima.
         compare(pedidos().filter(p => p.cmd === "weather"), [{ cmd: "weather", city: "Tucumán" }]);
     }

@@ -2,7 +2,7 @@
 
 // Lógica de la barra de islas, sacada del prototipo.
 
-// Clave → [selector del prototipo, archivo]. Sin archivo: la isla llega en otra etapa.
+// Clave → [selector del prototipo, archivo].
 var MO = {
     run: ['#p-run', 'Run.qml'],
     tags: ['#tags', 'Tags.qml'],
@@ -12,11 +12,28 @@ var MO = {
     sys: ['#p-sys', 'Sys.qml'],
     wea: ['#p-wea', 'Weather.qml'],
     tray: ['#p-tray', 'Tray.qml'],
-    lang: ['#p-lang', ''],
+    lang: ['#p-lang', 'Lang.qml'],
     ctl: ['#p-ctl', 'Status.qml'],
     bell: ['#p-bell', 'Bell.qml'],
     set: ['#p-set', 'SettingsBtn.qml'],
     pow: ['#p-pow', 'Power.qml']
+};
+
+// Clave → [nombre, ícono], como `MO` del prototipo: lo que muestra el editor de la barra.
+var LABEL = {
+    run: ['Launcher', 'apps'],
+    tags: ['Espacios', 'workspaces'],
+    title: ['Título de ventana', 'title'],
+    clock: ['Fecha y hora', 'schedule'],
+    mus: ['Música', 'music_note'],
+    sys: ['Uso del sistema', 'memory'],
+    wea: ['Clima', 'partly_cloudy_day'],
+    tray: ['Bandeja', 'widgets'],
+    lang: ['Idioma del teclado', 'keyboard'],
+    ctl: ['Red y volumen', 'wifi'],
+    bell: ['Notificaciones', 'notifications'],
+    set: ['Ajustes', 'tune'],
+    pow: ['Apagar', 'power_settings_new']
 };
 
 // Isla → panel que abre, como el `data-open` del prototipo.
