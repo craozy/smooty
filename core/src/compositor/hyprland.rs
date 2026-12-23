@@ -11,14 +11,18 @@ use serde_json::Value;
 use super::{Env, Output, State, Window, Workspace, fill_numbered};
 
 /// Eventos de `.socket2.sock` que pueden cambiar el estado.
-const EVENTS: [&str; 18] = [
+const EVENTS: [&str; 23] = [
     "workspace",
     "workspacev2",
     "focusedmon",
+    "focusedmonv2",
     "createworkspace",
     "createworkspacev2",
     "destroyworkspace",
     "destroyworkspacev2",
+    "moveworkspace",
+    "moveworkspacev2",
+    "renameworkspace",
     "openwindow",
     "closewindow",
     "movewindow",
@@ -30,6 +34,7 @@ const EVENTS: [&str; 18] = [
     "monitoradded",
     "monitoraddedv2",
     "monitorremoved",
+    "monitorremovedv2",
 ];
 
 /// Arma el estado con las respuestas de `j/monitors`, `j/workspaces` y `j/activewindow`.
@@ -236,6 +241,16 @@ mod tests {
     fn relevant_events() {
         assert!(relevant("workspacev2>>3,3"));
         assert!(relevant("activewindow>>kitty,~"));
+        // Mover o renombrar un espacio y los cambios de monitor también cambian el estado.
+        for line in [
+            "moveworkspace>>3,HDMI-A-1",
+            "moveworkspacev2>>3,3,HDMI-A-1",
+            "renameworkspace>>3,código",
+            "focusedmonv2>>DP-1,3",
+            "monitorremovedv2>>1,HDMI-A-1,Pantalla",
+        ] {
+            assert!(relevant(line), "{line}");
+        }
         assert!(!relevant("submap>>resize"));
     }
 
