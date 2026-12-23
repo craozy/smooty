@@ -207,3 +207,30 @@ test('tray_click_opens_the_menu_only_if_there_is_one', () => {
     for (const [right, onlyMenu, hasMenu, want] of cases)
         assert.equal(B.trayAction(right, onlyMenu, hasMenu), want, JSON.stringify([right, onlyMenu, hasMenu]));
 });
+
+test('zone_index', () => {
+    const mods = { izq: ['run', 'tags'], cen: ['clock'], der: ['ctl', 'bell'] };
+    assert.equal(B.zoneIndex(mods, 'run'), 0);
+    assert.equal(B.zoneIndex(mods, 'tags'), 0);
+    assert.equal(B.zoneIndex(mods, 'clock'), 1);
+    assert.equal(B.zoneIndex(mods, 'bell'), 2);
+    // Una isla que no está en la barra.
+    assert.equal(B.zoneIndex(mods, 'mus'), -1);
+    assert.equal(B.zoneIndex({ izq: [], cen: [], der: [] }, 'clock'), -1);
+});
+
+test('full_mask_only_with_a_real_panel', () => {
+    // Sin panel de verdad (nada abierto, o solo OSD y avisos de paso) la pantalla queda libre.
+    assert.equal(B.fullMask(''), false);
+    for (const name of ['dash', 'music', 'ctl', 'notes', 'pow'])
+        assert.equal(B.fullMask(name), true, name);
+});
+
+test('mmss_like_the_prototype', () => {
+    const mmss = proto(html.match(/const mmss=(s=>[^;]*);/)[1]);
+    for (const s of [0, 5.9, 59, 60, 65, 599, 3600, 3725.4])
+        assert.equal(B.mmss(s), mmss(s), String(s));
+    assert.equal(B.mmss(65), '1:05');
+    // Un reloj que se adelanta un poco no da tiempos negativos.
+    assert.equal(B.mmss(-0.01), '0:00');
+});

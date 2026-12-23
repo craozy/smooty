@@ -40,8 +40,25 @@ function file(key) {
     return MO[key] ? MO[key][1] : '';
 }
 
+// En qué zona está la isla `key`: 0, 1 o 2 según ZONES; -1 si no está en la barra.
+function zoneIndex(mods, key) {
+    return ZONES.findIndex(z => (mods[z] || []).indexOf(key) >= 0);
+}
+
+// La máscara cubre toda la pantalla solo con un panel de verdad abierto, así el clic afuera
+// lo cierra. Los de paso (OSD, aviso) no cuentan: `current` es solo el panel de verdad.
+function fullMask(current) {
+    return current !== '';
+}
+
 function two(n) {
     return (n < 10 ? '0' : '') + n;
+}
+
+// Minutos y segundos, como `mmss` del prototipo.
+function mmss(s) {
+    const t = Math.max(0, s);
+    return Math.floor(t / 60) + ':' + two(Math.floor(t % 60));
 }
 
 // Fecha y hora como las escribe `es-AR`. `date` queda vacía si `fecha` está apagada.

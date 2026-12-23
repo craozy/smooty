@@ -2,9 +2,12 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../core"
+import "../panels"
 import "bar.js" as B
 
-// La barra de islas de un monitor: `Bar { screen: modelData }`.
+// La barra de islas de un monitor y la superficie de sus paneles: `Bar { screen: modelData }`.
+// Ocupa la pantalla entera; la máscara de entrada deja pasar el mouse fuera de la barra y de
+// los paneles. El lugar de la barra lo guarda Reserve.
 PanelWindow {
     id: bar
 
@@ -24,13 +27,21 @@ PanelWindow {
     anchors {
         left: true
         right: true
-        top: !abajo
-        bottom: abajo
+        top: true
+        bottom: true
     }
-    implicitHeight: Math.round(alto + 2 * sep)
-    exclusiveZone: Math.round(alto + 2 * sep)
+    exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.namespace: "smooty-barra"
+    // Con un panel en pantalla, para que Esc lo cierre y se pueda escribir en él.
+    WlrLayershell.keyboardFocus: host.busy ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+    // Con un panel de verdad abierto, la pantalla entera, así el clic afuera lo cierra.
+    // Si no, la barra; y siempre cada panel por separado, para no comerse los clics entre dos.
+    mask: Region {
+        item: B.fullMask(Panels.current) ? afuera : fila
+        regions: cajas.instances
+    }
 
     function relayout() {
         Qt.callLater(_fit);
@@ -48,21 +59,69 @@ PanelWindow {
                 return { sel: B.MO[k][0], w: it.full, min: it.min, parts: it.parts };
             });
         });
+        // La grabación va al final del centro y nunca se esconde.
+        if (rec.shown)
+            zones.cen.push({ sel: "#rec", w: rec.full, min: rec.full });
         const next = B.fit(zones, fila.width, .5 * em, .4 * em);
         if (JSON.stringify(next) !== JSON.stringify(lay))
             lay = next;
     }
 
+    // Las islas a la vista, en orden de zona y de `mods`: de dónde salen los paneles.
+    function islands() {
+        const out = [];
+        for (const k of [].concat(...JSON.parse(_claves))) {
+            const l = _cargadas[k];
+            if (l && l.item && l.visible)
+                out.push({ sel: B.MO[k][0], zone: B.zoneIndex(c.mods, k), island: l.item });
+        }
+        if (rec.visible)
+            out.splice(out.filter(e => e.zone <= 1).length, 0, { sel: "#rec", zone: 1, island: rec });
+        return out;
+    }
+
     onEmChanged: relayout()
+    // Las islas se movieron: los paneles vuelven a apuntar a ellas.
+    onLayChanged: Qt.callLater(host.relayout)
+
+    Reserve {
+        screen: bar.screen
+    }
+
+    IdleInhibitor {
+        window: bar
+        enabled: Ctl.awake
+    }
+
+    Variants {
+        id: cajas
+        model: host.instances
+
+        Region {
+            // Lo asigna Variants: un PanelItem.
+            property Item modelData
+
+            item: modelData
+        }
+    }
+
+    // El clic afuera de un panel de verdad lo cierra.
+    MouseArea {
+        id: afuera
+        anchors.fill: parent
+        enabled: B.fullMask(Panels.current)
+        onPressed: Panels.close()
+    }
 
     Item {
         id: fila
 
         x: bar.sep
-        y: bar.sep
+        y: bar.abajo ? bar.height - bar.sep - bar.alto : bar.sep
         width: bar.width - 2 * bar.sep
         height: bar.alto
         onWidthChanged: bar.relayout()
+        onYChanged: Qt.callLater(host.relayout)
 
         // Barra continua: una sola píldora detrás de todas las islas.
         Rectangle {
@@ -82,7 +141,7 @@ PanelWindow {
                 readonly property string sel: B.MO[modelData][0]
                 readonly property bool placed: bar.lay.x[sel] !== undefined
 
-                // Las islas sin archivo llegan en la etapa 2.
+                // Las islas sin archivo llegan en otra etapa.
                 active: B.file(modelData) !== ""
                 source: B.file(modelData)
                 x: placed ? bar.lay.x[sel] : 0
@@ -96,6 +155,9 @@ PanelWindow {
                     item.cut = Qt.binding(() => bar.lay.hidden);
                     for (const s of [item.fullChanged, item.minChanged, item.partsChanged, item.shownChanged])
                         s.connect(bar.relayout);
+                    const panel = B.OPEN[modelData];
+                    if (panel)
+                        item.activated.connect(() => Panels.toggle(panel, bar.screen.name));
                     bar._cargadas[modelData] = carga;
                     bar.relayout();
                 }
@@ -107,5 +169,28 @@ PanelWindow {
                 }
             }
         }
+
+        Rec {
+            id: rec
+
+            readonly property bool placed: bar.lay.x["#rec"] !== undefined
+
+            x: placed ? bar.lay.x["#rec"] : 0
+            width: placed ? bar.lay.w["#rec"] : 0
+            height: bar.alto
+            visible: placed && shown
+            window: bar
+            onFullChanged: bar.relayout()
+            onShownChanged: bar.relayout()
+        }
+    }
+
+    PanelHost {
+        id: host
+        anchors.fill: parent
+        focus: true
+        bar: bar
+        screenName: bar.screen ? bar.screen.name : ""
+        primary: Quickshell.screens[0] === bar.screen
     }
 }

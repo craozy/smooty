@@ -1,7 +1,6 @@
 import QtQuick
 import "../core"
-import "../core/spring.js" as S
-import "bar.js" as B
+import "../widgets" as W
 
 // Una isla de la barra: una píldora de vidrio. Si es un botón, crece al pasar el puntero.
 Item {
@@ -12,6 +11,8 @@ Item {
     property var window: null
     // Selectores que `fit()` escondió.
     property var cut: []
+    // Lo asigna PanelHost: hay un panel que salió de esta isla.
+    property bool morphed: false
 
     // Los define cada isla.
     property bool shown: true
@@ -23,10 +24,13 @@ Item {
     property real min: full
     // Partes que `fit()` puede esconder: {selector: ancho que suman}.
     property var parts: ({})
+    // Color del fondo. En la barra continua, el fondo lo pone Bar.
+    property color tint: Config.c.barra === "continua" ? "transparent" : Theme.glass
 
     readonly property real em: Config.em
-    // Letra de la barra: la elegida o, si no está instalada, Nunito.
-    readonly property string family: Qt.fontFamilies().indexOf(Config.c.letra) >= 0 ? Config.c.letra : "Nunito"
+    readonly property string family: Theme.family
+    // El contenido sin el fondo: lo que copia el fantasma del panel.
+    readonly property Item face: row
     readonly property bool hovered: area.containsMouse
     readonly property bool pressed: area.pressed
     default property alias content: row.data
@@ -55,10 +59,12 @@ Item {
     scale: crecer.value
 
     Rectangle {
+        objectName: "fondo"
         anchors.fill: parent
         radius: height / 2 * Math.min(1, Config.c.redondez / 100)
-        // En la barra continua, el fondo lo pone Bar.
-        color: Config.c.barra === "continua" ? "transparent" : Theme.glass
+        color: pill.tint
+        // Con `transforma` el panel ocupa el lugar de la isla; su contenido lo esconde el fantasma.
+        opacity: pill.morphed && Config.c.abrir === "transforma" ? 0 : 1
     }
 
     Row {
@@ -79,39 +85,10 @@ Item {
 
     Ease {
         id: crecer
+        kind: "fast"
         goal: !pill.button ? 1 : pill.pressed ? .95 : pill.hovered ? 1.04 : 1
     }
 
-    // Un valor que va hacia `goal` con la curva `fast` del prototipo (transition de CSS con linear()).
-    component Ease: QtObject {
-        id: ease
-
-        property real goal: 1
-        readonly property real value: _from + (_to - _from) * B.sample(_curve.points, _p)
-
-        property real _from: goal
-        property real _to: goal
-        property real _p: 1
-        readonly property var _curve: S.easeCurve("fast", Motion.rebote, Motion.velocidad, Motion.still)
-        readonly property NumberAnimation _anim: NumberAnimation {
-            target: ease
-            property: "_p"
-            from: 0
-            to: 1
-            duration: ease._curve.duration
-        }
-
-        onGoalChanged: {
-            // Sale de donde esté, como una transición de CSS interrumpida.
-            const now = value;
-            _anim.stop();
-            _p = 0;
-            _from = now;
-            _to = goal;
-            if (Motion.still)
-                _p = 1;
-            else
-                _anim.start();
-        }
-    }
+    // La curva `fast` de las piezas; Tags la usa como `Island.Ease`.
+    component Ease: W.Ease {}
 }

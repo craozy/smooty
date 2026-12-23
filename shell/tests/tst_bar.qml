@@ -53,6 +53,12 @@ TestCase {
         id: reloj
     }
 
+    Rec {
+        id: grabando
+        x: 250
+        y: 100
+    }
+
     SignalSpy {
         id: clics
         target: isla
@@ -80,13 +86,44 @@ TestCase {
     function test_island_size_and_radius() {
         compare(isla.height, Config.c.alto / 16 * Config.em);
         compare(isla.implicitWidth, 2 * 0.85 * Config.em + 50);
-        const fondo = isla.children[0];
+        const fondo = findChild(isla, "fondo");
         compare(fondo.radius, isla.height / 2 * Math.min(1, Config.c.redondez / 100));
         compare(fondo.color, Theme.glass);
         // Google Sans Flex no está instalada acá.
         compare(isla.family, "Nunito");
         compare(isla.font(500).family, "Nunito");
         compare(isla.font(500).pixelSize, Math.round(0.94 * Config.em));
+    }
+
+    function test_island_hides_its_background_when_morphed() {
+        const fondo = findChild(isla, "fondo");
+        verify(fondo);
+        // La cara es lo que copia el fantasma del panel: el contenido, sin el fondo.
+        compare(isla.face.parent, isla);
+        verify(isla.face !== fondo);
+        compare(fondo.opacity, 1);
+        Config.set("abrir", "transforma");
+        isla.morphed = true;
+        compare(fondo.opacity, 0);
+        Config.set("abrir", "desprende");
+        compare(fondo.opacity, 1);
+        isla.morphed = false;
+        Config.set("abrir", "transforma");
+        compare(fondo.opacity, 1);
+    }
+
+    function test_rec_shows_elapsed_and_stops() {
+        Ctl.rec = Date.now() - 65000;
+        verify(grabando.shown);
+        const tiempo = findChild(grabando, "tiempo");
+        compare(tiempo.text, "1:05");
+        compare(tiempo.color, Qt.color("#2b0805"));
+        compare(findChild(grabando, "fondo").color, Theme.err);
+        // Corre mientras se ve.
+        tryCompare(tiempo, "text", "1:06", 2000);
+        mouseClick(grabando, grabando.width / 2, grabando.height / 2);
+        compare(Ctl.rec, 0);
+        verify(!grabando.shown);
     }
 
     function test_island_grows_on_hover_and_shrinks_on_press() {
