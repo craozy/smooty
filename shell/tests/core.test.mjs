@@ -27,6 +27,15 @@ test('palette_request_prefers_the_own_image', () => {
     assert.equal(req({ fondo: 2, fondoPropio: '/home/a/foto.png' }).path, '/home/a/foto.png');
 });
 
+test('wallpaper_path_is_the_own_image_or_the_bundled_one', () => {
+    const path = over => K.wallpaperPath(C.sanitize(over), DIR);
+    for (const [i, name] of ['cordillera', 'salar', 'quebrada', 'noche'].entries())
+        assert.equal(path({ fondo: i }), `${DIR}${name}.jpg`);
+    assert.equal(path({ fondo: 2, fondoPropio: '/home/a/foto.png' }), '/home/a/foto.png');
+    // Con tema fijo el fondo se sigue viendo.
+    assert.equal(path({ fuente: 'tema', fondo: 3 }), DIR + 'noche.jpg');
+});
+
 test('palette_request_for_a_fixed_theme_has_no_path', () => {
     const r = req({ fuente: 'tema', tema: 'ceibo', fondoPropio: '/x.png', modo: 'claro', semilla: 2, estilo: 'intenso' });
     assert.deepEqual(r, { cmd: 'palette', path: null, hue: 22, chroma: 0.15, seed: 2, style: 'intenso', dark: false });
