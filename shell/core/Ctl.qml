@@ -23,14 +23,16 @@ Singleton {
         locked = true;
     }
 
-    // La isla cambia enseguida, sin esperar al núcleo.
+    // La isla cambia enseguida, sin esperar al núcleo; si el pedido no salió (el núcleo no
+    // corre), no queda en "grabando". Con la sesión bloqueada no hace nada.
     function toggleRec() {
+        if (locked)
+            return;
         if (rec) {
             rec = 0;
             Core.record(false, "", "");
-        } else {
+        } else if (Core.record(true, Panels.focusedScreen(), Dirs.recFile(new Date()))) {
             rec = Date.now();
-            Core.record(true, Panels.focusedScreen(), Dirs.recFile(new Date()));
         }
     }
 
@@ -45,12 +47,13 @@ Singleton {
                 return;
             }
             root.rec = 0;
+            // La carpeta del archivo, que puede no ser la de ahora (una grabación de antes).
             if (Core.rec.path !== "")
                 Notifs.push({
                     id: "smooty",
                     appName: "Smooty",
                     summary: "Grabación guardada",
-                    body: D.relHome(Dirs.recordings, Config.home),
+                    body: D.relHome(Core.rec.path.replace(/\/[^\/]*$/, ""), Config.home),
                     symbol: "videocam"
                 }, null);
         }

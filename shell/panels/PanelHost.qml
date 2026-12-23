@@ -89,10 +89,13 @@ FocusScope {
                 isTransient: !!P.DF[name].tr
             });
             it.finished.connect(() => _drop(key, it));
+            // Uno de paso no se ve mientras se elige o se hace una captura (saldría en la
+            // imagen), y su isla se ve entera.
+            it.visible = Qt.binding(() => !(it.isTransient && Shot.active));
             _items[key] = it;
             _list = _list.concat([it]);
             if (e)
-                e.island.morphed = true;
+                e.island.morphed = Qt.binding(() => it.visible);
             it.start();
         }
         _cur = it.isTransient ? null : it;

@@ -31,6 +31,8 @@ TestCase {
 
     function init() {
         Ctl.rec = 0;
+        Ctl.locked = false;
+        Stub.proceso.running = true;
         Notifs.clear();
         Stub.proceso.escrito = [];
     }
@@ -51,6 +53,23 @@ TestCase {
         compare(pedidos()[1], { cmd: "rec", on: false, output: "", path: "" });
     }
 
+    function test_locked_does_not_record() {
+        Ctl.locked = true;
+        Ctl.toggleRec();
+        compare(Ctl.rec, 0);
+        compare(pedidos(), []);
+        Ctl.locked = false;
+    }
+
+    // Sin el núcleo corriendo el pedido no sale: la isla no queda en "grabando".
+    function test_without_core_the_island_stays_off() {
+        Stub.proceso.running = false;
+        Ctl.toggleRec();
+        compare(Ctl.rec, 0);
+        compare(pedidos(), []);
+        Stub.proceso.running = true;
+    }
+
     function test_core_recording_turns_on_the_island() {
         evento({ ev: "rec", on: true, path: "/x/a.mp4", tool: "wf-recorder" });
         verify(Ctl.rec !== 0);
@@ -62,13 +81,19 @@ TestCase {
 
     function test_saved_notice() {
         Ctl.toggleRec();
-        evento({ ev: "rec", on: false, path: "/x/a.mp4", tool: "wf-recorder" });
+        evento({ ev: "rec", on: false, path: "/home/prueba/Videos/Recordings/a.mp4", tool: "wf-recorder" });
         compare(Ctl.rec, 0);
         compare(Notifs.count, 1);
         compare(Notifs.list[0].title, "Grabación guardada");
         compare(Notifs.list[0].body, "Videos/Recordings");
         compare(Notifs.list[0].app, "Smooty");
         compare(Notifs.list[0].symbol, "videocam");
+    }
+
+    // La carpeta es la del archivo que se guardó (puede ser de antes de cambiar las carpetas).
+    function test_saved_notice_names_the_file_folder() {
+        evento({ ev: "rec", on: false, path: "/x/otra/a.mp4", tool: "wf-recorder" });
+        compare(Notifs.list[0].body, "/x/otra");
     }
 
     function test_failure_resets_without_notice() {

@@ -41,10 +41,12 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
 
+    // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
-        // Si el núcleo no está corriendo, al arrancar recibe lo vigente.
-        if (nucleo.running)
-            nucleo.write(JSON.stringify(obj) + "\n");
+        if (!nucleo.running)
+            return false;
+        nucleo.write(JSON.stringify(obj) + "\n");
+        return true;
     }
 
     function focusWorkspace(id) {
@@ -110,9 +112,10 @@ Singleton {
         send({ cmd: "clip_pin", id: id, pinned: pinned });
     }
 
-    // Empieza o para la grabación del monitor `output` en el archivo `path`.
+    // Empieza o para la grabación del monitor `output` en el archivo `path`. Devuelve si el
+    // pedido salió.
     function record(on, output, path) {
-        send({ cmd: "rec", on: on, output: output, path: path });
+        return send({ cmd: "rec", on: on, output: output, path: path });
     }
 
     function _recibir(line) {
