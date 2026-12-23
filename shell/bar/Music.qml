@@ -2,12 +2,13 @@ import QtQuick
 import Quickshell.Services.Mpris
 import "../core"
 import "bar.js" as B
+import "../panels/music.js" as M
 
-// El primer reproductor: ecualizador y título de la canción. Sin reproductor no se muestra.
+// El reproductor que suena (o el primero): ecualizador y título de la canción. Sin reproductor no se muestra.
 Island {
     id: isla
 
-    readonly property var player: Mpris.players.values.length > 0 ? Mpris.players.values[0] : null
+    readonly property var player: M.pickPlayer(Mpris.players.values)
     readonly property bool playing: player !== null && player.isPlaying
     readonly property bool withSong: Config.c.cancion === "si"
     // Milisegundos de animación, la `t` de `lvl()`.
