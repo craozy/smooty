@@ -200,6 +200,15 @@ test('start_commands_resend_night', () => {
     assert.deepEqual(off.map(p => p.cmd), ['workspace_count', 'palette']);
 });
 
+test('start_commands_ask_for_the_weather_with_a_city', () => {
+    // Si config.json se leyó antes de que arranque el núcleo, la isla no espera al próximo minuto.
+    const con = plain(K.startCommands(C.sanitize({ city: 'Tucumán', night: 1 }), DIR, C.TH, HOME));
+    assert.deepEqual(con.map(p => p.cmd), ['workspace_count', 'palette', 'weather', 'night']);
+    assert.deepEqual(con[2], { cmd: 'weather', city: 'Tucumán' });
+    const sin = plain(K.startCommands(C.sanitize({ city: '  ' }), DIR, C.TH, HOME));
+    assert.deepEqual(sin.map(p => p.cmd), ['workspace_count', 'palette']);
+});
+
 test('focused_output', () => {
     assert.equal(K.focusedOutput([{ output: 'DP-1', focused: false }, { output: 'HDMI-A-1', focused: true }]), 'HDMI-A-1');
     assert.equal(K.focusedOutput([{ output: 'DP-1', focused: false }]), '');

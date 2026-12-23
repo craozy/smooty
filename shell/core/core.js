@@ -66,9 +66,13 @@ function weatherRequest(c) {
     return c.city.trim() ? { cmd: 'weather', city: c.city } : null;
 }
 
-// Lo que se le manda al núcleo cada vez que arranca. La luz cálida apagada no se manda.
+// Lo que se le manda al núcleo cada vez que arranca. La luz cálida apagada y el clima sin
+// ciudad no se mandan.
 function startCommands(c, fondosDir, th, home) {
     const cmds = [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th, home)];
+    const weather = weatherRequest(c);
+    if (weather)
+        cmds.push(weather);
     if (c.night === 1)
         cmds.push(nightRequest(c));
     return cmds;

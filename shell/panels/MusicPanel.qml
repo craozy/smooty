@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import "../core"
@@ -30,7 +31,11 @@ Item {
     property var cavaLevels: null
     // `cava` está instalado y su configuración ya está escrita.
     property bool cavaReady: false
-    readonly property string cavaPath: Config.dir + "/cava.conf"
+    // Es estado de ejecución: va en $XDG_RUNTIME_DIR/smooty. Sin esa carpeta no se usa `cava`.
+    readonly property string cavaPath: {
+        const run = Quickshell.env("XDG_RUNTIME_DIR");
+        return run ? run + "/smooty/cava.conf" : "";
+    }
     readonly property bool wantCava: cavaReady && visible && playing && !Motion.still
 
     implicitHeight: player !== null ? cuerpo.implicitHeight : vacio.implicitHeight
@@ -42,8 +47,8 @@ Item {
 
     // Si `cava` está, deja escrita su configuración; si no, quedan los niveles de `lvl()`.
     Process {
-        command: ["sh", "-c", "command -v cava >/dev/null && printf %s \"$1\" > \"$2\"", "sh", M.cavaConfig(32), root.cavaPath]
-        running: true
+        command: ["sh", "-c", "command -v cava >/dev/null && mkdir -p \"${2%/*}\" && printf %s \"$1\" > \"$2\"", "sh", M.cavaConfig(32), root.cavaPath]
+        running: root.cavaPath !== ""
         onExited: code => root.cavaReady = code === 0
     }
 
@@ -199,6 +204,7 @@ Item {
                 icon: "shuffle"
                 visible: root.player !== null && root.player.shuffleSupported
                 enabled: root.canControl
+                opacity: enabled ? 1 : .4
                 on: visible && root.player.shuffle
                 onClicked: root.player.shuffle = !root.player.shuffle
             }
@@ -211,6 +217,7 @@ Item {
                 kind: "t"
                 icon: "skip_previous"
                 enabled: root.canControl && root.player.canGoPrevious
+                opacity: enabled ? 1 : .4
                 onClicked: root.player.previous()
             }
 
@@ -220,6 +227,7 @@ Item {
 
                 objectName: "play"
                 enabled: root.canControl && root.player.canTogglePlaying
+                opacity: enabled ? 1 : .4
                 x: ctl.chico + ctl.grande + 2 * ctl.hueco
                 width: ctl.medio
                 height: ctl.grande
@@ -269,6 +277,7 @@ Item {
                 kind: "t"
                 icon: "skip_next"
                 enabled: root.canControl && root.player.canGoNext
+                opacity: enabled ? 1 : .4
                 onClicked: root.player.next()
             }
 
@@ -281,6 +290,7 @@ Item {
                 icon: M.loopIcon(root.loop)
                 visible: root.player !== null && root.player.loopSupported
                 enabled: root.canControl
+                opacity: enabled ? 1 : .4
                 on: root.loop !== "None"
                 onClicked: {
                     const next = M.nextLoop(root.loop);

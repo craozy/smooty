@@ -78,6 +78,8 @@ TestCase {
         Stub.proceso.escrito = [];
         Stub.proceso.started();
         compare(pedidos()[pedidos().length - 1], { cmd: "night", on: true, warm: 60 });
+        // Con ciudad, también el clima.
+        compare(pedidos().filter(p => p.cmd === "weather"), [{ cmd: "weather", city: "Tucumán" }]);
     }
 
     function test_4_eventos_nuevos() {

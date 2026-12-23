@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Quickshell
 import Quickshell.Io
 import "../core"
 
@@ -21,6 +22,7 @@ TestCase {
     function init() {
         Panels.close();
         pasos.clear();
+        Quickshell.screens = [];
     }
 
     function test_toggle_abre_y_cierra() {
@@ -76,5 +78,25 @@ TestCase {
         Panels.flash("osd");
         compare(pasos.signalArguments[0][0], "osd");
         compare(pasos.signalArguments[0][1], "HDMI-A-1");
+    }
+
+    function test_sin_monitor_es_el_principal() {
+        Quickshell.screens = [{ name: "DP-1" }, { name: "HDMI-A-1" }];
+        // Abierto por IPC sin monitor y cerrado con un clic en la isla del principal.
+        Panels.toggle("ctl", "");
+        compare(Panels.shown, { name: "ctl", screen: "DP-1" });
+        Panels.toggle("ctl", "DP-1");
+        compare(Panels.current, "");
+        // Y al revés.
+        Panels.toggle("dash", "DP-1");
+        Panels.toggle("dash", "");
+        compare(Panels.current, "");
+    }
+
+    function test_sin_monitores_queda_vacio() {
+        Panels.toggle("ctl", "");
+        compare(Panels.shown, { name: "ctl", screen: "" });
+        Panels.toggle("ctl", "");
+        compare(Panels.current, "");
     }
 }

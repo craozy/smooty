@@ -6,7 +6,7 @@ const N = load(new URL('../panels/notifs.js', import.meta.url));
 
 const nota = (i, extra = {}) => ({
     key: `${i}:${i}`, app: 'Chat', icon: '', image: '', title: `t${i}`, body: `b${i}`,
-    time: i, urgent: false, reply: false, transient: false, ...extra
+    time: i, urgent: false, reply: false, transient: false, symbol: '', ...extra
 });
 
 test('make_maps_the_notification', () => {
@@ -87,6 +87,20 @@ test('serialize_skips_transient_and_reply', () => {
 test('parse_garbage_is_empty', () => {
     for (const bad of ['{', '[{"x":1}]', '', 'null', '{"a":1}', '[null,3,"x"]'])
         assert.deepEqual(plain(N.parse(bad)), [], bad);
+});
+
+test('broken_only_when_unreadable', () => {
+    // Lo que no es JSON o no es una lista está roto: no se guarda encima.
+    for (const bad of ['{', 'null', '{"a":1}', '"x"', '[1,'])
+        assert.equal(N.broken(bad), true, bad);
+    // Vacío es como no tenerlo; una lista con basura adentro se lee igual, sin la basura.
+    for (const ok of ['', '  \n', '[]', '[{"x":1}]', '[null,3,"x"]', N.serialize([nota(1)])])
+        assert.equal(N.broken(ok), false, ok);
+});
+
+test('parse_keeps_the_symbol', () => {
+    const list = [nota(1, { symbol: 'screenshot_region' })];
+    assert.equal(N.parse(N.serialize(list))[0].symbol, 'screenshot_region');
 });
 
 test('parse_keeps_valid_entries', () => {

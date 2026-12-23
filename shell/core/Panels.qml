@@ -25,7 +25,9 @@ Singleton {
             flash(k);
             return;
         }
-        const s = screen || "";
+        // Sin monitor es el principal, con su nombre: así abrir por IPC y tocar la isla de ese
+        // monitor es el mismo panel y se cierra, en vez de volver a abrirse.
+        const s = screen || primaryScreen();
         if (shown.name === k && shown.screen === s)
             close();
         else
@@ -38,6 +40,12 @@ Singleton {
 
     function flash(name) {
         flashed(name, focusedScreen());
+    }
+
+    // El nombre del monitor principal (el primero); vacío si no hay monitores.
+    function primaryScreen() {
+        const l = Quickshell.screens;
+        return l.length > 0 ? l[0].name : "";
     }
 
     function focusedScreen() {

@@ -290,6 +290,19 @@ TestCase {
         compare(debajo.clics, 1);
     }
 
+    function test_opened_only_for_real_panels() {
+        verify(!host.opened);
+        // Los de paso no se quedan con el teclado.
+        Panels.flash("osd");
+        verify(host.busy);
+        verify(!host.opened);
+        Panels.toggle("ctl", "DP-1");
+        verify(host.opened);
+        Panels.close();
+        verify(!host.opened);
+        verify(host.busy);
+    }
+
     function test_typing_only_for_run_and_clip() {
         verify(!host.typing);
         Panels.toggle("run", "DP-1");
