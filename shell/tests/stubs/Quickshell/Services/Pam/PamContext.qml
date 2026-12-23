@@ -1,6 +1,6 @@
 import QtQuick
 
-// El test contesta con `completed(...)` y `pamMessage()`, y mira `arranques` y `respuestas`.
+// El test contesta con `completed(...)`, `error(...)` y `pamMessage()`, y mira `arranques` y `respuestas`.
 QtObject {
     property string config: "login"
     property bool active: false
@@ -11,6 +11,8 @@ QtObject {
     property var respuestas: []
 
     signal completed(int result)
+    // Error interno de PAM (PamError).
+    signal error(int error)
     signal pamMessage
 
     function start() {
