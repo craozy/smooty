@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import "../core"
 import "morph.js" as M
 import "panels.js" as P
@@ -169,15 +170,16 @@ Item {
         onLoaded: item.radius = Qt.binding(() => fondo.radius)
     }
 
-    Rectangle {
+    // Recorta el contenido a las esquinas redondeadas, también mientras se transforma.
+    ClippingRectangle {
         id: fondo
         anchors.fill: parent
         radius: pi.f.radius
         color: Theme.panel
-        clip: true
 
         // El fantasma de la isla: su contenido, que se desvanece mientras crece el panel.
         Item {
+            objectName: "fantasma"
             x: pi.f.ghostLeft
             y: pi.geo.abajo ? fondo.height - height : 0
             width: pi.island ? pi.island.width : 0

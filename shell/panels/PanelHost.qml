@@ -33,9 +33,12 @@ FocusScope {
             desprende: Config.c.abrir === "desprende"
         })
 
-    // La sombra pide QtQuick.Effects (Qt ≥ 6.5). Si no está, los paneles van sin sombra.
+    // La sombra pide QtQuick.Effects (Qt ≥ 6.5). Si no está, los paneles van sin sombra;
+    // cualquier otro error de Shadow.qml se avisa.
     readonly property Component shadow: {
         const c = Qt.createComponent("Shadow.qml");
+        if (c.status === Component.Error && !/QtQuick\.Effects/.test(c.errorString()))
+            console.warn("Shadow.qml:", c.errorString());
         return c.status === Component.Ready ? c : null;
     }
 

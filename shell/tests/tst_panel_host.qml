@@ -121,6 +121,39 @@ TestCase {
         tryCompare(p, "width", 25 * Config.em, 3000);
     }
 
+    function test_old_content_is_released_when_it_fades() {
+        Panels.toggle("dash", "DP-1");
+        const p = panel();
+        tryCompare(p, "width", 44 * Config.em, 3000);
+        const viejo = p.content;
+        Panels.toggle("music", "DP-1");
+        // El contenido de dash queda de fantasma, todavía cargado.
+        verify(p.old);
+        compare(p._old.content, viejo);
+        verify(p.content !== viejo);
+        // Cuando su opacidad llega a 0 se suelta, pero sigue siendo `old`.
+        tryCompare(p._old, "content", null, 3000);
+        verify(p.old);
+        compare(p.f.ghostOpacity, 0);
+    }
+
+    function test_closing_with_old_brings_back_the_island_ghost() {
+        Panels.toggle("dash", "DP-1");
+        const p = panel();
+        Panels.toggle("music", "DP-1");
+        const fantasma = findChild(p, "fantasma");
+        verify(fantasma);
+        // Mientras el fantasma es el contenido viejo, el de la isla no se ve.
+        compare(fantasma.opacity, 0);
+        tryCompare(p, "width", 25 * Config.em, 3000);
+        Panels.close();
+        verify(!p.old);
+        compare(p._old.content, null);
+        // Al volver, el fantasma vuelve a ser la isla y aparece mientras se cierra.
+        tryVerify(() => fantasma.opacity > 0.5, 3000);
+        tryVerify(() => host.instances.length === 0, 3000);
+    }
+
     function test_other_island_closes_the_open_one() {
         Panels.toggle("dash", "DP-1");
         const a = panel();

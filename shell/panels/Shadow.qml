@@ -25,8 +25,12 @@ Item {
         shadowEnabled: true
         shadowVerticalOffset: 1.2 * Config.em
         shadowBlur: 1
+        // El desenfoque de 3rem del CSS.
+        blurMax: 3 * Config.em
         shadowColor: "#66000000"
-        // Se recorta la forma: queda solo la sombra, como en CSS.
+        // Se recorta la forma con la máscara invertida: queda solo la sombra, como en CSS.
+        // Hay que mirarlo a ojo en Qt ≥ 6.7 (los tests corren en 6.4, sin MultiEffect).
+        // Plan B si se ve mal: sacar la máscara (maskEnabled y lo que sigue).
         maskEnabled: true
         maskSource: forma
         maskInverted: true
