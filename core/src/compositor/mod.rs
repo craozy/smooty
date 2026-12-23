@@ -1,0 +1,179 @@
+//! Modelo común a los compositores y detección del que está corriendo.
+
+pub mod hyprland;
+pub mod mango;
+pub mod niri;
+pub mod sway;
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+/// Variables de entorno.
+pub type Env = BTreeMap<String, String>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Hyprland,
+    Niri,
+    Sway,
+    Mango,
+}
+
+impl Kind {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Kind::Hyprland => "hyprland",
+            Kind::Niri => "niri",
+            Kind::Sway => "sway",
+            Kind::Mango => "mango",
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Workspace {
+    pub id: String,
+    pub index: u32,
+    pub name: String,
+    pub active: bool,
+    pub occupied: bool,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Output {
+    pub output: String,
+    pub focused: bool,
+    pub workspaces: Vec<Workspace>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Window {
+    pub app_id: String,
+    pub title: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct State {
+    pub outputs: Vec<Output>,
+    pub window: Option<Window>,
+}
+
+/// Compositor en uso: primero por la variable de su socket, después por el nombre del escritorio.
+pub fn detect(env: &Env) -> Option<Kind> {
+    let var = |k: &str| env.get(k).filter(|v| !v.is_empty());
+
+    let sockets = [
+        ("NIRI_SOCKET", Kind::Niri),
+        ("MANGO_INSTANCE_SIGNATURE", Kind::Mango),
+        ("SWAYSOCK", Kind::Sway),
+        ("HYPRLAND_INSTANCE_SIGNATURE", Kind::Hyprland),
+    ];
+    if let Some((_, kind)) = sockets.iter().find(|(k, _)| var(k).is_some()) {
+        return Some(*kind);
+    }
+
+    let desktop = var("XDG_CURRENT_DESKTOP")
+        .or_else(|| var("DESKTOP_SESSION"))?
+        .to_lowercase();
+    [Kind::Niri, Kind::Mango, Kind::Sway, Kind::Hyprland]
+        .into_iter()
+        .find(|k| desktop.contains(k.name()))
+}
+
+/// Espacios 1..=count (los que faltan salen vacíos) más los de índice mayor que estén ocupados o activos.
+pub fn fill_numbered(existing: &[Workspace], count: u32) -> Vec<Workspace> {
+    let mut all: Vec<Workspace> = (1..=count)
+        .map(|i| {
+            existing
+                .iter()
+                .find(|w| w.index == i)
+                .cloned()
+                .unwrap_or_else(|| Workspace {
+                    id: i.to_string(),
+                    index: i,
+                    name: i.to_string(),
+                    ..Workspace::default()
+                })
+        })
+        .collect();
+    all.extend(
+        existing
+            .iter()
+            .filter(|w| w.index > count && (w.occupied || w.active))
+            .cloned(),
+    );
+    all.sort_by_key(|w| w.index);
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(p: &[(&str, &str)]) -> Env {
+        p.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn detect_by_socket_vars() {
+        assert_eq!(
+            detect(&env(&[
+                ("NIRI_SOCKET", "/r/niri.sock"),
+                ("HYPRLAND_INSTANCE_SIGNATURE", "x")
+            ])),
+            Some(Kind::Niri)
+        );
+        assert_eq!(
+            detect(&env(&[("MANGO_INSTANCE_SIGNATURE", "/r/mango.sock")])),
+            Some(Kind::Mango)
+        );
+        assert_eq!(
+            detect(&env(&[("SWAYSOCK", "/r/sway.sock")])),
+            Some(Kind::Sway)
+        );
+        assert_eq!(
+            detect(&env(&[("HYPRLAND_INSTANCE_SIGNATURE", "abc")])),
+            Some(Kind::Hyprland)
+        );
+    }
+
+    #[test]
+    fn detect_by_desktop_name() {
+        assert_eq!(
+            detect(&env(&[("XDG_CURRENT_DESKTOP", "Hyprland")])),
+            Some(Kind::Hyprland)
+        );
+        assert_eq!(
+            detect(&env(&[("XDG_CURRENT_DESKTOP", "sway:wlroots")])),
+            Some(Kind::Sway)
+        );
+    }
+
+    #[test]
+    fn detect_none() {
+        assert_eq!(detect(&env(&[("XDG_CURRENT_DESKTOP", "KDE")])), None);
+    }
+
+    #[test]
+    fn fill_numbered_adds_missing_and_keeps_high_occupied() {
+        let ws = |i: u32, a, o| Workspace {
+            id: i.to_string(),
+            index: i,
+            name: i.to_string(),
+            active: a,
+            occupied: o,
+        };
+        let got = fill_numbered(
+            &[ws(2, true, true), ws(7, false, true), ws(9, false, false)],
+            5,
+        );
+        assert_eq!(
+            got.iter().map(|w| w.index).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5, 7]
+        );
+        assert!(got[1].active && got[1].occupied && !got[0].occupied);
+    }
+}
