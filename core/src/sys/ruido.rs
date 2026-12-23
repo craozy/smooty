@@ -3,6 +3,7 @@
 //! PipeWire de la persona, y apagarlo es cerrarlo.
 
 use std::fs;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -11,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::compositor::Env;
 use crate::proto::Event;
-use crate::sys::{cmd, pidfile};
+use crate::sys::{cmd, panic_text, pidfile};
 
 /// Nombre del pid anotado y fuente de los errores.
 const SOURCE: &str = "ruido";
@@ -26,7 +27,7 @@ const DIRS: [&str; 3] = [
     "/usr/local/lib/ladspa",
 ];
 
-/// Así se reconoce nuestro `pipewire` en su línea de comando: termina en esta ruta.
+/// Así se reconoce nuestro `pipewire`: su línea de comando contiene esta ruta.
 const CONF: &str = "smooty/ruido.conf";
 
 /// Nombre de la entrada filtrada.
@@ -40,6 +41,11 @@ const DEFAULT_DELAY: Duration = Duration::from_millis(500);
 
 /// Cuánto se espera a que el filtro termine con `TERM`.
 const STOP_WAIT: Duration = Duration::from_secs(1);
+
+/// Cuántas veces se intenta poner la entrada por defecto, y cada cuánto: puede tardar
+/// en aparecer.
+const DEFAULT_TRIES: u8 = 5;
+const RETRY: Duration = Duration::from_millis(300);
 
 /// Cuánto se espera a `pactl`.
 const PACTL_WAIT: Duration = Duration::from_secs(2);
@@ -67,9 +73,18 @@ pub(crate) fn installed_plugin() -> Option<PathBuf> {
 }
 
 /// Configuración del `pipewire` que corre el filtro, con el plugin que está en `plugin`.
+/// Captura de `target`; sin él, del micrófono por defecto.
 // A verificar en la PC de la persona: que PipeWire la cargue y aparezca la entrada.
-pub fn conf(plugin: &Path) -> String {
+pub fn conf(plugin: &Path, target: Option<&str>) -> String {
     let plugin = plugin.display();
+    // Sin destino fijo, al ser la salida la entrada por defecto, WirePlumber podría
+    // capturar de otro micrófono.
+    let target = target.map_or(String::new(), |name| {
+        format!(
+            "\n                target.object = {}",
+            serde_json::Value::from(name)
+        )
+    });
     format!(
         r#"# Generado por Smooty.
 context.spa-libs = {{
@@ -104,7 +119,7 @@ context.modules = [
             audio.position = [ MONO ]
             capture.props = {{
                 node.name = "capture.{NODE}"
-                node.passive = true
+                node.passive = true{target}
             }}
             playback.props = {{
                 node.name = "{NODE}"
@@ -122,8 +137,14 @@ context.modules = [
 struct Filter {
     process: pidfile::Tracked,
     stderr: Receiver<Vec<u8>>,
-    /// Cuándo poner la entrada filtrada por defecto, si todavía no se hizo.
+    /// El micrófono que estaba por defecto: de ahí se captura y a él se vuelve.
+    previous: Option<String>,
+    /// Cuándo (volver a) intentar poner la entrada filtrada por defecto, si falta.
     default_at: Option<Instant>,
+    /// Cuántos intentos quedan.
+    tries: u8,
+    /// Si ya se la puso por defecto.
+    is_default: bool,
 }
 
 impl Filter {
@@ -134,9 +155,10 @@ impl Filter {
             .map(|dir| Path::new(dir).join(CONF))
             .ok_or("falta XDG_RUNTIME_DIR")?;
         let pipewire = which(env, "pipewire").ok_or("no está instalado pipewire")?;
+        let previous = default_source(env).filter(|name| name != NODE);
         file.parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(&file, conf(plugin)))
+            .and_then(|()| fs::write(&file, conf(plugin, previous.as_deref())))
             .map_err(|e| format!("no se pudo escribir {}: {e}", file.display()))?;
         let mut command = Command::new(pipewire);
         command
@@ -159,7 +181,10 @@ impl Filter {
         Ok(Filter {
             process,
             stderr,
+            previous,
             default_at: Some(Instant::now() + DEFAULT_DELAY),
+            tries: DEFAULT_TRIES,
+            is_default: false,
         })
     }
 
@@ -193,12 +218,15 @@ fn which(env: &Env, prog: &str) -> Option<PathBuf> {
     cmd::which(prog, env.get("PATH").map(String::as_str))
 }
 
-/// Pone la entrada filtrada como micrófono por defecto.
-fn make_default(env: &Env) -> Result<(), String> {
+fn pactl(env: &Env, args: &[&str]) -> Result<String, String> {
     let pactl = which(env, "pactl").ok_or("no está instalado pactl")?;
-    cmd::run(pactl, &["set-default-source", NODE], PACTL_WAIT)
-        .map(drop)
-        .map_err(|e| format!("no se pudo poner el micrófono sin ruido por defecto: {e}"))
+    cmd::run(pactl, args, PACTL_WAIT).map_err(|e| e.to_string())
+}
+
+/// El micrófono por defecto, si se puede saber.
+fn default_source(env: &Env) -> Option<String> {
+    let name = pactl(env, &["get-default-source"]).ok()?;
+    Some(name.trim().to_string()).filter(|name| !name.is_empty())
 }
 
 /// Cierra el filtro que dejó un núcleo anterior. Se mira la línea de comando además del
@@ -216,6 +244,111 @@ fn reap(file: &Path) {
     }
 }
 
+/// Lo que el trabajador tiene entre un pedido y otro.
+struct Worker<'a> {
+    env: &'a Env,
+    dirs: &'a [&'a Path],
+    emit: &'a dyn Fn(Event),
+    filter: Option<Filter>,
+}
+
+impl Worker<'_> {
+    fn state(&self, on: bool) {
+        (self.emit)(Event::Ruido {
+            available: plugin(self.dirs).is_some(),
+            on,
+        });
+    }
+
+    fn error(&self, msg: String) {
+        (self.emit)(Event::error_from(SOURCE, msg));
+    }
+
+    fn handle(&mut self, msg: RuidoMsg) {
+        match msg {
+            RuidoMsg::Set(true) if self.filter.is_some() => self.state(true),
+            RuidoMsg::Set(true) => match plugin(self.dirs) {
+                None => self.error("hace falta noise-suppression-for-voice".into()),
+                Some(plugin) => match Filter::start(self.env, &plugin) {
+                    Ok(filter) => {
+                        self.filter = Some(filter);
+                        self.state(true);
+                    }
+                    Err(msg) => self.error(msg),
+                },
+            },
+            RuidoMsg::Set(false) => {
+                self.stop();
+                self.state(false);
+            }
+        }
+    }
+
+    /// Mira si el filtro sigue vivo y, si toca, lo pone por defecto.
+    fn tick(&mut self) {
+        let Some(filter) = &mut self.filter else {
+            return;
+        };
+        if let Some(status) = filter.exited() {
+            let msg = filter.death(status);
+            // Lo configurado sigue siendo nuestra entrada, que ya no existe.
+            if let Some(filter) = self.filter.take() {
+                self.restore(&filter);
+            }
+            self.error(msg);
+            self.state(false);
+        } else if filter.default_at.is_some_and(|at| Instant::now() >= at) {
+            filter.tries -= 1;
+            let result = pactl(self.env, &["set-default-source", NODE]);
+            filter.is_default = result.is_ok();
+            filter.default_at =
+                (result.is_err() && filter.tries > 0).then(|| Instant::now() + RETRY);
+            if let Err(e) = result
+                && filter.tries == 0
+            {
+                self.error(format!(
+                    "no se pudo poner el micrófono sin ruido por defecto: {e}"
+                ));
+            }
+        }
+    }
+
+    /// Vuelve al micrófono de antes, si se lo había cambiado.
+    fn restore(&self, filter: &Filter) {
+        let Some(previous) = filter.previous.as_deref().filter(|_| filter.is_default) else {
+            return;
+        };
+        if let Err(e) = pactl(self.env, &["set-default-source", previous]) {
+            self.error(format!("no se pudo volver al micrófono {previous}: {e}"));
+        }
+    }
+
+    /// Cierra el filtro, si está. Si mientras tanto la persona eligió otro micrófono,
+    /// se lo deja.
+    fn stop(&mut self) {
+        let Some(filter) = self.filter.take() else {
+            return;
+        };
+        let chosen = default_source(self.env).is_some_and(|name| name != NODE);
+        if !chosen {
+            self.restore(&filter);
+        }
+        filter.stop();
+    }
+
+    /// Corre `job`. Si entra en pánico, cierra el filtro, avisa y el trabajador sigue.
+    fn shielded(&mut self, job: impl FnOnce(&mut Self)) {
+        if let Err(payload) = panic::catch_unwind(AssertUnwindSafe(|| job(self))) {
+            self.stop();
+            self.error(format!(
+                "falló la reducción de ruido: {}",
+                panic_text(&*payload)
+            ));
+            self.state(false);
+        }
+    }
+}
+
 /// Atiende los pedidos hasta que se suelta el `Sender`, y entonces cierra el filtro.
 pub fn worker(env: Env, rx: Receiver<RuidoMsg>, emit: &dyn Fn(Event)) {
     run(&env, &rx, emit, &DIRS.map(Path::new));
@@ -223,53 +356,25 @@ pub fn worker(env: Env, rx: Receiver<RuidoMsg>, emit: &dyn Fn(Event)) {
 
 /// Como `worker`, buscando el plugin en `dirs`.
 fn run(env: &Env, rx: &Receiver<RuidoMsg>, emit: &dyn Fn(Event), dirs: &[&Path]) {
-    let state = |on| Event::Ruido {
-        available: plugin(dirs).is_some(),
-        on,
-    };
-    let error = |msg: String| emit(Event::error_from(SOURCE, msg));
     if let Some(file) = pidfile::path(env, SOURCE) {
         reap(&file);
     }
-    emit(state(false));
-    let mut filter: Option<Filter> = None;
+    let mut worker = Worker {
+        env,
+        dirs,
+        emit,
+        filter: None,
+    };
+    worker.state(false);
     loop {
         match rx.recv_timeout(POLL) {
-            Ok(RuidoMsg::Set(true)) if filter.is_some() => emit(state(true)),
-            Ok(RuidoMsg::Set(true)) => match plugin(dirs) {
-                None => error("hace falta noise-suppression-for-voice".into()),
-                Some(plugin) => match Filter::start(env, &plugin) {
-                    Ok(started) => {
-                        filter = Some(started);
-                        emit(state(true));
-                    }
-                    Err(msg) => error(msg),
-                },
-            },
-            Ok(RuidoMsg::Set(false)) => {
-                if let Some(running) = filter.take() {
-                    running.stop();
-                }
-                emit(state(false));
-            }
+            Ok(msg) => worker.shielded(|w| w.handle(msg)),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        let Some(running) = &mut filter else { continue };
-        if let Some(status) = running.exited() {
-            error(running.death(status));
-            filter = None;
-            emit(state(false));
-        } else if running.default_at.is_some_and(|at| Instant::now() >= at) {
-            running.default_at = None;
-            if let Err(msg) = make_default(env) {
-                error(msg);
-            }
-        }
+        worker.shielded(Worker::tick);
     }
-    if let Some(running) = filter {
-        running.stop();
-    }
+    worker.shielded(Worker::stop);
 }
 
 #[cfg(test)]
@@ -366,7 +471,7 @@ mod tests {
 
     #[test]
     fn conf_has_nodes() {
-        let conf = conf(Path::new("/usr/lib/ladspa/librnnoise_ladspa.so"));
+        let conf = conf(Path::new("/usr/lib/ladspa/librnnoise_ladspa.so"), None);
         for part in [
             "smooty-sin-ruido",
             "capture.smooty-sin-ruido",
@@ -395,30 +500,64 @@ mod tests {
         assert!(!dir.path().join("smooty/ruido.conf").exists());
     }
 
-    #[test]
-    fn worker_starts_and_stops_pipewire() {
-        let dir = with_plugin();
-        let log = dir.path().join("pactl.log");
-        script(dir.path(), "pipewire", "exec sleep 30");
-        script(
-            dir.path(),
-            "pactl",
-            &format!("echo \"$@\" >> '{}'", log.display()),
+    const MIC: &str = "alsa_input.usb-mic.mono-fallback";
+    const SET_OURS: &str = "set-default-source smooty-sin-ruido";
+
+    /// Un `pactl` de mentira que guarda el micrófono por defecto en un archivo y anota
+    /// cada cambio. Los primeros `fails` cambios fallan.
+    fn fake_pactl(dir: &Path, default: &str, fails: u32) {
+        fs::write(dir.join("default"), format!("{default}\n")).unwrap();
+        let body = format!(
+            "cd '{}'\n\
+             if [ \"$1\" = get-default-source ]; then cat default; exit; fi\n\
+             echo \"$@\" >> pactl.log\n\
+             n=0; while read -r _; do n=$((n+1)); done < pactl.log\n\
+             [ $n -le {fails} ] && exit 1\n\
+             echo \"$2\" > default",
+            dir.display()
         );
+        script(dir, "pactl", &body);
+    }
+
+    fn changes(dir: &Path) -> Vec<String> {
+        let log = fs::read_to_string(dir.join("pactl.log")).unwrap_or_default();
+        log.lines().map(String::from).collect()
+    }
+
+    fn default_of(dir: &Path) -> String {
+        let text = fs::read_to_string(dir.join("default")).unwrap_or_default();
+        text.trim().to_string()
+    }
+
+    fn conf_in(dir: &Path) -> String {
+        fs::read_to_string(dir.join("smooty/ruido.conf")).unwrap()
+    }
+
+    /// Plugin, `pipewire` que se queda y `pactl` con `default` puesto; ya prendido.
+    fn turned_on(pipewire: &str, default: &str, fails: u32) -> (tempfile::TempDir, Running) {
+        let dir = with_plugin();
+        script(dir.path(), "pipewire", pipewire);
+        fake_pactl(dir.path(), default, fails);
         let worker = Running::start(env_in(dir.path()), dir.path().into());
         assert_eq!(worker.next(), state(true, false));
-
-        let start = Instant::now();
         worker.tx.send(RuidoMsg::Set(true)).unwrap();
         assert_eq!(worker.next(), state(true, true));
+        (dir, worker)
+    }
+
+    fn made_default(dir: &Path) {
+        until("no quedó por defecto", || default_of(dir) == NODE);
+    }
+
+    #[test]
+    fn worker_starts_and_stops_pipewire() {
+        let start = Instant::now();
+        let (dir, worker) = turned_on("exec sleep 30", MIC, 0);
         let pid = pid_in(dir.path());
         assert!(pidfile::alive(pid));
-        let conf = fs::read_to_string(dir.path().join("smooty/ruido.conf")).unwrap();
-        assert!(conf.contains("smooty-sin-ruido"));
-        until("no llamó a pactl", || {
-            fs::read_to_string(&log).is_ok_and(|t| t == "set-default-source smooty-sin-ruido\n")
-        });
+        made_default(dir.path());
         assert!(start.elapsed() >= Duration::from_millis(500));
+        assert_eq!(changes(dir.path()), [SET_OURS]);
 
         // Pedirlo de nuevo no arranca otro.
         worker.tx.send(RuidoMsg::Set(true)).unwrap();
@@ -430,6 +569,113 @@ mod tests {
         until("sigue vivo", || !pidfile::alive(pid));
         assert!(!dir.path().join("smooty/ruido.pid").exists());
         assert_eq!(worker.close(), []);
+    }
+
+    #[test]
+    fn captures_the_previous_mic_and_gives_it_back() {
+        let (dir, worker) = turned_on("exec sleep 30", MIC, 0);
+        assert!(conf_in(dir.path()).contains(&format!("target.object = \"{MIC}\"")));
+        made_default(dir.path());
+        worker.tx.send(RuidoMsg::Set(false)).unwrap();
+        assert_eq!(worker.next(), state(true, false));
+        assert_eq!(default_of(dir.path()), MIC);
+        assert_eq!(
+            changes(dir.path()),
+            [SET_OURS.to_string(), format!("set-default-source {MIC}")]
+        );
+        assert_eq!(worker.close(), []);
+    }
+
+    #[test]
+    fn our_own_node_is_never_the_target() {
+        let (dir, worker) = turned_on("exec sleep 30", NODE, 0);
+        assert!(!conf_in(dir.path()).contains("target.object"));
+        until("no llamó a pactl", || !changes(dir.path()).is_empty());
+        worker.close();
+        assert_eq!(changes(dir.path()), [SET_OURS]);
+    }
+
+    #[test]
+    fn a_mic_chosen_while_on_is_respected() {
+        let (dir, worker) = turned_on("exec sleep 30", MIC, 0);
+        made_default(dir.path());
+        fs::write(dir.path().join("default"), "otro\n").unwrap();
+        worker.close();
+        assert_eq!(default_of(dir.path()), "otro");
+    }
+
+    #[test]
+    fn closing_the_channel_restores_the_mic() {
+        let (dir, worker) = turned_on("exec sleep 30", MIC, 0);
+        made_default(dir.path());
+        worker.close();
+        assert_eq!(default_of(dir.path()), MIC);
+    }
+
+    #[test]
+    fn a_death_restores_the_mic() {
+        let (dir, worker) = turned_on("exec sleep 1.5", MIC, 0);
+        made_default(dir.path());
+        assert!(matches!(worker.next(), Event::Error { .. }));
+        assert_eq!(worker.next(), state(true, false));
+        assert_eq!(default_of(dir.path()), MIC);
+        worker.close();
+    }
+
+    #[test]
+    fn making_it_default_is_retried() {
+        let (dir, worker) = turned_on("exec sleep 30", MIC, 3);
+        made_default(dir.path());
+        assert_eq!(changes(dir.path()), [SET_OURS; 4]);
+        worker.tx.send(RuidoMsg::Set(true)).unwrap();
+        // Ningún error antes de la respuesta.
+        assert_eq!(worker.next(), state(true, true));
+        worker.close();
+    }
+
+    #[test]
+    fn gives_up_after_five_tries() {
+        let (dir, worker) = turned_on("exec sleep 30", MIC, 100);
+        let Event::Error { msg, .. } = worker.next() else {
+            panic!("esperaba un error");
+        };
+        assert!(msg.contains("por defecto"), "{msg}");
+        assert_eq!(changes(dir.path()), [SET_OURS; 5]);
+        // No vuelve a probar ni, como no llegó a cambiarlo, lo restaura.
+        assert_eq!(worker.close(), []);
+        assert_eq!(changes(dir.path()).len(), 5);
+    }
+
+    #[test]
+    fn a_panic_does_not_kill_the_worker() {
+        let dir = with_plugin();
+        script(dir.path(), "pipewire", "exec sleep 30");
+        let env = env_in(dir.path());
+        let (tx, rx) = mpsc::channel();
+        let (out, events) = mpsc::channel();
+        let plugins = dir.path().to_path_buf();
+        let thread = thread::spawn(move || {
+            let panicked = std::cell::Cell::new(false);
+            let emit = |event: Event| {
+                if matches!(event, Event::Ruido { on: true, .. }) && !panicked.replace(true) {
+                    panic!("a propósito");
+                }
+                let _ = out.send(event);
+            };
+            run(&env, &rx, &emit, &[&plugins]);
+        });
+        let worker = Running { tx, events, thread };
+        assert_eq!(worker.next(), state(true, false));
+        worker.tx.send(RuidoMsg::Set(true)).unwrap();
+        assert_eq!(
+            worker.next(),
+            Event::error_from("ruido", "falló la reducción de ruido: a propósito")
+        );
+        assert_eq!(worker.next(), state(true, false));
+        assert!(!dir.path().join("smooty/ruido.pid").exists());
+        worker.tx.send(RuidoMsg::Set(true)).unwrap();
+        assert_eq!(worker.next(), state(true, true));
+        worker.close();
     }
 
     #[test]
