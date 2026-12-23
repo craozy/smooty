@@ -316,11 +316,11 @@ test('session_name', () => {
 
 test('greeter_look', () => {
     assert.deepEqual(plain(K.greeterLook(C.sanitize({}), 'mango')), {
-        same: true, font: 'Google Sans Flex', redondez: 100, rebote: 50, velocidad: 100, calma: false, session: 'MangoWC', remember: true
+        same: true, font: 'Google Sans Flex', redondez: 100, rebote: 50, velocidad: 100, calma: false, session: 'MangoWC', remember: true, layout: ''
     });
-    const c = C.sanitize({ dmw: 0, dmu: 0, letra: 'Rubik', redondez: 40, rebote: 10, velocidad: 150, calma: 'si', ses: 'Niri' });
+    const c = C.sanitize({ dmw: 0, dmu: 0, letra: 'Rubik', redondez: 40, rebote: 10, velocidad: 150, calma: 'si', ses: 'Niri', teclado: 'latam' });
     assert.deepEqual(plain(K.greeterLook(c, 'hyprland')), {
-        same: false, font: 'Rubik', redondez: 40, rebote: 10, velocidad: 150, calma: true, session: 'Niri', remember: false
+        same: false, font: 'Rubik', redondez: 40, rebote: 10, velocidad: 150, calma: true, session: 'Niri', remember: false, layout: 'latam'
     });
 });
 
