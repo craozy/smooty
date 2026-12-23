@@ -67,6 +67,20 @@ struct Shared<W> {
 }
 
 impl<W: Write> Shared<W> {
+    fn new(env: Env, writer: W) -> Shared<W> {
+        Shared {
+            env,
+            count: AtomicU32::new(DEFAULT_COUNT),
+            out: Mutex::new(Out {
+                writer,
+                generation: 0,
+                workspaces: None,
+                window: None,
+                closed: false,
+            }),
+        }
+    }
+
     fn out(&self) -> std::sync::MutexGuard<'_, Out<W>> {
         // Un hilo que murió con la salida tomada no la deja inservible.
         self.out.lock().unwrap_or_else(|e| e.into_inner())
@@ -98,18 +112,16 @@ impl<W: Write> Shared<W> {
         }
     }
 
-    /// Avisa que se cortó la conexión `generation`. Devuelve false si ya no está vigente.
-    fn lost(&self, generation: u64, kind: Kind, error: &io::Error) -> bool {
+    /// Registra que falló la conexión `generation` y, si hay `msg`, lo emite.
+    /// Devuelve false si esa conexión ya no está vigente.
+    fn failed(&self, generation: u64, msg: Option<String>) -> bool {
         let mut out = self.out();
         if out.generation != generation || out.closed {
             return false;
         }
-        out.write(&Event::Error {
-            msg: format!(
-                "se perdió la conexión con {}: {error}; reintentando",
-                kind.name()
-            ),
-        });
+        if let Some(msg) = msg {
+            out.write(&Event::Error { msg });
+        }
         // Al reconectarse se vuelve a mandar el estado entero.
         out.workspaces = None;
         out.window = None;
@@ -122,21 +134,34 @@ impl<W: Write> Shared<W> {
     }
 }
 
-/// Escucha al compositor en un hilo propio: si se corta, avisa y reintenta cada segundo
-/// mientras la conexión siga vigente.
+/// Escucha al compositor en un hilo propio: si se corta, reintenta cada segundo mientras
+/// la conexión siga vigente. De cada racha de fallas se avisa la primera, y de nuevo solo
+/// si cambia el mensaje.
 fn spawn_watch<W: Write + Send + 'static>(shared: Arc<Shared<W>>, kind: Kind, generation: u64) {
     let (watch, _) = adapter(kind);
     thread::spawn(move || {
+        let mut reported: Option<String> = None;
         loop {
+            // Se toma como conectado si el adaptador llegó a entregar un estado.
+            let mut connected = false;
             let result = watch(&shared.env, &shared.count, &mut |state| {
+                connected = true;
                 shared.emit_state(generation, state);
             });
             let error = result
                 .err()
                 .unwrap_or_else(|| io::Error::other("terminó sin error"));
-            if !shared.lost(generation, kind, &error) {
+            let msg = if connected {
+                reported = None;
+                format!("se perdió la conexión con {}: {error}", kind.name())
+            } else {
+                format!("no se pudo conectar con {}: {error}", kind.name())
+            };
+            let new = reported.as_ref() != Some(&msg);
+            if !shared.failed(generation, new.then(|| msg.clone())) {
                 return;
             }
+            reported = Some(msg);
             thread::sleep(RETRY);
             if !shared.current(generation) {
                 return;
@@ -168,17 +193,7 @@ pub fn palette_event(seeds: Vec<(f64, f64)>, seed: usize, style: Style, dark: bo
 /// escribe los eventos en `out`. Termina cuando se cierra `input`.
 pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + Send + 'static) {
     let kind = compositor::detect(&env);
-    let shared = Arc::new(Shared {
-        env,
-        count: AtomicU32::new(DEFAULT_COUNT),
-        out: Mutex::new(Out {
-            writer: out,
-            generation: 0,
-            workspaces: None,
-            window: None,
-            closed: false,
-        }),
-    });
+    let shared = Arc::new(Shared::new(env, out));
 
     shared.emit(&Event::Compositor {
         name: kind.map_or("unknown", |k| k.name()).to_string(),
@@ -229,7 +244,10 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 }
                 // Los adaptadores no vuelven a emitir hasta el próximo evento del
                 // compositor: se abre una conexión nueva y la vieja queda descartada.
-                if let Some(kind) = kind {
+                // Niri no usa el número (sus espacios son dinámicos): solo se guarda.
+                if let Some(kind) = kind
+                    && kind != Kind::Niri
+                {
                     let generation = shared.out().restart();
                     spawn_watch(shared.clone(), kind, generation);
                 }
@@ -260,4 +278,51 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
 
     // Lo que siga llegando de hilos sueltos ya no se escribe.
     shared.out().closed = true;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(output: &str) -> State {
+        State {
+            outputs: vec![Output {
+                output: output.into(),
+                ..Output::default()
+            }],
+            window: None,
+        }
+    }
+
+    fn written(shared: &Shared<Vec<u8>>) -> String {
+        String::from_utf8(std::mem::take(&mut shared.out().writer)).unwrap()
+    }
+
+    #[test]
+    fn stale_generation_is_discarded() {
+        let shared = Shared::new(Env::new(), Vec::new());
+        shared.emit_state(0, state("DP-1"));
+        assert!(written(&shared).contains("DP-1"));
+
+        let generation = shared.out().restart();
+        shared.emit_state(0, state("VIEJA-1"));
+        assert_eq!(written(&shared), "");
+        assert!(!shared.failed(0, Some("vieja".into())));
+        assert_eq!(written(&shared), "");
+
+        // La conexión nueva vuelve a emitir aunque el estado no haya cambiado.
+        shared.emit_state(generation, state("DP-1"));
+        assert!(written(&shared).contains("DP-1"));
+    }
+
+    #[test]
+    fn failure_forgets_last_state() {
+        let shared = Shared::new(Env::new(), Vec::new());
+        shared.emit_state(0, state("DP-1"));
+        written(&shared);
+        assert!(shared.failed(0, None));
+        assert_eq!(written(&shared), "");
+        shared.emit_state(0, state("DP-1"));
+        assert!(written(&shared).contains("workspaces"));
+    }
 }

@@ -1,6 +1,6 @@
 //! Pruebas del bucle `serve` contra un Niri de mentira.
 
-use std::io::{BufRead, BufReader, PipeWriter, Write};
+use std::io::{BufRead, BufReader, PipeWriter, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -73,9 +73,14 @@ impl Serve {
     }
 
     fn next(&self) -> Value {
+        self.next_within(WAIT)
+    }
+
+    /// Como `next`, con otro límite (solo para no colgar la suite si algo falla).
+    fn next_within(&self, limit: Duration) -> Value {
         let line = self
             .lines
-            .recv_timeout(WAIT)
+            .recv_timeout(limit)
             .expect("serve no emitió nada a tiempo");
         serde_json::from_str(&line).unwrap_or_else(|e| panic!("línea inválida {line:?}: {e}"))
     }
@@ -128,6 +133,62 @@ fn fake_niri() -> (tempfile::TempDir, Env, Receiver<UnixStream>) {
         path.to_string_lossy().into_owned(),
     )]);
     (dir, env, rx)
+}
+
+/// Hyprland de mentira en `<runtime>/hypr/prueba/`: `.socket.sock` contesta las consultas
+/// con las fixtures y cada conexión a `.socket2.sock` se entrega por el canal.
+fn fake_hyprland() -> (tempfile::TempDir, Env, Receiver<UnixStream>) {
+    let dir = tempfile::tempdir().unwrap();
+    let sockets = dir.path().join("hypr/prueba");
+    std::fs::create_dir_all(&sockets).unwrap();
+
+    let queries = UnixListener::bind(sockets.join(".socket.sock")).unwrap();
+    thread::spawn(move || {
+        for stream in queries.incoming() {
+            let mut stream = stream.unwrap();
+            let mut buf = [0; 256];
+            let n = stream.read(&mut buf).unwrap();
+            let reply = match &buf[..n] {
+                b"j/monitors" => include_str!("fixtures/hyprland/monitors.json"),
+                b"j/workspaces" => include_str!("fixtures/hyprland/workspaces.json"),
+                b"j/activewindow" => include_str!("fixtures/hyprland/activewindow.json"),
+                _ => "unknown request",
+            };
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+
+    let events = UnixListener::bind(sockets.join(".socket2.sock")).unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in events.incoming() {
+            if tx.send(stream.unwrap()).is_err() {
+                return;
+            }
+        }
+    });
+
+    let env = Env::from([
+        (
+            "HYPRLAND_INSTANCE_SIGNATURE".to_string(),
+            "prueba".to_string(),
+        ),
+        (
+            "XDG_RUNTIME_DIR".to_string(),
+            dir.path().to_string_lossy().into_owned(),
+        ),
+    ]);
+    (dir, env, rx)
+}
+
+/// Cuántos espacios muestra el monitor `name`.
+fn count_on(event: &Value, name: &str) -> usize {
+    event["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["output"] == name)
+        .map_or(0, |o| o["workspaces"].as_array().unwrap().len())
 }
 
 fn outputs(event: &Value) -> Vec<&str> {
@@ -185,7 +246,9 @@ fn serve_reconnects_when_socket_closes() {
     drop(first);
     let (error, _) = serve.until("error");
     assert!(
-        error["msg"].as_str().is_some_and(|m| !m.is_empty()),
+        error["msg"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("se perdió la conexión con niri")),
         "{error}"
     );
     let start = Instant::now();
@@ -199,37 +262,57 @@ fn serve_reconnects_when_socket_closes() {
 }
 
 #[test]
-fn serve_reconnects_when_workspace_count_changes() {
+fn serve_reports_missing_socket_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from([(
+        "NIRI_SOCKET".to_string(),
+        dir.path()
+            .join("no-existe.sock")
+            .to_string_lossy()
+            .into_owned(),
+    )]);
+    let serve = Serve::start(env);
+    let (error, _) = serve.until("error");
+    let msg = error["msg"].as_str().unwrap();
+    assert!(msg.starts_with("no se pudo conectar con niri"), "{error}");
+    // Sigue reintentando cada segundo, pero sin repetir el aviso.
+    let more = serve.lines.recv_timeout(Duration::from_millis(2500));
+    assert!(more.is_err(), "llegó otra línea: {more:?}");
+    serve.close();
+}
+
+#[test]
+fn niri_ignores_workspace_count() {
     let (_dir, env, conns) = fake_niri();
     let mut serve = Serve::start(env);
-    let mut old = conns.recv_timeout(WAIT).unwrap();
+    let _first = conns.recv_timeout(WAIT).unwrap();
     serve.until("workspaces");
+    serve.send(r#"{"cmd":"workspace_count","n":7}"#);
+    assert!(
+        conns.recv_timeout(Duration::from_millis(500)).is_err(),
+        "con Niri no tiene que abrir otra conexión"
+    );
+    serve.close();
+}
+
+#[test]
+fn workspace_count_reconnects_and_reemits() {
+    let (_dir, env, conns) = fake_hyprland();
+    let mut serve = Serve::start(env);
+    assert_eq!(serve.next()["name"], "hyprland");
+    let _first = conns.recv_timeout(WAIT).unwrap();
+    let (workspaces, _) = serve.until("workspaces");
+    // 1 a 5 más los ocupados 6 y 7.
+    assert_eq!(count_on(&workspaces, "DP-1"), 7, "{workspaces}");
 
     // El mismo número que ya tenía (5) no abre otra conexión.
     serve.send(r#"{"cmd":"workspace_count","n":5}"#);
     assert!(conns.recv_timeout(Duration::from_millis(500)).is_err());
 
-    serve.send(r#"{"cmd":"workspace_count","n":7}"#);
-    let mut new = conns.recv_timeout(WAIT).expect("no abrió otra conexión");
-
-    // Lo que llegue por la conexión vieja ya no se emite.
-    let only = |output: &str| {
-        format!(
-            r#"{{"WorkspacesChanged":{{"workspaces":[{{"id":1,"idx":1,"name":null,"output":"{output}","is_active":true,"is_focused":true}}]}}}}"#
-        ) + "\n"
-    };
-    old.write_all(only("VIEJA-1").as_bytes()).unwrap();
-    thread::sleep(Duration::from_millis(300));
-    new.write_all(only("NUEVA-1").as_bytes()).unwrap();
-
-    loop {
-        let (workspaces, _) = serve.until("workspaces");
-        let names = outputs(&workspaces);
-        assert!(!names.contains(&"VIEJA-1"), "se emitió la conexión vieja");
-        if names.contains(&"NUEVA-1") {
-            break;
-        }
-    }
+    serve.send(r#"{"cmd":"workspace_count","n":9}"#);
+    let _second = conns.recv_timeout(WAIT).expect("no abrió otra conexión");
+    let (workspaces, _) = serve.until("workspaces");
+    assert_eq!(count_on(&workspaces, "DP-1"), 9, "{workspaces}");
     serve.close();
 }
 
@@ -277,7 +360,8 @@ fn palette_command() {
         "seed": 0, "style": "vibrante", "dark": true,
     });
     serve.send(&cmd.to_string());
-    assert_palette(&serve.next());
+    // Decodificar la imagen en debug puede tardar varios segundos con la máquina cargada.
+    assert_palette(&serve.next_within(Duration::from_secs(60)));
     serve.close();
 }
 
