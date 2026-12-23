@@ -185,6 +185,14 @@ TestCase {
         }
     }
 
+    // Sin ancho puesto: mide lo que piden sus botones.
+    Seg {
+        id: natural
+        x: 120
+        y: 290
+        options: [["si", "Sí"], ["oscuro", "Oscuro"]]
+    }
+
     Cover {
         id: foto
         x: 330
@@ -412,6 +420,12 @@ TestCase {
             compare(lados.children[1].radius, .7 * Config.em, nombre);
         }
         compare(fino.height, 1.5 * Config.em);
+    }
+
+    function test_seg_at_its_natural_width_stays_on_one_line() {
+        compare(natural.width, natural.implicitWidth);
+        compare(natural.height, 2.75 * Config.em);
+        compare(hijo(natural, "opcion-oscuro").parent.y, 0);
     }
 
     function test_seg_wraps_and_fills_each_line() {

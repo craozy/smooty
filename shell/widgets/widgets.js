@@ -83,7 +83,9 @@ function segLayout(widths, W, gap) {
     const rows = [];
     for (let i = 0; i < widths.length; i++) {
         const row = rows[rows.length - 1];
-        if (row && row.used + gap + widths[i] <= W) {
+        // Medio píxel de tolerancia: sumadas en otro orden (como en implicitWidth), las mismas
+        // medidas pueden pasarse de W por redondeo y bajar el último botón sin motivo.
+        if (row && row.used + gap + widths[i] <= W + .5) {
             row.items.push(i);
             row.used += gap + widths[i];
         } else {

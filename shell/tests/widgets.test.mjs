@@ -93,3 +93,14 @@ test('seg_layout_wraps_and_grows_each_line', () => {
     assert.deepEqual(plain(W.segLayout([300], 100, 4)), { items: [{ x: 0, line: 0, w: 300 }], lines: 1 });
     assert.deepEqual(plain(W.segLayout([], 100, 4)), { items: [], lines: 0 });
 });
+
+test('seg_layout_keeps_its_natural_width_on_one_line', () => {
+    // Con números fraccionarios la suma en otro orden se pasa por un ulp (1 + 3.2 + 127.14 da
+    // 131.34 y 1 + 127.14 + 3.2, 131.33999999999997): igual tiene que entrar.
+    for (const [ws, gap] of [[[1, 127.14], 3.2], [[1.37, 3.65], 3.2], [[1.37, 8.42], 3.2]]) {
+        const W0 = ws.reduce((s, w) => s + w, 0) + gap * (ws.length - 1);
+        assert.equal(W.segLayout(ws, W0, gap).lines, 1, JSON.stringify(ws));
+    }
+    // Lo que de verdad no entra sigue bajando.
+    assert.equal(W.segLayout([50, 50], 100, 4).lines, 2);
+});
