@@ -89,11 +89,12 @@ pub fn relevant(line: &str) -> bool {
         .is_some_and(|(event, _)| EVENTS.contains(&event))
 }
 
-/// Emite el estado al conectarse y cada vez que cambia. Solo vuelve con un error.
-pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::Result<()> {
+/// Entrega el estado al conectarse y después de cada evento que pueda cambiarlo (quien
+/// lo recibe descarta lo repetido). Vuelve con Ok cuando `emit` devuelve false; si no,
+/// solo con un error.
+pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
     // Se escucha antes de la primera consulta para no perder eventos entre medio.
     let mut events = BufReader::new(connect(env, ".socket2.sock")?);
-    let mut last = None;
     let mut line = Vec::new();
     loop {
         let state = build(
@@ -102,9 +103,8 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::R
             &query(env, "j/activewindow")?,
             count.load(Ordering::Relaxed),
         );
-        if last.as_ref() != Some(&state) {
-            emit(state.clone());
-            last = Some(state);
+        if !emit(state) {
+            return Ok(());
         }
 
         loop {

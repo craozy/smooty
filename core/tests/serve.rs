@@ -317,6 +317,32 @@ fn workspace_count_reconnects_and_reemits() {
 }
 
 #[test]
+fn stale_watch_ends_on_its_next_event() {
+    let (_dir, env, conns) = fake_hyprland();
+    let mut serve = Serve::start(env);
+    let mut first = conns.recv_timeout(WAIT).unwrap();
+    serve.until("workspaces");
+    serve.send(r#"{"cmd":"workspace_count","n":9}"#);
+    let _second = conns.recv_timeout(WAIT).expect("no abrió otra conexión");
+    // La conexión nueva manda los espacios y después la ventana.
+    serve.until("workspaces");
+    serve.until("window");
+
+    // Con el próximo evento, la conexión vieja se cierra sola y sin avisar nada.
+    first.write_all(b"workspacev2>>1,1\n").unwrap();
+    first.set_read_timeout(Some(WAIT)).unwrap();
+    let mut buf = [0; 1];
+    let read = first.read(&mut buf);
+    assert!(
+        matches!(read, Ok(0)),
+        "la conexión vieja sigue abierta: {read:?}"
+    );
+    let more = serve.lines.recv_timeout(Duration::from_millis(500));
+    assert!(more.is_err(), "llegó otra línea: {more:?}");
+    serve.close();
+}
+
+#[test]
 fn serve_unknown_compositor() {
     let serve = Serve::start(Env::new());
     assert_eq!(

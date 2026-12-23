@@ -12,7 +12,7 @@ use crate::color::{self, Style};
 use crate::compositor::{self, Env, Kind, Output, State, Window};
 use crate::proto::{Command, Event};
 
-type WatchFn = fn(&Env, &AtomicU32, &mut dyn FnMut(State)) -> io::Result<()>;
+type WatchFn = fn(&Env, &AtomicU32, &mut dyn FnMut(State) -> bool) -> io::Result<()>;
 type FocusFn = fn(&Env, &str) -> io::Result<()>;
 
 /// Espera entre un error del compositor y el próximo intento.
@@ -136,7 +136,8 @@ impl<W: Write> Shared<W> {
 
 /// Escucha al compositor en un hilo propio: si se corta, reintenta cada segundo mientras
 /// la conexión siga vigente. De cada racha de fallas se avisa la primera, y de nuevo solo
-/// si cambia el mensaje.
+/// si cambia el mensaje. Cuando la conexión queda vieja, el hilo termina con el próximo
+/// estado que llegue.
 fn spawn_watch<W: Write + Send + 'static>(shared: Arc<Shared<W>>, kind: Kind, generation: u64) {
     let (watch, _) = adapter(kind);
     thread::spawn(move || {
@@ -147,10 +148,12 @@ fn spawn_watch<W: Write + Send + 'static>(shared: Arc<Shared<W>>, kind: Kind, ge
             let result = watch(&shared.env, &shared.count, &mut |state| {
                 connected = true;
                 shared.emit_state(generation, state);
+                shared.current(generation)
             });
-            let error = result
-                .err()
-                .unwrap_or_else(|| io::Error::other("terminó sin error"));
+            // Ok solo si se le pidió parar: la conexión ya no está vigente, no es una falla.
+            let Err(error) = result else {
+                return;
+            };
             let msg = if connected {
                 reported = None;
                 format!("se perdió la conexión con {}: {error}", kind.name())

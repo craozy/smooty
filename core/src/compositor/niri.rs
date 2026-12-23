@@ -137,10 +137,10 @@ impl Niri {
     }
 }
 
-/// Escucha el flujo de eventos y entrega cada estado nuevo. Solo vuelve con error
-/// (también si Niri cierra la conexión), para que quien llama reconecte.
-/// Niri no usa `count`: sus espacios son dinámicos.
-pub fn watch(env: &Env, _count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::Result<()> {
+/// Escucha el flujo de eventos y entrega cada estado nuevo. Vuelve con Ok cuando `emit`
+/// devuelve false; si no, solo con error (también si Niri cierra la conexión), para que
+/// quien llama reconecte. Niri no usa `count`: sus espacios son dinámicos.
+pub fn watch(env: &Env, _count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
     let mut reader = request(env, &json!("EventStream"))?;
     let mut niri = Niri::default();
     let mut line = String::new();
@@ -154,8 +154,9 @@ pub fn watch(env: &Env, _count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::
         }
         if let Ok(event) = serde_json::from_str(&line)
             && niri.apply(&event)
+            && !emit(niri.state())
         {
-            emit(niri.state());
+            return Ok(());
         }
     }
 }

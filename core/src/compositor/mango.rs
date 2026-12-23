@@ -106,8 +106,10 @@ fn connect(path: &str, command: &str) -> io::Result<UnixStream> {
     Ok(stream)
 }
 
-/// Emite el estado cada vez que cambia. Solo vuelve con error: quien llama reconecta.
-pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::Result<()> {
+/// Entrega el estado con cada mensaje, desde que llegaron los 3 flujos (quien lo recibe
+/// descarta lo repetido). Vuelve con Ok cuando `emit` devuelve false; si no, solo con
+/// error: quien llama reconecta.
+pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
     let path = socket_path(env)?;
     let streams = STREAMS
         .iter()
@@ -141,11 +143,10 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::R
 fn follow(
     rx: &mpsc::Receiver<(usize, io::Result<String>)>,
     count: &AtomicU32,
-    emit: &mut dyn FnMut(State),
+    emit: &mut dyn FnMut(State) -> bool,
 ) -> io::Result<()> {
     let mut mango = Mango::default();
     let mut seen = [false; STREAMS.len()];
-    let mut last = None;
     loop {
         let (i, line) = rx.recv().map_err(io::Error::other)?;
         let Ok(msg) = serde_json::from_str::<Value>(&line?) else {
@@ -161,10 +162,8 @@ fn follow(
         if seen != [true; STREAMS.len()] {
             continue;
         }
-        let state = mango.state(count.load(Ordering::Relaxed));
-        if last.as_ref() != Some(&state) {
-            last = Some(state.clone());
-            emit(state);
+        if !emit(mango.state(count.load(Ordering::Relaxed))) {
+            return Ok(());
         }
     }
 }

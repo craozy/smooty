@@ -139,8 +139,9 @@ fn request(stream: &mut UnixStream, kind: u32, payload: &str) -> io::Result<Valu
     Ok(receive(stream)?.1)
 }
 
-/// Emite el estado actual y uno nuevo cada vez que cambia. Solo vuelve con un error.
-pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::Result<()> {
+/// Entrega el estado actual y otra vez después de cada evento (quien lo recibe descarta
+/// lo repetido). Vuelve con Ok cuando `emit` devuelve false; si no, solo con un error.
+pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
     // Los eventos y las consultas van por conexiones separadas para que no se mezclen.
     let mut events = connect(env)?;
     let reply = request(&mut events, SUBSCRIBE, r#"["workspace","window","output"]"#)?;
@@ -148,14 +149,11 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State)) -> io::R
         return Err(io::Error::other("Sway rechazó la suscripción"));
     }
     let mut queries = connect(env)?;
-    let mut last = None;
     loop {
         let workspaces = request(&mut queries, GET_WORKSPACES, "")?;
         let tree = request(&mut queries, GET_TREE, "")?;
-        let state = build(&workspaces, &tree, count.load(Ordering::Relaxed));
-        if last.as_ref() != Some(&state) {
-            emit(state.clone());
-            last = Some(state);
+        if !emit(build(&workspaces, &tree, count.load(Ordering::Relaxed))) {
+            return Ok(());
         }
         receive(&mut events)?;
     }
