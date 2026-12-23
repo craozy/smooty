@@ -10,7 +10,7 @@ TestCase {
     name: "Piezas"
     when: windowShown
     width: 500
-    height: 700
+    height: 900
     // TestCase es invisible por defecto y así no recibe el mouse ni el teclado.
     visible: true
 
@@ -164,6 +164,49 @@ TestCase {
         y: 560
     }
 
+    Slider {
+        id: fino
+        x: 10
+        y: 700
+        width: 200
+        thin: true
+    }
+
+    Item {
+        x: 220
+        y: 700
+        width: 100
+        height: 150
+
+        Seg {
+            id: angosto
+            width: parent.width
+            options: [["a", "Sobrio"], ["b", "Vibrante"], ["c", "Intenso"]]
+        }
+    }
+
+    Cover {
+        id: foto
+        x: 330
+        y: 680
+        width: 100
+    }
+
+    IconCircle {
+        id: fotoCirculo
+        x: 330
+        y: 790
+        width: 100
+        height: 100
+    }
+
+    Cover {
+        id: cambia
+        x: 10
+        y: 770
+        width: 100
+    }
+
     SignalSpy {
         id: filaApretada
         target: fila
@@ -219,6 +262,24 @@ TestCase {
         for (let i = 0; i < raiz.children.length; i++)
             n += (raiz.children[i].objectName === nombre ? 1 : 0) + hijos(raiz.children[i], nombre);
         return n;
+    }
+
+    // El color del píxel (x, y) de `item` está a menos de 8 por canal de `hex`.
+    function cerca(item, x, y, hex) {
+        const img = grabImage(item);
+        return [img.red(x, y), img.green(x, y), img.blue(x, y)].every((v, i) => Math.abs(v - parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)) < 8);
+    }
+
+    // cuadrantes.png: 1600 × 900, cuatro cuadrantes en x 300–1300 y negro afuera.
+    // Recortada como object-fit: cover en un cuadrado se ve x 350–1250, sin el negro.
+    function cuadrantes(item) {
+        tryVerify(() => cerca(item, 25, 25, "#ff0000"), 3000, "arriba a la izquierda, rojo");
+        verify(cerca(item, 75, 25, "#00ff00"), "arriba a la derecha, verde");
+        verify(cerca(item, 25, 75, "#0000ff"), "abajo a la izquierda, azul");
+        verify(cerca(item, 75, 75, "#ffff00"), "abajo a la derecha, amarillo");
+        // Estirada o achicada para entrar, en los bordes se vería el negro.
+        verify(cerca(item, 3, 25, "#ff0000"), "borde izquierdo");
+        verify(cerca(item, 97, 75, "#ffff00"), "borde derecho");
     }
 
     function test_ease_follows_the_goal() {
@@ -311,16 +372,57 @@ TestCase {
     }
 
     function test_cover_draws_the_generated_cover() {
-        const fondo = W.oklch(.42, .13, tapa.spec.h);
-        // El Canvas pinta en el próximo cuadro.
-        tryVerify(() => grabImage(tapa).red(3, 50) !== 255 || fondo.slice(1, 3) === "ff");
-        const img = grabImage(tapa);
+        const h = tapa.spec.h;
         // A la izquierda de la forma `a` se ve el fondo, y la esquina queda recortada por el radio.
-        fuzzyCompare(img.red(3, 50), parseInt(fondo.slice(1, 3), 16), 2);
-        fuzzyCompare(img.green(3, 50), parseInt(fondo.slice(3, 5), 16), 2);
-        fuzzyCompare(img.blue(3, 50), parseInt(fondo.slice(5, 7), 16), 2);
-        verify(img.pixel(0, 0) !== img.pixel(3, 50));
+        tryVerify(() => cerca(tapa, 3, 50, W.oklch(.42, .13, h)));
+        verify(cerca(tapa, 90, 70, W.oklch(.72, .15, h + 40)), "forma a");
+        verify(cerca(tapa, 59, 65, W.oklch(.93, .07, h + 80)), "forma b");
+        verify(!cerca(tapa, 0, 0, W.oklch(.42, .13, h)), "esquina");
         compare(tapa.height, 100);
+    }
+
+    function test_cover_image_fills_like_object_fit_cover() {
+        foto.url = Qt.resolvedUrl("fixtures/cuadrantes.png");
+        cuadrantes(foto);
+        verify(foto.hasImage);
+    }
+
+    function test_cover_switches_images_and_back() {
+        const magenta = Qt.resolvedUrl("fixtures/magenta.png"), cian = Qt.resolvedUrl("fixtures/cian.png");
+        for (const [url, color] of [[magenta, "#ff00ff"], [cian, "#00ffff"], [magenta, "#ff00ff"], [cian, "#00ffff"]]) {
+            cambia.url = url;
+            tryVerify(() => cerca(cambia, 50, 50, color), 3000, String(url));
+        }
+        // Sin imagen vuelve la tapa armada.
+        cambia.url = "";
+        tryVerify(() => cerca(cambia, 3, 50, W.oklch(.42, .13, cambia.spec.h)));
+    }
+
+    function test_icon_circle_shows_its_source() {
+        fotoCirculo.source = Qt.resolvedUrl("fixtures/cuadrantes.png");
+        cuadrantes(fotoCirculo);
+        verify(fotoCirculo.hasImage);
+    }
+
+    function test_thin_slider_rounds_every_corner_the_same() {
+        fino.value = 50;
+        for (const nombre of ["relleno", "resto"]) {
+            const lados = hijo(fino, nombre);
+            compare(lados.children[0].radius, .7 * Config.em, nombre);
+            compare(lados.children[1].radius, .7 * Config.em, nombre);
+        }
+        compare(fino.height, 1.5 * Config.em);
+    }
+
+    function test_seg_wraps_and_fills_each_line() {
+        const a = hijo(angosto, "opcion-a"), b = hijo(angosto, "opcion-b"), c = hijo(angosto, "opcion-c");
+        // Ninguno entra al lado de otro en 100 px: uno por fila, y cada uno llena la suya.
+        verify(angosto.implicitWidth > 100);
+        compare(a.parent.y, 0);
+        compare(b.parent.y, 2.75 * Config.em + .2 * Config.em);
+        compare(c.parent.y, 2 * (2.75 * Config.em + .2 * Config.em));
+        compare(b.width, 100);
+        compare(angosto.height, 3 * 2.75 * Config.em + 2 * .2 * Config.em);
     }
 
     function test_list_item_click_and_selected() {

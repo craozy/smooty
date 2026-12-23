@@ -80,8 +80,16 @@ test('gauge_sweep', () => {
     assert.equal(W.gaugeSweep(-5), 0);
 });
 
-test('crop_fills_the_box_from_the_center', () => {
-    assert.deepEqual(plain(W.crop(200, 100, 50, 50)), { x: 50, y: 0, w: 100, h: 100 });
-    assert.deepEqual(plain(W.crop(100, 300, 40, 40)), { x: 0, y: 100, w: 100, h: 100 });
-    assert.deepEqual(plain(W.crop(80, 80, 20, 20)), { x: 0, y: 0, w: 80, h: 80 });
+test('seg_layout_wraps_and_grows_each_line', () => {
+    // Entran en una fila: cada uno crece lo mismo.
+    assert.deepEqual(plain(W.segLayout([50, 70], 200, 4)), {
+        items: [{ x: 0, line: 0, w: 88 }, { x: 92, line: 0, w: 108 }], lines: 1
+    });
+    // No entran: el tercero baja y llena su fila.
+    assert.deepEqual(plain(W.segLayout([60, 60, 60], 130, 4)), {
+        items: [{ x: 0, line: 0, w: 63 }, { x: 67, line: 0, w: 63 }, { x: 0, line: 1, w: 130 }], lines: 2
+    });
+    // Uno más ancho que todo queda solo y no se achica.
+    assert.deepEqual(plain(W.segLayout([300], 100, 4)), { items: [{ x: 0, line: 0, w: 300 }], lines: 1 });
+    assert.deepEqual(plain(W.segLayout([], 100, 4)), { items: [], lines: 0 });
 });

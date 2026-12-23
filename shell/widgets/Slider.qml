@@ -15,7 +15,9 @@ Item {
     // Mientras se arrastra muestra donde está el puntero, aunque `value` todavía no haya cambiado.
     readonly property real shown: area.pressed ? _live : value
     readonly property var parts: W.sliderParts(shown, width, em)
+    // Radio de los extremos y del lado de la manija. En `.sl.thin` todas las esquinas van a .7.
     readonly property real _r: thin ? .7 * em : em * Config.c.redondez / 100
+    readonly property real _rHandle: thin ? .7 * em : .25 * em
     readonly property bool _low: W.iconLow(shown)
     property real _live: 0
 
@@ -34,7 +36,7 @@ Item {
         width: sl.parts.fill
         height: sl.height
         leftRadius: sl._r
-        rightRadius: .25 * sl.em
+        rightRadius: sl._rHandle
         color: Theme.pri
     }
 
@@ -43,7 +45,7 @@ Item {
         x: sl.width - width
         width: sl.parts.rest
         height: sl.height
-        leftRadius: .25 * sl.em
+        leftRadius: sl._rHandle
         rightRadius: sl._r
         color: Theme.s3
     }

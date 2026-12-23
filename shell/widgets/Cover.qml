@@ -1,11 +1,11 @@
 import QtQuick
+import Quickshell.Widgets
 import "../core"
-import "../core/shapes.js" as S
 import "widgets.js" as W
 
-// La tapa de un tema, como `.cover`: cuadrada y redondeada. Con `url` muestra esa imagen;
-// sin ella, la tapa de `cov()` armada con `seed`.
-Item {
+// La tapa de un tema, como `.cover`: cuadrada y redondeada. Con `url` muestra esa imagen
+// recortada para llenar el cuadro; sin ella, o mientras carga, la tapa de `cov()` armada con `seed`.
+ClippingRectangle {
     id: cover
 
     property string url: ""
@@ -13,59 +13,43 @@ Item {
 
     readonly property var spec: W.coverSpec(seed)
     readonly property bool hasImage: url !== "" && img.status === Image.Ready
-    readonly property real radius: 1.6 * Config.em * Config.c.redondez / 100
+    // Escala del cuadro de 100 del prototipo.
+    readonly property real k: width / 100
 
     implicitWidth: 7.5 * Config.em
     implicitHeight: width
+    radius: 1.6 * Config.em * Config.c.redondez / 100
+    color: W.oklch(.42, .13, spec.h)
+
+    // Las formas de `cov()`: translate(8 14) scale(1.15) y translate(34 40) scale(.5).
+    Blob {
+        visible: !cover.hasImage
+        x: 8 * cover.k
+        y: 14 * cover.k
+        width: 115 * cover.k
+        height: width
+        n: cover.spec.a
+        color: W.oklch(.72, .15, cover.spec.h + 40)
+    }
+
+    Blob {
+        visible: !cover.hasImage
+        x: 34 * cover.k
+        y: 40 * cover.k
+        width: 50 * cover.k
+        height: width
+        n: cover.spec.b
+        color: W.oklch(.93, .07, cover.spec.h + 80)
+    }
 
     Image {
         id: img
-        visible: false
+        anchors.fill: parent
+        visible: cover.hasImage
         source: cover.url
         asynchronous: true
-        sourceSize: Qt.size(Math.ceil(cover.width * 2), Math.ceil(cover.height * 2))
+        fillMode: Image.PreserveAspectCrop
+        // Se decodifica al tamaño en pantalla (con margen para pantallas densas), no al original.
+        sourceSize: Qt.size(Math.ceil(2 * cover.width), Math.ceil(2 * cover.height))
     }
-
-    // Qt 6.4 no recorta con radio sin efectos: todo se dibuja en un Canvas.
-    Canvas {
-        id: canvas
-        anchors.fill: parent
-
-        // Una forma en el cuadro de 100 del prototipo, movida y escalada como en `cov()`.
-        function shape(ctx, n, dx, dy, k, color) {
-            ctx.save();
-            ctx.translate(dx, dy);
-            ctx.scale(k, k);
-            ctx.path = S.path(S.SH[n]);
-            ctx.fillStyle = color;
-            ctx.fill();
-            ctx.restore();
-        }
-
-        onPaint: {
-            const ctx = getContext("2d");
-            ctx.reset();
-            const r = Math.min(cover.radius, width / 2, height / 2);
-            ctx.beginPath();
-            ctx.roundedRect(0, 0, width, height, r, r);
-            ctx.clip();
-            if (cover.hasImage) {
-                const c = W.crop(img.implicitWidth, img.implicitHeight, width, height);
-                ctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, width, height);
-                return;
-            }
-            const h = cover.spec.h;
-            ctx.fillStyle = W.oklch(.42, .13, h);
-            ctx.fillRect(0, 0, width, height);
-            ctx.scale(width / 100, height / 100);
-            shape(ctx, cover.spec.a, 8, 14, 1.15, W.oklch(.72, .15, h + 40));
-            shape(ctx, cover.spec.b, 34, 40, .5, W.oklch(.93, .07, h + 80));
-        }
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-    }
-
-    onSpecChanged: canvas.requestPaint()
-    onRadiusChanged: canvas.requestPaint()
-    onHasImageChanged: canvas.requestPaint()
 }

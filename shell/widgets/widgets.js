@@ -77,8 +77,27 @@ function coverSpec(seed) {
     return { h: hash % 360, a: (i * 3 + 1) % 8, b: (i + 3) % 8 };
 }
 
-// Parte de una imagen de `iw × ih` que llena una caja de `w × h` sin deformarse (object-fit: cover).
-function crop(iw, ih, w, h) {
-    const s = Math.max(w / iw, h / ih), cw = w / s, ch = h / s;
-    return { x: (iw - cw) / 2, y: (ih - ch) / 2, w: cw, h: ch };
+// Botones de `.seg` con `flex-wrap: wrap` y `flex: 1 0 auto`: con sus anchos naturales `widths`
+// en un ancho `W`, a qué fila va cada uno, dónde empieza y cuánto mide al repartir lo que sobra.
+function segLayout(widths, W, gap) {
+    const rows = [];
+    for (let i = 0; i < widths.length; i++) {
+        const row = rows[rows.length - 1];
+        if (row && row.used + gap + widths[i] <= W) {
+            row.items.push(i);
+            row.used += gap + widths[i];
+        } else {
+            rows.push({ items: [i], used: widths[i] });
+        }
+    }
+    const items = [];
+    rows.forEach((row, line) => {
+        const extra = Math.max(0, (W - row.used) / row.items.length);
+        let x = 0;
+        for (const i of row.items) {
+            items.push({ x: x, line: line, w: widths[i] + extra });
+            x += widths[i] + extra + gap;
+        }
+    });
+    return { items: items, lines: rows.length };
 }
