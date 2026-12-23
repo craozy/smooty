@@ -166,8 +166,16 @@ fn pair(tokens: &[Token], pal: &Pal, unknown: &mut Vec<String>) -> Vec<Block> {
     blocks
 }
 
-/// `{{mode}} == "texto"` o `{{mode}} != "texto"`.
+/// La condición de matugen, `[not] {{ is_dark_mode }}`. Smooty suma
+/// `{{mode}} == "texto"` y `{{mode}} != "texto"`.
 fn condition(text: &str, pal: &Pal) -> Option<bool> {
+    let text = text.trim();
+    let negated = text
+        .strip_prefix("not")
+        .filter(|rest| rest.starts_with(|c: char| c == '{' || c.is_whitespace()));
+    if variable(negated.unwrap_or(text).trim_start()) == Some("is_dark_mode") {
+        return Some(pal.dark != negated.is_some());
+    }
     let (lhs, rhs, equal) = match text.split_once("==") {
         Some((lhs, rhs)) => (lhs, rhs, true),
         None => {
@@ -175,14 +183,18 @@ fn condition(text: &str, pal: &Pal) -> Option<bool> {
             (lhs, rhs, false)
         }
     };
-    let lhs = lhs.trim().strip_prefix("{{")?.strip_suffix("}}")?;
-    if lhs.trim() != "mode" {
+    if variable(lhs.trim()) != Some("mode") {
         return None;
     }
     let rhs = rhs.trim();
     let quoted = |q: char| rhs.strip_prefix(q)?.strip_suffix(q);
     let value = quoted('"').or_else(|| quoted('\''))?;
     Some((value == mode(pal)) == equal)
+}
+
+/// El nombre de `{{ nombre }}`, si `text` es eso y nada más.
+fn variable(text: &str) -> Option<&str> {
+    Some(text.strip_prefix("{{")?.strip_suffix("}}")?.trim())
 }
 
 fn mode(pal: &Pal) -> &'static str {
@@ -211,10 +223,12 @@ fn expr(raw: &str, pal: &Pal, out: &mut String, unknown: &mut Vec<String>) {
     }
 }
 
-/// `mode` o `colors.<rol>.<default|dark|light>.<formato>`.
+/// `mode`, `is_dark_mode` o `colors.<rol>.<default|dark|light>.<formato>`.
 fn value(path: &str, pal: &Pal) -> Option<String> {
-    if path == "mode" {
-        return Some(mode(pal).into());
+    match path {
+        "mode" => return Some(mode(pal).into()),
+        "is_dark_mode" => return Some(pal.dark.to_string()),
+        _ => {}
     }
     let mut parts = path.strip_prefix("colors.")?.split('.');
     let name = parts.next()?;
@@ -240,8 +254,43 @@ fn value(path: &str, pal: &Pal) -> Option<String> {
         "red" => r.to_string(),
         "green" => g.to_string(),
         "blue" => b.to_string(),
-        _ => return None,
+        // Los colores de la paleta son opacos.
+        "alpha" => "1".into(),
+        "hex_alpha" => format!("#{r:02X}{g:02X}{b:02X}FF"),
+        "hex_alpha_stripped" => format!("{r:02X}{g:02X}{b:02X}FF"),
+        _ => {
+            let (h, s, l) = hsl(r, g, b);
+            match format {
+                "hsl" => format!("hsl({h:.0}, {s:.0}%, {l:.0}%)"),
+                "hsla" => format!("hsla({h:.0}, {s:.0}%, {l:.0}%, 1)"),
+                // Sueltos van truncados, como en matugen.
+                "hue" => (h as u32).to_string(),
+                "saturation" => (s as u32).to_string(),
+                "lightness" => (l as u32).to_string(),
+                _ => return None,
+            }
+        }
     })
+}
+
+/// Tono en grados, saturación y luminosidad en %.
+fn hsl(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
+    let [r, g, b] = [r, g, b].map(|v| f64::from(v) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (sum, delta) = (max + min, max - min);
+    let light = sum / 2.0;
+    if delta == 0.0 {
+        return (0.0, 0.0, light * 100.0);
+    }
+    let saturation = delta / if light > 0.5 { 2.0 - sum } else { sum };
+    let hue = if max == r {
+        (g - b) / delta + if g < b { 6.0 } else { 0.0 }
+    } else if max == g {
+        (b - r) / delta + 2.0
+    } else {
+        (r - g) / delta + 4.0
+    };
+    (hue * 60.0, saturation * 100.0, light * 100.0)
 }
 
 fn report(unknown: &mut Vec<String>, what: &str) {
@@ -319,6 +368,61 @@ mod tests {
     }
 
     #[test]
+    fn matugen_if_on_is_dark_mode() {
+        let tpl = "a\n<* if {{ is_dark_mode }} *>\nnoche\n<* else *>\ndía\n<* endif *>\nz\n";
+        assert_eq!(ok(tpl, &pal(true)), "a\nnoche\nz\n");
+        assert_eq!(ok(tpl, &pal(false)), "a\ndía\nz\n");
+        let tpl = "x: <* if not {{is_dark_mode}} *>claro<* endif *>;";
+        assert_eq!(ok(tpl, &pal(true)), "x: ;");
+        assert_eq!(ok(tpl, &pal(false)), "x: claro;");
+        let tpl = "<* if {{ is_dark_mode }} *>\n<* if not {{ is_dark_mode }} *>\n1\n<* else *>\n2\n<* endif *>\n<* else *>\n<* if not {{ is_dark_mode }} *>\n3\n<* else *>\n4\n<* endif *>\n<* endif *>\n";
+        assert_eq!(ok(tpl, &pal(true)), "2\n");
+        assert_eq!(ok(tpl, &pal(false)), "3\n");
+        assert_eq!(ok("{{ is_dark_mode }}", &pal(true)), "true");
+        assert_eq!(ok("{{is_dark_mode}}", &pal(false)), "false");
+    }
+
+    #[test]
+    fn hsl_and_alpha_formats_match_matugen() {
+        let mut pal = pal(true);
+        for (hex, wants) in [
+            (
+                "#aabbcc",
+                [
+                    "hsl(210, 25%, 73%)",
+                    "hsla(210, 25%, 73%, 1)",
+                    "1",
+                    "#AABBCCFF",
+                    "AABBCCFF",
+                ],
+            ),
+            (
+                "#d6baff",
+                [
+                    "hsl(264, 100%, 86%)",
+                    "hsla(264, 100%, 86%, 1)",
+                    "1",
+                    "#D6BAFFFF",
+                    "D6BAFFFF",
+                ],
+            ),
+        ] {
+            pal.colors.insert("pri".into(), hex.into());
+            let formats = ["hsl", "hsla", "alpha", "hex_alpha", "hex_alpha_stripped"];
+            for (format, want) in formats.iter().zip(wants) {
+                let tpl = format!("{{{{colors.primary.default.{format}}}}}");
+                assert_eq!(ok(&tpl, &pal), want, "{hex} {format}");
+            }
+        }
+        // Enteros truncados, como matugen (`hsl()` en cambio redondea: 268, 27, 44).
+        for (hex, want) in [("#aabbcc", "210 25 73"), ("#6e528f", "267 27 44")] {
+            pal.colors.insert("pri".into(), hex.into());
+            let tpl = "{{colors.primary.default.hue}} {{colors.primary.default.saturation}} {{colors.primary.default.lightness}}";
+            assert_eq!(ok(tpl, &pal), want, "{hex}");
+        }
+    }
+
+    #[test]
     fn unknown_role_is_left_and_reported() {
         let tpl = "{{colors.foo.default.hex}}|{{colors.foo.default.hex}}";
         let (out, unknown) = render(tpl, &pal(true));
@@ -329,7 +433,7 @@ mod tests {
     #[test]
     fn unknown_expressions_are_left() {
         for expr in [
-            "colors.primary.default.hsl",
+            "colors.primary.default.cmyk",
             "colors.primary.medium.hex",
             "colors.primary.default",
             "colors.primary.default.hex.x",
@@ -356,10 +460,18 @@ mod tests {
 
     #[test]
     fn unknown_blocks_are_left_and_reported() {
-        let tpl = "<* if {{is_dark_mode}} *>\n{{mode}}\n<* else *>\nb\n<* endif *>\n";
-        let (out, unknown) = render(tpl, &pal(true));
-        assert_eq!(out, tpl.replace("{{mode}}", "dark"));
-        assert_eq!(unknown, ["if {{is_dark_mode}}"]);
+        for cond in [
+            "{{ loop.first }}",
+            "not {{ mode }}",
+            "{{ is_dark_mode }} == true",
+            "not {{mode}} == \"dark\"",
+            "is_dark_mode",
+        ] {
+            let tpl = format!("<* if {cond} *>\n{{{{mode}}}}\n<* else *>\nb\n<* endif *>\n");
+            let (out, unknown) = render(&tpl, &pal(true));
+            assert_eq!(out, tpl.replace("\n{{mode}}\n", "\ndark\n"));
+            assert_eq!(unknown, [format!("if {cond}")]);
+        }
 
         let tpl = "<* for name, value in colors *>\n{{name}}\n<* endfor *>\n";
         let (out, unknown) = render(tpl, &pal(true));

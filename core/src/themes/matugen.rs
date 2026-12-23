@@ -1,8 +1,9 @@
 //! La paleta calculada por matugen.
 
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -10,8 +11,11 @@ use super::{Pal, roles};
 use crate::color::{self, Style};
 use crate::sys::cmd;
 
-/// Cuánto se espera a matugen.
+/// Cuánto se espera a matugen, contando el segundo intento si lo hay.
 const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// La opción de matugen 4 para elegir el color de origen.
+const SOURCE_COLOR: &str = "--source-color-index";
 
 /// El esquema de matugen que corresponde a cada estilo.
 pub fn scheme(style: Style) -> &'static str {
@@ -95,19 +99,24 @@ fn reason(stderr: &str) -> String {
         .lines()
         .map(str::trim)
         .take_while(|line| !line.starts_with("Location:") && !line.starts_with("Backtrace"))
-        .map(|line| {
-            line.trim_start_matches(|c: char| c.is_ascii_digit())
-                .trim_start_matches(':')
-                .trim()
+        // Sin el número de la causa (`0: …`); otros números son parte del texto.
+        .map(|line| match line.split_once(':') {
+            Some((n, rest)) if n.bytes().all(|b| b.is_ascii_digit()) => rest.trim(),
+            _ => line,
         })
         .filter(|line| !line.is_empty() && *line != "Error:")
         .collect();
     lines.join(": ").chars().take(200).collect()
 }
 
-fn run(bin: &Path, args: &[String]) -> Result<String, String> {
+/// Corre matugen hasta `deadline`; `limit` es el plazo entero, para el mensaje.
+fn run(bin: &Path, args: &[String], deadline: Instant, limit: Duration) -> Result<String, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    cmd::run(bin, &args, TIMEOUT).map_err(|e| e.to_string())
+    let left = deadline.saturating_duration_since(Instant::now());
+    cmd::run(bin, &args, left).map_err(|e| match e.kind() {
+        ErrorKind::TimedOut => format!("tardó más de {} ms", limit.as_millis()),
+        _ => e.to_string(),
+    })
 }
 
 /// Corre matugen con la imagen `path`; `which` busca el programa.
@@ -117,14 +126,29 @@ pub fn palette(
     dark: bool,
     which: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> Result<Pal, String> {
+    palette_within(path, style, dark, which, TIMEOUT)
+}
+
+/// [`palette`] con el plazo que se le dé.
+fn palette_within(
+    path: &str,
+    style: Style,
+    dark: bool,
+    which: &dyn Fn(&str) -> Option<PathBuf>,
+    limit: Duration,
+) -> Result<Pal, String> {
     let bin = which("matugen").ok_or("no está instalado matugen")?;
+    let deadline = Instant::now() + limit;
     let mut args = args(path, dark, style);
-    let mut out = run(&bin, &args);
-    // Desde matugen 4, si la imagen tiene varios colores de origen hay que elegir
-    // uno (las versiones anteriores no conocen la opción): el más presente.
-    if out.as_ref().is_err_and(|e| e.contains("--prefer")) {
-        args.extend(["--source-color-index".into(), "0".into()]);
-        out = run(&bin, &args);
+    // Desde matugen 4, si la imagen tiene varios colores de origen hay que decir
+    // cuál (el 0 es el más presente). Se pide de entrada, así no procesa la imagen
+    // dos veces; las versiones anteriores rechazan la opción al instante.
+    let without = args.len();
+    args.extend([SOURCE_COLOR.into(), "0".into()]);
+    let mut out = run(&bin, &args, deadline, limit);
+    if out.as_ref().is_err_and(|e| e.contains(SOURCE_COLOR)) {
+        args.truncate(without);
+        out = run(&bin, &args, deadline, limit);
     }
     let found = parse(&out.map_err(|e| reason(&e))?).ok_or("no entendí su respuesta")?;
 
@@ -263,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn picks_first_source_color_when_matugen_asks() {
+    fn picks_first_source_color_up_front() {
         // matugen 4 pide elegir el color de origen y sin terminal falla.
         let (_dir, bin) = fake(&format!(
             "case \"$*\" in *'--source-color-index 0') cat '{}';; *) echo 'Use --prefer=PREFERENCE' >&2; exit 1;; esac",
@@ -273,11 +297,49 @@ mod tests {
     }
 
     #[test]
+    fn old_matugen_runs_without_the_source_color_option() {
+        let (_dir, bin) = fake(&format!(
+            "case \"$*\" in *--source-color-index*) echo \"error: unexpected argument '--source-color-index' found\" >&2; exit 2;; *) cat '{}';; esac",
+            v3_path()
+        ));
+        assert_eq!(run(&bin, true).unwrap().colors["pri"], "#d6baff");
+    }
+
+    #[test]
+    fn both_runs_share_one_deadline() {
+        let limit = Duration::from_millis(900);
+        let timed = |script: &str| {
+            let (_dir, bin) = fake(script);
+            let start = Instant::now();
+            let which = |_: &str| Some(bin.clone());
+            let err = palette_within("/f.jpg", Style::Sobrio, true, &which, limit).unwrap_err();
+            assert!(
+                start.elapsed() < Duration::from_millis(1400),
+                "{:?}",
+                start.elapsed()
+            );
+            err
+        };
+        assert_eq!(timed("exec sleep 5"), "tardó más de 900 ms");
+        // El primer intento gasta parte del plazo: al segundo le queda el resto.
+        assert_eq!(
+            timed(
+                "case \"$*\" in *--source-color-index*) sleep 0.7; echo '--source-color-index' >&2; exit 2;; *) exec sleep 5;; esac"
+            ),
+            "tardó más de 900 ms"
+        );
+    }
+
+    #[test]
     fn failures_are_short_messages() {
         let (_dir, bin) = fake(
             "printf 'Error: \\n   0: \\033[91mno se pudo abrir\\033[0m\\n   1: no existe\\n\\nLocation:\\n   src/x.rs:1\\n' >&2; exit 1",
         );
         assert_eq!(run(&bin, true).unwrap_err(), "no se pudo abrir: no existe");
+        let (_dir, bin) = fake("echo '0: 4 colores, 2: mal' >&2; exit 1");
+        assert_eq!(run(&bin, true).unwrap_err(), "4 colores, 2: mal");
+        let (_dir, bin) = fake("echo '4 colores' >&2; exit 1");
+        assert_eq!(run(&bin, true).unwrap_err(), "4 colores");
         let (_dir, bin) = fake("echo '{}'");
         assert_eq!(run(&bin, true).unwrap_err(), "no entendí su respuesta");
         let (_dir, bin) = fake(r##"echo '{"colors":{"primary":{"dark":"#000000"}}}'"##);
