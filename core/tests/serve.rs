@@ -1,111 +1,19 @@
 //! Pruebas del bucle `serve` contra un Niri de mentira.
 
-use std::io::{BufRead, BufReader, PipeWriter, Read, Write};
+mod common;
+
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use common::{Serve, WAIT};
 use serde_json::Value;
 use smooty_core::compositor::Env;
-use smooty_core::serve::serve;
 
 const EVENTS: &str = include_str!("fixtures/niri/events.jsonl");
-const WAIT: Duration = Duration::from_secs(5);
-
-/// Salida de `serve` que manda cada línea completa por un canal.
-struct Lines {
-    buf: Vec<u8>,
-    tx: Sender<String>,
-}
-
-impl Write for Lines {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.buf.extend_from_slice(data);
-        while let Some(end) = self.buf.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.buf.drain(..=end).collect();
-            let _ = self
-                .tx
-                .send(String::from_utf8(line).unwrap().trim_end().to_string());
-        }
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// `serve` corriendo en un hilo, con su entrada y su salida a mano.
-struct Serve {
-    input: Option<PipeWriter>,
-    lines: Receiver<String>,
-    done: Receiver<()>,
-}
-
-impl Serve {
-    fn start(env: Env) -> Serve {
-        let (reader, writer) = std::io::pipe().unwrap();
-        let (tx, lines) = mpsc::channel();
-        let (done_tx, done) = mpsc::channel();
-        thread::spawn(move || {
-            serve(
-                env,
-                BufReader::new(reader),
-                Lines {
-                    buf: Vec::new(),
-                    tx,
-                },
-            );
-            let _ = done_tx.send(());
-        });
-        Serve {
-            input: Some(writer),
-            lines,
-            done,
-        }
-    }
-
-    fn send(&mut self, line: &str) {
-        let input = self.input.as_mut().unwrap();
-        writeln!(input, "{line}").unwrap();
-    }
-
-    fn next(&self) -> Value {
-        self.next_within(WAIT)
-    }
-
-    /// Como `next`, con otro límite (solo para no colgar la suite si algo falla).
-    fn next_within(&self, limit: Duration) -> Value {
-        let line = self
-            .lines
-            .recv_timeout(limit)
-            .expect("serve no emitió nada a tiempo");
-        serde_json::from_str(&line).unwrap_or_else(|e| panic!("línea inválida {line:?}: {e}"))
-    }
-
-    /// Lee hasta el primer evento `ev`; devuelve también todo lo leído antes.
-    fn until(&self, ev: &str) -> (Value, Vec<Value>) {
-        let mut before = Vec::new();
-        loop {
-            let event = self.next();
-            if event["ev"] == ev {
-                return (event, before);
-            }
-            before.push(event);
-        }
-    }
-
-    /// Cierra la entrada y espera a que `serve` termine.
-    fn close(mut self) -> Vec<String> {
-        drop(self.input.take());
-        self.done
-            .recv_timeout(WAIT)
-            .expect("serve no terminó al cerrarse la entrada");
-        self.lines.try_iter().collect()
-    }
-}
 
 /// Niri de mentira: contesta `Ok` a cada pedido y, a `EventStream`, le manda los
 /// eventos de la fixture y entrega la conexión por el canal.
@@ -515,6 +423,23 @@ fn night_without_tools_reports_error() {
     assert_eq!(
         serve.next(),
         serde_json::json!({"ev":"night","on":false,"tool":""})
+    );
+    serve.close();
+}
+
+#[test]
+fn watch_clip_is_not_a_feed() {
+    let mut serve = Serve::start(Env::new());
+    assert_eq!(serve.next()["ev"], "compositor");
+    serve.send(r#"{"cmd":"watch","source":"clip"}"#);
+    serve.send("esto no es json");
+    // Lo primero que llega es el error de la línea inválida: `clip` no pasó por las
+    // fuentes, que habrían contestado "no conozco la fuente clip".
+    let error = serve.next();
+    assert_eq!(error["ev"], "error", "{error}");
+    assert!(
+        error["msg"].as_str().unwrap().contains("pedido inválido"),
+        "{error}"
     );
     serve.close();
 }

@@ -15,6 +15,19 @@ pub struct Ap {
     pub active: bool,
 }
 
+/// Una entrada del portapapeles.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ClipItem {
+    pub id: String,
+    /// `"text"` o `"image"`.
+    pub kind: String,
+    pub text: String,
+    /// Ruta absoluta de la miniatura, o `""`.
+    pub image: String,
+    /// Formato y tamaño de la imagen (`"png 1920x1080"`), o `""` en el texto.
+    pub info: String,
+}
+
 /// Lo que el núcleo le manda a la shell.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "ev", rename_all = "snake_case")]
@@ -68,6 +81,18 @@ pub enum Event {
         icon: String,
         desc: String,
     },
+    /// Historial del portapapeles; `available` es false si falta `cliphist`.
+    Clip {
+        available: bool,
+        pins: Vec<ClipItem>,
+        items: Vec<ClipItem>,
+    },
+    /// Grabación de pantalla: `path` es el archivo y `tool`, el programa que graba.
+    Rec {
+        on: bool,
+        path: String,
+        tool: String,
+    },
 }
 
 /// Lo que la shell le pide al núcleo.
@@ -114,6 +139,29 @@ pub enum Command {
     Weather {
         city: String,
     },
+    /// Copia una entrada del portapapeles (`pinned` si es un fijado).
+    ClipCopy {
+        id: String,
+        pinned: bool,
+    },
+    /// Borra una entrada del portapapeles (`pinned` si es un fijado).
+    ClipDelete {
+        id: String,
+        pinned: bool,
+    },
+    /// Fija una entrada del historial, o la desfija si `pinned`.
+    ClipPin {
+        id: String,
+        pinned: bool,
+    },
+    /// Empieza a grabar `output` en `path` (`on`), o para la grabación.
+    Rec {
+        on: bool,
+        #[serde(default)]
+        output: String,
+        #[serde(default)]
+        path: String,
+    },
 }
 
 #[cfg(test)]
@@ -152,6 +200,66 @@ mod tests {
             Command::Weather {
                 city: "Tucumán".into()
             }
+        );
+    }
+
+    #[test]
+    fn stage_three_commands_parse() {
+        assert_eq!(
+            parse(r#"{"cmd":"clip_copy","id":"12","pinned":false}"#),
+            Command::ClipCopy {
+                id: "12".into(),
+                pinned: false
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"clip_pin","id":"a1.txt","pinned":true}"#),
+            Command::ClipPin {
+                id: "a1.txt".into(),
+                pinned: true
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"clip_delete","id":"7","pinned":false}"#),
+            Command::ClipDelete {
+                id: "7".into(),
+                pinned: false
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"rec","on":false}"#),
+            Command::Rec {
+                on: false,
+                output: String::new(),
+                path: String::new()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"rec","on":true,"output":"DP-1","path":"/v/a.mp4"}"#),
+            Command::Rec {
+                on: true,
+                output: "DP-1".into(),
+                path: "/v/a.mp4".into()
+            }
+        );
+    }
+
+    #[test]
+    fn clip_event_serializes() {
+        let event = Event::Clip {
+            available: true,
+            pins: vec![],
+            items: vec![ClipItem {
+                id: "3".into(),
+                kind: "text".into(),
+                text: "hola".into(),
+                image: String::new(),
+                info: String::new(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"ev":"clip","available":true,"pins":[],"items":[{"id":"3","kind":"text","text":"hola","image":"","info":""}]}"#
         );
     }
 
