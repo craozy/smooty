@@ -214,6 +214,26 @@ cabecera, se maximiza y se cierra igual que en el prototipo.
   plantillas para kitty, GTK 3/4 (`gtk.css`), Qt (`qt6ct`) y los bordes del
   compositor activo.
 
+### Fondos y origen del color (agregado)
+
+- **Carpeta de fondos vigilada:** por defecto `~/Imágenes/Fondos` (se puede
+  cambiar en Apariencia). Una imagen nueva que aparece ahí (por ejemplo, un
+  wallpaper recién bajado) se suma sola a las miniaturas de Ajustes →
+  Apariencia → Fondo. También se puede arrastrar una imagen sobre las
+  miniaturas, como en el prototipo.
+- **Motor de color** (decidido con la persona): cuando el origen es "Del
+  fondo", Apariencia ofrece elegir el motor:
+  - **Smooty** (por defecto): el cálculo propio del núcleo, con la fórmula
+    del prototipo. No necesita nada más instalado.
+  - **Matugen:** el núcleo corre `matugen image <fondo> --json hex` y traduce
+    los roles de Material You a los 12 colores de Smooty (el mismo mapa que
+    usan las plantillas, al revés). "Intensidad" elige el esquema de matugen:
+    Sobria → `scheme-neutral`, Vibrante → `scheme-tonal-spot`, Intensa →
+    `scheme-vibrant`; "Modo" elige claro u oscuro. Si matugen no está
+    instalado, la opción aparece desactivada con una nota.
+  - Con cualquiera de los dos motores, la shell, las plantillas (kitty, GTK,
+    Qt, bordes, Neovim, Zen) y las transiciones funcionan igual.
+
 ### Configuración
 
 - Se guarda en `~/.config/smooty/config.json`, con las **mismas claves que el
