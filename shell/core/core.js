@@ -20,12 +20,17 @@ function initial() {
     };
 }
 
+// Imagen de fondo: la propia, si hay; si no, la incluida.
+function wallpaperPath(c, fondosDir) {
+    return c.fondoPropio || fondosDir + FONDOS[c.fondo] + '.jpg';
+}
+
 // Pedido de paleta según la configuración. Con tema fijo no va imagen.
 function paletteRequest(c, fondosDir, th) {
     const tema = th[c.tema];
     return {
         cmd: 'palette',
-        path: c.fuente === 'tema' ? null : c.fondoPropio || fondosDir + FONDOS[c.fondo] + '.jpg',
+        path: c.fuente === 'tema' ? null : wallpaperPath(c, fondosDir),
         hue: tema[1],
         chroma: tema[2],
         seed: c.semilla,
