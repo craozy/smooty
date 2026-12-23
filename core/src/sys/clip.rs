@@ -304,6 +304,8 @@ fn read(p: &Paths, t: &Tools) -> (Event, Option<String>) {
     };
     let listed = String::from_utf8_lossy(&listed);
     let pinned = pinned_texts(&pins);
+    // Solo las `THUMBS` imágenes más nuevas tienen miniatura (ver `fill_thumbs`).
+    let mut images = 0;
     let items = parse_list(&listed)
         .into_iter()
         .filter_map(|(id, view)| {
@@ -315,8 +317,9 @@ fn read(p: &Paths, t: &Tools) -> (Event, Option<String>) {
                 info: String::new(),
             };
             if let Some((format, size)) = binary_info(&view) {
+                images += 1;
                 let file = thumb(p, &item.id, &format);
-                if file.exists() {
+                if images <= THUMBS && file.exists() {
                     item.image = file.to_string_lossy().into_owned();
                 }
                 item.kind = "image".into();
@@ -337,10 +340,16 @@ fn read(p: &Paths, t: &Tools) -> (Event, Option<String>) {
     (event, error)
 }
 
-/// Decodifica las miniaturas que falten entre las `max` imágenes más nuevas de `items`
-/// y borra las de entradas que ya no están. Devuelve si escribió alguna.
+/// Deja en la carpeta solo las miniaturas de las `max` imágenes más nuevas de `items`
+/// (está en la memoria, y el historial puede tener cientos) y decodifica las que falten.
+/// Devuelve si escribió alguna.
 pub fn fill_thumbs(p: &Paths, items: &[ClipItem], t: &Tools, max: usize) -> bool {
-    let ids: HashSet<&str> = items.iter().map(|item| item.id.as_str()).collect();
+    let newest: Vec<&ClipItem> = items
+        .iter()
+        .filter(|item| item.kind == "image")
+        .take(max)
+        .collect();
+    let ids: HashSet<&str> = newest.iter().map(|item| item.id.as_str()).collect();
     if let Ok(dir) = fs::read_dir(&p.cache) {
         for file in dir.filter_map(Result::ok).map(|file| file.path()) {
             let stem = file.file_stem().and_then(|stem| stem.to_str());
@@ -350,7 +359,7 @@ pub fn fill_thumbs(p: &Paths, items: &[ClipItem], t: &Tools, max: usize) -> bool
         }
     }
     let mut wrote = false;
-    for item in items.iter().filter(|item| item.kind == "image").take(max) {
+    for item in newest {
         let Some(format) = item.info.split(' ').next() else {
             continue;
         };
@@ -920,6 +929,46 @@ mod tests {
         // Con las dos ya hechas no se escribe nada ni se pasa a las más viejas.
         assert!(!fake.with(|t| fill_thumbs(&p, &items, t, 2)));
         assert!(!p.cache.join("1.png").exists());
+    }
+
+    #[test]
+    fn fill_thumbs_keeps_only_the_newest() {
+        let (_dir, p) = paths();
+        // Las tres ya tienen miniatura y siguen en el historial: igual sobra una.
+        for id in ["3", "2", "1"] {
+            fs::write(p.cache.join(format!("{id}.png")), PNG).unwrap();
+        }
+        let list = "3\t[[ binary data 1 KiB png 2x2 ]]\n\
+                    2\t[[ binary data 1 KiB png 2x2 ]]\n\
+                    1\t[[ binary data 1 KiB png 2x2 ]]\n";
+        let fake = Fake::new(listing(list));
+        let (_, _, items) = parts(fake.with(|t| snapshot(&p, t)));
+        assert!(!fake.with(|t| fill_thumbs(&p, &items, t, 2)));
+        let mut left: Vec<String> = fs::read_dir(&p.cache)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["2.png", "3.png"]);
+    }
+
+    #[test]
+    fn only_the_newest_images_show_a_thumb() {
+        let (_dir, p) = paths();
+        let list: String = (1..=THUMBS + 1)
+            .rev()
+            .map(|id| format!("{id}\t[[ binary data 1 KiB png 2x2 ]]\n"))
+            .collect();
+        // Aunque quede una miniatura vieja en la carpeta, la más vieja no la muestra.
+        for id in 1..=THUMBS + 1 {
+            fs::write(p.cache.join(format!("{id}.png")), PNG).unwrap();
+        }
+        let fake = Fake::new(move |_, _, _| Ok(list.as_bytes().to_vec()));
+        let (_, _, items) = parts(fake.with(|t| snapshot(&p, t)));
+        assert_eq!(items.len(), THUMBS + 1);
+        assert!(items[..THUMBS].iter().all(|item| !item.image.is_empty()));
+        assert_eq!(items[THUMBS].id, "1");
+        assert_eq!(items[THUMBS].image, "");
     }
 
     #[test]

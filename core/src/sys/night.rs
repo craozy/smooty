@@ -191,7 +191,7 @@ impl Night {
         let _ = running.child.kill();
         let _ = running.child.wait();
         if let Some(file) = &self.pid_file {
-            pidfile::clear(file);
+            pidfile::clear_own(file, running.child.id());
         }
         Some(running.tool)
     }
@@ -408,6 +408,21 @@ mod tests {
             .unwrap();
         drop(night);
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn stop_keeps_a_pid_written_by_another_core() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = script(dir.path(), "wlsunset", "exec sleep 30");
+        let file = dir.path().join("smooty/night.pid");
+        let mut night = Night::with_pid_file(file.clone());
+        night
+            .apply(None, true, 60, &|_| Some(tool.clone()))
+            .unwrap();
+        // En una recarga conviven dos núcleos: el nuevo ya anotó el suyo.
+        fs::write(&file, "4321\n").unwrap();
+        drop(night);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "4321\n");
     }
 
     #[test]

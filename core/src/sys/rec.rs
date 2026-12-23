@@ -71,7 +71,8 @@ pub fn argv(tool: &str, bin: PathBuf, output: &str, file: &str) -> Vec<String> {
             .map(String::from)
             .to_vec();
     }
-    let mut argv = [&bin, "-f", file].map(String::from).to_vec();
+    // `-y`: si el archivo ya está, lo pisa en vez de preguntar (no hay a quién).
+    let mut argv = [&bin, "-y", "-f", file].map(String::from).to_vec();
     if !output.is_empty() {
         argv.extend(["-o", output].map(String::from));
     }
@@ -121,7 +122,7 @@ impl Running {
 
     fn forget_pid(&self) {
         if let Some(file) = &self.pid_file {
-            pidfile::clear(file);
+            pidfile::clear_own(file, self.child.id());
         }
     }
 }
@@ -225,10 +226,9 @@ impl Recorder {
         let _ = running.child.kill();
         let _ = running.child.wait();
         running.forget_pid();
-        let saved = fs::metadata(&running.path).is_ok_and(|m| m.len() > 0);
         Some(if hung {
             Err("la grabación no se cerró bien: el archivo puede estar dañado".into())
-        } else if saved {
+        } else if saved(&running.path) {
             Ok(self.event(false, running.path))
         } else {
             Err("la grabación no quedó guardada".into())
@@ -250,6 +250,44 @@ impl Recorder {
 impl Drop for Recorder {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Si `path` es un archivo con algo adentro.
+fn saved(path: &str) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.len() > 0)
+}
+
+/// La grabación anotada en `file` por un núcleo anterior: su pid, el programa y el archivo,
+/// leídos de `/proc/<pid>/cmdline`. `None` si ese pid ya no es un grabador.
+fn left_behind(file: &Path) -> Option<(u32, &'static str, String)> {
+    let pid = fs::read_to_string(file).ok()?.trim().parse::<u32>().ok()?;
+    let comm = fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    // Las opciones con que se lanzó el archivo, como en `argv`.
+    let (tool, flag) = match comm.trim() {
+        "wf-recorder" => ("wf-recorder", "-f"),
+        "gpu-screen-reco" => ("gpu-screen-recorder", "-o"),
+        _ => return None,
+    };
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let args: Vec<&[u8]> = cmdline.split(|b| *b == 0).collect();
+    let path = args.windows(2).find(|w| w[0] == flag.as_bytes())?[1];
+    Some((pid, tool, String::from_utf8(path.to_vec()).ok()?))
+}
+
+/// Para la grabación que dejó un núcleo anterior y dice cómo quedó: si el archivo se
+/// guardó, con su ruta (así la shell avisa "Grabación guardada"); si no, apagada.
+fn stop_left_behind(file: &Path) -> Event {
+    // Se lee antes del `INT`: después el proceso ya no está.
+    let left = left_behind(file);
+    pidfile::reap(file, &COMMS, "INT", STOP_WAIT);
+    match left {
+        Some((pid, tool, path)) if !pidfile::alive(pid) && saved(&path) => Event::Rec {
+            on: false,
+            path,
+            tool: tool.into(),
+        },
+        _ => off(),
     }
 }
 
@@ -294,8 +332,7 @@ pub fn worker(env: Env, rx: Receiver<RecMsg>, emit: &dyn Fn(Event)) {
     // La que dejó grabando un núcleo anterior que murió sin pararla. La shell puede
     // seguir mostrándola: se le dice que ya no se graba.
     if let Some(file) = pid.as_deref().filter(|file| file.exists()) {
-        pidfile::reap(file, &COMMS, "INT", STOP_WAIT);
-        emit(off());
+        emit(stop_left_behind(file));
     }
     let which = |prog: &str| cmd::which(prog, env.get("PATH").map(String::as_str));
     let mut recorder = Recorder::new(STOP_WAIT);
@@ -384,13 +421,14 @@ mod tests {
     #[test]
     fn argv_both_tools() {
         let wf = PathBuf::from("/usr/bin/wf-recorder");
+        // `-y`: si el archivo ya está, lo pisa sin preguntar (no tiene a quién).
         assert_eq!(
             argv("wf-recorder", wf.clone(), "DP-1", "/v/a.mp4"),
-            ["/usr/bin/wf-recorder", "-f", "/v/a.mp4", "-o", "DP-1"]
+            ["/usr/bin/wf-recorder", "-y", "-f", "/v/a.mp4", "-o", "DP-1"]
         );
         assert_eq!(
             argv("wf-recorder", wf, "", "/v/a.mp4"),
-            ["/usr/bin/wf-recorder", "-f", "/v/a.mp4"]
+            ["/usr/bin/wf-recorder", "-y", "-f", "/v/a.mp4"]
         );
         let gsr = PathBuf::from("/usr/bin/gpu-screen-recorder");
         for (output, window) in [("DP-1", "DP-1"), ("", "screen")] {
@@ -575,6 +613,62 @@ mod tests {
             assert!(!pid.exists());
             old.wait().unwrap();
         }
+    }
+
+    #[test]
+    fn worker_tells_where_the_left_recording_was_saved() {
+        for (name, flag) in [("wf-recorder", "-f"), ("gpu-screen-recorder", "-o")] {
+            let dir = tempfile::tempdir().unwrap();
+            let ready = dir.path().join("listo");
+            let video = dir.path().join("Videos/a b.mp4");
+            fs::create_dir_all(video.parent().unwrap()).unwrap();
+            // Con `INT` cierra el archivo, como el de verdad.
+            let body = format!(
+                "while [ $# -gt 0 ]; do [ \"$1\" = {flag} ] && f=$2; shift; done\n\
+                 trap 'echo listo > \"$f\"; exit 0' INT\n: > \"{}\"\n{WAIT_LOOP}",
+                ready.display()
+            );
+            let mut old = Command::new(script(dir.path(), name, &body))
+                .args(["-w", "DP-1", flag])
+                .arg(&video)
+                .spawn()
+                .unwrap();
+            let limit = Instant::now() + Duration::from_secs(3);
+            while !ready.exists() {
+                assert!(Instant::now() < limit, "no arrancó");
+                thread::sleep(Duration::from_millis(20));
+            }
+            pidfile::save(&dir.path().join("smooty/rec.pid"), old.id());
+
+            let path = video.to_str().unwrap();
+            assert_eq!(
+                run_worker(dir.path()),
+                [Event::Rec {
+                    on: false,
+                    path: path.into(),
+                    tool: name.into()
+                }],
+                "{name}"
+            );
+            assert_eq!(fs::read_to_string(&video).unwrap(), "listo\n", "{name}");
+            old.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn stop_keeps_a_pid_written_by_another_core() {
+        let dir = tempfile::tempdir().unwrap();
+        let which = only_wf(recorder_tool(dir.path()));
+        let file = dir.path().join("a.mp4");
+        let pid = dir.path().join("smooty/rec.pid");
+        let mut recorder = Recorder::new(Duration::from_secs(5));
+        recorder
+            .start("", file.to_str().unwrap(), &which, Some(&pid))
+            .unwrap();
+        // En una recarga conviven dos núcleos: el nuevo ya anotó el suyo.
+        fs::write(&pid, "4321\n").unwrap();
+        recorder.stop();
+        assert_eq!(fs::read_to_string(&pid).unwrap(), "4321\n");
     }
 
     #[test]
