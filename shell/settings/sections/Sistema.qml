@@ -1,7 +1,120 @@
 import QtQuick
+import Quickshell
+import "../../core"
+import "../../widgets" as W
+import "../../core/config.js" as C
+import "../../core/core.js" as K
+import "../settings.js" as S
 
-// Sección de Ajustes. Por ahora vacía: la completa otra tarea de la etapa 4.
+// Ajustes → Sistema: el equipo, lo que usa internet y la configuración de Smooty.
 Column {
+    id: seccion
+
     // La ventana de Ajustes (su capa `overlay`, para las listas).
     property var win
+
+    readonly property var c: Config.c
+    // Icon.qml pide Qt ≥ 6.7; con menos, las filas van sin íconos.
+    readonly property bool iconos: Qt.createComponent("../../bar/Icon.qml").status === Component.Ready
+    // Aparte, para que el campo se actualice solo si cambia la ciudad y no pise lo que se escribe.
+    readonly property string ciudad: c.city
+    // Lo que vuelve al estado inicial: la apariencia y la barra.
+    readonly property var deFabrica: ["barra", "lugar", "abrir", "rebote", "velocidad", "redondez", "alto",
+        "separacion", "opacidad", "blur", "escala", "letra", "fuente", "fondo", "semilla", "estilo", "modo",
+        "tema", "calma", "mods", "fecha", "segundos", "formato", "tags", "cancion", "volnum", "fondoPropio",
+        "espacios"]
+
+    function _restablecer() {
+        // El fondo nuevo crece desde arriba al centro de cada monitor.
+        for (let i = 0; i < Quickshell.screens.length; i++)
+            Ctl.wallFrom(Quickshell.screens[i].name, Quickshell.screens[i].width / 2, 0);
+        for (const k of deFabrica)
+            Config.set(k, C.copy(C.DEF[k]));
+    }
+
+    spacing: 1.4 * Config.em
+
+    W.Group {
+        width: parent.width
+        title: "Equipo"
+
+        W.SetRow {
+            objectName: "equipo"
+            icon: seccion.iconos ? "computer" : ""
+            label: Core.caps ? Core.caps.os : "Linux"
+            desc: Core.compositor ? K.sessionName(Core.compositor) + ", sesión Wayland" : "Sesión Wayland"
+        }
+
+        W.SetRow {
+            objectName: "smooty"
+            icon: seccion.iconos ? "toolbar" : ""
+            label: "Smooty"
+            desc: "Versión " + S.VERSION
+        }
+    }
+
+    W.Group {
+        width: parent.width
+        title: "Internet"
+
+        W.SetRow {
+            label: "Ciudad del clima"
+            desc: "Vacía: no se consulta"
+
+            W.TextBox {
+                objectName: "ciudad"
+                width: 12 * Config.em
+                placeholder: "Tu ciudad"
+                text: seccion.ciudad
+                onAccepted: text => Config.set("city", text.trim())
+            }
+        }
+
+        W.SetRow {
+            label: "Tapas de discos"
+            desc: "Se bajan si el reproductor da una dirección web"
+
+            W.Switch {
+                objectName: "tapas"
+                checked: seccion.c.tapas === 1
+                onToggled: Config.set("tapas", checked ? 0 : 1)
+            }
+        }
+    }
+
+    W.Group {
+        width: parent.width
+        title: "Configuración"
+
+        W.SetRow {
+            label: "Copiar"
+            desc: "Para compartirla o pegarla en el chat"
+
+            W.Btn {
+                objectName: "copiar"
+                kind: "p"
+                text: copiado.running ? "Copiado" : "Copiar"
+                onClicked: {
+                    Quickshell.execDetached(["wl-copy", JSON.stringify(Config.c, null, 1)]);
+                    copiado.restart();
+                }
+
+                Timer {
+                    id: copiado
+                    interval: 1500
+                }
+            }
+        }
+
+        W.SetRow {
+            label: "Restablecer"
+            desc: "Vuelve la apariencia y la barra al estado inicial"
+
+            W.Btn {
+                objectName: "restablecer"
+                text: "Restablecer"
+                onClicked: seccion._restablecer()
+            }
+        }
+    }
 }

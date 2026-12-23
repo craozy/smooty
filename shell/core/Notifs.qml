@@ -47,7 +47,8 @@ Singleton {
                 v.expire();
         }
         _guardarLuego();
-        if (N.shouldToast(Config.c.dnd, Config.c.crit, nota.urgent, Panels.current !== ""))
+        const muda = Config.c.mudas.indexOf(nota.app) >= 0;
+        if (N.shouldToast(Config.c.dnd, Config.c.crit, nota.urgent, Panels.current !== "", muda))
             Panels.flash("toast");
         return nota.key;
     }
