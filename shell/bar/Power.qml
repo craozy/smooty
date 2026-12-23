@@ -1,6 +1,8 @@
 import QtQuick
 
-// Apagar. Todavía no se ve: el contenido llega en otra tarea de esta etapa.
+// Apagar: abre el panel con bloquear, suspender, reiniciar y apagar.
 Island {
-    shown: false
+    Icon {
+        text: "power_settings_new"
+    }
 }
