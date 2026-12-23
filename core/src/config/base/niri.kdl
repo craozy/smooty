@@ -1,0 +1,15 @@
+// Base de Smooty para Niri: los valores de fábrica. El teclado, el diseño de las
+// ventanas y los atajos los arma Smooty aparte. Mover y redimensionar con Super y el
+// mouse ya vienen incluidos en Niri.
+
+// WezTerm no dibuja hasta que elige su propio ancho.
+window-rule {
+    match app-id=r#"^org\.wezfurlong\.wezterm$"#
+    default-column-width {}
+}
+
+// El video flotante de Firefox se abre flotando.
+window-rule {
+    match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+    open-floating true
+}

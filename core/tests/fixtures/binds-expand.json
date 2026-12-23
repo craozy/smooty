@@ -1,0 +1,22 @@
+[
+  {
+    "id": "foco",
+    "keys": "Super",
+    "combos": ["Super + ←", "Super + →", "Super + ↑", "Super + ↓"]
+  },
+  {
+    "id": "mover",
+    "keys": "Super + Mayús",
+    "combos": ["Super + Mayús + ←", "Super + Mayús + →", "Super + Mayús + ↑", "Super + Mayús + ↓"]
+  },
+  {
+    "id": "espacio",
+    "keys": "Super",
+    "combos": ["Super + 1", "Super + 2", "Super + 3", "Super + 4", "Super + 5", "Super + 6", "Super + 7", "Super + 8", "Super + 9"]
+  },
+  {
+    "id": "llevar",
+    "keys": "Super + Mayús",
+    "combos": ["Super + Mayús + 1", "Super + Mayús + 2", "Super + Mayús + 3", "Super + Mayús + 4", "Super + Mayús + 5", "Super + Mayús + 6", "Super + Mayús + 7", "Super + Mayús + 8", "Super + Mayús + 9"]
+  }
+]

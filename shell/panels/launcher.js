@@ -131,7 +131,7 @@ function hits(list, q) {
     };
 }
 
-// Cómo abrir una app de terminal, hasta que Apps elija la terminal.
-function terminalCommand(command) {
-    return ['sh', '-c', 'exec "${TERMINAL:-kitty}" -e "$@"', 'sh'].concat(Array.from(command));
+// Cómo abrir una app de terminal en `term`, el comando de la terminal elegida.
+function terminalCommand(command, term) {
+    return ['sh', '-c', 'exec ' + (term || 'kitty') + ' -e "$@"', 'sh'].concat(Array.from(command));
 }

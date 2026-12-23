@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../core"
+import "../core/spring.js" as S
 import "../panels"
 import "../settings"
 import "bar.js" as B
@@ -22,8 +23,14 @@ PanelWindow {
 
     // Clave → Loader de las islas cargadas.
     property var _cargadas: ({})
-    // Cambia solo si cambian los módulos, para no recrear las islas con cualquier ajuste.
+    // Cambia solo si cambian los módulos, para no reacomodar las islas con cualquier ajuste.
     readonly property string _claves: JSON.stringify(B.ZONES.map(z => c.mods[z]))
+    // Al cambiar los módulos, las islas van de donde estaban (selector → x) a su lugar nuevo
+    // y las nuevas crecen, como `bar(true)` del prototipo. Null si no hay nada moviéndose.
+    property var _antes: null
+    property real _p: 0
+    readonly property var _curva: S.easeCurve("sp", Motion.rebote, Motion.velocidad, Motion.still)
+    readonly property real _avance: _antes ? B.sample(_curva.points, _p) : 1
 
     anchors {
         left: true
@@ -51,6 +58,29 @@ PanelWindow {
 
     function relayout() {
         Qt.callLater(_fit);
+    }
+
+    // Dónde va ahora una isla que termina en `x`, y si recién aparece.
+    function _desliza(sel, x) {
+        return _antes && _antes[sel] !== undefined ? _antes[sel] + (x - _antes[sel]) * _avance : x;
+    }
+
+    function _nueva(sel) {
+        return _antes !== null && _antes[sel] === undefined;
+    }
+
+    function _animar() {
+        const antes = {};
+        for (const k in _cargadas) {
+            if (_cargadas[k].visible)
+                antes[B.MO[k][0]] = _cargadas[k].x;
+        }
+        if (rec.visible)
+            antes["#rec"] = rec.x;
+        deslizar.stop();
+        _p = 0;
+        _antes = antes;
+        deslizar.start();
     }
 
     // Lo que no entra se esconde, como `fit()` del prototipo.
@@ -86,9 +116,25 @@ PanelWindow {
         return out;
     }
 
+    on_ClavesChanged: {
+        // La primera lectura de config.json no es un cambio: las islas salen en su lugar.
+        if (Config.leido && !Motion.still)
+            _animar();
+        relayout();
+    }
     onEmChanged: relayout()
     // Las islas se movieron: los paneles vuelven a apuntar a ellas.
     onLayChanged: Qt.callLater(host.relayout)
+
+    NumberAnimation {
+        id: deslizar
+        target: bar
+        property: "_p"
+        from: 0
+        to: 1
+        duration: bar._curva.duration
+        onFinished: bar._antes = null
+    }
 
     Reserve {
         screen: bar.screen
@@ -145,8 +191,9 @@ PanelWindow {
             color: Theme.glass
         }
 
+        // Una por módulo, esté o no en la barra: al cambiarlo de lugar, la isla no se recrea.
         Repeater {
-            model: JSON.parse(bar._claves).reduce((a, z) => a.concat(z), [])
+            model: Object.keys(B.MO)
 
             Loader {
                 id: carga
@@ -155,9 +202,11 @@ PanelWindow {
                 readonly property string sel: B.MO[modelData][0]
                 readonly property bool placed: bar.lay.x[sel] !== undefined
 
-                active: B.file(modelData) !== ""
+                active: B.zoneIndex(bar.c.mods, modelData) >= 0
                 source: B.file(modelData)
-                x: placed ? bar.lay.x[sel] : 0
+                x: placed ? bar._desliza(sel, bar.lay.x[sel]) : 0
+                scale: bar._nueva(sel) ? .3 + .7 * bar._avance : 1
+                opacity: bar._nueva(sel) ? Math.min(1, Math.max(0, bar._avance)) : 1
                 width: placed ? bar.lay.w[sel] : 0
                 height: bar.alto
                 visible: placed && item !== null && item.shown
@@ -191,7 +240,7 @@ PanelWindow {
 
             readonly property bool placed: bar.lay.x["#rec"] !== undefined
 
-            x: placed ? bar.lay.x["#rec"] : 0
+            x: placed ? bar._desliza("#rec", bar.lay.x["#rec"]) : 0
             width: placed ? bar.lay.w["#rec"] : 0
             height: bar.alto
             visible: placed && shown
