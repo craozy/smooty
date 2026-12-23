@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { load, plain } from './run.mjs';
+
+const B = load(new URL('../bar/bar.js', import.meta.url));
+const C = load(new URL('../core/config.js', import.meta.url));
+const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
+
+// Evalúa una expresión JS del prototipo.
+const proto = src => new Function(`return (${src})`)();
+
+test('modules_cover_every_config_key_with_the_prototype_selector', () => {
+    const MO = proto(html.match(/const MO=(\{.*?\}),ZN=/)[1]);
+    assert.deepEqual(Object.keys(plain(B.MO)), plain(C.MO_KEYS));
+    for (const k of C.MO_KEYS)
+        assert.equal(B.MO[k][0], MO[k][2], k);
+    assert.deepEqual(plain(B.ZONES), plain(C.ZONES));
+});
+
+test('module_files_exist_and_stage_two_islands_have_none', () => {
+    for (const k of ['sys', 'wea', 'lang', 'pow'])
+        assert.equal(B.file(k), '', k);
+    const files = { run: 'Run', tags: 'Tags', title: 'Title', clock: 'Clock', mus: 'Music', tray: 'Tray', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn' };
+    for (const [k, f] of Object.entries(files)) {
+        assert.equal(B.file(k), `${f}.qml`);
+        assert.ok(existsSync(new URL(`../bar/${f}.qml`, import.meta.url)), f);
+    }
+    assert.equal(B.file('nada'), '');
+});
+
+test('fit_order_is_the_prototype_one', () => {
+    assert.deepEqual(plain(B.FIT), proto(html.match(/const FIT=(\[.*?\]);/)[1]));
+});
+
+test('clock_matches_es_AR_like_the_prototype', () => {
+    const opts = (fmt, sec) => Object.assign({ hour: '2-digit', minute: '2-digit', hour12: fmt === '12' }, sec ? { second: '2-digit' } : {});
+    for (let h = 0; h < 24; h++) {
+        const d = new Date(2026, 11, 23, h, 7, 9);
+        for (const formato of ['24', '12']) {
+            for (const segundos of ['si', 'no']) {
+                const c = C.sanitize({ formato, segundos });
+                assert.equal(B.clock(d, c).time, d.toLocaleTimeString('es-AR', opts(formato, segundos === 'si')), `${h} ${formato} ${segundos}`);
+            }
+        }
+    }
+});
+
+test('clock_date_uses_three_letters_and_can_be_off', () => {
+    const c = C.sanitize({});
+    assert.equal(B.clock(new Date(2026, 11, 23, 10, 0), c).date, 'mié 23 dic');
+    assert.equal(B.clock(new Date(2026, 0, 3, 10, 0), c).date, 'sáb 3 ene');
+    assert.equal(B.clock(new Date(2026, 8, 6, 10, 0), c).date, 'dom 6 sep');
+    assert.equal(B.clock(new Date(2026, 8, 6, 10, 0), C.sanitize({ fecha: 'no' })).date, '');
+});
+
+test('next_tick_waits_for_the_next_second_or_minute', () => {
+    const d = new Date(2026, 11, 23, 10, 4, 50, 250);
+    assert.equal(B.nextTick(d, true), 750);
+    assert.equal(B.nextTick(d, false), 9750);
+    assert.equal(B.nextTick(new Date(2026, 11, 23, 10, 4, 0, 0), false), 60000);
+});
+
+test('equalizer_level_is_the_prototype_formula', () => {
+    const src = html.match(/const lvl=(\(i,n,t\)=>\{.*?\});/)[1];
+    const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+    for (const play of [true, false]) {
+        const lvl = new Function('R', 'cl', `return ${src}`)({ play }, cl);
+        for (let t = 0; t < 4000; t += 37)
+            for (let i = 0; i < 5; i++)
+                assert.equal(B.lvl(i, 5, t, play), lvl(i, 5, t), `${play} ${i} ${t}`);
+    }
+});
+
+test('volume_icon_and_text', () => {
+    assert.equal(B.volIcon(0, false), 'volume_off');
+    assert.equal(B.volIcon(39, false), 'volume_down');
+    assert.equal(B.volIcon(40, false), 'volume_up');
+    assert.equal(B.volIcon(100, false), 'volume_up');
+    assert.equal(B.volIcon(80, true), 'volume_off');
+    assert.equal(B.volPercent(0.456), 46);
+    assert.equal(B.volPercent(1.5), 150);
+    assert.equal(B.volText(46), '46 %');
+});
+
+test('tag_dots_opacity_and_color', () => {
+    assert.deepEqual(plain(B.dot(false, false, false)), { opacity: 0.45, color: 'dim' });
+    assert.deepEqual(plain(B.dot(true, false, false)), { opacity: 1, color: 'on' });
+    assert.deepEqual(plain(B.dot(true, true, false)), { opacity: 0, color: 'on' });
+    assert.deepEqual(plain(B.dot(false, true, false)), { opacity: 0, color: 'dim' });
+    // Con números: el activo se ve sobre la forma.
+    assert.deepEqual(plain(B.dot(false, false, true)), { opacity: 0.45, color: 'on' });
+    assert.deepEqual(plain(B.dot(true, false, true)), { opacity: 1, color: 'on' });
+    assert.deepEqual(plain(B.dot(false, true, true)), { opacity: 1, color: 'onpri' });
+});
+
+// Barra de 1000 px, 8 px entre zonas y 6 px entre islas.
+const GZ = 8, GI = 6;
+const pill = (sel, w, extra = {}) => Object.assign({ sel, w, min: w, parts: {} }, extra);
+const zones = (izq, cen, der) => ({ izq, cen, der });
+
+test('place_follows_the_three_column_grid', () => {
+    const z = zones([pill('#p-run', 40), pill('#tags', 100)], [pill('#p-clock', 120)], [pill('#mus', 80), pill('#p-set', 40)]);
+    assert.deepEqual(plain(B.place(z, 1000, GZ, GI)), [
+        { sel: '#p-run', x: 0, w: 40 }, { sel: '#tags', x: 46, w: 100 },
+        { sel: '#p-clock', x: 440, w: 120 },
+        { sel: '#mus', x: 874, w: 80 }, { sel: '#p-set', x: 960, w: 40 }
+    ]);
+});
+
+test('place_shrinks_the_title_to_its_column', () => {
+    // Columna lateral: (1000 - 16 - 120) / 2 = 432.
+    const z = zones([pill('#tags', 100), pill('#title', 400, { min: 27 })], [pill('#p-clock', 120)], []);
+    assert.deepEqual(plain(B.place(z, 1000, GZ, GI)).slice(0, 2), [
+        { sel: '#tags', x: 0, w: 100 }, { sel: '#title', x: 106, w: 326 }
+    ]);
+    // Sin lugar, no baja de su mínimo y se sale de la columna.
+    const w = plain(B.place(z, 300, GZ, GI));
+    assert.deepEqual(w[1], { sel: '#title', x: 106, w: 27 });
+});
+
+test('place_overflows_the_right_column_to_the_left', () => {
+    const z = zones([], [pill('#p-clock', 100)], [pill('#mus', 300), pill('#p-set', 100)]);
+    assert.deepEqual(plain(B.place(z, 600, GZ, GI)), [
+        { sel: '#p-clock', x: 250, w: 100 }, { sel: '#mus', x: 194, w: 300 }, { sel: '#p-set', x: 500, w: 100 }
+    ]);
+});
+
+test('fit_hides_nothing_when_everything_fits', () => {
+    const z = zones([pill('#tags', 100), pill('#title', 200, { min: 27 })], [pill('#p-clock', 120)], [pill('#p-set', 40)]);
+    const r = plain(B.fit(z, 1000, GZ, GI));
+    assert.deepEqual(r.hidden, []);
+    assert.deepEqual(r.x, { '#tags': 0, '#title': 106, '#p-clock': 440, '#p-set': 960 });
+    assert.equal(r.w['#title'], 200);
+});
+
+test('fit_lets_the_title_shrink_until_64_px', () => {
+    // Lado: (500 - 16 - 120) / 2 = 182; el título queda en 182 - 106 = 76.
+    const z = zones([pill('#tags', 100), pill('#title', 200, { min: 27 })], [pill('#p-clock', 120)], []);
+    let r = plain(B.fit(z, 500, GZ, GI));
+    assert.deepEqual(r.hidden, []);
+    assert.equal(r.w['#title'], 76);
+    // Con 470 px queda en 61: se esconde.
+    r = plain(B.fit(z, 470, GZ, GI));
+    assert.deepEqual(r.hidden, ['#title']);
+    assert.equal(r.x['#title'], undefined);
+});
+
+test('fit_hides_parts_before_whole_islands_in_the_prototype_order', () => {
+    const music = pill('#mus', 200, { parts: { '#song': 150 } });
+    const clock = pill('#p-clock', 150, { parts: { '#cdate': 60 } });
+    const ctl = pill('#p-ctl', 120, { parts: { '#volp': 50 } });
+    const z = () => zones([pill('#p-run', 40), pill('#title', 200, { min: 27 })], [clock], [music, ctl, pill('#p-tray', 80)]);
+    // Cualquier problema esconde primero el título, aunque no sea suyo.
+    let r = plain(B.fit(z(), 690, GZ, GI));
+    assert.deepEqual(r.hidden, ['#title', '#song']);
+    assert.equal(r.w['#mus'], 50);
+    r = plain(B.fit(z(), 400, GZ, GI));
+    assert.deepEqual(r.hidden, ['#title', '#song', '#p-tray', '#volp', '#cdate']);
+    assert.equal(r.w['#p-ctl'], 70);
+    assert.equal(r.w['#p-clock'], 90);
+    // Sin lugar para nada: se esconde todo lo de la lista que esté en la barra.
+    r = plain(B.fit(z(), 100, GZ, GI));
+    assert.deepEqual(r.hidden, ['#title', '#song', '#p-tray', '#volp', '#cdate', '#mus', '#p-run']);
+});
+
+test('sample_reads_a_curve_like_css_linear', () => {
+    const pts = [0, 0.5, 1.2, 1];
+    assert.equal(B.sample(pts, 0), 0);
+    assert.equal(B.sample(pts, 1 / 3), 0.5);
+    assert.ok(Math.abs(B.sample(pts, 0.5) - 0.85) < 1e-12);
+    assert.equal(B.sample(pts, 1), 1);
+    assert.equal(B.sample(pts, 2), 1);
+    assert.equal(B.sample(pts, -1), 0);
+});
