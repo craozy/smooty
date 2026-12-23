@@ -1,0 +1,3 @@
+#!/bin/sh
+# tuigreet de mentira: solo anota.
+echo "tuigreet $*" >>"$FAKE_LOG"

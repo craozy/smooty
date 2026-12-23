@@ -1,0 +1,3 @@
+#!/bin/sh
+# greetd de mentira: solo anota.
+echo "greetd $*" >>"$FAKE_LOG"

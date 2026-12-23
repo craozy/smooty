@@ -112,7 +112,11 @@ exec_once=sh -c {}",
 
 /// El compositor mínimo en Lua, para Hyprland ≥ 0.57: lo mismo que en `hyprland.conf`
 /// con `hl.config`, y el arranque con `hl.on("hyprland.start")` (una sola vez, como
-/// `exec-once`). En Lua, `dispatch` lleva el dispatcher de `hl.dsp`.
+/// `exec-once`). En Lua, `dispatch` lleva el dispatcher de `hl.dsp`. `smooty-greeter`
+/// lo lanza sin `start-hyprland` (que reabre el compositor si se cae y taparía la
+/// falla): `misc:disable_watchdog_warning` (Hyprland 0.57.2,
+/// `src/config/values/ConfigValues.cpp:602`) saca el aviso por eso. En `hyprland.conf`
+/// no va: las versiones viejas no conocen la clave y la marcarían como error.
 fn hyprland_lua(layout: &str, qml: &str) -> String {
     let start = format!(
         "sh -c 'qs -p {}; hyprctl dispatch \"hl.dsp.exit()\"'",
@@ -135,6 +139,7 @@ fn hyprland_lua(layout: &str, qml: &str) -> String {
     misc = {{
         disable_hyprland_logo = true,
         disable_splash_rendering = true,
+        disable_watchdog_warning = true,
     }},
     ecosystem = {{
         no_update_news = true,

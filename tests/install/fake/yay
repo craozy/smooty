@@ -1,0 +1,3 @@
+#!/bin/sh
+# yay de mentira: solo anota.
+echo "yay $*" >>"$FAKE_LOG"

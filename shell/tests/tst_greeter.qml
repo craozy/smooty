@@ -302,6 +302,23 @@ TestCase {
         compare(Greetd.cancelaciones, 1);
     }
 
+    // Para `smooty-greeter`: la ventana abierta se anota en `ready`, una sola vez; la vista previa
+    // no escribe nada.
+    function test_ready_mark() {
+        st.ready();
+        const marca = Stub.archivos[cache + "/ready"];
+        verify(marca);
+        verify(marca.disco !== "");
+        const veces = marca.guardados;
+        st.ready();
+        compare(marca.guardados, veces);
+        cleanup();
+        Stub.escrituras = [];
+        armar({ preview: true });
+        st.ready();
+        compare(Stub.escrituras, []);
+    }
+
     function test_preview_never_calls_greetd() {
         cleanup();
         armar({ preview: true });

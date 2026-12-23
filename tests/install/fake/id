@@ -1,0 +1,7 @@
+#!/bin/sh
+# id de mentira: una persona común, aunque las pruebas corran como root.
+case $1 in
+    -u) echo 1000 ;;
+    -un | -gn) echo persona ;;
+    *) echo "uid=1000(persona) gid=1000(persona)" ;;
+esac

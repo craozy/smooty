@@ -1,0 +1,3 @@
+#!/bin/sh
+# qs de mentira: solo anota.
+echo "qs $*" >>"$FAKE_LOG"
