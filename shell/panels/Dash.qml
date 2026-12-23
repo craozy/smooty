@@ -2,6 +2,7 @@ import QtQuick
 import "../core"
 import "../widgets"
 import "../bar/bar.js" as B
+import "../bar/islands.js" as I
 import "dash.js" as D
 
 // El Dashboard, como `dash()`: reloj y clima, el mes con hoy marcado y el uso del sistema.
@@ -12,8 +13,8 @@ Column {
 
     readonly property real em: Config.em
     readonly property string city: Config.c.city
-    // Sin ciudad, o con el clima de otra, no hay tarjeta.
-    readonly property bool weatherShown: city !== "" && Core.weather !== null && Core.weather.city === city
+    // Sin ciudad, o con el clima de otra, no hay tarjeta: lo mismo que la isla del clima.
+    readonly property bool weatherShown: I.weatherShown(Config.c, Core.weather)
     readonly property var gauges: D.gauges(Core.sys)
     property var now: new Date()
     property bool _listo: false
