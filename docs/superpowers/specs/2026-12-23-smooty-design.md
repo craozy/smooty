@@ -343,6 +343,29 @@ predeterminada no está instalada, se usa la primera instalada de la lista.
 Los atajos Super + Enter, Super + Mayús + B y Super + Mayús + F abren la app
 elegida acá.
 
+### Neovim
+
+Smooty trae la configuración de Neovim de Omarchy (paquete `omarchy-nvim`
+del repo `omacom/omarchy-pkgs`, licencia MIT; se conserva su aviso de autor),
+decidido con la persona:
+
+- **Base:** LazyVim (starter en una versión fija) con el extra
+  `editor.neo-tree`.
+- **Opciones:** `relativenumber = false`, `autoformat = false` y el
+  portapapeles del sistema (incluido por SSH y tmux).
+- **Ajustes de plugins:** fondo transparente (también lualine y neo-tree), sin
+  animación de scroll de snacks, sin aviso de novedades de LazyVim, y recarga
+  del tema en vivo.
+- **Atajos:** los de LazyVim, sin agregados (tecla líder `Espacio`).
+- **Colores: solo los de Smooty.** No se traen los ~20 temas de Omarchy. El
+  núcleo genera `lua/plugins/theme.lua` con la paleta actual (con
+  `aether.nvim`, como hace Omarchy con sus plantillas) y Neovim lo recarga en
+  vivo cuando cambia el fondo. Se activa con "Usar los colores de la shell en
+  → Neovim" en Ajustes → Apps.
+- Se instala en `~/.config/nvim` con la misma regla que el compositor: copia
+  de respaldo con fecha la primera vez, y pregunta si la configuración
+  existente no es la de fábrica.
+
 ### Varios monitores
 
 El prototipo tiene una sola pantalla. En la shell real:
