@@ -66,18 +66,19 @@ TestCase {
         compare(Stub.archivos[ruta + ".roto"], Stub.respaldo);
     }
 
-    function test_6_si_el_respaldo_falla_no_pisa_config_json() {
+    function test_6_si_el_respaldo_falla_no_pisa_config_json_y_despues_se_recupera() {
         Stub.archivo.disco = '{"alto": 52,';
         ignoreWarning(/^config\.json está roto/);
         Stub.archivo.fileChanged();
         const guardados = Stub.archivo.guardados;
+        // No hay .roto y no se puede escribir.
+        Stub.respaldo.existe = false;
         Stub.respaldo.falla = true;
         ignoreWarning(/^No se pudo respaldar config\.json/);
         Config.set("rebote", 60);
         wait(400);
         compare(Stub.archivo.disco, '{"alto": 52,');
-        compare(Stub.respaldo.disco, "null");
-        // El intento fallido no cuenta como respaldo: el siguiente cambio tampoco guarda.
+        // El intento fallido no cuenta como respaldo: el siguiente cambio vuelve a intentar y tampoco guarda.
         ignoreWarning(/^No se pudo respaldar config\.json/);
         Config.set("rebote", 70);
         wait(400);
@@ -89,5 +90,24 @@ TestCase {
         tryCompare(Stub.archivo, "guardados", guardados + 1);
         compare(Stub.respaldo.disco, '{"alto": 52,');
         compare(JSON.parse(Stub.archivo.disco).rebote, 80);
+    }
+
+    function test_7_si_el_respaldo_no_llega_al_disco_no_guarda() {
+        Stub.archivo.disco = '{"alto": 53,';
+        ignoreWarning(/^config\.json está roto/);
+        Stub.archivo.fileChanged();
+        const guardados = Stub.archivo.guardados;
+        // FileView avisa `saved` aunque falle el commit: se comprueba leyendo.
+        Stub.respaldo.pierde = true;
+        ignoreWarning(/^El respaldo de config\.json no quedó en el disco/);
+        Config.set("rebote", 90);
+        wait(400);
+        compare(Stub.archivo.disco, '{"alto": 53,');
+        compare(Stub.archivo.guardados, guardados);
+        Stub.respaldo.pierde = false;
+        Config.set("rebote", 85);
+        tryCompare(Stub.archivo, "guardados", guardados + 1);
+        compare(Stub.respaldo.disco, '{"alto": 53,');
+        compare(JSON.parse(Stub.archivo.disco).rebote, 85);
     }
 }

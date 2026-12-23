@@ -28,6 +28,8 @@ Singleton {
     // Lo que se sabe que tiene config.json.roto en el disco. No alcanza con respaldo.text():
     // si una escritura falla, FileView se queda en memoria con el texto que no pudo escribir.
     property string _respaldado: ""
+    // Se escribió el respaldo y falta leerlo para confirmar que llegó al disco.
+    property bool _verificando: false
 
     function set(key, value) {
         const next = Object.assign({}, c);
@@ -52,6 +54,19 @@ Singleton {
         }
         if (JSON.stringify(r.c) !== JSON.stringify(c))
             c = r.c;
+    }
+
+    // Después de escribir el respaldo: si está en el disco, recién ahí se guarda config.json.
+    function _verificar() {
+        if (!_verificando)
+            return;
+        _verificando = false;
+        if (_roto && _respaldado === _textoRoto) {
+            _roto = false;
+            _guardar();
+        } else if (_roto) {
+            console.warn("El respaldo de config.json no quedó en el disco, no se guarda");
+        }
     }
 
     function _guardar() {
@@ -92,17 +107,25 @@ Singleton {
         path: archivo.path + ".roto"
         // Lo normal es que no exista: no hace falta avisarlo.
         printErrors: false
-        onLoaded: root._respaldado = text()
-        onLoadFailed: root._respaldado = ""
-        onSaved: {
+        onLoaded: {
             root._respaldado = text();
-            root._roto = false;
-            root._guardar();
+            root._verificar();
+        }
+        onLoadFailed: {
+            root._respaldado = "";
+            root._verificar();
+        }
+        // FileView avisa `saved` aunque falle el commit atómico: se lee antes de guardar config.json.
+        // Mientras avisa no puede volver a leer, por eso reload() va después.
+        onSaved: {
+            root._verificando = true;
+            Qt.callLater(respaldo.reload);
         }
         onSaveFailed: error => {
             console.warn("No se pudo respaldar config.json, no se guarda:", FileViewError.toString(error));
-            // Vuelve a leer el disco, para que el próximo intento no crea que ya está respaldado.
-            reload();
+            // En memoria quedó el texto que no se pudo escribir: se vuelve a leer el disco,
+            // para que el próximo intento lo escriba de nuevo.
+            Qt.callLater(respaldo.reload);
         }
     }
 
