@@ -108,6 +108,7 @@ impl Niri {
                     app_id: w.app_id.clone().unwrap_or_default(),
                     title: w.title.clone().unwrap_or_default(),
                 }),
+            keyboard: None,
         }
     }
 
@@ -174,7 +175,7 @@ pub fn focus(env: &Env, id: &str) -> io::Result<()> {
 }
 
 /// Abre una conexión, manda un pedido y comprueba que Niri conteste `Ok`.
-fn request(env: &Env, message: &Value) -> io::Result<BufReader<UnixStream>> {
+pub(crate) fn request(env: &Env, message: &Value) -> io::Result<BufReader<UnixStream>> {
     let path = env
         .get("NIRI_SOCKET")
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "falta NIRI_SOCKET"))?;

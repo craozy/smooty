@@ -12,10 +12,16 @@ const MAGIC: &[u8] = b"i3-ipc";
 /// Magia + largo (u32 LE) + tipo (u32 LE).
 const HEADER: usize = 14;
 
-const RUN_COMMAND: u32 = 0;
+pub(crate) const RUN_COMMAND: u32 = 0;
 const GET_WORKSPACES: u32 = 1;
 const SUBSCRIBE: u32 = 2;
+/// Lo usa la pantalla para leer los monitores.
+#[allow(dead_code)]
+pub(crate) const GET_OUTPUTS: u32 = 3;
 const GET_TREE: u32 = 4;
+/// Lo usa el idioma del teclado.
+#[allow(dead_code)]
+pub(crate) const GET_INPUTS: u32 = 100;
 
 /// Arma un mensaje i3-ipc.
 pub fn encode(kind: u32, payload: &str) -> Vec<u8> {
@@ -80,6 +86,7 @@ pub fn build(workspaces: &Value, tree: &Value, count: u32) -> State {
     State {
         outputs,
         window: focused_window(tree),
+        keyboard: None,
     }
 }
 
@@ -112,7 +119,7 @@ fn focused_window(node: &Value) -> Option<Window> {
     children(node).find_map(focused_window)
 }
 
-fn connect(env: &Env) -> io::Result<UnixStream> {
+pub(crate) fn connect(env: &Env) -> io::Result<UnixStream> {
     let path = env
         .get("SWAYSOCK")
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "falta SWAYSOCK"))?;
@@ -134,7 +141,7 @@ fn receive(stream: &mut impl Read) -> io::Result<(u32, Value)> {
     Ok((kind, serde_json::from_str(&payload)?))
 }
 
-fn request(stream: &mut UnixStream, kind: u32, payload: &str) -> io::Result<Value> {
+pub(crate) fn request(stream: &mut UnixStream, kind: u32, payload: &str) -> io::Result<Value> {
     stream.write_all(&encode(kind, payload))?;
     Ok(receive(stream)?.1)
 }

@@ -1,22 +1,35 @@
 //! Lecturas y acciones sobre el sistema: uso, red, brillo, luz cálida, clima,
-//! portapapeles y grabación.
+//! portapapeles, grabación, fechas y archivos, logind, reducción de ruido, horario del
+//! sol, programas instalados y carpeta de fondos.
 
 use std::any::Any;
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use crate::proto::Event;
 
 pub mod brightness;
+pub mod caps;
 pub mod clip;
 pub mod cmd;
+pub mod date;
 pub mod feeds;
+pub mod files;
+pub mod logind;
 pub mod net;
 pub mod night;
 pub mod pidfile;
 pub mod rec;
+pub mod ruido;
 pub mod stats;
+pub mod sun;
+pub mod wallpapers;
 pub mod weather;
+
+/// Corre `sudo` con estos argumentos y esta entrada (la contraseña va solo por ahí) y
+/// devuelve su salida. En las pruebas, uno de mentira.
+pub type Sudo<'a> = &'a dyn Fn(&[&str], &[u8]) -> io::Result<Vec<u8>>;
 
 /// Por dónde un hilo le manda eventos a la shell.
 pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;

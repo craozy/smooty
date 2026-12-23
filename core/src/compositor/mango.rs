@@ -79,6 +79,7 @@ impl Mango {
                 })
                 .collect(),
             window: self.window.clone(),
+            keyboard: None,
         }
     }
 }
@@ -94,7 +95,7 @@ fn tag(t: &Value) -> Option<Workspace> {
     })
 }
 
-fn socket_path(env: &Env) -> io::Result<&str> {
+pub(crate) fn socket_path(env: &Env) -> io::Result<&str> {
     env.get("MANGO_INSTANCE_SIGNATURE")
         .map(String::as_str)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "falta MANGO_INSTANCE_SIGNATURE"))
