@@ -8,6 +8,8 @@ FocusScope {
     property string icon: ""
     property string placeholder: ""
     property real h: 3.4
+    // El relleno de los costados, en em.
+    property real pad: 1.2
     property alias text: input.text
 
     readonly property real em: Config.em
@@ -36,7 +38,7 @@ FocusScope {
     // El ícono se carga solo si hay uno: Icon.qml pide Qt ≥ 6.7 y así lo demás se prueba igual.
     Loader {
         id: glyph
-        x: 1.2 * field.em
+        x: field.pad * field.em
         anchors.verticalCenter: parent.verticalCenter
         active: field.icon !== ""
         source: "../bar/Icon.qml"
@@ -48,8 +50,8 @@ FocusScope {
 
     TextInput {
         id: input
-        x: glyph.active ? glyph.x + glyph.width + .7 * field.em : 1.2 * field.em
-        width: field.width - x - 1.2 * field.em
+        x: glyph.active ? glyph.x + glyph.width + .7 * field.em : field.pad * field.em
+        width: field.width - x - field.pad * field.em
         anchors.verticalCenter: parent.verticalCenter
         focus: true
         clip: true
