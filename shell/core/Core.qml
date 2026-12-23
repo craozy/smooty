@@ -42,6 +42,8 @@ Singleton {
     signal logind(string event)
     // Arrancó el proceso del núcleo (también al volver a lanzarlo).
     signal started
+    // Cada `error` del núcleo; `source` vacío si no es de ninguna fuente.
+    signal failed(string source, string msg)
 
     // Carpeta de los fondos incluidos, terminada en `/`.
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
@@ -229,6 +231,7 @@ Singleton {
             return;
         if (ev.ev === "error") {
             console.warn("smooty-core:", ev.msg);
+            failed(ev.source || "", ev.msg);
             // Los de la luz cálida nombran su programa o a ella (sys/night.rs y serve.rs).
             if (/wlsunset|hyprsunset|la luz cálida/.test(ev.msg))
                 _fallo = true;

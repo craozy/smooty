@@ -3,6 +3,7 @@
 pub mod binds;
 pub mod display;
 pub mod hyprland;
+pub mod hyprland_lua;
 pub mod keys;
 pub mod mango;
 pub mod niri;
@@ -80,33 +81,49 @@ pub struct Ctx {
     pub layout: String,
     /// Hyprland ≥ 0.53: la sintaxis nueva de `layerrule`.
     pub new_rules: bool,
+    /// Hyprland ≥ 0.57: la configuración va en Lua (`hyprland.lua`).
+    pub lua: bool,
 }
 
 /// Cómo empieza un comentario en el archivo del compositor.
 pub fn comment(kind: Kind) -> &'static str {
+    comment_for(kind, false)
+}
+
+/// Como [`comment`]; con `lua`, el de Hyprland en Lua.
+pub fn comment_for(kind: Kind, lua: bool) -> &'static str {
     match kind {
         Kind::Niri => "//",
+        Kind::Hyprland if lua => "--",
         _ => "#",
     }
 }
 
 /// La primera línea de todo archivo que genera Smooty: así se sabe que es suyo.
 pub fn marker(kind: Kind) -> String {
+    marker_for(kind, false)
+}
+
+/// Como [`marker`]; con `lua`, la de Hyprland en Lua.
+pub fn marker_for(kind: Kind, lua: bool) -> String {
     format!(
         "{} Generado por Smooty. No lo edites: se pisa al cambiar algo en Ajustes. Lo tuyo va en el archivo personal.",
-        comment(kind)
+        comment_for(kind, lua)
     )
 }
 
-/// El archivo entero del compositor, con las líneas de atajos ya armadas.
+/// El archivo entero del compositor, con las líneas de atajos ya armadas. Hyprland con
+/// `ctx.lua` va en Lua.
 pub fn generate(kind: Kind, settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
+    let lua = kind == Kind::Hyprland && ctx.lua;
     let body = match kind {
+        Kind::Hyprland if lua => hyprland_lua::body(settings, ctx, binds),
         Kind::Hyprland => hyprland::body(settings, ctx, binds),
         Kind::Niri => niri::body(settings, ctx, binds),
         Kind::Sway => sway::body(settings, ctx, binds),
         Kind::Mango => mango::body(settings, ctx, binds),
     };
-    format!("{}\n{body}", marker(kind))
+    format!("{}\n{body}", marker_for(kind, lua))
 }
 
 /// Opción de XKB para cambiar de distribución con Alt + Mayús.
@@ -117,18 +134,7 @@ const TOGGLE: &str = "grp:alt_shift_toggle";
 /// letras, los números y `,_-()`: nada que corte la línea o la cadena. Las comas de más
 /// (al principio, al final o repetidas) se sacan: `us,` es una sola. Vacía, `us`.
 pub fn keyboard(kind: Kind, layout: &str) -> String {
-    let clean: String = layout
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | '_' | '-' | '(' | ')'))
-        .collect();
-    let mut layout = clean
-        .split(',')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(",");
-    if layout.is_empty() {
-        layout = "us".into();
-    }
+    let layout = clean_layout(layout);
     let many = layout.contains(',');
     let mut lines = Vec::new();
     match kind {
@@ -164,6 +170,40 @@ pub fn keyboard(kind: Kind, layout: &str) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// El bloque del teclado de Hyprland en Lua, como [`keyboard`]. Lo que queda de
+/// `layout` no tiene comillas ni barras: va tal cual dentro de la cadena.
+pub fn keyboard_lua(layout: &str) -> String {
+    let layout = clean_layout(layout);
+    let mut lines = vec![
+        "hl.config({".to_string(),
+        "    input = {".into(),
+        format!("        kb_layout = \"{layout}\","),
+    ];
+    if layout.contains(',') {
+        lines.push(format!("        kb_options = \"{TOGGLE}\","));
+    }
+    lines.extend(["    },", "})"].map(String::from));
+    lines.join("\n")
+}
+
+/// `layout` con solo letras, números y `,_-()`, sin comas de más; vacía, `us`.
+fn clean_layout(layout: &str) -> String {
+    let clean: String = layout
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | '_' | '-' | '(' | ')'))
+        .collect();
+    let layout = clean
+        .split(',')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(",");
+    if layout.is_empty() {
+        "us".into()
+    } else {
+        layout
+    }
 }
 
 #[cfg(test)]

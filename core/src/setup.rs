@@ -86,9 +86,9 @@ fn configure(
             return Err(problems.join("; "));
         }
     }
-    let factory = write::factory_texts(kind);
+    let factory = write::factory_texts(kind, kind == Kind::Hyprland && ctx.lua);
     let today = date::today();
-    let apply = |force| write::apply(kind, home, &text, force, &today, &factory, &ctx.personal);
+    let apply = |force| write::apply(kind, home, &text, force, &today, &factory, &ctx);
     let mut outcome = apply(yes)?;
     if outcome.state == "preguntar" {
         let _ = write!(

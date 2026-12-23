@@ -10,8 +10,13 @@ Column {
     // Las filas.
     default property alias content: rows.data
 
+    // Un `Repeater` mete sus filas al final y recién después las acomoda en su lugar, sin
+    // avisar: hay que volver a contar en la vuelta siguiente.
+    property int _turno: 0
+
     // Las filas a la vista, para marcar la primera y la última.
     readonly property var _shown: {
+        group._turno;
         const all = [];
         const shown = [];
         for (let i = 0; i < rows.children.length; i++) {
@@ -37,6 +42,10 @@ Column {
     width: parent ? parent.width : 30 * Config.em
     spacing: .5 * Config.em
 
+    function _recontar() {
+        _turno++;
+    }
+
     on_ShownChanged: _mark()
     Component.onCompleted: _mark()
 
@@ -55,5 +64,6 @@ Column {
         id: rows
         width: group.width
         spacing: 3
+        onChildrenChanged: Qt.callLater(group._recontar)
     }
 }

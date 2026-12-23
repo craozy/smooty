@@ -109,7 +109,9 @@ function greeterLook(c, compositor) {
         velocidad: c.velocidad,
         calma: c.calma === 'si',
         session: c.ses || sessionName(compositor),
-        remember: c.dmu === 1
+        remember: c.dmu === 1,
+        // Vacía: la del sistema.
+        layout: c.teclado
     };
 }
 
