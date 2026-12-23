@@ -6,7 +6,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use super::{Paths, find_session, status_with};
+use super::{Paths, find_session, is_person, status_with};
 use crate::proto::{Event, Secret};
 use crate::sys::Sudo;
 use crate::sys::files::{backup_name, write_atomic};
@@ -69,10 +69,18 @@ fn apply(
     date: &str,
 ) -> Result<(), String> {
     let command = if on {
+        if session.trim().is_empty() {
+            return Err(
+                "No se sabe con qué sesión entrar: elegí la \"Sesión predeterminada\".".into(),
+            );
+        }
         let found = find_session(&paths.sessions, session)
             .ok_or_else(|| format!("No está instalada la sesión \"{session}\"."))?;
-        if user.trim().is_empty() {
-            return Err("Falta el usuario que entra sin contraseña.".into());
+        let passwd = fs::read_to_string(&paths.passwd).unwrap_or_default();
+        if !is_person(&passwd, user) {
+            return Err(format!(
+                "\"{user}\" no es una cuenta de persona de este equipo."
+            ));
         }
         found.exec
     } else {
@@ -97,6 +105,8 @@ fn apply(
 }
 
 /// Escribe `text` en `tmp`, dentro de `dir`, que queda solo para la persona.
+// TODO: cuando esté en la rama, usar `sys::files::private_runtime_dir` (Tarea 11), que
+// además comprueba que la carpeta sea de la persona y 0700.
 fn prepare(dir: &Path, tmp: &Path, text: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;

@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::compositor::{Env, Kind};
+use crate::compositor::{self, Env, Kind};
 use crate::proto::{Event, Secret};
 use crate::sys::{Sudo, cmd, date, panic_text};
 use crate::themes::Pal;
@@ -32,6 +32,9 @@ pub const GREETD: &str = "/etc/greetd/config.toml";
 /// Las sesiones instaladas.
 pub const SESSIONS: &str = "/usr/share/wayland-sessions";
 
+/// Las cuentas del equipo.
+pub const PASSWD: &str = "/etc/passwd";
+
 /// Cuánto se espera sin pedidos nuevos antes de escribir los datos.
 const WAIT: Duration = Duration::from_secs(1);
 
@@ -45,6 +48,7 @@ pub struct Paths {
     pub share: PathBuf,
     pub greetd: PathBuf,
     pub sessions: PathBuf,
+    pub passwd: PathBuf,
     /// Carpeta propia para los temporales (`$XDG_RUNTIME_DIR/smooty`, que es solo de
     /// la persona). Sin ella no se cambia `config.toml`: un temporal en `/tmp` lo
     /// podría cambiar otro usuario antes de que `sudo` lo instale.
@@ -78,6 +82,7 @@ impl Paths {
             share: at(SHARE),
             greetd: at(GREETD),
             sessions: at(SESSIONS),
+            passwd: at(PASSWD),
             tmp: None,
         }
     }
@@ -222,6 +227,25 @@ pub(crate) fn find_session(dir: &Path, name: &str) -> Option<Session> {
     by_name.or_else(by_kind).map(|i| all[i].clone())
 }
 
+/// Si `user` es una persona del equipo según `passwd` (formato de `/etc/passwd`): UID
+/// de 1000 a 59999 y un shell que no sea `nologin` ni `false`, como los usuarios que
+/// muestra la pantalla de inicio.
+pub(crate) fn is_person(passwd: &str, user: &str) -> bool {
+    passwd.lines().any(|line| {
+        let fields: Vec<&str> = line.split(':').collect();
+        let [name, _, uid, _, _, _, shell] = fields[..] else {
+            return false;
+        };
+        let real_shell =
+            !shell.is_empty() && !shell.ends_with("/nologin") && !shell.ends_with("/false");
+        name == user
+            && uid
+                .parse()
+                .is_ok_and(|uid: u32| (1000..60000).contains(&uid))
+            && real_shell
+    })
+}
+
 /// Para que dos pruebas a la vez no usen el mismo nombre.
 static PROBES: AtomicUsize = AtomicUsize::new(0);
 
@@ -326,16 +350,19 @@ fn real_sudo(args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
 
 /// Atiende los pedidos hasta que se suelta el `Sender`.
 pub fn worker(env: Env, rx: Receiver<GreeterMsg>, emit: &dyn Fn(Event)) {
-    run_with(&Paths::from_env(&env), WAIT, &real_sudo, rx, emit);
+    let current = compositor::detect(&env);
+    run_with(&Paths::from_env(&env), WAIT, current, &real_sudo, rx, emit);
 }
 
 /// Como `worker`, con las rutas, la espera y el `sudo` que se le pasen. Cada `Sync` o
 /// paleta espera `wait` sin pedidos nuevos antes de escribir; nada se escribe hasta
 /// tener un aspecto. Lo pendiente se escribe al soltarse el `Sender`. "Entrar sin
-/// contraseña" se atiende enseguida.
+/// contraseña" se atiende enseguida; con la sesión vacía (sin preferencia en Ajustes)
+/// usa la de `current`, el compositor que está corriendo.
 pub fn run_with(
     paths: &Paths,
     wait: Duration,
+    current: Option<Kind>,
     sudo: Sudo,
     rx: Receiver<GreeterMsg>,
     emit: &dyn Fn(Event),
@@ -379,6 +406,10 @@ pub fn run_with(
                 session,
                 password,
             } => shielded(emit, "entrar sin contraseña", || {
+                let session = match (session.trim(), current) {
+                    ("", Some(kind)) => kind.name().to_string(),
+                    _ => session,
+                };
                 emit(auto::set(
                     on,
                     &user,
@@ -409,6 +440,7 @@ mod tests {
         let test = Paths::from_env(&env);
         assert_eq!(test.data, Path::new("/tmp/raiz/var/lib/smooty/greeter"));
         assert_eq!(test.greetd, Path::new("/tmp/raiz/etc/greetd/config.toml"));
+        assert_eq!(test.passwd, Path::new("/tmp/raiz/etc/passwd"));
         assert_eq!(
             Paths::from_env(&Env::from([("SMOOTY_ROOT".to_string(), String::new())])),
             real

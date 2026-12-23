@@ -11,7 +11,7 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::{Rgb, RgbImage};
 use serde_json::Value;
@@ -41,6 +41,14 @@ command = "smooty-greeter"
 # The user to run the command as.
 user = "greeter"
 "#;
+
+/// Las cuentas del equipo de mentira: solo `ana` es una persona.
+const PASSWD: &str = "root:x:0:0::/root:/bin/bash
+greeter:x:964:964::/var/lib/greeter:/usr/bin/nologin
+ana:x:1000:1000:Ana:/home/ana:/bin/bash
+sinshell:x:1001:1001::/home/sinshell:/usr/bin/false
+nobody:x:65534:65534:Nobody:/:/usr/bin/nologin
+";
 
 fn pal() -> Pal {
     Pal::smooty(302.0, 0.14, Style::Vibrante, true)
@@ -80,10 +88,10 @@ fn host_config_has_layout_and_start() {
         (Kind::Hyprland, "hyprctl dispatch exit"),
         (Kind::Niri, "niri msg action quit --skip-confirmation"),
         (Kind::Sway, "swaymsg exit"),
-        (Kind::Mango, "mmsg -d quit"),
+        (Kind::Mango, "mmsg dispatch quit"),
     ];
     for (kind, exit) in exits {
-        let text = host::config(kind, "latam", "/x/shell.qml");
+        let text = host::config(kind, "latam", "/x/shell.qml").unwrap();
         assert!(
             text.starts_with(&format!("{}\n", config::marker(kind))),
             "{kind:?}: {text}"
@@ -100,7 +108,7 @@ fn host_config_has_layout_and_start() {
         assert!(!text.contains("grp:alt_shift_toggle"), "{kind:?}: {text}");
         assert!(text.ends_with('\n'), "{kind:?}: {text:?}");
     }
-    let hyprland = host::config(Kind::Hyprland, "latam", "/x/shell.qml");
+    let hyprland = host::config(Kind::Hyprland, "latam", "/x/shell.qml").unwrap();
     assert!(
         hyprland.contains("exec-once = sh -c 'qs -p /x/shell.qml; hyprctl dispatch exit'"),
         "{hyprland}"
@@ -113,7 +121,7 @@ fn host_config_has_layout_and_start() {
         hyprland.contains("disable_splash_rendering = true"),
         "{hyprland}"
     );
-    let niri = host::config(Kind::Niri, "latam", "/x/shell.qml");
+    let niri = host::config(Kind::Niri, "latam", "/x/shell.qml").unwrap();
     assert!(
         niri.contains(
             r#"spawn-at-startup "sh" "-c" "qs -p /x/shell.qml; niri msg action quit --skip-confirmation""#
@@ -124,22 +132,25 @@ fn host_config_has_layout_and_start() {
         niri.contains("hotkey-overlay {\n    skip-at-startup\n}"),
         "{niri}"
     );
-    let sway = host::config(Kind::Sway, "latam", "/x/shell.qml");
+    let sway = host::config(Kind::Sway, "latam", "/x/shell.qml").unwrap();
     assert!(
         sway.contains("exec sh -c 'qs -p /x/shell.qml; swaymsg exit'"),
         "{sway}"
     );
-    let mango = host::config(Kind::Mango, "latam", "/x/shell.qml");
-    assert!(
-        mango.contains("exec-once=sh -c 'qs -p /x/shell.qml; mmsg -d quit'"),
-        "{mango}"
+    // Mango 0.19: las claves y la orden de salir que acepta de verdad.
+    assert_eq!(
+        host::config(Kind::Mango, "latam", "/x/shell.qml").unwrap(),
+        format!(
+            "{}\nxkb_rules_layout=latam\n\ngap_inner_horizontal=0\ngap_inner_vertical=0\ngap_outer_horizontal=0\ngap_outer_vertical=0\nborder_px=0\nanimations=0\n\nexec_once=sh -c 'qs -p /x/shell.qml; mmsg dispatch quit'\n",
+            config::marker(Kind::Mango)
+        )
     );
 }
 
 #[test]
 fn host_two_layouts_add_toggle() {
     for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
-        let text = host::config(kind, "us,es", "/x/shell.qml");
+        let text = host::config(kind, "us,es", "/x/shell.qml").unwrap();
         assert!(
             text.contains(&config::keyboard(kind, "us,es")),
             "{kind:?}: {text}"
@@ -149,16 +160,52 @@ fn host_two_layouts_add_toggle() {
 }
 
 #[test]
-fn host_quotes_an_odd_qml_path() {
-    let text = host::config(Kind::Sway, "us", "/opt/mi smooty/it's.qml");
+fn host_quotes_spaces_and_rejects_odd_qml_paths() {
+    let sway = host::config(Kind::Sway, "us", "/opt/mi smooty/shell.qml").unwrap();
     assert!(
-        text.contains(r#"exec sh -c 'qs -p "/opt/mi smooty/it'\''s.qml"; swaymsg exit'"#),
-        "{text}"
+        sway.contains(r#"exec sh -c 'qs -p "/opt/mi smooty/shell.qml"; swaymsg exit'"#),
+        "{sway}"
     );
-    let niri = host::config(Kind::Niri, "us", "/opt/a \"b\".qml");
+    let niri = host::config(Kind::Niri, "us", "/opt/mi smooty/shell.qml").unwrap();
     assert!(
-        niri.contains(r#""-c" "qs -p \"/opt/a \\\"b\\\".qml\"; niri msg"#),
+        niri.contains(r#""-c" "qs -p \"/opt/mi smooty/shell.qml\"; niri msg"#),
         "{niri}"
+    );
+    for (qml, msg) in [
+        (
+            "/a#b/shell.qml",
+            "La ruta del QML no puede tener '#': \"/a#b/shell.qml\"",
+        ),
+        (
+            "/$HOME/shell.qml",
+            "La ruta del QML no puede tener '$': \"/$HOME/shell.qml\"",
+        ),
+        (
+            "/it's.qml",
+            "La ruta del QML no puede tener '\\'': \"/it's.qml\"",
+        ),
+        (
+            "/a\nexec x",
+            "La ruta del QML no puede tener '\\n': \"/a\\nexec x\"",
+        ),
+        (
+            "shell.qml",
+            "La ruta del QML tiene que ser absoluta: \"shell.qml\"",
+        ),
+    ] {
+        for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
+            assert_eq!(
+                host::config(kind, "us", qml),
+                Err(msg.to_string()),
+                "{qml:?}"
+            );
+        }
+    }
+    let long = format!("/{}.qml", "a".repeat(160));
+    assert!(
+        host::config(Kind::Mango, "us", &long)
+            .unwrap_err()
+            .starts_with("La ruta del QML es demasiado larga (más de 160 bytes)")
     );
 }
 
@@ -233,6 +280,36 @@ fn sync_writes_json_colors_and_host() {
         assert_eq!(json(dir.path())["wallpaper"], "wallpaper.jpg");
         assert_eq!(json(dir.path())["session"], session);
     }
+}
+
+#[test]
+fn sync_files_are_readable_by_greeter_even_with_umask_077() {
+    let dir = tempfile::tempdir().unwrap();
+    let pics = tempfile::tempdir().unwrap();
+    let wall = image(pics.path(), "fondo.png", 40, 20);
+    let out = Command::new("sh")
+        .args(["-c", "umask 077; exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_smooty-core"))
+        .args(["greeter-sync", "--wallpaper"])
+        .arg(&wall)
+        .arg("--dir")
+        .arg(dir.path())
+        .args(["--session", "Sway"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for name in ["greeter.json", "wallpaper.jpg", "host"] {
+        assert_eq!(mode(&dir.path().join(name)), 0o644, "{name}");
+    }
+    assert_eq!(
+        fs::read_dir(dir.path()).unwrap().count(),
+        3,
+        "ningún temporal"
+    );
 }
 
 #[test]
@@ -436,6 +513,7 @@ fn root() -> (tempfile::TempDir, Paths) {
         "[Desktop Entry]\nName=Hyprland\nName[es]=Otro nombre\nExec=Hyprland\n",
     )
     .unwrap();
+    fs::write(&paths.passwd, PASSWD).unwrap();
     (root, paths)
 }
 
@@ -565,7 +643,16 @@ fn set_unknown_session_fails_before_sudo() {
     let (_root, paths) = root();
     let calls = Calls::default();
     let sudo = fake_sudo(&calls);
-    for session in ["Sesión que no existe", ""] {
+    for (session, msg) in [
+        (
+            "Sesión que no existe",
+            "No está instalada la sesión \"Sesión que no existe\".",
+        ),
+        (
+            " ",
+            "No se sabe con qué sesión entrar: elegí la \"Sesión predeterminada\".",
+        ),
+    ] {
         let event = auto::set(
             true,
             "ana",
@@ -575,15 +662,53 @@ fn set_unknown_session_fails_before_sudo() {
             &sudo,
             DATE,
         );
-        let event = greeter_event(&event);
-        assert_eq!(
-            event["msg"],
-            format!("No está instalada la sesión \"{session}\"."),
-            "{event}"
-        );
+        assert_eq!(greeter_event(&event)["msg"], msg);
         assert!(calls.borrow().is_empty());
         assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
     }
+}
+
+#[test]
+fn set_rejects_accounts_that_are_not_people() {
+    let (_root, paths) = root();
+    let calls = Calls::default();
+    let sudo = fake_sudo(&calls);
+    for user in [
+        "root", "greeter", "sinshell", "nobody", "nadie", "", "ana:x",
+    ] {
+        let event = auto::set(
+            true,
+            user,
+            "Niri",
+            &Secret(PASSWORD.into()),
+            &paths,
+            &sudo,
+            DATE,
+        );
+        assert_eq!(
+            greeter_event(&event)["msg"],
+            format!("\"{user}\" no es una cuenta de persona de este equipo."),
+        );
+    }
+    assert!(calls.borrow().is_empty());
+    assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
+    // Para apagarlo no importa la cuenta.
+    fs::write(
+        &paths.greetd,
+        format!("{STOCK}\n[initial_session]\ncommand = \"x\"\nuser = \"root\"\n"),
+    )
+    .unwrap();
+    let event = auto::set(
+        false,
+        "root",
+        "",
+        &Secret(PASSWORD.into()),
+        &paths,
+        &sudo,
+        DATE,
+    );
+    assert_eq!(greeter_event(&event)["msg"], "");
+    assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
 }
 
 #[test]
@@ -652,7 +777,7 @@ fn password_never_in_events_or_errors() {
     assert!(!format!("{request:?}").contains(PASSWORD));
 
     // Ni lo que emite el trabajador.
-    let events = run_worker(&paths, Duration::from_millis(50), &echo, vec![request]);
+    let events = run_worker(&paths, None, &echo, vec![request]);
     assert_eq!(events.len(), 1, "{events:?}");
     for event in events {
         assert!(!event.contains(PASSWORD), "{event}");
@@ -724,14 +849,19 @@ fn status_reads_installed_writable_and_sessions() {
 }
 
 /// Corre el trabajador con `msgs` hasta que termina y devuelve lo que emitió, en JSON.
-fn run_worker(paths: &Paths, wait: Duration, sudo: Sudo, msgs: Vec<GreeterMsg>) -> Vec<String> {
+fn run_worker(
+    paths: &Paths,
+    current: Option<Kind>,
+    sudo: Sudo,
+    msgs: Vec<GreeterMsg>,
+) -> Vec<String> {
     let (tx, rx) = mpsc::channel();
     for msg in msgs {
         tx.send(msg).unwrap();
     }
     drop(tx);
     let events = Mutex::new(Vec::new());
-    greeter::run_with(paths, wait, sudo, rx, &|e| {
+    greeter::run_with(paths, Duration::from_millis(20), current, sudo, rx, &|e| {
         events
             .lock()
             .unwrap()
@@ -744,53 +874,77 @@ fn no_sudo(_: &[&str], _: &[u8]) -> io::Result<Vec<u8>> {
     panic!("no se tenía que llamar a sudo")
 }
 
+/// Lo que emitió un trabajador en su hilo, con el momento en que llegó cada evento.
+type Seen = Arc<Mutex<Vec<(Instant, Event)>>>;
+
+/// El trabajador en un hilo, con `wait` de espera y sin `sudo`.
+fn spawn_worker(
+    paths: &Paths,
+    wait: Duration,
+) -> (mpsc::Sender<GreeterMsg>, Seen, thread::JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel();
+    let seen = Seen::default();
+    let worker = {
+        let (paths, seen) = (paths.clone(), seen.clone());
+        thread::spawn(move || {
+            greeter::run_with(&paths, wait, None, &no_sudo, rx, &|e| {
+                seen.lock().unwrap().push((Instant::now(), e))
+            })
+        })
+    };
+    (tx, seen, worker)
+}
+
+/// Espera (como mucho 10 s) a que haya `n` eventos y comprueba que no haya más.
+fn wait_events(seen: &Seen, n: usize) {
+    let limit = Instant::now() + Duration::from_secs(10);
+    while seen.lock().unwrap().len() < n && Instant::now() < limit {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(seen.lock().unwrap().len(), n);
+}
+
 #[test]
 fn worker_debounces_sync() {
     let (_root, paths) = root();
     fs::create_dir_all(&paths.data).unwrap();
-    let (tx, rx) = mpsc::channel();
-    let events = Arc::new(Mutex::new(Vec::new()));
-    let worker = {
-        let (paths, events) = (paths.clone(), events.clone());
-        thread::spawn(move || {
-            greeter::run_with(&paths, Duration::from_millis(300), &no_sudo, rx, &|e| {
-                events.lock().unwrap().push(e)
-            })
-        })
-    };
+    let wait = Duration::from_millis(300);
+    let (tx, seen, worker) = spawn_worker(&paths, wait);
     // Una paleta sola no escribe nada: falta el aspecto.
     tx.send(GreeterMsg::Palette {
         pal: pal(),
         path: None,
     })
     .unwrap();
-    thread::sleep(Duration::from_millis(600));
-    assert!(events.lock().unwrap().is_empty());
+    thread::sleep(wait * 2);
+    assert!(seen.lock().unwrap().is_empty());
     assert_eq!(fs::read_dir(&paths.data).unwrap().count(), 0);
 
+    // Tres seguidos (ya en el canal cuando el trabajador los lee): una escritura, con
+    // el último, y no antes de la espera.
     for font in ["Uno", "Dos", "Tres"] {
         tx.send(GreeterMsg::Sync(Look {
             font: font.into(),
             ..look(true, "Niri")
         }))
         .unwrap();
-        thread::sleep(Duration::from_millis(50));
     }
-    // Antes de la espera, nada.
-    assert!(events.lock().unwrap().is_empty());
-    thread::sleep(Duration::from_millis(700));
-    assert_eq!(events.lock().unwrap().len(), 1, "una escritura");
+    let sent = Instant::now();
+    wait_events(&seen, 1);
+    assert!(seen.lock().unwrap()[0].0 >= sent + wait);
+    thread::sleep(wait * 2);
+    assert_eq!(seen.lock().unwrap().len(), 1, "una escritura");
     let data = json(&paths.data);
     assert_eq!(data["font"], "Tres");
     assert_eq!(data["colors"]["pri"], pal().colors["pri"]);
-    let event = greeter_event(&events.lock().unwrap()[0]);
+    let event = greeter_event(&seen.lock().unwrap()[0].1);
     assert_eq!(event["writable"], true);
 
     // Lo que queda pendiente se escribe al cerrarse el canal.
     tx.send(GreeterMsg::Sync(look(false, "Niri"))).unwrap();
     drop(tx);
     worker.join().unwrap();
-    assert_eq!(events.lock().unwrap().len(), 2);
+    assert_eq!(seen.lock().unwrap().len(), 2);
     assert_eq!(json(&paths.data)["colors"], Value::Null);
 }
 
@@ -803,53 +957,43 @@ fn worker_passes_the_wallpaper_only_when_it_changes() {
         pal: pal(),
         path: Some(path.to_string_lossy().into_owned()),
     };
-    let (tx, rx) = mpsc::channel();
-    let events = Arc::new(Mutex::new(Vec::new()));
-    let worker = {
-        let (paths, events) = (paths.clone(), events.clone());
-        thread::spawn(move || {
-            greeter::run_with(&paths, Duration::from_millis(100), &no_sudo, rx, &|e| {
-                events.lock().unwrap().push(e)
-            })
-        })
-    };
-    let wait = || thread::sleep(Duration::from_millis(400));
+    let (tx, seen, worker) = spawn_worker(&paths, Duration::from_millis(50));
     let jpg = paths.data.join("wallpaper.jpg");
 
     tx.send(GreeterMsg::Sync(look(true, "Niri"))).unwrap();
     tx.send(palette(&wall)).unwrap();
-    wait();
+    wait_events(&seen, 1);
     assert_eq!(image::open(&jpg).unwrap().width(), 30);
 
     // La misma imagen otra vez (y una paleta sin imagen): no se vuelve a escribir.
     fs::write(&jpg, "marca").unwrap();
     tx.send(palette(&wall)).unwrap();
-    wait();
+    wait_events(&seen, 2);
     tx.send(GreeterMsg::Palette {
         pal: pal(),
         path: None,
     })
     .unwrap();
-    wait();
+    wait_events(&seen, 3);
     assert_eq!(fs::read_to_string(&jpg).unwrap(), "marca");
     assert_eq!(json(&paths.data)["wallpaper"], "wallpaper.jpg");
 
     // Otra imagen sí.
     let other = image(root.path(), "otro.png", 20, 10);
     tx.send(palette(&other)).unwrap();
-    wait();
+    wait_events(&seen, 4);
     assert_eq!(image::open(&jpg).unwrap().width(), 20);
 
     // Sin `same` se borra; al volver, la misma imagen se escribe de nuevo.
     tx.send(GreeterMsg::Sync(look(false, "Niri"))).unwrap();
-    wait();
+    wait_events(&seen, 5);
     assert!(!jpg.exists());
     tx.send(GreeterMsg::Sync(look(true, "Niri"))).unwrap();
-    wait();
+    wait_events(&seen, 6);
     assert_eq!(image::open(&jpg).unwrap().width(), 20);
     drop(tx);
     worker.join().unwrap();
-    assert_eq!(events.lock().unwrap().len(), 6);
+    assert_eq!(seen.lock().unwrap().len(), 6);
 }
 
 #[test]
@@ -857,7 +1001,7 @@ fn worker_without_data_dir_writes_nothing() {
     let (_root, paths) = root();
     let events = run_worker(
         &paths,
-        Duration::from_millis(20),
+        None,
         &no_sudo,
         vec![GreeterMsg::Sync(look(true, "Niri"))],
     );
@@ -865,29 +1009,57 @@ fn worker_without_data_dir_writes_nothing() {
     assert!(!paths.data.exists());
 }
 
-#[test]
-fn worker_answers_auto() {
-    let (_root, paths) = root();
-    let calls = Mutex::new(Vec::new());
-    let sudo = |args: &[&str], _: &[u8]| -> io::Result<Vec<u8>> {
+/// Un `sudo` de mentira que corre lo que va después de las opciones y anota qué.
+fn running_sudo(calls: &Mutex<Vec<String>>) -> impl Fn(&[&str], &[u8]) -> io::Result<Vec<u8>> + '_ {
+    move |args, _| {
         calls.lock().unwrap().push(args[4].to_string());
         let out = Command::new(args[4]).args(&args[5..]).output()?;
         assert!(out.status.success());
         Ok(out.stdout)
-    };
-    let events = run_worker(
-        &paths,
-        Duration::from_millis(20),
-        &sudo,
-        vec![GreeterMsg::Auto {
-            on: true,
-            user: "ana".into(),
-            session: "Niri".into(),
-            password: Secret(PASSWORD.into()),
-        }],
-    );
+    }
+}
+
+fn auto_msg(session: &str) -> GreeterMsg {
+    GreeterMsg::Auto {
+        on: true,
+        user: "ana".into(),
+        session: session.into(),
+        password: Secret(PASSWORD.into()),
+    }
+}
+
+#[test]
+fn worker_answers_auto() {
+    let (_root, paths) = root();
+    let calls = Mutex::new(Vec::new());
+    let sudo = running_sudo(&calls);
+    let events = run_worker(&paths, None, &sudo, vec![auto_msg("Niri")]);
     assert_eq!(events.len(), 1, "{events:?}");
     let event: Value = serde_json::from_str(&events[0]).unwrap();
     assert_eq!(event["auto_user"], "ana", "{event}");
     assert_eq!(*calls.lock().unwrap(), ["cp", "install"]);
+}
+
+#[test]
+fn worker_empty_session_is_the_running_compositor() {
+    let (_root, paths) = root();
+    let calls = Mutex::new(Vec::new());
+    let sudo = running_sudo(&calls);
+    let events = run_worker(&paths, Some(Kind::Niri), &sudo, vec![auto_msg("")]);
+    let event: Value = serde_json::from_str(&events[0]).unwrap();
+    assert_eq!(event["msg"], "", "{event}");
+    assert!(
+        fs::read_to_string(&paths.greetd)
+            .unwrap()
+            .ends_with("[initial_session]\ncommand = \"niri-session\"\nuser = \"ana\"\n")
+    );
+
+    // Sin compositor conocido, el aviso claro y nada de `sudo`.
+    let (_root, paths) = root();
+    let events = run_worker(&paths, None, &no_sudo, vec![auto_msg("")]);
+    let event: Value = serde_json::from_str(&events[0]).unwrap();
+    assert_eq!(
+        event["msg"],
+        "No se sabe con qué sesión entrar: elegí la \"Sesión predeterminada\".",
+    );
 }

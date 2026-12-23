@@ -1,8 +1,8 @@
 //! Lo que el núcleo le deja a la pantalla de inicio: `greeter.json`, `wallpaper.jpg` y
 //! `host`.
 
-use std::fs;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 
 use super::{Look, can_write};
 use crate::compositor::Kind;
-use crate::sys::files::write_atomic;
 use crate::themes::Pal;
 
 /// El fondo achicado.
@@ -93,8 +92,24 @@ fn shrink(wall: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Escribe `bytes` en `path` sin dejarlo a medias, legible para el usuario `greeter`.
+/// Escribe `bytes` en `path` sin dejarlo a medias (`<ruta>.smooty-tmp` + `rename`),
+/// legible para el usuario `greeter`. El permiso 0644 se pone en el temporal antes
+/// del `rename`: con una `umask` 077 el archivo nunca queda, ni un momento, en 0600.
 fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_atomic(path, bytes)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o644))
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".smooty-tmp");
+    let tmp = Path::new(&tmp);
+    // Uno que dejó una escritura cortada.
+    let _ = fs::remove_file(tmp);
+    let written = (|| {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(tmp)?;
+        file.set_permissions(fs::Permissions::from_mode(0o644))?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(tmp, path)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    written
 }

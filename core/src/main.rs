@@ -97,11 +97,16 @@ fn greeter_config(args: &[String]) -> ExitCode {
         return usage();
     };
     let default_qml = format!("{}/shell/greeter/shell.qml", greeter::SHARE);
-    print!(
-        "{}",
-        host::config(kind, layout.unwrap_or(""), qml.unwrap_or(&default_qml))
-    );
-    ExitCode::SUCCESS
+    match host::config(kind, layout.unwrap_or(""), qml.unwrap_or(&default_qml)) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]`: deja en
