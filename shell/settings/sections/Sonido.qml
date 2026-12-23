@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Services.Pipewire
 import "../../core"
 import "../../widgets" as W
@@ -32,12 +33,16 @@ Column {
     }
 
     // Una salida o una entrada, con el botón para elegirla.
+    // Las listas van en un ScriptModel: con la lista suelta, el Repeater rehace todas las filas
+    // cuando aparece o se va un nodo, y corta un arrastre.
+
     component Dispositivo: W.SetRow {
         id: fila
 
         property var node: null
         property bool enUso: false
-        readonly property var info: S.device(node)
+        property bool entrada: false
+        readonly property var info: S.device(node, entrada)
 
         signal elegido
 
@@ -85,7 +90,9 @@ Column {
         title: "Salida"
 
         Repeater {
-            model: seccion.salidas
+            model: ScriptModel {
+                values: seccion.salidas
+            }
 
             Dispositivo {
                 required property var modelData
@@ -129,7 +136,9 @@ Column {
         title: "Volumen por app"
 
         Repeater {
-            model: seccion.flujos
+            model: ScriptModel {
+                values: seccion.flujos
+            }
 
             W.SetRow {
                 id: app
@@ -142,7 +151,7 @@ Column {
                 Volumen {
                     objectName: "app"
                     width: parent.width
-                    label: S.appName(app.modelData)
+                    label: S.streamLabel(app.modelData, seccion.flujos)
                     icon: "music_note"
                     node: app.modelData
                 }
@@ -163,12 +172,15 @@ Column {
         title: "Entrada"
 
         Repeater {
-            model: seccion.entradas
+            model: ScriptModel {
+                values: seccion.entradas
+            }
 
             Dispositivo {
                 required property var modelData
 
                 objectName: "entrada-fila"
+                entrada: true
                 node: modelData
                 enUso: seccion.source === modelData
                 onElegido: Pipewire.preferredDefaultAudioSource = modelData

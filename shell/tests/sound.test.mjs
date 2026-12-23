@@ -58,3 +58,22 @@ test('max_volume', () => {
     assert.equal(S.toVolume(150), 1.5);
     assert.equal(S.toPercent(0.654), 65);
 });
+
+test('duplex_is_both', () => {
+    // Audio | Source | Sink, como `Audio/Duplex` en Quickshell.
+    const placa = [nodo({ name: 'placa', type: 25 })];
+    assert.deepEqual(nombres(S.outputs(placa)), ['placa']);
+    assert.deepEqual(nombres(S.inputs(placa)), ['placa']);
+    assert.deepEqual(plain(S.device(placa[0], true)), { label: 'placa', desc: 'Entrada', icon: 'mic' });
+    // Un destino común (Audio | Sink) no es una entrada.
+    assert.deepEqual(nombres(S.inputs([nodo({ type: 17 })])), []);
+});
+
+test('same_app_streams_are_told_apart', () => {
+    const flujo = media => nodo({ isStream: true, properties: { 'application.name': 'Firefox', 'media.name': media } });
+    const etiquetas = l => l.map(n => S.streamLabel(n, l));
+    assert.deepEqual(etiquetas([flujo('Video')]), ['Firefox']);
+    assert.deepEqual(etiquetas([flujo('Video'), flujo('Radio')]), ['Firefox · Video', 'Firefox · Radio']);
+    assert.deepEqual(etiquetas([flujo('Playback'), flujo('Playback')]), ['Firefox · Playback (1)', 'Firefox · Playback (2)']);
+    assert.deepEqual(etiquetas([flujo(''), flujo(undefined)]), ['Firefox (1)', 'Firefox (2)']);
+});
