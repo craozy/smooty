@@ -4,16 +4,13 @@ Una shell de escritorio para Wayland: un núcleo en Rust (`core/`) y una interfa
 
 ## Estado
 
-En desarrollo: **etapa 2 de 4 (los paneles)**. Ya están:
+En desarrollo: **etapa 3 de 4 (las herramientas)**. Ya están:
 
 - la barra de islas en cada monitor, el fondo de pantalla con su transición y los colores sacados del fondo (etapa 1);
-- los paneles que nacen de su isla: Dashboard, Música, Centro de control, OSD de volumen, Notificaciones con sus avisos en pantalla, y Apagar (etapa 2).
+- los paneles que nacen de su isla: Dashboard, Música, Centro de control, OSD de volumen, Notificaciones con sus avisos en pantalla, y Apagar (etapa 2);
+- las herramientas: lanzador con calculadora, portapapeles con historial y fijados, captura de área y de pantalla, grabación y pantalla de bloqueo (etapa 3).
 
-Se configura a mano en `~/.config/smooty/config.json`, que se crea en el primer arranque. Falta:
-
-- **Etapa 3 (herramientas):** lanzador con calculadora, portapapeles, captura, grabación y bloqueo.
-- **Etapa 4 (Ajustes):** la ventana con sus 12 secciones; Smooty genera la configuración del compositor, con los atajos incluidos.
-- **La isla de idioma del teclado:** necesita los eventos de teclado de los cuatro compositores, así que queda para la etapa 4.
+Se configura a mano en `~/.config/smooty/config.json`, que se crea en el primer arranque. Lo que falta está en "Qué falta".
 
 La referencia visual es el "Prototipo de Smooty", en `docs/prototipo/smooty.html`. El diseño está en `docs/superpowers/specs/`.
 
@@ -39,11 +36,18 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `curl` | clima de Open-Meteo, solo si hay una ciudad escrita | no aparece el clima (el error queda en el registro de Quickshell) |
 | `cava` (opcional) | visualizador del panel de Música (su configuración va en `$XDG_RUNTIME_DIR/smooty/cava.conf`) | el visualizador usa una animación propia |
 | `nvidia-smi` (opcional) | uso de una GPU NVIDIA en el Dashboard (las AMD se leen de `/sys`) | la GPU muestra "–" |
-| systemd y logind (`loginctl`, `systemctl`, `busctl`) | bloquear, suspender, reiniciar y apagar; brillo de notebook sin permisos especiales | los botones de Apagar no hacen nada y el brillo se escribe directo en `/sys` (puede pedir permisos) |
+| systemd y logind (`loginctl`, `systemctl`, `busctl`) | cerrar sesión, suspender, reiniciar y apagar; brillo de notebook sin permisos especiales | esos botones de Apagar no hacen nada y el brillo se escribe directo en `/sys` (puede pedir permisos) |
+| `grim` | captura de área y de pantalla | aparece el aviso "No se pudo hacer la captura" |
+| `wl-clipboard` (`wl-copy`, `wl-paste`) | copiar la captura, lo elegido en el portapapeles y las cuentas del lanzador; `wl-paste` llena el historial | la captura se guarda igual, con el aviso "Captura guardada"; no se copia nada más y el historial no se llena |
+| `cliphist` | historial del portapapeles | el panel dice "Para tener historial hace falta cliphist." (los fijados se siguen viendo) |
+| `gpu-screen-recorder` o `wf-recorder` | grabar la pantalla (si están los dos, se usa `gpu-screen-recorder`) | la isla vuelve a apagado y queda un aviso en el registro de Quickshell |
+| PAM, con `/etc/pam.d/login` | comprobar la contraseña de la pantalla de bloqueo | **no uses el bloqueo**: PAM puede rechazar todas las contraseñas y dejar la sesión bloqueada |
 
 El audio (Pipewire), la música (Mpris), el Bluetooth (BlueZ) y las notificaciones los da Quickshell.
 
 Mientras la luz cálida está prendida, el núcleo anota el pid de su programa en `$XDG_RUNTIME_DIR/smooty/night.pid`: si el núcleo se cae sin cerrarlo, lo cierra en el próximo arranque.
+
+Mientras corre, el núcleo también anota en esa carpeta los pid del vigía del portapapeles (`clip.pid`) y del grabador (`rec.pid`). No abras dos Smooty a la vez en la misma sesión: los dos núcleos usan los mismos archivos y se pisan los programas hijos (el que arranca cierra el vigía, la grabación y la luz cálida del otro).
 
 ### Notificaciones
 
@@ -82,14 +86,23 @@ Para que arranque con la sesión, agregá la línea de tu compositor a su config
 
 ## Atajos
 
-Los paneles se abren por IPC, así que cualquier atajo del compositor puede abrirlos:
+Todo se abre por IPC, así que cualquier atajo del compositor puede usarlo:
 
-```sh
-qs -c smooty ipc call panel toggle <nombre>   # lo abre en el monitor con el foco, o lo cierra
-qs -c smooty ipc call panel close             # cierra el que esté abierto
-```
+| Atajo de ejemplo | Llamada (`qs -c smooty ipc call …`) | Qué hace |
+|---|---|---|
+| Super+Espacio | `panel toggle run` (o `lanzador`) | lanzador y calculadora |
+| Super+V | `panel toggle clip` (o `portapapeles`) | portapapeles |
+| Super+Mayús+S | `shot area` | capturar un área |
+| Mayús+Impr | `shot screen` | capturar el monitor con el foco |
+| Super+Impr | `rec toggle` | empezar o parar la grabación |
+| Super+L | `lock lock` | bloquear |
+| Super+D | `panel toggle ctl` | Centro de control |
+| Super+N | `panel toggle notes` | Notificaciones |
+| Super+Esc | `panel toggle pow` (o `energia`) | Apagar |
 
-Los nombres son `dash`, `music`, `ctl` (Centro de control), `notes`, `pow` (también `energia`), `osd` y `toast`. Desde la etapa 4 Smooty escribe los atajos solo; hasta entonces, estos son ejemplos para Super+D (Centro de control), Super+N (Notificaciones) y Super+Esc (Apagar). Revisá que no choquen con atajos que ya tengas.
+`panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra; los otros nombres son `dash`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
+
+Desde la etapa 4 Smooty escribe los atajos solo. Hasta entonces, estas líneas son ejemplos. **Revisá que no choquen con atajos que ya tengas** (las configuraciones de fábrica suelen usar Super+L, Super+V o Super+Espacio para otra cosa): sacá o cambiá los viejos.
 
 **Hyprland** (`hyprland.conf`):
 
@@ -97,6 +110,12 @@ Los nombres son `dash`, `music`, `ctl` (Centro de control), `notes`, `pow` (tamb
 bind = SUPER, D, exec, qs -c smooty ipc call panel toggle ctl
 bind = SUPER, N, exec, qs -c smooty ipc call panel toggle notes
 bind = SUPER, Escape, exec, qs -c smooty ipc call panel toggle energia
+bind = SUPER, space, exec, qs -c smooty ipc call panel toggle run
+bind = SUPER, V, exec, qs -c smooty ipc call panel toggle clip
+bind = SUPER SHIFT, S, exec, qs -c smooty ipc call shot area
+bind = SHIFT, Print, exec, qs -c smooty ipc call shot screen
+bind = SUPER, Print, exec, qs -c smooty ipc call rec toggle
+bind = SUPER, L, exec, qs -c smooty ipc call lock lock
 ```
 
 **Niri** (`config.kdl`, dentro de `binds { }`):
@@ -105,6 +124,12 @@ bind = SUPER, Escape, exec, qs -c smooty ipc call panel toggle energia
 Mod+D { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "ctl"; }
 Mod+N { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "notes"; }
 Mod+Escape { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "energia"; }
+Mod+Space { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "run"; }
+Mod+V { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "clip"; }
+Mod+Shift+S { spawn "qs" "-c" "smooty" "ipc" "call" "shot" "area"; }
+Shift+Print { spawn "qs" "-c" "smooty" "ipc" "call" "shot" "screen"; }
+Mod+Print { spawn "qs" "-c" "smooty" "ipc" "call" "rec" "toggle"; }
+Mod+L { spawn "qs" "-c" "smooty" "ipc" "call" "lock" "lock"; }
 ```
 
 **Sway** (`config`):
@@ -113,6 +138,12 @@ Mod+Escape { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "energia"; }
 bindsym Mod4+d exec qs -c smooty ipc call panel toggle ctl
 bindsym Mod4+n exec qs -c smooty ipc call panel toggle notes
 bindsym Mod4+Escape exec qs -c smooty ipc call panel toggle energia
+bindsym Mod4+space exec qs -c smooty ipc call panel toggle run
+bindsym Mod4+v exec qs -c smooty ipc call panel toggle clip
+bindsym Mod4+Shift+s exec qs -c smooty ipc call shot area
+bindsym Shift+Print exec qs -c smooty ipc call shot screen
+bindsym Mod4+Print exec qs -c smooty ipc call rec toggle
+bindsym Mod4+l exec qs -c smooty ipc call lock lock
 ```
 
 **Mango** (`config.conf`):
@@ -121,9 +152,37 @@ bindsym Mod4+Escape exec qs -c smooty ipc call panel toggle energia
 bind=SUPER,d,spawn,qs -c smooty ipc call panel toggle ctl
 bind=SUPER,n,spawn,qs -c smooty ipc call panel toggle notes
 bind=SUPER,Escape,spawn,qs -c smooty ipc call panel toggle energia
+bind=SUPER,space,spawn,qs -c smooty ipc call panel toggle run
+bind=SUPER,v,spawn,qs -c smooty ipc call panel toggle clip
+bind=SUPER+SHIFT,s,spawn,qs -c smooty ipc call shot area
+bind=SHIFT,Print,spawn,qs -c smooty ipc call shot screen
+bind=SUPER,Print,spawn,qs -c smooty ipc call rec toggle
+bind=SUPER,l,spawn,qs -c smooty ipc call lock lock
 ```
 
 Falta probar estas líneas en una PC real con cada compositor: los nombres de las teclas y la sintaxis pueden cambiar entre versiones.
+
+## Herramientas
+
+### Lanzador
+
+Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una cuenta, y Enter copia el resultado. Las apps de terminal se abren con `${TERMINAL:-kitty} -e`.
+
+### Portapapeles
+
+- Smooty arranca su propio `wl-paste --watch cliphist store`. Si ya tenés uno en la configuración del compositor no molesta: `cliphist` descarta los repetidos.
+- Con las flechas se elige, Enter o un clic copian y cierran, Supr borra la entrada elegida y el botón de la derecha la fija. Se ven hasta 7 filas, con los fijados primero.
+- Los fijados son un archivo cada uno en `~/.config/smooty/pinned/`. Las miniaturas van en `$XDG_RUNTIME_DIR/smooty/clip/`.
+
+### Capturas y grabaciones
+
+- Las capturas van a `Screenshots` dentro de tu carpeta de imágenes, y las grabaciones a `Recordings` dentro de la de videos. Las dos carpetas salen de `~/.config/user-dirs.dirs` (`XDG_PICTURES_DIR` y `XDG_VIDEOS_DIR`); si no dice nada, `~/Pictures` y `~/Videos`.
+- La captura también queda copiada. Para capturar un área se arrastra dentro de un monitor; Esc cancela.
+- Se graba el monitor con el foco, sin audio. Al parar o al cerrar la shell, el grabador recibe `INT` para que cierre bien el archivo.
+
+### Bloqueo
+
+Se bloquea con el atajo, con Bloquear en Apagar o con el botón del Centro de control. Solo la contraseña correcta desbloquea (se comprueba con PAM, configuración `login`); Esc borra lo escrito. La primera vez probalo teniendo a mano otra consola (Ctrl+Alt+F3): si la shell se cae con la sesión bloqueada, el compositor deja la pantalla bloqueada.
 
 ## Ajustes a mano
 
@@ -172,6 +231,33 @@ Los tests corren sin Wayland ni Quickshell, así que esto queda para probar a ma
 - **Sin suspender:** con el botón prendido, la pantalla no se apaga ni la sesión se suspende por inactividad.
 - **Varios monitores:** cada monitor tiene su barra; un panel abierto por atajo sale en el monitor con el foco, y abrir y volver a tocar la misma isla lo cierra.
 - **Atajos y desenfoque:** las líneas de arriba, en tu compositor y tu versión.
+
+Las herramientas, en cada compositor:
+
+- **Lanzador y portapapeles:** reciben el teclado enseguida al abrirlos con el atajo, y al cerrarlos el foco vuelve a la ventana que lo tenía.
+- **Bloqueo:**
+  - se escriben bien en la contraseña las tildes con tecla muerta y los caracteres de AltGr;
+  - el fondo se ve desenfocado y los números del reloj no bailan (Qt 6.5 o más nuevo);
+  - bloqueá y forzá una recarga de la shell: tiene que seguir bloqueada;
+  - bloqueá con otro bloqueador activo (hyprlock, por ejemplo): Smooty no se tiene que trabar, y después se tiene que poder volver a bloquear;
+  - en Mango, que bloquee y desbloquee.
+- **Grabación:**
+  - la línea de comando real de `gpu-screen-recorder` y de `wf-recorder` (que acepten las opciones que les pasa Smooty);
+  - el mp4 se reproduce después de parar;
+  - grabá y cerrá la shell: el mp4 también se tiene que reproducir.
+- **Captura:**
+  - Esc cancela con varios monitores, estés en el que estés;
+  - la capa oscura no sale en la imagen (se esperan 150 ms antes de capturar; "Capturar pantalla" espera 600 si había un panel abierto);
+  - con escala distinta de 1 (fraccionaria incluida) y con varios monitores, la imagen es justo lo que elegiste. La medida que muestra es en píxeles lógicos.
+- **Portapapeles:** con `cliphist` de verdad, que textos, imágenes y colores se vean bien (el formato de `cliphist list` y el de su vista previa), y que fijar y desfijar funcionen.
+
+## Qué falta
+
+- **Etapa 4 (Ajustes):** la ventana con sus 12 secciones; Smooty genera la configuración del compositor, con los atajos incluidos.
+- El bloqueo por inactividad (`IdleMonitor`) y el `Lock` de logind: que `loginctl lock-session` bloquee y que se bloquee antes de suspender.
+- La terminal de Apps para las apps de terminal, y el audio al grabar.
+- La pantalla de inicio de sesión y el instalador.
+- **La isla de idioma del teclado:** necesita los eventos de teclado de los cuatro compositores.
 
 ## Tests
 
