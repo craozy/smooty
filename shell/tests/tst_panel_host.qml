@@ -1,0 +1,228 @@
+import QtQuick
+import QtTest
+import "../core"
+import "../panels"
+
+// El panel que nace de su isla: abrir, cambiar, cerrar y los de paso.
+TestCase {
+    id: caso
+    name: "PanelHost"
+    when: windowShown
+    width: 1280
+    height: 800
+    // TestCase es invisible por defecto y así no recibe el mouse.
+    visible: true
+
+    component Isla: Item {
+        property Item face: cara
+        property bool morphed: false
+
+        y: 8
+        width: 120
+        height: 40
+
+        Rectangle {
+            id: cara
+            x: 10
+            width: 100
+            height: 40
+            color: "white"
+        }
+    }
+
+    Isla {
+        id: reloj
+        x: 580
+    }
+
+    Isla {
+        id: estado
+        x: 1150
+    }
+
+    QtObject {
+        id: barra
+
+        property bool vacia: false
+
+        function islands() {
+            return vacia ? [] : [{ sel: "#p-clock", zone: 1, island: reloj }, { sel: "#p-ctl", zone: 2, island: estado }];
+        }
+    }
+
+    PanelHost {
+        id: host
+        width: caso.width
+        height: caso.height
+        bar: barra
+        screenName: "DP-1"
+        primary: true
+        resolveFile: name => Qt.resolvedUrl("fixtures/Contenido.qml")
+    }
+
+    function init() {
+        Motion.still = false;
+        barra.vacia = false;
+        mouseMove(caso, 5, 790);
+    }
+
+    function cleanup() {
+        // Se cierra todo de una, para que el próximo test arranque sin paneles.
+        Motion.still = true;
+        Panels.close();
+        host.instances.forEach(i => i.shut());
+        tryVerify(() => host.instances.length === 0, 1000);
+        Motion.still = false;
+    }
+
+    function panel() {
+        compare(host.instances.length, 1);
+        return host.instances[0];
+    }
+
+    function test_open_grows_from_the_island_and_marks_it() {
+        verify(!host.busy);
+        Panels.toggle("ctl", "DP-1");
+        const p = panel();
+        // Arranca con el tamaño de la isla.
+        compare(p.width, 120);
+        compare(p.x, 1150);
+        verify(estado.morphed);
+        verify(!reloj.morphed);
+        verify(host.busy);
+        tryCompare(p, "width", 27 * Config.em, 3000);
+        // Pegado al borde derecho de la isla.
+        tryCompare(p, "x", 1270 - 27 * Config.em, 3000);
+        tryCompare(p, "height", 200 + 2.2 * Config.em, 3000);
+    }
+
+    function test_close_returns_and_frees_the_island() {
+        Panels.toggle("ctl", "DP-1");
+        const p = panel();
+        tryCompare(p, "width", 27 * Config.em, 3000);
+        Panels.close();
+        verify(!p.on);
+        verify(estado.morphed);
+        tryVerify(() => host.instances.length === 0, 3000);
+        verify(!estado.morphed);
+        verify(!host.busy);
+    }
+
+    function test_same_island_retargets() {
+        Panels.toggle("dash", "DP-1");
+        const p = panel();
+        verify(reloj.morphed);
+        Panels.toggle("music", "DP-1");
+        // No hay isla de música: cae en el reloj y reusa su panel.
+        compare(panel(), p);
+        compare(p.name, "music");
+        verify(p.old);
+        verify(p.on);
+        tryCompare(p, "width", 25 * Config.em, 3000);
+    }
+
+    function test_other_island_closes_the_open_one() {
+        Panels.toggle("dash", "DP-1");
+        const a = panel();
+        Panels.toggle("ctl", "DP-1");
+        compare(host.instances.length, 2);
+        verify(!a.on);
+        verify(host.instances[1].on);
+        tryVerify(() => host.instances.length === 1, 3000);
+        compare(host.instances[0].name, "ctl");
+        verify(!reloj.morphed);
+    }
+
+    function test_transient_closes_itself_and_pauses_on_hover() {
+        Panels.flash("osd");
+        const p = panel();
+        compare(p.name, "osd");
+        verify(p.isTransient);
+        tryCompare(p, "width", 20 * Config.em, 3000);
+        tryCompare(p, "height", 200 + 2.2 * Config.em, 3000);
+        mouseMove(p, p.width / 2, p.height / 2);
+        wait(2000);
+        compare(host.instances.length, 1);
+        verify(p.on);
+        mouseMove(caso, 5, 790);
+        // Al salir vuelve a contar desde cero.
+        wait(1000);
+        verify(p.on);
+        tryVerify(() => host.instances.length === 0, 3000);
+    }
+
+    function test_flash_rearms_the_transient() {
+        Panels.flash("osd");
+        const p = panel();
+        wait(1000);
+        Panels.flash("osd");
+        compare(panel(), p);
+        wait(1000);
+        verify(p.on);
+        tryVerify(() => !p.on, 1000);
+    }
+
+    function test_flash_ignored_while_a_panel_is_open() {
+        Panels.toggle("ctl", "DP-1");
+        Panels.flash("osd");
+        compare(panel().name, "ctl");
+        verify(!panel().isTransient);
+    }
+
+    function test_other_screen_ignores() {
+        Panels.toggle("ctl", "HDMI-A-1");
+        compare(host.instances.length, 0);
+        verify(!host.busy);
+        verify(!estado.morphed);
+    }
+
+    function test_area_follows_the_open_panels() {
+        compare(host.area.width, 0);
+        Panels.toggle("ctl", "DP-1");
+        verify(host.area.width > 0);
+        tryCompare(host.area, "width", 27 * Config.em, 3000);
+        compare(host.area.x, panel().x);
+        compare(host.area.height, panel().height);
+        Panels.close();
+        tryVerify(() => host.instances.length === 0, 3000);
+        compare(host.area.width, 0);
+        compare(host.area.height, 0);
+    }
+
+    function test_escape_closes() {
+        Panels.toggle("ctl", "DP-1");
+        host.forceActiveFocus();
+        keyClick(Qt.Key_Escape);
+        compare(Panels.current, "");
+        verify(!panel().on);
+    }
+
+    function test_content_gets_its_width_and_the_panel() {
+        Panels.toggle("ctl", "DP-1");
+        const c = panel().content;
+        verify(c);
+        compare(c.width, 27 * Config.em - 2.2 * Config.em);
+        compare(c.panel.name, "ctl");
+        verify(!c.panel.transient);
+        c.panel.close();
+        compare(Panels.current, "");
+    }
+
+    function test_without_islands_opens_from_the_center() {
+        barra.vacia = true;
+        Panels.toggle("ctl", "DP-1");
+        const p = panel();
+        compare(p.x, 640);
+        compare(p.width, 8);
+        tryCompare(p, "width", 27 * Config.em, 3000);
+        tryCompare(p, "x", 640 - 27 * Config.em, 3000);
+    }
+
+    function test_still_jumps_to_the_end() {
+        Motion.still = true;
+        Panels.toggle("ctl", "DP-1");
+        compare(panel().width, 27 * Config.em);
+        Panels.close();
+        tryVerify(() => host.instances.length === 0, 1000);
+    }
+}
