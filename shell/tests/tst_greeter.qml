@@ -50,6 +50,21 @@ TestCase {
         signalName: "quit"
     }
 
+    SignalSpy {
+        id: medio
+        signalName: "pressed"
+    }
+
+    // De acá se copia algo para probar que no se pega.
+    TextInput {
+        id: fuente
+        x: 600
+        y: 600
+        width: 100
+        height: 20
+        text: "secreto"
+    }
+
     function todos(item, tipo) {
         const out = [];
         const buscar = it => {
@@ -77,6 +92,7 @@ TestCase {
         st.refresh();
         sale.clear();
         sale.target = st;
+        medio.clear();
         vista = pantalla.createObject(caso, { st: st });
         vista.forceActiveFocus();
         waitForRendering(vista);
@@ -134,7 +150,8 @@ TestCase {
         compare(st.msg, "Iniciando Niri…");
         verify(st.leaving);
         tryVerify(() => Greetd.lanzados.length === 1, 2000);
-        compare(Greetd.lanzados[0].command, ["niri-session"]);
+        // greetd corre `/bin/sh -c "exec " + lista.join(" ")`: cada argumento va entre comillas.
+        compare(Greetd.lanzados[0].command, ["'niri-session'"]);
         compare(Greetd.lanzados[0].env, ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=niri"]);
         // Quickshell no sale solo: primero se anota `launched`.
         compare(Greetd.lanzados[0].quit, false);
@@ -211,8 +228,62 @@ TestCase {
         Greetd.pedir("New password: ", false);
         compare(Greetd.respuestas, ["abcd"]);
         compare(Greetd.cancelaciones, 1);
-        compare(st.msg, "No se pudo verificar la contraseña.");
+        compare(st.msg, "Tu contraseña venció: cambiala desde una consola.");
         verify(!st.busy);
+        compare(st.pw, "");
+        // Otra pregunta secreta cualquiera: se muestra lo que preguntó PAM.
+        intentar("abcd");
+        Greetd.pedir("Código de verificación: ", false);
+        compare(Greetd.respuestas, ["abcd", "abcd"]);
+        compare(st.msg, "Código de verificación:");
+        verify(!st.busy);
+    }
+
+    // Los avisos informativos de PAM se ven en la línea del mensaje, hasta el final del intento.
+    function test_pam_info_is_shown() {
+        tipear("abcd");
+        keyClick(Qt.Key_Return);
+        Greetd.authMessage("Apoyá el dedo en el lector.", false, false, false);
+        compare(st.msg, "Apoyá el dedo en el lector.");
+        Greetd.pedir("Password: ", false);
+        Greetd.rechazar();
+        compare(st.msg, "Contraseña incorrecta. Probá de nuevo.");
+    }
+
+    // Ni con el teclado ni con el botón del medio se pega nada en la contraseña.
+    function test_paste_does_not_reach_the_password() {
+        const entrada = findChild(vista, "entrada");
+        fuente.selectAll();
+        fuente.copy();
+        vista.forceActiveFocus();
+        verify(entrada.activeFocus);
+        keyClick(Qt.Key_Insert, Qt.ShiftModifier);
+        compare(st.pw, "");
+        keyClick(Qt.Key_V, Qt.ControlModifier);
+        compare(st.pw, "");
+        compare(entrada.text, "");
+    }
+
+    // El botón del medio pegaría la selección primaria: el campo está fuera de la vista, tiene su
+    // propia tapa, y en toda la vista otra tapa se lo queda.
+    function test_middle_button_never_reaches_the_field() {
+        const entrada = findChild(vista, "entrada");
+        const p = entrada.mapToItem(vista, 0, 0);
+        verify(p.x < 0 && p.y < 0, p.x + "," + p.y);
+        const propia = findChild(entrada, "sinMedioCampo");
+        verify(propia);
+        compare(propia.acceptedButtons, Qt.MiddleButton);
+        medio.target = findChild(vista, "sinMedio");
+        mouseClick(vista, 600, 100, Qt.MiddleButton);
+        mouseClick(findChild(vista, "entrar"), 5, 5, Qt.MiddleButton);
+        compare(medio.count, 2);
+        compare(st.pw, "");
+        compare(Greetd.sesiones, []);
+        verify(entrada.activeFocus);
+        // El izquierdo sigue llegando a los botones.
+        tipear("ab");
+        mouseClick(findChild(vista, "entrar"));
+        compare(Greetd.sesiones, ["sofia"]);
     }
 
     function test_esc_while_checking_cancels() {
@@ -319,7 +390,7 @@ TestCase {
         intentar("abc");
         Greetd.aprobar();
         tryVerify(() => Greetd.lanzados.length === 1, 2000);
-        compare(Greetd.lanzados[0].command, ["niri-session"]);
+        compare(Greetd.lanzados[0].command, ["'niri-session'"]);
         compare(JSON.parse(Stub.archivos[cache + "/state.json"].disco).sessions,
             { invitado: "Sway", sofia: "Niri" });
     }

@@ -53,6 +53,8 @@ QtObject {
 
     // Ya se le contestó a greetd en este intento: una segunda pregunta secreta no se contesta.
     property bool _answered: false
+    // `msg` es un aviso informativo de PAM (no un error): el final del intento lo reemplaza.
+    property bool _info: false
     property bool _launching: false
     property bool _closing: false
     property bool _userChosen: false
@@ -119,6 +121,7 @@ QtObject {
         }
         busy = true;
         msg = "";
+        _info = false;
         _answered = false;
         if (!Greetd.available) {
             _fail(_noVerify);
@@ -171,9 +174,10 @@ QtObject {
     function _fail(why, counts) {
         if (!busy)
             return;
-        // "Iniciando…" ya no vale.
-        if (_launching)
+        // "Iniciando…" y los avisos informativos ya no valen.
+        if (_launching || _info)
             msg = "";
+        _info = false;
         if (why && msg === "")
             msg = why;
         busy = false;
@@ -195,7 +199,7 @@ QtObject {
             return;
         }
         // Quickshell no sale solo: antes se anota `launched` (ver onLaunched).
-        Greetd.launch(G.argv(s.exec), G.env(s), false);
+        Greetd.launch(G.command(s.exec), G.env(s), false);
     }
 
     readonly property Connections _greetd: Connections {
@@ -205,13 +209,20 @@ QtObject {
         function onAuthMessage(message, error, responseRequired, echoResponse) {
             if (!st.busy || st._launching)
                 return;
-            if (error)
+            // Los avisos de PAM (`error`) quedan; los informativos se ven hasta el próximo final.
+            if (!responseRequired && message !== "") {
                 st.msg = message;
+                st._info = !error;
+            }
             if (!responseRequired)
                 return;
             // Una pregunta que se contesta a la vista (un usuario, un código) no es la
             // contraseña, y una segunda pregunta secreta tampoco: no se contestan y se corta.
             if (echoResponse || st._answered || st.pw === "") {
+                if (st._answered && !echoResponse) {
+                    st.msg = G.secondPrompt(message, st._info ? "" : st.msg);
+                    st._info = false;
+                }
                 Greetd.cancelSession();
                 st._fail(st._noVerify);
                 return;

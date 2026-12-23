@@ -31,6 +31,11 @@ function users(passwd) {
     return out.sort((a, b) => a.uid - b.uid);
 }
 
+// Los escapes de un valor de un .desktop: `\s`, `\n`, `\t`, `\r` y `\\`.
+function unescapeValue(v) {
+    return v.replace(/\\([sntr\\])/g, (_, c) => ({ s: ' ', n: '\n', t: '\t', r: '\r', '\\': '\\' })[c]);
+}
+
 // Las claves de la sección [Desktop Entry] de un .desktop (sin las traducidas).
 function entry(text) {
     const out = {};
@@ -43,7 +48,7 @@ function entry(text) {
         }
         const m = inside && /^([A-Za-z0-9-]+)\s*=\s*(.*)$/.exec(line);
         if (m && !(m[1] in out))
-            out[m[1]] = m[2];
+            out[m[1]] = unescapeValue(m[2]);
     }
     return out;
 }
@@ -184,6 +189,22 @@ function argv(exec) {
         out.push(cur);
     const codes = /%([fFuUdDnNickvm%])/g;
     return out.filter(a => !/^%[fFuUdDnNickvm]$/.test(a)).map(a => a.replace(codes, (_, c) => c === '%' ? '%' : ''));
+}
+
+// Qué se dice cuando PAM hace una segunda pregunta secreta (que no se contesta): si parece una
+// contraseña vencida (por la pregunta o por el último error de PAM), cómo seguir; si no, la
+// pregunta de PAM; si no hay, el mensaje de siempre.
+function secondPrompt(prompt, pamError) {
+    if (/expir|venc|caduc|new|nuev|change|cambi/i.test(prompt + ' ' + pamError))
+        return 'Tu contraseña venció: cambiala desde una consola.';
+    const p = String(prompt).trim();
+    return p !== '' ? p : 'No se pudo verificar la contraseña.';
+}
+
+// Lo que se le pasa a `Greetd.launch`. greetd no ejecuta la lista: la une con espacios y la corre
+// con `/bin/sh -c "exec …"`. Por eso cada argumento de `argv` va entre comillas simples.
+function command(exec) {
+    return argv(exec).map(a => "'" + a.replace(/'/g, "'\\''") + "'");
 }
 
 // Las variables que se le pasan a la sesión, como hacen los otros greeters de greetd.

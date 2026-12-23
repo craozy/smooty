@@ -102,6 +102,10 @@ FocusScope {
     TextInput {
         id: campo
         objectName: "entrada"
+        // Fuera de la pantalla, y además el botón del medio, que pegaría la selección primaria,
+        // no le llega.
+        x: -2
+        y: -2
         width: 1
         height: 1
         opacity: 0
@@ -110,6 +114,13 @@ FocusScope {
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         cursorVisible: false
 
+        // Encima del campo, esté donde esté.
+        MouseArea {
+            objectName: "sinMedioCampo"
+            anchors.fill: parent
+            acceptedButtons: Qt.MiddleButton
+        }
+
         onTextChanged: {
             if (text === "")
                 return;
@@ -117,9 +128,12 @@ FocusScope {
             text = "";
         }
 
-        // Borrar, mandar y Esc van a `st`; con Ctrl o Alt no se escribe (ni se pega).
+        // Borrar, mandar y Esc van a `st`. No se pega nada (Shift+Insert, la tecla Pegar) y con
+        // Ctrl o Alt no se escribe.
         Keys.onPressed: event => {
             event.accepted = true;
+            if (event.matches(StandardKey.Paste))
+                return;
             if (event.key === Qt.Key_Backspace)
                 view.st.back();
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
@@ -499,5 +513,12 @@ FocusScope {
     Item {
         id: capa
         anchors.fill: parent
+    }
+
+    // Encima de todo: el botón del medio no le llega a nada (el izquierdo pasa como siempre).
+    MouseArea {
+        objectName: "sinMedio"
+        anchors.fill: parent
+        acceptedButtons: Qt.MiddleButton
     }
 }

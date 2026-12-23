@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +151,30 @@ test('argv_splits_exec_and_drops_field_codes', () => {
     assert.deepEqual(plain(G.argv('%f')), []);
 });
 
+// greetd no ejecuta la lista: corre `/bin/sh -c "exec " + lista.join(" ")`. Lo que recibe el
+// programa tiene que ser exactamente lo que dice el Exec.
+test('command_survives_greetd_shell', () => {
+    const exec = 'printf "%%s\\n" "A=dos palabras" "\\$HOME" "a;b" \'c\' "x\\"y" `uname` 50%% %U';
+    const want = ['A=dos palabras', '$HOME', 'a;b', "'c'", 'x"y', '`uname`', '50%'];
+    assert.deepEqual(plain(G.argv(exec)), ['printf', '%s\\n'].concat(want));
+    const out = execFileSync('/bin/sh', ['-c', 'exec ' + G.command(exec).join(' ')], { encoding: 'utf8' });
+    assert.deepEqual(out.split('\n').slice(0, -1), want);
+    assert.deepEqual(plain(G.command('niri-session')), ["'niri-session'"]);
+});
+
+test('desktop_values_are_unescaped', () => {
+    const s = plain(G.sessions([desk('x.desktop', '[Desktop Entry]\nName=Con\\sespacio\nExec=sh -c "echo \\\\"hola\\\\""\n')]));
+    assert.equal(s[0].name, 'Con espacio');
+    assert.deepEqual(plain(G.argv(s[0].exec)), ['sh', '-c', 'echo "hola"']);
+});
+
+test('second_prompt_message', () => {
+    assert.equal(G.secondPrompt('New password: ', ''), 'Tu contraseña venció: cambiala desde una consola.');
+    assert.equal(G.secondPrompt('Contraseña actual: ', 'Tu contraseña caducó. Tenés que cambiarla.'), 'Tu contraseña venció: cambiala desde una consola.');
+    assert.equal(G.secondPrompt('Código de verificación: ', ''), 'Código de verificación:');
+    assert.equal(G.secondPrompt('  ', ''), 'No se pudo verificar la contraseña.');
+});
+
 test('env_names_the_session', () => {
     assert.deepEqual(plain(G.env({ name: 'Hyprland', exec: 'Hyprland', id: 'hyprland', desktop: 'Hyprland' })),
         ['XDG_SESSION_TYPE=wayland', 'XDG_SESSION_DESKTOP=hyprland', 'XDG_CURRENT_DESKTOP=Hyprland']);
@@ -202,11 +227,18 @@ test('shapes_and_springs_match_the_shell', () => {
 });
 
 // Lo que importa un archivo: `import "x"` de QML y `.import "x" as Y` de JS, relativos a él.
-function imports(file) {
+// Con `loads`, también lo que el archivo carga en ejecución (solo para los de la pantalla de
+// inicio: en un .js de otra carpeta un nombre de archivo puede ser solo un dato).
+function imports(file, loads) {
     const text = readFileSync(file, 'utf8');
     const out = [];
     for (const m of text.matchAll(/^\s*\.?import\s+"([^"]+)"/gm))
         out.push(resolve(dirname(file), m[1]));
+    // Lo que se carga en ejecución (`Qt.createComponent`, `Loader.source`…): cualquier texto que
+    // sea la ruta de un .qml o un .js.
+    for (const m of loads ? text.matchAll(/["'`]([^"'`\s]+\.(?:qml|js))["'`]/g) : [])
+        if (!/^[a-z]+:/.test(m[1]))
+            out.push(resolve(dirname(file), m[1]));
     return out;
 }
 
@@ -223,7 +255,7 @@ function reach(start) {
                 if (/\.(qml|js)$/.test(n))
                     queue.push(join(f, n));
         } else {
-            queue.push(...imports(f));
+            queue.push(...imports(f, f.startsWith(GREETER)));
         }
     }
     return [...seen];
@@ -236,17 +268,28 @@ test('greeter_never_imports_core', () => {
     const files = readdirSync(GREETER).filter(n => /\.(qml|js)$/.test(n)).map(n => join(GREETER, n));
     assert.ok(files.length >= 5);
     for (const f of files)
-        for (const i of imports(f))
+        for (const i of imports(f, true))
             assert.ok(i !== CORE && !i.startsWith(CORE + '/'), `${f} importa ${i}`);
     // Tampoco por otro camino (un widget que importe `../core`).
     for (const f of reach(files))
         assert.ok(f !== CORE && !f.startsWith(CORE + '/'), `la pantalla de inicio llega a ${f}`);
+    // Ni en ningún texto (un Loader que arme la ruta, un componente que se cree a mano).
+    for (const f of files)
+        assert.doesNotMatch(readFileSync(f, 'utf8'), /\.\.\/core\b|"core\/|'core\//, f);
+});
+
+test('imports_sees_runtime_loads', () => {
+    // El test de arriba también mira lo que se carga en ejecución.
+    const found = imports(fileURLToPath(new URL('../greeter/Look.qml', import.meta.url)), true);
+    assert.ok(found.some(f => f.endsWith('/greeter/Glifo.qml')), found.join(', '));
+    assert.ok(found.some(f => f.endsWith('/greeter/Desenfoque.qml')), found.join(', '));
 });
 
 test('greeter_never_logs_the_password', () => {
     for (const n of readdirSync(GREETER).filter(n => /\.(qml|js)$/.test(n))) {
         const text = readFileSync(join(GREETER, n), 'utf8');
-        for (const m of text.matchAll(/console\.\w+\(([^)]*)\)/g))
-            assert.ok(!/\bpw\b|text|respond/.test(m[1]), `${n}: ${m[0]}`);
+        // Toda la llamada, con paréntesis adentro o no, hasta el final de la instrucción.
+        for (const m of text.matchAll(/console\.\w+[^;\n]*/g))
+            assert.ok(!/\bpw\b|text|respond/i.test(m[0]), `${n}: ${m[0]}`);
     }
 });
