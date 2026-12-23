@@ -126,8 +126,9 @@ pub fn actions(_kind: Option<Kind>) -> Vec<BindAction> {
         .collect()
 }
 
-/// Las líneas de atajos para `kind` y los errores (una combinación inválida o una app
-/// vacía se saltea y se cuenta).
+/// Las líneas de atajos para `kind` y los errores. Una fila con una combinación inválida,
+/// una app vacía o una combinación que ya usa otra (la primera de la tabla gana) se saltea
+/// entera y se cuenta.
 pub fn lines(
     kind: Kind,
     overrides: &BTreeMap<String, String>,
@@ -135,10 +136,23 @@ pub fn lines(
 ) -> (Vec<String>, Vec<String>) {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
+    // Qué fila usa cada combinación. Repetir una hace que Niri rechace todo el archivo.
+    let mut used: BTreeMap<String, &str> = BTreeMap::new();
     for action in ACTIONS {
         let keys = overrides.get(action.id).map_or(action.keys, String::as_str);
         match action_lines(kind, action, keys, apps) {
-            Ok(new) => lines.extend(new),
+            Ok(new) => match new.iter().find_map(|(combo, _)| used.get(combo)) {
+                Some(owner) => errors.push(format!(
+                    "{}: la combinación ya la usa {owner}",
+                    action.label
+                )),
+                None => {
+                    for (combo, line) in new {
+                        used.insert(combo, action.label);
+                        lines.push(line);
+                    }
+                }
+            },
             Err(e) => errors.push(format!("{}: {e}", action.label)),
         }
     }
@@ -172,18 +186,20 @@ enum Run {
     Native(String),
 }
 
+/// Las líneas de una fila, cada una con su combinación ya escrita para `kind`.
 fn action_lines(
     kind: Kind,
     action: &Action,
     keys: &str,
     apps: &Apps,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<(String, String)>, String> {
     combos(action, keys)?
         .iter()
         .enumerate()
         .map(|(i, combo)| {
             let combo = keys::render(kind, combo)?;
-            Ok(line(kind, &combo, &run(kind, action.id, i, apps)?))
+            let line = line(kind, &combo, &run(kind, action.id, i, apps)?);
+            Ok((combo, line))
         })
         .collect()
 }
@@ -551,6 +567,45 @@ mod tests {
                 "Mover el foco: combinación inválida: Super + A",
             ]
         );
+    }
+
+    #[test]
+    fn repeated_combo_is_skipped_and_reported() {
+        // Niri rechaza la configuración entera si una combinación está dos veces.
+        for (kind, run, close) in [
+            (Kind::Niri, "Super+Q { spawn ", "Super+Q { close-window; }"),
+            (Kind::Sway, "bindsym Mod4+q exec ", "bindsym Mod4+q kill"),
+        ] {
+            let (l, errors) = lines(kind, &over(&[("run", "Super + Q")]), &apps());
+            assert_eq!(l.iter().filter(|l| l.starts_with(run)).count(), 1);
+            assert!(!l.iter().any(|l| l == close), "{l:#?}");
+            assert_eq!(
+                errors,
+                ["Cerrar la ventana activa: la combinación ya la usa Launcher"]
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_combo_skips_the_whole_row() {
+        let (l, errors) = lines(Kind::Niri, &over(&[("ctl", "Super + 3")]), &apps());
+        assert!(!l.iter().any(|l| l.contains("focus-workspace")));
+        assert_eq!(
+            errors,
+            ["Ir a un espacio: la combinación ya la usa Centro de control"]
+        );
+    }
+
+    #[test]
+    fn skipped_row_does_not_keep_its_combo() {
+        let mut a = apps();
+        a.terminal = String::new();
+        let (l, errors) = lines(Kind::Sway, &over(&[("ctl", "Super + Enter")]), &a);
+        has(
+            &l,
+            "bindsym Mod4+Return exec qs -c smooty ipc call panel toggle ctl",
+        );
+        assert_eq!(errors, ["Abrir la terminal: no hay una app elegida"]);
     }
 
     #[test]
