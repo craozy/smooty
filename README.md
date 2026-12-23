@@ -4,50 +4,67 @@ Una shell de escritorio para Wayland: un núcleo en Rust (`core/`) y una interfa
 
 ## Estado
 
-En desarrollo: **etapa 3 de 4 (las herramientas)**. Ya están:
+**Etapa 4 de 4 (Ajustes).** Ya están:
 
 - la barra de islas en cada monitor, el fondo de pantalla con su transición y los colores sacados del fondo (etapa 1);
 - los paneles que nacen de su isla: Dashboard, Música, Centro de control, OSD de volumen, Notificaciones con sus avisos en pantalla, y Apagar (etapa 2);
-- las herramientas: lanzador con calculadora, portapapeles con historial y fijados, captura de área y de pantalla, grabación y pantalla de bloqueo (etapa 3).
+- las herramientas: lanzador con calculadora, portapapeles con historial y fijados, captura de área y de pantalla, grabación y pantalla de bloqueo (etapa 3);
+- la ventana de Ajustes con sus 12 secciones, y Smooty genera la configuración del compositor: atajos, monitores, teclado, bordes y desenfoque (etapa 4);
+- los temas para otras apps (kitty, GTK, Qt, Neovim y Zen), la pantalla de inicio de sesión y el instalador (etapa 4).
 
-Se configura a mano en `~/.config/smooty/config.json`, que se crea en el primer arranque. Lo que falta está en "Qué falta".
+Lo que queda pendiente o tiene límites conocidos está en "Qué falta".
 
 La referencia visual es el "Prototipo de Smooty", en `docs/prototipo/smooty.html`. El diseño está en `docs/superpowers/specs/`.
 
 ## Requisitos
 
+- Un sistema con `pacman` (Arch, CachyOS…), para el instalador. A mano anda en cualquier otro.
+- Hyprland, Niri, Sway o Mango (al menos uno).
 - [Quickshell](https://quickshell.org) sobre Qt 6.7 o más nuevo.
 - Rust estable 1.88 o más nuevo, para compilar el núcleo.
 - Letras:
   - Material Symbols Rounded (la versión variable), para los íconos.
-  - Google Sans Flex (si no está, se usa Nunito).
-  - Rubik.
+  - Google Sans Flex. El instalador no la instala: si no está, se usa Nunito.
+  - Rubik (el instalador la trae de AUR, con `paru` o `yay`).
   - JetBrains Mono.
 
 ### Programas que usa
 
-Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se oculta o deja un aviso en el registro de Quickshell, y lo demás sigue andando.
+Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se oculta, se muestra desactivada con una nota o deja un aviso, y lo demás sigue andando. El instalador pone los que no dicen "opcional".
 
 | Programa | Para qué | Si falta |
 |---|---|---|
-| NetworkManager (`nmcli`) | Wi-Fi del Centro de control e ícono de red de la isla de estado | el botón de Wi-Fi queda deshabilitado |
+| NetworkManager (`nmcli`) | Wi-Fi del Centro de control y de Ajustes → Red, ícono de red de la isla de estado | el botón de Wi-Fi queda deshabilitado |
 | `ddcutil` (opcional) | brillo de monitores externos | sin pantalla de notebook, no aparece el deslizador de brillo |
 | `wlsunset` o `hyprsunset` | luz cálida (`hyprsunset` solo en Hyprland) | deja un aviso en el registro de Quickshell y el botón vuelve a apagado |
-| `curl` | clima de Open-Meteo, solo si hay una ciudad escrita | no aparece el clima (el error queda en el registro de Quickshell) |
+| `curl` | clima de Open-Meteo y la ubicación de la ciudad para la luz cálida "Del atardecer al amanecer" | no aparece el clima (el error queda en el registro de Quickshell) |
 | `cava` (opcional) | visualizador del panel de Música (su configuración va en `$XDG_RUNTIME_DIR/smooty/cava.conf`) | el visualizador usa una animación propia |
 | `nvidia-smi` (opcional) | uso de una GPU NVIDIA en el Dashboard (las AMD se leen de `/sys`) | la GPU muestra "–" |
-| systemd y logind (`loginctl`, `systemctl`, `busctl`) | cerrar sesión, suspender, reiniciar y apagar; brillo de notebook sin permisos especiales | esos botones de Apagar no hacen nada y el brillo se escribe directo en `/sys` (puede pedir permisos) |
+| systemd y logind (`loginctl`, `systemctl`, `busctl`, `systemd-inhibit`, `localectl`) | cerrar sesión, suspender, reiniciar y apagar; brillo de notebook sin permisos especiales; bloquear antes de suspender; la distribución del teclado del sistema | esos botones de Apagar no hacen nada y el brillo se escribe directo en `/sys` (puede pedir permisos); sin `localectl`, el teclado es `us` |
+| `gdbus` (de `glib2`) | escuchar a logind: `loginctl lock-session` bloquea, y se bloquea antes de suspender | el núcleo avisa "no está instalado gdbus" y esos dos bloqueos no pasan |
+| `gsettings` (de `glib2`) | modo claro u oscuro de GTK (`color-scheme`) | las apps GTK no cambian de modo solas |
 | `grim` | captura de área y de pantalla | aparece el aviso "No se pudo hacer la captura" |
 | `wl-clipboard` (`wl-copy`, `wl-paste`) | copiar la captura, lo elegido en el portapapeles y las cuentas del lanzador; `wl-paste` llena el historial | la captura se guarda igual, con el aviso "Captura guardada"; no se copia nada más y el historial no se llena |
 | `cliphist` | historial del portapapeles | el panel dice "Para tener historial hace falta cliphist." (los fijados se siguen viendo) |
 | `gpu-screen-recorder` o `wf-recorder` | grabar la pantalla (si están los dos, se usa `gpu-screen-recorder`) | la isla vuelve a apagado y queda un aviso en el registro de Quickshell |
 | PAM, con `/etc/pam.d/login` | comprobar la contraseña de la pantalla de bloqueo | **no uses el bloqueo**: PAM puede rechazar todas las contraseñas y dejar la sesión bloqueada |
+| `xdg-mime` y `xdg-settings` (de `xdg-utils`) | apps predeterminadas (Ajustes → Apps) y abrir la carpeta de fondos | la app queda elegida en Smooty, pero no en el sistema |
+| `cmp` (de `diffutils`) | no copiar dos veces el mismo fondo a la carpeta de fondos | no se puede sumar un fondo arrastrándolo |
+| `pipewire` y `pactl` (de `libpulse`) | reducción de ruido del micrófono | el núcleo avisa que falta |
+| `noise-suppression-for-voice` (opcional) | el filtro de la reducción de ruido | la opción queda desactivada: "Hace falta noise-suppression-for-voice" |
+| `matugen` (opcional) | el motor de color "Matugen" de Apariencia | la opción queda desactivada: "Hace falta instalar matugen" |
+| `zenity` o `kdialog` (opcional) | elegir una imagen, la carpeta de fondos o una plantilla propia | el "+" de los fondos abre la carpeta con el gestor de archivos; "Cambiar" la carpeta y "Sumar una plantilla propia" dicen "Hace falta zenity o kdialog" |
+| `wlr-randr` (Mango) | cambiar la pantalla en vivo en Mango | el núcleo avisa "no está instalado wlr-randr" |
+| `wlopm` (Mango) | apagar la pantalla por inactividad en Mango | el núcleo avisa "no está instalado wlopm" |
+| `sudo` | instalar el cargador de Zen y "Entrar sin contraseña" | esas dos opciones no se pueden aplicar |
+| `nvim` (0.11.2 o más nuevo) y `git` (opcional) | Neovim con los colores de Smooty | sin `nvim`, la fila de Neovim no aparece; sin `git` o sin red, Neovim no puede bajar sus plugins |
+| `greetd`, `greetd-tuigreet` y `systemd-run` | la pantalla de inicio de sesión, su respaldo y el final del instalador | sin `tuigreet`, la pantalla de inicio cae a `agreety` |
 
-El audio (Pipewire), la música (Mpris), el Bluetooth (BlueZ) y las notificaciones los da Quickshell.
+El audio (Pipewire), la música (Mpris), el Bluetooth (BlueZ), las notificaciones, la inactividad (`IdleMonitor`) y las apps instaladas los da Quickshell.
 
 Mientras la luz cálida está prendida, el núcleo anota el pid de su programa en `$XDG_RUNTIME_DIR/smooty/night.pid`: si el núcleo se cae sin cerrarlo, lo cierra en el próximo arranque.
 
-Mientras corre, el núcleo también anota en esa carpeta los pid del vigía del portapapeles (`clip.pid`), del que sigue los cambios de la red (`net.pid`) y del grabador (`rec.pid`), y lo que dice el grabador al fallar (`rec.log`). No abras dos Smooty a la vez en la misma sesión: los dos núcleos usan los mismos archivos y se pisan los programas hijos (el que arranca cierra el vigía, la grabación y la luz cálida del otro).
+Mientras corre, el núcleo también anota en esa carpeta los pid del vigía del portapapeles (`clip.pid`), del que sigue los cambios de la red (`net.pid`), del grabador (`rec.pid`) y del filtro de ruido, y lo que dice el grabador al fallar (`rec.log`). No abras dos Smooty a la vez en la misma sesión: los dos núcleos usan los mismos archivos y se pisan los programas hijos (el que arranca cierra el vigía, la grabación y la luz cálida del otro).
 
 ### Notificaciones
 
@@ -55,7 +72,44 @@ Smooty es el servidor de notificaciones del escritorio, así que no puede haber 
 
 ## Instalación
 
-Desde la raíz del repo:
+Desde la raíz del repo, con tu usuario (no como root; pide `sudo` cuando hace falta):
+
+```sh
+./install.sh
+```
+
+| Opción | Qué hace |
+|---|---|
+| `--yes` | responde que sí a todo: instala sin preguntas y al final reinicia (desde una consola, arranca la pantalla de inicio) |
+| `--dry-run` | muestra lo que haría, sin hacer nada |
+| `--no-greeter` | no cambia la pantalla de inicio: greetd queda como está |
+
+Qué hace, en orden:
+
+1. **Revisa el equipo.** Corta si lo corrés como root, si no hay `pacman` o si no hay ningún compositor instalado.
+2. **Instala lo que falta** con `pacman`:
+   - `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, `wlsunset`, `xdg-utils`, `networkmanager`, `pipewire`, `wireplumber`, `libpulse`, `glib2`, `diffutils`, `ttf-jetbrains-mono`, `ttf-nunito` y `ttf-material-symbols-variable`;
+   - `rust`, solo si no hay `cargo` (con `rustup` ya está);
+   - `greetd` y `greetd-tuigreet`, salvo con `--no-greeter`;
+   - `wlr-randr` y `wlopm`, solo si está Mango;
+   - Quickshell de los repos o, si no está ahí, de AUR (hace falta `paru` o `yay`). Si ya hay `qs`, no lo toca;
+   - `ttf-rubik-vf` de AUR. Si no se puede, sigue con un aviso;
+   - pregunta por los opcionales: `matugen`, `noise-suppression-for-voice`, `cava` y `ddcutil`.
+3. **Compila el núcleo** (`cargo build --release`). Si falla, no toca nada del sistema.
+4. **Copia Smooty:**
+   - `smooty-core` y `smooty-greeter` en `/usr/local/bin/`;
+   - la shell (sin `tests/`) en `/usr/local/share/smooty/shell/`. Cada vez la reemplaza entera;
+   - `~/.config/quickshell/smooty` pasa a ser un enlace a esa carpeta. Lo que hubiera antes se mueve a `~/.config/quickshell/smooty.bak-<fecha>`.
+5. **Configura los compositores** con `smooty-core setup` (ver "Configuración del compositor"). Si un archivo tiene cambios tuyos, pregunta antes de reemplazarlo (con `--yes`, lo reemplaza con copia).
+6. **Prepara la pantalla de inicio** (ver "Pantalla de inicio"). Antes de tocar greetd revisa que estén `greetd` y `tuigreet`, y que la pantalla se pueda armar en cada compositor. Si algo falla, corta y greetd queda como estaba.
+7. **Desactiva el gestor de inicio anterior** (SDDM, GDM, LightDM, ly o el que apunte `display-manager.service`), preguntando antes, y activa greetd. Si decís que no, greetd no se activa y seguís entrando con el de antes.
+8. **Al final** muestra lo hecho, las copias y la receta para volver atrás. Después arranca la pantalla de inicio:
+   - desde una sesión gráfica pregunta "¿Reiniciar ahora…? [S/n/c]": `S` reinicia, `c` cierra la sesión (la pantalla de inicio aparece 2 s después) y `n` la deja para el próximo arranque;
+   - desde una consola o por SSH la arranca enseguida. Si hay una sesión gráfica abierta, pregunta antes, porque la cierra.
+
+Para actualizar, `git pull` y volvé a correr `./install.sh`.
+
+### Sin el instalador
 
 ```sh
 # Núcleo
@@ -65,108 +119,263 @@ install -Dm755 core/target/release/smooty-core ~/.local/bin/smooty-core
 # Shell
 mkdir -p ~/.config/quickshell
 ln -s "$PWD/shell" ~/.config/quickshell/smooty
+
+# La configuración de los compositores instalados
+smooty-core setup
 ```
 
-`~/.local/bin` tiene que estar en el `PATH` de la sesión. Si no, se puede indicar la ruta del núcleo en la variable `SMOOTY_CORE`.
+`~/.local/bin` tiene que estar en el `PATH` de la sesión. Si no, se puede indicar la ruta del núcleo en la variable `SMOOTY_CORE`. Así no hay pantalla de inicio de Smooty.
+
+## Pantalla de inicio
+
+La pantalla de inicio de sesión es **greetd** con **`smooty-greeter`** y una configuración aparte de **Quickshell** (`/usr/local/share/smooty/shell/greeter/`). Tiene el mismo estilo que el bloqueo.
+
+Cómo funciona:
+
+- greetd corre `/usr/local/bin/smooty-greeter` como el usuario `greeter` (en la `[default_session]` de `/etc/greetd/config.toml`).
+- `smooty-greeter` abre un compositor mínimo (sin huecos, bordes, animaciones ni atajos) y adentro la pantalla de Quickshell. Usa el compositor de tu sesión predeterminada; si no está, el primero instalado de Hyprland, Niri, Sway y Mango. La configuración la arma `smooty-core greeter-config` en cada arranque. Hyprland 0.57 o más nuevo la recibe en Lua.
+- Antes de abrirlo, el compositor revisa la configuración (`Hyprland --verify-config`, `niri validate`, `sway -C`, `mango -p`).
+- Los usuarios salen de `/etc/passwd` (UID de 1000 a 59999, con un shell que no sea `nologin` ni `false`). La foto, de `/var/lib/AccountsService/icons/<usuario>`; si no hay, la inicial.
+- Las sesiones salen de `/usr/share/wayland-sessions/`: primero los cuatro compositores, después las demás.
+- Solo arranca una sesión si greetd dice que la contraseña es correcta. La contraseña no se guarda ni sale en ningún registro.
+- Los colores, el fondo y el compositor los deja Smooty en `/var/lib/smooty/greeter/` (`greeter.json`, `wallpaper.jpg`, `host`). El último usuario y la última sesión quedan en `/var/cache/smooty-greeter/`. Sin `greeter.json`, usa el tema Jacarandá oscuro y un fondo liso.
+
+Se ajusta en Ajustes → Energía y bloqueo → Pantalla de inicio: la sesión predeterminada, el mismo fondo y colores que la shell, recordar el último usuario, "Entrar sin contraseña" y una vista previa. "Entrar sin contraseña" edita la `[initial_session]` de `/etc/greetd/config.toml` con `sudo` y pide tu contraseña. Antes del primer cambio guarda una copia `config.toml.bak-<fecha>`.
+
+### El respaldo: tuigreet
+
+Nunca queda el equipo sin forma de entrar. `smooty-greeter` abre `tuigreet` (o `agreety`, si no está `tuigreet`) cuando:
+
+- falta `qs`, `smooty-core`, el QML de la pantalla o un compositor;
+- la configuración del compositor no se puede armar o no pasa su revisión;
+- el compositor sale antes de 10 s sin haber iniciado una sesión;
+- la pantalla de Smooty no aparece en 20 s.
+
+### Cómo volver atrás
+
+El instalador imprime la receta al final y la deja en `/var/lib/smooty/greeter/restore.txt`. Desde una consola (Ctrl + Alt + F2), entrá con tu usuario y mirala:
+
+```sh
+cat /var/lib/smooty/greeter/restore.txt
+```
+
+Dice algo así (con tus fechas y tu gestor anterior):
+
+```sh
+# La configuración de greetd de antes:
+sudo cp '/etc/greetd/config.toml.bak-2026-12-23' '/etc/greetd/config.toml'
+# Volver a sddm:
+sudo systemctl disable greetd && sudo systemctl enable 'sddm' && systemctl reboot
+```
+
+Si antes no había otro gestor, alcanza con devolver la configuración de greetd:
+
+```sh
+sudo cp /etc/greetd/config.toml.bak-<fecha> /etc/greetd/config.toml && sudo systemctl restart greetd
+```
 
 ## Cómo correrla
+
+Smooty arranca sola con la sesión: la línea va en el archivo que genera para el compositor. Para probarla a mano:
 
 ```sh
 qs -c smooty
 ```
 
-Para que arranque con la sesión, agregá la línea de tu compositor a su configuración. Desde la etapa 4, Smooty genera ese archivo solo.
+Si elegiste que Smooty no maneje la configuración del compositor, agregá vos la línea:
 
 | Compositor | Línea |
 |---|---|
-| Hyprland | `exec-once = qs -c smooty` |
+| Hyprland (`hyprland.conf`) | `exec-once = qs -c smooty` |
+| Hyprland (`hyprland.lua`) | `hl.on("hyprland.start", function() hl.exec_cmd("qs -c smooty") end)` |
 | Niri | `spawn-at-startup "qs" "-c" "smooty"` |
 | Sway | `exec qs -c smooty` |
 | Mango | `exec_once=qs -c smooty` |
 
+## Configuración del compositor
+
+Smooty escribe el archivo principal del compositor: una base con los mismos valores que el de fábrica (huecos, bordes, animaciones, diseño de ventanas, mover y redimensionar con Super y el mouse), más el arranque de Smooty, los monitores, el teclado, los atajos, los bordes y el desenfoque. Lo vuelve a escribir cada vez que cambiás algo de eso en Ajustes, y después le pide al compositor que lo recargue.
+
+| Compositor | Archivo | Archivo personal | Cómo se incluye |
+|---|---|---|---|
+| Hyprland 0.57 o más nuevo | `~/.config/hypr/hyprland.lua` | `~/.config/hypr/personal.lua` | `require(…)` |
+| Hyprland anterior a 0.57 | `~/.config/hypr/hyprland.conf` | `~/.config/hypr/personal.conf` | `source = …` |
+| Niri 25.11 o más nuevo | `~/.config/niri/config.kdl` | `~/.config/niri/personal.kdl` | `include "personal.kdl"` |
+| Niri anterior a 25.11 | `~/.config/niri/config.kdl` | `~/.config/smooty/personal/niri` | se copia al final |
+| Sway | `~/.config/sway/config` | `~/.config/sway/personal.conf` | `include …` |
+| Mango | `~/.config/mango/config.conf` | `~/.config/mango/personal.conf` | `source=…` |
+
+- **El formato de Hyprland sale de su versión**: la del que corre o, si no contesta, la del instalado. Si no se puede leer, Lua.
+- **La primera línea** es un comentario: "Generado por Smooty. No lo edites…". Así Smooty sabe que el archivo es suyo.
+- **Lo tuyo va en el archivo personal.** Smooty lo crea una sola vez (solo con un comentario) y nunca más lo toca. Se incluye al final del archivo principal.
+- **Niri sin `include`** (o si no se sabe su versión): el contenido de `~/.config/smooty/personal/niri` se pega al final. Antes de escribir, Smooty lo revisa con `niri validate`; si Niri lo rechazaría, no escribe y avisa.
+- **Nunca se pierde nada.** Antes de reemplazar un archivo que no es de Smooty, lo copia a `<nombre>.bak-<AAAA-MM-DD>` (si ya existe, `-2`, `-3`…). Escribe con un temporal y `rename`: un corte a mitad deja el archivo viejo.
+
+### Si ya estaba modificado
+
+Smooty escribe solo si el archivo no existe, es suyo o es el de fábrica del paquete (igual, sin contar los espacios al final de las líneas):
+
+| Compositor | Archivo de fábrica |
+|---|---|
+| Hyprland | `/usr/share/hypr/hyprland.conf` (en Lua, `/usr/share/hypr/hyprland.lua`, o el que Hyprland crea solo) |
+| Niri | `/usr/share/doc/niri/default-config.kdl` |
+| Sway | `/etc/sway/config` |
+| Mango | `/etc/mango/config.conf` |
+
+Si tiene cambios tuyos, no lo toca y pregunta. La shell avisa una vez por sesión ("Smooty quiere manejar la configuración de <Compositor>") y Ajustes → Atajos muestra la tarjeta con "Reemplazar" y "Ahora no". "Reemplazar" guarda la copia fechada y escribe. Pasá lo tuyo de la copia al archivo personal.
+
+Un Hyprland anterior a 0.57 con un `hyprland.lua` no se toca: Smooty avisa que hay que actualizar Hyprland.
+
+**Si pasás de Hyprland 0.56 a 0.57:** volvé a abrir Ajustes (o corré `smooty-core setup`) para que se escriba `hyprland.lua`. Lo que tenías en `personal.conf` no se traduce solo: pasalo a mano a `personal.lua`.
+
+### La clave `generar`
+
+En `~/.config/smooty/config.json`:
+
+| Valor | Qué hace |
+|---|---|
+| `""` (de fábrica) | escribe si el archivo no existe, es de Smooty o es el de fábrica; si no, pregunta |
+| `"si"` | lo mismo; queda así después de aceptar |
+| `"no"` | nunca escribe. Pantalla aplica los cambios en vivo, pero no los guarda, y Atajos dice "Smooty no maneja la configuración de <Compositor>." con "Dejar que la maneje" |
+
+`smooty-core setup` también respeta `"no"`.
+
+### Revisar lo que escribiría
+
+```sh
+smooty-core config <compositor> < ajustes.json
+```
+
+Imprime el archivo sin escribirlo (`<compositor>` es `hyprland`, `niri`, `sway` o `mango`). Los atajos que no se pudieron armar van a la salida de errores. Sin nada en la entrada (`printf '{}' | smooty-core config niri`) usa los ajustes de fábrica. `ajustes.json` es lo que manda la shell:
+
+```json
+{
+  "binds": { "ctl": "Super + D" },
+  "apps": { "terminal": "kitty", "browser": "firefox", "files": "folio" },
+  "outputs": { "DP-1": { "width": 2560, "height": 1440, "hz": 144, "scale": 1.25, "transform": 0, "vrr": "juego" } },
+  "keyboard": "latam,us",
+  "blur": true,
+  "borders": { "active": "#aabbcc", "inactive": "#112233", "text": "#ffffff" }
+}
+```
+
+### Teclado, bordes y desenfoque
+
+- **Teclado:** Ajustes → Atajos → "Distribución", como en XKB (`latam`, `us,es`). Vacía, la `X11 Layout` de `localectl status` o, si no hay, `us`. Con dos o más, Alt + Mayús cambia. La isla del idioma muestra la actual y, con un clic, pasa a la siguiente (se esconde si el compositor no la informa).
+- **Bordes de ventanas** (Ajustes → Apps → "Usar los colores de la shell en"): el activo con el color principal, el inactivo con un tono de la superficie y el texto con el color de encima. Siguen a la paleta.
+- **Desenfoque:** la superficie de la barra ocupa toda la pantalla, así que se le pide al compositor que no desenfoque lo casi transparente (`ignore_alpha 0.2`). En Hyprland 0.53 o más nuevo, `layerrule = blur on, ignore_alpha 0.2, match:namespace smooty-barra` (antes, las dos reglas viejas; en Lua, `hl.layer_rule`). En Mango, `blur=1`, `blur_layer=1` y `layer_rule=no_blur:0,layer_name:smooty-barra`. En Sway y Niri el ajuste aparece desactivado: Sway no desenfoca, y Smooty todavía no usa el desenfoque de capas de Niri (existe desde la 26.04).
+
+### Notas de cada compositor
+
+- **Sway:** la base incluye `/etc/sway/config.d/*`, como el archivo de fábrica. Fedora usa `/usr/share/sway/config.d`: poné `include /usr/share/sway/config.d/*` en tu archivo personal.
+- **Mango:** la base no trae los `gesturebind` ni los `axisbind` del archivo de fábrica. Si los usás, van en tu archivo personal.
+- **Niri:** `include` existe desde la 25.11. Antes, todo va en un solo archivo y lo tuyo vive en `~/.config/smooty/personal/niri`.
+- **Otro programa de fondo** (swaybg, hyprpaper…): Smooty pinta su propio fondo. Si ve otro corriendo, avisa; sacalo del arranque en tu archivo personal.
+
 ## Atajos
 
-Todo se abre por IPC, así que cualquier atajo del compositor puede usarlo:
+Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajos: tocá la fila y presioná la combinación nueva. Los de fábrica:
 
-| Atajo de ejemplo | Llamada (`qs -c smooty ipc call …`) | Qué hace |
+| Atajo | Qué hace | Llamada (`qs -c smooty ipc call …`) |
 |---|---|---|
-| Super+Espacio | `panel toggle run` (o `lanzador`) | lanzador y calculadora |
-| Super+V | `panel toggle clip` (o `portapapeles`) | portapapeles |
-| Super+Mayús+S | `shot area` | capturar un área |
-| Mayús+Impr | `shot screen` | capturar el monitor con el foco |
-| Super+Impr | `rec toggle` | empezar o parar la grabación |
-| Super+L | `lock lock` | bloquear |
-| Super+D | `panel toggle ctl` | Centro de control |
-| Super+N | `panel toggle notes` | Notificaciones |
-| Super+Esc | `panel toggle pow` (o `energia`) | Apagar |
+| Super + Espacio | lanzador y calculadora | `panel toggle run` |
+| Super + Enter | abrir la terminal | — |
+| Super + Mayús + B | abrir el navegador | — |
+| Super + Mayús + F | abrir el gestor de archivos | — |
+| Super + Mayús + W | elegir fondo de pantalla | `settings open fondo` |
+| Super + Mayús + S | capturar un área | `shot area` |
+| Mayús + Impr | capturar el monitor con el foco | `shot screen` |
+| Super + Impr | empezar o parar la grabación | `rec toggle` |
+| Super + L | bloquear | `lock lock` |
+| Super + Esc | panel de energía (Apagar) | `panel toggle pow` |
+| Super + D | Centro de control | `panel toggle ctl` |
+| Super + V | portapapeles | `panel toggle clip` |
+| Super + N | Notificaciones | `panel toggle notes` |
+| Super + coma | abrir o cerrar Ajustes | `settings toggle` |
+| Super + Q | cerrar la ventana activa | — |
+| Super + F | pantalla completa | — |
+| Super + Mayús + Espacio | ventana flotante | — |
+| Super + flechas | mover el foco | — |
+| Super + Mayús + flechas | mover la ventana | — |
+| Super + 1…9 | ir a un espacio | — |
+| Super + Mayús + 1…9 | llevar la ventana a un espacio | — |
+| Super + Mayús + E | salir de la sesión | — |
 
-`panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra; los otros nombres son `dash`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
+- La terminal, el navegador y el gestor de archivos son los de Ajustes → Apps. Si no hay ninguno elegido ni instalado, esa fila no se escribe.
+- Las filas de foco, ventana y espacios cambian solo los modificadores.
+- Un atajo necesita Super, Ctrl o Alt (salvo F1 a F12 e Impr). Las teclas del teclado numérico no se usan.
+- Los números se toman por la tecla física: Mayús + número anda en cualquier distribución. Las letras, por la distribución activa.
+- Si dos filas usan la misma combinación, gana la primera de la tabla: la otra no se escribe y Atajos lo avisa.
+- **Capturar una combinación que el compositor ya usa:** en Hyprland y Sway, mientras se captura, el compositor pasa a un modo vacío (`smooty-captura`) que sale solo con Esc, a los 15 s o al cerrarse la shell. En Niri y Mango no hay: primero cambiá la otra.
 
-Desde la etapa 4 Smooty escribe los atajos solo. Hasta entonces, estas líneas son ejemplos. **Revisá que no choquen con atajos que ya tengas** (las configuraciones de fábrica suelen usar Super+L, Super+V o Super+Espacio para otra cosa): sacá o cambiá los viejos.
+Llamadas por IPC:
 
-**Hyprland** (`hyprland.conf`):
+- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
+- `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
+- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `energia`, `apps`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
-```
-bind = SUPER, D, exec, qs -c smooty ipc call panel toggle ctl
-bind = SUPER, N, exec, qs -c smooty ipc call panel toggle notes
-bind = SUPER, Escape, exec, qs -c smooty ipc call panel toggle energia
-bind = SUPER, space, exec, qs -c smooty ipc call panel toggle run
-bind = SUPER, V, exec, qs -c smooty ipc call panel toggle clip
-bind = SUPER SHIFT, S, exec, qs -c smooty ipc call shot area
-bind = SHIFT, Print, exec, qs -c smooty ipc call shot screen
-bind = SUPER, Print, exec, qs -c smooty ipc call rec toggle
-bind = SUPER, L, exec, qs -c smooty ipc call lock lock
-```
+## Ajustes
 
-**Niri** (`config.kdl`, dentro de `binds { }`):
+Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 12 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
 
-```
-Mod+D { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "ctl"; }
-Mod+N { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "notes"; }
-Mod+Escape { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "energia"; }
-Mod+Space { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "run"; }
-Mod+V { spawn "qs" "-c" "smooty" "ipc" "call" "panel" "toggle" "clip"; }
-Mod+Shift+S { spawn "qs" "-c" "smooty" "ipc" "call" "shot" "area"; }
-Shift+Print { spawn "qs" "-c" "smooty" "ipc" "call" "shot" "screen"; }
-Mod+Print { spawn "qs" "-c" "smooty" "ipc" "call" "rec" "toggle"; }
-Mod+L { spawn "qs" "-c" "smooty" "ipc" "call" "lock" "lock"; }
-```
+Algunas cosas que conviene saber:
 
-**Sway** (`config`):
+- **Pantalla:** los cambios se aplican en vivo (Hyprland `keyword monitor`, Niri la acción `Output`, Sway `output`, Mango `wlr-randr`). Si no tocás "Conservar" en 15 s, vuelve sola a lo de antes, también si se cierra la shell. Se guarda en el archivo del compositor solo lo que se conservó. "Frecuencia variable" → "Pantalla completa" se guarda tal como la elegiste; vale en Hyprland y Niri, y en Sway y Mango equivale a "Siempre".
+- **Luz cálida "Del atardecer al amanecer":** calcula la salida y la puesta del sol con la ciudad del clima (Sistema). Sin ciudad, queda desactivada.
+- **Sonido → Reducción de ruido:** un `pipewire` propio (`$XDG_RUNTIME_DIR/smooty/ruido.conf`) con el filtro de `noise-suppression-for-voice`. Crea la entrada "Micrófono sin ruido" y la pone como predeterminada.
+- **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila.
+- **Bluetooth:** vincula antes de conectar. Los aparatos que piden un PIN pueden no vincularse (ver "Qué falta").
+- **Apariencia:**
+  - la carpeta de fondos es `Wallpapers` dentro de tu carpeta de imágenes (`XDG_PICTURES_DIR`, o `~/Pictures`), y se cambia con "Cambiar";
+  - para sumar un fondo, arrastrá la imagen sobre las miniaturas o usá el "+". Smooty la **copia** a la carpeta (si ya hay otra con el mismo nombre, como `nombre-2`) y la elige;
+  - con el motor "Matugen", los colores los calcula `matugen` y se esconde "Color principal". Si `matugen` falla, avisa "matugen: <motivo>" y vuelve a los colores de Smooty.
+- **Energía y bloqueo:** bloquear, apagar la pantalla y suspender por inactividad, salvo con "Sin suspender" prendido. Antes de suspender siempre se bloquea, y `loginctl lock-session` también bloquea.
+- **Apps:** las apps predeterminadas. La terminal se guarda solo en Smooty (no hay un estándar) y la usan el atajo, el lanzador y las apps de terminal. El navegador, los archivos y el editor se cambian también en el sistema (`xdg-mime`, `xdg-settings`).
 
-```
-bindsym Mod4+d exec qs -c smooty ipc call panel toggle ctl
-bindsym Mod4+n exec qs -c smooty ipc call panel toggle notes
-bindsym Mod4+Escape exec qs -c smooty ipc call panel toggle energia
-bindsym Mod4+space exec qs -c smooty ipc call panel toggle run
-bindsym Mod4+v exec qs -c smooty ipc call panel toggle clip
-bindsym Mod4+Shift+s exec qs -c smooty ipc call shot area
-bindsym Shift+Print exec qs -c smooty ipc call shot screen
-bindsym Mod4+Print exec qs -c smooty ipc call rec toggle
-bindsym Mod4+l exec qs -c smooty ipc call lock lock
-```
+## Temas para otras apps
 
-**Mango** (`config.conf`):
+En Ajustes → Apps → "Usar los colores de la shell en". Smooty llena plantillas con su paleta (la sintaxis es la de matugen) y las escribe en `~/.config/smooty/themes/` cada vez que cambian los colores.
 
-```
-bind=SUPER,d,spawn,qs -c smooty ipc call panel toggle ctl
-bind=SUPER,n,spawn,qs -c smooty ipc call panel toggle notes
-bind=SUPER,Escape,spawn,qs -c smooty ipc call panel toggle energia
-bind=SUPER,space,spawn,qs -c smooty ipc call panel toggle run
-bind=SUPER,v,spawn,qs -c smooty ipc call panel toggle clip
-bind=SUPER+SHIFT,s,spawn,qs -c smooty ipc call shot area
-bind=SHIFT,Print,spawn,qs -c smooty ipc call shot screen
-bind=SUPER,Print,spawn,qs -c smooty ipc call rec toggle
-bind=SUPER,l,spawn,qs -c smooty ipc call lock lock
-```
+| App | Archivo del tema | La línea que se ofrece | Cómo toma los colores |
+|---|---|---|---|
+| kitty | `themes/kitty.conf` | `include …/themes/kitty.conf` en `~/.config/kitty/kitty.conf` | al momento (`pkill -USR1 -x kitty`) |
+| GTK | `themes/gtk-3.0.css` y `themes/gtk-4.0.css` | `@import url("file://…");` al principio de `~/.config/gtk-3.0/gtk.css` y `~/.config/gtk-4.0/gtk.css` | al reabrir la app; el modo claro u oscuro, con `gsettings` |
+| Qt | `themes/qt6ct.conf` | `color_scheme_path` y `custom_palette=true` en `[Appearance]` de `~/.config/qt6ct/qt6ct.conf` | al reabrir la app |
 
-Falta probar estas líneas en una PC real con cada compositor: los nombres de las teclas y la sintaxis pueden cambiar entre versiones.
+- La línea se agrega solo si decís que sí ("¿Agregar la línea en <archivo>?"). Antes del primer cambio se guarda una copia fechada del archivo.
+- **Bordes de ventanas** usa los colores en el archivo del compositor (ver "Configuración del compositor").
+- **Plantilla propia** (hasta 20): elegís un archivo con la sintaxis de matugen y dónde va el resultado. Si el archivo de salida no es de Smooty, se copia antes de reemplazarlo.
+
+### Neovim
+
+Prenderlo instala una configuración de Neovim (LazyVim, de omarchy-nvim) en `~/.config/nvim`, con el tema de Smooty en `lua/plugins/theme.lua`. Neovim cambia de colores en vivo.
+
+- Si ya tenés una configuración, pregunta: "Ya tenés una configuración de Neovim. Smooty guarda una copia y pone la suya." Lo tuyo queda en `~/.config/nvim.bak-<fecha>`.
+- El primer arranque de `nvim` baja los plugins: necesita red, `git` y Neovim 0.11.2 o más nuevo.
+- Reinstalar vuelve `keymaps.lua`, `options.lua` y `lazyvim.json` a como vienen, con una copia de lo que cambiaste.
+
+### Zen Browser
+
+Para que Zen cambie de colores sin reiniciar, Smooty prepara su perfil y le instala **fx-autoconfig**:
+
+- en el perfil: la opción que deja leer CSS propio en `user.js`, el import de los colores al principio de `chrome/userChrome.css` y `chrome/userContent.css`, la parte de fx-autoconfig en `chrome/utils/` y el script que recarga los colores en `chrome/JS/`;
+- con `sudo` (pide tu contraseña), `config.js` y `defaults/pref/config-prefs.js` en la carpeta de instalación de Zen.
+
+**El riesgo:** ese cargador corre cualquier script de la carpeta `chrome/JS` de tu perfil con acceso total al navegador. Si no te cierra, dejalo apagado.
+
+- **Sin perfil:** abrí Zen una vez para que lo cree y volvé a prender la opción.
+- **Zen en flatpak:** no hace falta `sudo` ni hay recarga. Los colores van en `chrome/smooty/` del perfil y se aplican al reabrir Zen.
+- **Después de actualizar Zen**, puede faltar el cargador: Apps dice "Falta el cargador: una actualización de Zen lo borró." con "Instalar de nuevo".
+- **Después de actualizar Smooty**, Zen puede seguir corriendo una copia vieja del script guardada en su caché de arranque. Con Zen cerrado, borrá `startupCache` en `~/.cache/zen/<perfil>/` (o en `about:support`, "Borrar caché de inicio").
+- **Con lector de huellas** (`pam_fprintd`), `sudo` puede quedarse esperando la huella antes de leer la contraseña: tocá el lector, o la instalación falla por tiempo.
+
+La contraseña va a `sudo` por la entrada. No se guarda ni sale en ningún mensaje.
 
 ## Herramientas
 
 ### Lanzador
 
-Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una cuenta, y Enter copia el resultado. Las apps de terminal se abren con `${TERMINAL:-kitty} -e`.
+Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una cuenta, y Enter copia el resultado. Las apps de terminal se abren con `<terminal> -e`, donde la terminal es la de Ajustes → Apps (o `kitty`). La variable `$TERMINAL` no se mira.
 
 ### Portapapeles
 
@@ -182,7 +391,7 @@ Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una c
 
 ### Bloqueo
 
-Se bloquea con el atajo, con Bloquear en Apagar o con el botón del Centro de control. Solo la contraseña correcta desbloquea (se comprueba con PAM, configuración `login`); Esc borra lo escrito. La primera vez probalo teniendo a mano otra consola (Ctrl+Alt+F3): si la shell se cae con la sesión bloqueada, el compositor deja la pantalla bloqueada.
+Se bloquea con el atajo, con Bloquear en Apagar, con el botón del Centro de control, por inactividad, con `loginctl lock-session` o antes de suspender. Solo la contraseña correcta desbloquea (se comprueba con PAM, configuración `login`); Esc borra lo escrito. La primera vez probalo teniendo a mano otra consola (Ctrl+Alt+F3): si la shell se cae con la sesión bloqueada, el compositor deja la pantalla bloqueada.
 
 Si quedás afuera (la shell se cayó con la sesión bloqueada, o no te deja escribir la contraseña), entrá con tu usuario en otra consola (Ctrl+Alt+F3) y:
 
@@ -198,40 +407,6 @@ Si quedás afuera (la shell se cayó con la sesión bloqueada, o no te deja escr
   Volvé a la consola de la sesión (Ctrl+Alt+F1 o la que use tu sistema) y desbloqueá con la contraseña;
 - si no se puede (u otro compositor no deja retomar el bloqueo), cerrá el compositor (por ejemplo `pkill -x Hyprland`): se pierde lo que estaba abierto.
 
-## Ajustes a mano
-
-Hasta que esté la ventana de Ajustes (etapa 4), estas claves se editan en `~/.config/smooty/config.json`. Un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde.
-
-| Clave | Valores | Qué hace |
-|---|---|---|
-| `city` | texto, `""` de fábrica | ciudad del clima; vacía, no se consulta ni se muestra |
-| `tapas` | `1` / `0` | mostrar la tapa del disco en Música |
-| `dnd` | `0` / `1` | No molestar: los avisos van a la lista sin aparecer en pantalla |
-| `tn` | `"3"`, `"5"`, `"10"` | segundos que se ve un aviso en pantalla |
-| `hist` | `1` / `0` | guardar el historial de avisos en `avisos.json` |
-| `crit` | `1` / `0` | los avisos urgentes aparecen aunque esté No molestar |
-| `night` | `0` / `1` | luz cálida prendida |
-| `warm` | `0` a `100`, `60` de fábrica | calidez de la luz cálida |
-
-## Desenfoque
-
-El desenfoque lo hace el compositor. La superficie de la barra ocupa toda la pantalla (para que los paneles puedan crecer y para el clic afuera), así que hay que pedirle que no desenfoque lo transparente; si no, se desenfoca la pantalla entera. En Hyprland (`hyprland.conf`), con la sintaxis de reglas de la versión 0.53 en adelante:
-
-```
-layerrule = blur on, ignore_alpha 0.2, match:namespace smooty-barra
-```
-
-En versiones anteriores:
-
-```
-layerrule = blur, smooty-barra
-layerrule = ignorealpha 0.2, smooty-barra
-```
-
-Falta verificar la regla en una PC real: la sintaxis cambia entre versiones de Hyprland (y la configuración en Lua usa otra forma), así que revisá la de la tuya. `ignore_alpha 0.2` deja sin desenfocar todo lo que es casi transparente: el espacio entre las islas y el resto de la pantalla.
-
-Sway no tiene desenfoque.
-
 ## Qué mirar en la PC
 
 Los tests corren sin Wayland ni Quickshell, así que esto queda para probar a mano en una PC real (con Qt 6.7 o más nuevo):
@@ -244,7 +419,6 @@ Los tests corren sin Wayland ni Quickshell, así que esto queda para probar a ma
 - **Centro de control:** los deslizadores de volumen, brillo y micrófono cambian el valor de verdad (y siguen los cambios hechos desde afuera); el botón de Bluetooth prende y apaga el adaptador.
 - **Sin suspender:** con el botón prendido, la pantalla no se apaga ni la sesión se suspende por inactividad.
 - **Varios monitores:** cada monitor tiene su barra; un panel abierto por atajo sale en el monitor con el foco, y abrir y volver a tocar la misma isla lo cierra.
-- **Atajos y desenfoque:** las líneas de arriba, en tu compositor y tu versión.
 
 Las herramientas, en cada compositor:
 
@@ -254,7 +428,8 @@ Las herramientas, en cada compositor:
   - el fondo se ve desenfocado y los números del reloj no bailan (Qt 6.5 o más nuevo);
   - bloqueá y forzá una recarga de la shell: tiene que seguir bloqueada;
   - bloqueá con otro bloqueador activo (hyprlock, por ejemplo): Smooty no se tiene que trabar, y después se tiene que poder volver a bloquear;
-  - en Mango, que bloquee y desbloquee.
+  - en Mango, que bloquee y desbloquee;
+  - en Hyprland 0.57 (Lua), las órdenes de `hyprctl` de "Si quedás afuera".
 - **Grabación:**
   - la línea de comando real de `gpu-screen-recorder` y de `wf-recorder` (que acepten las opciones que les pasa Smooty);
   - el mp4 se reproduce después de parar;
@@ -266,28 +441,71 @@ Las herramientas, en cada compositor:
   - con escala distinta de 1 (fraccionaria incluida) y con varios monitores, la imagen es justo lo que elegiste. La medida que muestra es en píxeles lógicos.
 - **Portapapeles:** con `cliphist` de verdad, que textos, imágenes y colores se vean bien (el formato de `cliphist list` y el de su vista previa), y que fijar y desfijar funcionen.
 
+Lo de la etapa 4, en cada compositor:
+
+- **El archivo generado arranca bien:** la base, los monitores, el teclado (con una y con dos distribuciones), los bordes, el desenfoque y el modo de captura (que salga con Esc, a los 15 s y al cerrar la shell). Para revisarlo sin abrirlo:
+  - Hyprland 0.57 o más nuevo: `Hyprland --verify-config -c ~/.config/hypr/hyprland.lua`; antes, lo mismo con `hyprland.conf`;
+  - Niri: `niri validate -c ~/.config/niri/config.kdl`;
+  - Sway: `sway -C -c ~/.config/sway/config`;
+  - Mango: `mango -c ~/.config/mango/config.conf -p` (desde Mango 0.19.20).
+- **Las rutas de fábrica** de la tabla de "Si ya estaba modificado": que un archivo recién instalado se reconozca como de fábrica y no pregunte. En Hyprland 0.57, también el `hyprland.lua` que crea solo.
+- **Niri y `include`:** que la 25.11 lo admita, y que antes el personal pegado al final funcione.
+- **Hyprland 0.56 → 0.57:** que después de actualizar, al abrir Ajustes, se escriba `hyprland.lua`.
+- **La sintaxis de Mango:** `exec_once`, `monitor_rule`, `source=`, el desenfoque (`blur`, `blur_layer`, `layer_rule=no_blur:0,layer_name:smooty-barra`) y la recarga (`dispatch reload_config` por su socket).
+- **Atajos:** las combinaciones de la tabla en cada compositor, Mayús + número en un teclado latino, y que `XF86Launch9` (con que se sale del modo de captura) no choque con una tecla real.
+- **Pantalla en vivo:** las órdenes de cada compositor (sobre todo la acción `Output` de Niri y `wlr-randr` en Mango), que vuelva atrás sola a los 15 s y también al cerrar la shell (`qs kill -c smooty`), y el sentido de la rotación de 90° en Sway y en Hyprland.
+- **Apagar la pantalla por inactividad:** `wlopm` en Mango.
+- **logind:** el formato de `gdbus monitor` en el bus del sistema (se usa en vez de `busctl monitor`, que pide ser root), que `loginctl lock-session` bloquee y que se bloquee antes de suspender.
+- **Reducción de ruido:** que el `pipewire` propio arranque con su configuración y que "Micrófono sin ruido" quede como entrada predeterminada.
+- **Matugen:** que `matugen image … --json hex --dry-run` responda con el JSON que espera Smooty (y, desde matugen 4, con `--source-color-index 0`).
+- **Zen:** que encuentre el perfil y la carpeta de instalación, y que el script de recarga cambie los colores sin reiniciar.
+- **Neovim:** que el tema se recargue solo al cambiar los colores.
+- **La ventana de Ajustes** recibe el teclado al hacer clic en un campo.
+- **Fondos:** arrastrar imágenes desde el gestor de archivos a las miniaturas.
+- **La pantalla de inicio:**
+  - que aparezca en cada compositor mínimo y que el compositor salga solo al iniciar la sesión;
+  - el respaldo con `tuigreet` cuando la de Smooty falla;
+  - "Entrar sin contraseña";
+  - el final del instalador: reiniciar, y cerrar la sesión con `c`.
+- **Sway en Fedora:** la ruta de `config.d` (ver "Notas de cada compositor").
+
 ## Qué falta
 
-- **Etapa 4 (Ajustes):** la ventana con sus 12 secciones; Smooty genera la configuración del compositor, con los atajos incluidos.
-- El bloqueo por inactividad (`IdleMonitor`) y el `Lock` de logind: que `loginctl lock-session` bloquee y que se bloquee antes de suspender.
-- La terminal de Apps para las apps de terminal, y el audio al grabar.
-- La pantalla de inicio de sesión y el instalador.
-- **La isla de idioma del teclado:** necesita los eventos de teclado de los cuatro compositores.
+- **Bluetooth con PIN:** Smooty no tiene un agente propio, así que los aparatos que piden un PIN pueden no vincularse. Vinculalos una vez con `bluetoothctl`.
+- **Audio al grabar:** no está.
+- **Desenfoque en Niri:** Niri desenfoca capas desde la 26.04, pero Smooty todavía no lo usa.
+- **Hyprland 0.56 → 0.57:** lo de `personal.conf` no pasa solo a `personal.lua`.
+- **La isla del idioma** se esconde si el compositor no informa la distribución (Mango, a verificar).
+- **La terminal** tiene que aceptar `-e` para abrir apps de terminal (kitty y foot sí; gnome-terminal no).
+- **Desinstalar:** no hay un desinstalador. Para volver a la pantalla de inicio de antes, usá la receta de "Cómo volver atrás"; las copias `.bak-<fecha>` tienen lo que Smooty reemplazó.
 
 ## Tests
 
-Desde la raíz del repo. Hacen falta Rust, Node 22 y las herramientas de Qt 6 (`qmltestrunner` y `qmllint`). No hace falta Wayland ni Quickshell: los tests de QML usan los de mentira de `shell/tests/stubs`.
+Desde la raíz del repo. Hacen falta Rust, Node 22 y las herramientas de Qt 6 (`qmltestrunner` y `qmllint`). No hace falta Wayland ni Quickshell: los tests de QML usan los de mentira de `shell/tests/stubs`, y los del instalador, programas de mentira en `tests/install/fake/`.
 
 ```sh
 (cd core && cargo test && cargo clippy --all-targets -- -D warnings)
 node --test shell/tests/*.test.mjs
 XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-$(mktemp -d)} QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import shell -import shell/tests/stubs -input shell/tests/
 bash shell/tests/lint.sh
+bash tests/install/run.sh
 ```
 
 `XDG_RUNTIME_DIR` hace falta solo donde no hay sesión (un contenedor, por ejemplo): sin esa variable Qt escribe `QStandardPaths: XDG_RUNTIME_DIR not set` en la salida.
 
 Para correr un solo archivo de QML, cambiá `-input shell/tests/` por el archivo, por ejemplo `-input shell/tests/tst_music.qml`. La salida tiene que quedar sin avisos (`QWARN`): los esperados se declaran en cada test. Si después de cambiar un stub un test falla con un error de tipos que ya no corresponde, es la caché de QML: corré con `QML_DISABLE_DISK_CACHE=1` o borrá `~/.cache/qmltestrunner`.
+
+## Créditos
+
+Smooty incluye, con cambios donde se indica, partes de estos proyectos. Cada licencia va junto a lo que se usó.
+
+| Proyecto | Qué se usa | Licencia |
+|---|---|---|
+| [lucid](https://github.com/Sn3akyy1/lucid) | las plantillas de kitty, GTK, Qt y Zen (`core/templates/`) | MIT |
+| [omarchy-nvim](https://github.com/omacom-io/omarchy-pkgs) | la configuración de Neovim (`core/assets/nvim/`) | MIT |
+| [Omarchy](https://github.com/basecamp/omarchy) | cómo se arma el tema de Neovim (`core/templates/nvim-theme.lua`) | MIT |
+| [LazyVim starter](https://github.com/LazyVim/starter) | la base de la configuración de Neovim | Apache-2.0 |
+| [fx-autoconfig](https://github.com/MrOtherGuy/fx-autoconfig) | el cargador de scripts de Zen, sin cambios (`core/assets/zen/`) | MPL-2.0 |
 
 ## Licencia
 
