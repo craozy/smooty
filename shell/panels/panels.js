@@ -1,0 +1,36 @@
+.pragma library
+
+// Paneles: de qué isla salen y cuánto miden, como el `DF` del prototipo.
+// s: isla de origen; w: ancho en rem; a: alineación ('c' centro, 'r' derecha);
+// file: el QML del contenido; tr: los de paso, que se cierran solos a los `tr` ms.
+var DF = {
+    dash: { s: '#p-clock', w: 44, a: 'c', file: 'Dash.qml' },
+    osd: { s: '#p-clock', w: 20, a: 'c', file: 'Osd.qml', tr: 1400 },
+    music: { s: '#mus', w: 25, a: 'r', file: 'MusicPanel.qml' },
+    ctl: { s: '#p-ctl', w: 27, a: 'r', file: 'Control.qml' },
+    notes: { s: '#p-bell', w: 26, a: 'r', file: 'Notes.qml' },
+    toast: { s: '#p-bell', w: 25, a: 'r', file: 'Toast.qml', tr: 5000 },
+    pow: { s: '#p-pow', w: 19, a: 'r', file: 'PowerPanel.qml' }
+};
+
+// Otros nombres que se aceptan por IPC.
+var ALIAS = { energia: 'pow' };
+
+function has(o, k) {
+    return Object.prototype.hasOwnProperty.call(o, k);
+}
+
+// La clave del panel, o '' si no existe.
+function resolve(name) {
+    const k = has(ALIAS, name) ? ALIAS[name] : name;
+    return has(DF, k) ? k : '';
+}
+
+// Cuánto se ve un panel de paso, en ms; 0 si se queda hasta que lo cierran.
+// El aviso dura lo que diga `tn`, en segundos.
+function duration(name, c) {
+    const k = resolve(name);
+    if (k === 'toast')
+        return Number(c.tn) * 1000;
+    return k && DF[k].tr ? DF[k].tr : 0;
+}

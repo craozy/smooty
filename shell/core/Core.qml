@@ -15,6 +15,12 @@ Singleton {
     property var seeds: []
     // Colores del último evento `palette`; los usa Theme.
     property var colors: K.initial().colors
+    // Uso del sistema, red, brillo, luz cálida y clima: el último evento de cada uno, sin `ev`.
+    property var sys: null
+    property var net: K.initial().net
+    property var brightness: K.initial().brightness
+    property var night: K.initial().night
+    property var weather: null
 
     // Carpeta de los fondos incluidos, terminada en `/`.
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
@@ -26,6 +32,9 @@ Singleton {
     // config.json quedan vacíos: así no se manda lo de fábrica y enseguida lo real.
     readonly property string _paleta: Config.leido ? JSON.stringify(K.paletteRequest(Config.c, fondosDir, C.TH, Config.home)) : ""
     readonly property int _espacios: Config.leido ? Config.c.espacios : 0
+    readonly property string _noche: Config.leido ? JSON.stringify(K.nightRequest(Config.c)) : ""
+    // Cuántos miran cada fuente del núcleo (`sys`, `net`, `brightness`).
+    property var _vistas: ({})
 
     function send(obj) {
         // Si el núcleo no está corriendo, al arrancar recibe lo vigente.
@@ -41,6 +50,48 @@ Singleton {
         return K.outputFor(outputs, screenName);
     }
 
+    // Las fuentes del núcleo corren solo mientras alguien las mira: cada watch() lleva su unwatch().
+    function watch(source) {
+        _mirar(source, 1);
+    }
+
+    function unwatch(source) {
+        _mirar(source, -1);
+    }
+
+    function _mirar(source, delta) {
+        const r = K.watchStep(_vistas, source, delta);
+        _vistas = r.counts;
+        if (r.cmd)
+            send(r.cmd);
+    }
+
+    // El valor nuevo se ve enseguida, sin esperar al núcleo.
+    function setBrightness(p) {
+        const percent = Math.round(Math.max(0, Math.min(100, p)));
+        send({ cmd: "set_brightness", percent: percent });
+        brightness = Object.assign({}, brightness, { percent: percent });
+    }
+
+    function wifiRadio(on) {
+        send({ cmd: "wifi_radio", on: on });
+    }
+
+    function wifiConnect(ssid, password) {
+        send({ cmd: "wifi_connect", ssid: ssid, password: password ? password : null });
+    }
+
+    function wifiDisconnect() {
+        send({ cmd: "wifi_disconnect" });
+    }
+
+    // Sin ciudad no se consulta.
+    function refreshWeather() {
+        const r = K.weatherRequest(Config.c);
+        if (r)
+            send(r);
+    }
+
     function _recibir(line) {
         const ev = K.parseLine(line);
         if (!ev)
@@ -53,7 +104,7 @@ Singleton {
         const antes = _estado;
         _estado = s;
         // Solo se asigna lo que cambió, para no redibujar de más.
-        for (const k of ["outputs", "windowTitle", "seeds", "colors"]) {
+        for (const k of ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather"]) {
             if (s[k] !== antes[k])
                 root[k] = s[k];
         }
@@ -67,6 +118,10 @@ Singleton {
         if (_espacios)
             send({ cmd: "workspace_count", n: _espacios });
     }
+    on_NocheChanged: {
+        if (_noche)
+            send(JSON.parse(_noche));
+    }
 
     Process {
         id: nucleo
@@ -78,6 +133,9 @@ Singleton {
         }
         onStarted: {
             root._espera = K.FIRST_RETRY;
+            // Las fuentes que se miran no dependen de config.json.
+            for (const cmd of K.watchCommands(root._vistas))
+                root.send(cmd);
             // Si todavía no se leyó config.json, se manda al leerlo.
             if (!Config.leido)
                 return;

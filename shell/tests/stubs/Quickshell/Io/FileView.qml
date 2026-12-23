@@ -4,6 +4,7 @@ import "."
 QtObject {
     property string path
     property bool watchChanges
+    property bool printErrors: true
     property string disco: ""
     property int guardados: 0
 
@@ -14,13 +15,22 @@ QtObject {
     signal saveFailed(int error)
 
     function text() { return disco; }
-    function setText(t) { disco = t; guardados++; Stub.escrituras.push(path); saved(); }
+    // Como el FileView real: si el texto es el que ya tiene, no escribe ni avisa `saved`.
+    function setText(t) {
+        if (t === disco)
+            return;
+        disco = t;
+        guardados++;
+        Stub.escrituras.push(path);
+        saved();
+    }
     function reload() { loaded(); }
 
     Component.onCompleted: {
+        Stub.archivos[path] = this;
         if (path.endsWith(".roto"))
             Stub.respaldo = this;
-        else
+        else if (path.endsWith("config.json"))
             Stub.archivo = this;
     }
 }

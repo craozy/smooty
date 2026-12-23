@@ -8,7 +8,9 @@ var DEF = {
     calma: 'no',
     mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
-    espacios: 5
+    espacios: 5,
+    // Etapa 2: clima, notificaciones y luz cálida.
+    city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60
 };
 
 var MO_KEYS = ['run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
@@ -17,7 +19,8 @@ var ZONES = ['izq', 'cen', 'der'];
 // Claves numéricas: [mínimo, máximo] de los controles de Ajustes.
 var RANGES = {
     rebote: [0, 90], velocidad: [40, 200], redondez: [0, 150], alto: [30, 56],
-    separacion: [2, 20], opacidad: [35, 100], escala: [80, 130], espacios: [1, 10]
+    separacion: [2, 20], opacidad: [35, 100], escala: [80, 130], espacios: [1, 10],
+    warm: [0, 100]
 };
 
 // Temas fijos: [nombre, tono, croma].
@@ -29,8 +32,8 @@ var TH = {
     jacaranda: ['Jacarandá', 302, 0.14]
 };
 
-// Claves de texto libre (fondoPropio: ruta de una imagen propia, o vacío).
-var STRINGS = ['fondoPropio'];
+// Claves de texto libre (fondoPropio: ruta de una imagen propia, o vacío; city: ciudad del clima).
+var STRINGS = ['fondoPropio', 'city'];
 
 // Claves con opciones fijas.
 var ENUMS = {
@@ -51,7 +54,13 @@ var ENUMS = {
     formato: ['24', '12'],
     tags: ['formas', 'numeros'],
     cancion: ['si', 'no'],
-    volnum: ['si', 'no']
+    volnum: ['si', 'no'],
+    tapas: [0, 1],
+    dnd: [0, 1],
+    tn: ['3', '5', '10'],
+    hist: [0, 1],
+    crit: [0, 1],
+    night: [0, 1]
 };
 
 function copy(o) {

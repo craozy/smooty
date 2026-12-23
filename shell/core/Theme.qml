@@ -24,6 +24,11 @@ Singleton {
 
     property color err: "#ff8a7a"
     property color glass: Qt.rgba(surface.r, surface.g, surface.b, Config.c.opacidad / 100)
+    // Fondo de los paneles: nunca más transparente que 78 %.
+    property color panel: Qt.rgba(surface.r, surface.g, surface.b, Math.max(Config.c.opacidad, 78) / 100)
+
+    // Letra de la shell: la elegida o, si no está instalada, Nunito.
+    readonly property string family: Qt.fontFamilies().indexOf(Config.c.letra) >= 0 ? Config.c.letra : "Nunito"
 
     Behavior on surface { ColorAnimation { duration: root._ms } }
     Behavior on s1 { ColorAnimation { duration: root._ms } }

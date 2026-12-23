@@ -90,7 +90,7 @@ test('reduce_applies_each_event', () => {
         { ev: 'window', app_id: 'foot', title: 'Terminal' },
         { ev: 'palette', seeds: [[302, 0.14]], colors }
     ]) s = K.reduce(s, ev);
-    assert.deepEqual(plain(s), { compositor: 'niri', outputs, windowTitle: 'Terminal', seeds: [[302, 0.14]], colors });
+    assert.deepEqual(plain(s), { ...plain(K.initial()), compositor: 'niri', outputs, windowTitle: 'Terminal', seeds: [[302, 0.14]], colors });
 });
 
 test('reduce_keeps_the_state_on_errors_and_unknown_events', () => {
@@ -118,4 +118,81 @@ test('retry_wait_doubles_up_to_thirty_seconds', () => {
     const waits = [K.FIRST_RETRY];
     while (waits.length < 8) waits.push(K.nextRetry(waits[waits.length - 1]));
     assert.deepEqual(waits, [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+});
+
+test('initial_has_the_stage_two_state', () => {
+    const s = plain(K.initial());
+    assert.equal(s.sys, null);
+    assert.deepEqual(s.net, { available: false, wifi: false, kind: 'none', ssid: '', signal: 0, networks: [] });
+    assert.deepEqual(s.brightness, { available: false, percent: 0 });
+    assert.deepEqual(s.night, { on: false, tool: '' });
+    assert.equal(s.weather, null);
+});
+
+test('reduce_new_events', () => {
+    const net = { available: true, wifi: true, kind: 'wifi', ssid: 'Casa', signal: 70, networks: [{ ssid: 'Casa', signal: 70, secure: true, active: true }] };
+    const sys = { cpu: 18, gpu: null, ram: 41, temp: 52 };
+    const brightness = { available: true, percent: 85 };
+    const night = { on: true, tool: 'wlsunset' };
+    const weather = { city: 'Tucumán', temp: 24, max: 29, icon: 'sunny', desc: 'Despejado' };
+    const s0 = K.initial();
+    assert.equal(K.reduce(s0, { ev: 'network', ...net }).net.wifi, true);
+    assert.deepEqual(plain(K.reduce(s0, { ev: 'network', ...net }).net), net);
+    assert.deepEqual(plain(K.reduce(s0, { ev: 'sys', ...sys }).sys), sys);
+    assert.deepEqual(plain(K.reduce(s0, { ev: 'brightness', ...brightness }).brightness), brightness);
+    assert.deepEqual(plain(K.reduce(s0, { ev: 'night', ...night }).night), night);
+    assert.deepEqual(plain(K.reduce(s0, { ev: 'weather', ...weather }).weather), weather);
+    // Solo cambia la clave del evento.
+    const s1 = K.reduce(s0, { ev: 'sys', ...sys });
+    assert.equal(s1.net, s0.net);
+    assert.equal(s1.colors, s0.colors);
+    assert.equal(s0.sys, null);
+});
+
+test('watch_step_counts', () => {
+    let r = K.watchStep({}, 'sys', 1);
+    assert.deepEqual(plain(r), { counts: { sys: 1 }, cmd: { cmd: 'watch', source: 'sys' } });
+    r = K.watchStep(r.counts, 'sys', 1);
+    assert.deepEqual(plain(r), { counts: { sys: 2 }, cmd: null });
+    r = K.watchStep(r.counts, 'sys', -1);
+    assert.deepEqual(plain(r), { counts: { sys: 1 }, cmd: null });
+    r = K.watchStep(r.counts, 'sys', -1);
+    assert.deepEqual(plain(r), { counts: { sys: 0 }, cmd: { cmd: 'unwatch', source: 'sys' } });
+    // Uno de más no baja de 0 ni vuelve a mandar nada.
+    const before = r.counts;
+    r = K.watchStep(r.counts, 'sys', -1);
+    assert.deepEqual(plain(r), { counts: { sys: 0 }, cmd: null });
+    assert.deepEqual(plain(before), { sys: 0 });
+    assert.deepEqual(plain(K.watchStep({}, 'net', -1)), { counts: { net: 0 }, cmd: null });
+});
+
+test('watch_commands_only_positive', () => {
+    assert.deepEqual(plain(K.watchCommands({ sys: 1, net: 0 })), [{ cmd: 'watch', source: 'sys' }]);
+    assert.deepEqual(plain(K.watchCommands({ sys: 2, brightness: 1 })), [{ cmd: 'watch', source: 'sys' }, { cmd: 'watch', source: 'brightness' }]);
+    assert.deepEqual(plain(K.watchCommands({})), []);
+});
+
+test('night_request_from_config', () => {
+    assert.deepEqual(plain(K.nightRequest(C.sanitize({ night: 1, warm: 30 }))), { cmd: 'night', on: true, warm: 30 });
+    assert.deepEqual(plain(K.nightRequest(C.sanitize({}))), { cmd: 'night', on: false, warm: 60 });
+});
+
+test('start_commands_resend_night', () => {
+    const on = plain(K.startCommands(C.sanitize({ night: 1 }), DIR, C.TH, HOME));
+    assert.deepEqual(on[on.length - 1], { cmd: 'night', on: true, warm: 60 });
+    assert.equal(on.length, 3);
+    const off = plain(K.startCommands(C.sanitize({ night: 0 }), DIR, C.TH, HOME));
+    assert.deepEqual(off.map(p => p.cmd), ['workspace_count', 'palette']);
+});
+
+test('focused_output', () => {
+    assert.equal(K.focusedOutput([{ output: 'DP-1', focused: false }, { output: 'HDMI-A-1', focused: true }]), 'HDMI-A-1');
+    assert.equal(K.focusedOutput([{ output: 'DP-1', focused: false }]), '');
+    assert.equal(K.focusedOutput([]), '');
+});
+
+test('weather_request_only_with_city', () => {
+    assert.deepEqual(plain(K.weatherRequest(C.sanitize({ city: 'Tucumán' }))), { cmd: 'weather', city: 'Tucumán' });
+    assert.equal(K.weatherRequest(C.sanitize({})), null);
+    assert.equal(K.weatherRequest(C.sanitize({ city: '   ' })), null);
 });

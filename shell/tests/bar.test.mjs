@@ -18,15 +18,26 @@ test('modules_cover_every_config_key_with_the_prototype_selector', () => {
     assert.deepEqual(plain(B.ZONES), plain(C.ZONES));
 });
 
-test('module_files_exist_and_stage_two_islands_have_none', () => {
-    for (const k of ['sys', 'wea', 'lang', 'pow'])
-        assert.equal(B.file(k), '', k);
-    const files = { run: 'Run', tags: 'Tags', title: 'Title', clock: 'Clock', mus: 'Music', tray: 'Tray', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn' };
+test('module_files_exist_and_only_lang_has_none', () => {
+    assert.equal(B.file('lang'), '');
+    const files = {
+        run: 'Run', tags: 'Tags', title: 'Title', clock: 'Clock', mus: 'Music', sys: 'Sys', wea: 'Weather',
+        tray: 'Tray', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn', pow: 'Power'
+    };
     for (const [k, f] of Object.entries(files)) {
         assert.equal(B.file(k), `${f}.qml`);
         assert.ok(existsSync(new URL(`../bar/${f}.qml`, import.meta.url)), f);
     }
     assert.equal(B.file('nada'), '');
+});
+
+test('open_matches_prototype_data_open', () => {
+    assert.deepEqual(plain(B.OPEN), { clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    for (const [k, name] of Object.entries(plain(B.OPEN))) {
+        const id = B.MO[k][0].slice(1);
+        const tag = html.match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))[0];
+        assert.equal(tag.match(/data-open="([^"]*)"/)[1], name, k);
+    }
 });
 
 test('fit_order_is_the_prototype_one', () => {

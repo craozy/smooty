@@ -9,15 +9,18 @@ var MO = {
     title: ['#title', 'Title.qml'],
     clock: ['#p-clock', 'Clock.qml'],
     mus: ['#mus', 'Music.qml'],
-    sys: ['#p-sys', ''],
-    wea: ['#p-wea', ''],
+    sys: ['#p-sys', 'Sys.qml'],
+    wea: ['#p-wea', 'Weather.qml'],
     tray: ['#p-tray', 'Tray.qml'],
     lang: ['#p-lang', ''],
     ctl: ['#p-ctl', 'Status.qml'],
     bell: ['#p-bell', 'Bell.qml'],
     set: ['#p-set', 'SettingsBtn.qml'],
-    pow: ['#p-pow', '']
+    pow: ['#p-pow', 'Power.qml']
 };
+
+// Isla → panel que abre, como el `data-open` del prototipo.
+var OPEN = { clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' };
 
 var ZONES = ['izq', 'cen', 'der'];
 

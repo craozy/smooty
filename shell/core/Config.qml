@@ -87,6 +87,8 @@ Singleton {
     FileView {
         id: respaldo
         path: archivo.path + ".roto"
+        // Lo normal es que no exista: no hace falta avisarlo.
+        printErrors: false
         onSaved: {
             root._roto = false;
             root._guardar();
@@ -98,6 +100,9 @@ Singleton {
         id: guardar
         interval: 300
         onTriggered: {
+            // Si el respaldo ya tiene ese texto, setText no avisa `saved`: se guarda directo.
+            if (root._roto && respaldo.text() === root._textoRoto)
+                root._roto = false;
             if (root._roto)
                 respaldo.setText(root._textoRoto);
             else

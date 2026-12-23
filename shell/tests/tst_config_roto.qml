@@ -44,4 +44,23 @@ TestCase {
         compare(Config.c.rebote, 30);
         compare(Config.c.alto, 44);
     }
+
+    function test_4_si_el_respaldo_ya_tiene_ese_texto_guarda_igual() {
+        // FileView.setText no escribe ni avisa `saved` si el texto es el que ya tiene.
+        Stub.respaldo.disco = "null";
+        Config.set("rebote", 40);
+        tryCompare(Stub.archivo, "guardados", 3);
+        compare(Stub.respaldo.guardados, 1);
+        compare(JSON.parse(Stub.archivo.disco).rebote, 40);
+        // Ya no está roto: el próximo cambio guarda directo.
+        Config.set("rebote", 50);
+        tryCompare(Stub.archivo, "guardados", 4);
+        compare(Stub.respaldo.guardados, 1);
+    }
+
+    function test_5_el_respaldo_no_avisa_si_falta() {
+        compare(Stub.respaldo.printErrors, false);
+        compare(Stub.archivos[ruta], Stub.archivo);
+        compare(Stub.archivos[ruta + ".roto"], Stub.respaldo);
+    }
 }
