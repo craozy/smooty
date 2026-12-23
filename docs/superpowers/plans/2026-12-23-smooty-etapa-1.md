@@ -67,7 +67,7 @@ tools/fondos.mjs
 
 ---
 
-### Tarea 1: Base del repo, prototipo y modelo común
+### Task 1: Base del repo, prototipo y modelo común
 
 **Files:**
 - Create: `LICENSE` (MIT, titular "craozy"), `README.md` (qué es, estado y cómo correr los tests), `.gitignore` (`core/target/`)
@@ -122,7 +122,7 @@ fn env(p: &[(&str, &str)]) -> Env { p.iter().map(|(k, v)| (k.to_string(), v.to_s
 
 ---
 
-### Tarea 2: Adaptador de Hyprland (ola B)
+### Task 2: Adaptador de Hyprland (ola B)
 
 **Files:**
 - Create: `core/src/compositor/hyprland.rs`, `core/tests/fixtures/hyprland/{monitors.json,workspaces.json,activewindow.json}`
@@ -155,7 +155,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 5:** `cargo test hyprland`. Esperado: 3 passed.
 - [ ] **Step 6: Commit:** `git commit -m "Adaptador de Hyprland" -- core/src/compositor/hyprland.rs core/src/compositor/mod.rs core/tests/fixtures/hyprland`
 
-### Tarea 3: Adaptador de Sway (ola B)
+### Task 3: Adaptador de Sway (ola B)
 
 **Files:** `core/src/compositor/sway.rs`, `core/tests/fixtures/sway/{workspaces.json,tree.json}`; Modify `mod.rs`.
 
@@ -184,7 +184,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 5:** `cargo test sway`. Esperado: 3 passed.
 - [ ] **Step 6: Commit:** `git commit -m "Adaptador de Sway" -- core/src/compositor/sway.rs core/src/compositor/mod.rs core/tests/fixtures/sway`
 
-### Tarea 4: Adaptador de Niri (ola B)
+### Task 4: Adaptador de Niri (ola B)
 
 **Files:** `core/src/compositor/niri.rs`, `core/tests/fixtures/niri/events.jsonl`; Modify `mod.rs`.
 
@@ -218,7 +218,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 5:** `cargo test niri`. Esperado: 3 passed.
 - [ ] **Step 6: Commit:** `git commit -m "Adaptador de Niri" -- core/src/compositor/niri.rs core/src/compositor/mod.rs core/tests/fixtures/niri`
 
-### Tarea 5: Adaptador de Mango (ola B)
+### Task 5: Adaptador de Mango (ola B)
 
 **Files:** `core/src/compositor/mango.rs`, `core/tests/fixtures/mango/{tags.json,clients.json,monitors.json}`; Modify `mod.rs`.
 
@@ -241,7 +241,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 5:** `cargo test mango`. Esperado: 2 passed.
 - [ ] **Step 6: Commit:** `git commit -m "Adaptador de Mango" -- core/src/compositor/mango.rs core/src/compositor/mod.rs core/tests/fixtures/mango`
 
-### Tarea 6: Colores del fondo (ola B)
+### Task 6: Colores del fondo (ola B)
 
 **Files:** `core/src/color.rs`; Modify `core/src/main.rs` (`mod color;`).
 
@@ -270,7 +270,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 4:** `cargo test color`. Esperado: 7 passed.
 - [ ] **Step 5: Commit:** `git commit -m "Colores del fondo en OKLCH" -- core/src/color.rs core/src/main.rs`
 
-### Tarea 7: Resorte, formas y configuración en JS + `Spring.qml` (ola B)
+### Task 7: Resorte, formas y configuración en JS + `Spring.qml` (ola B)
 
 **Files:**
 - Create: `shell/core/spring.js`, `shell/core/shapes.js`, `shell/core/config.js`, `shell/core/Motion.qml`, `shell/core/Spring.qml`, `shell/core/qmldir`
@@ -323,7 +323,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 7: Verificar.** Corré `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import shell -input shell/tests/tst_spring.qml`. Esperado: `Totals: 4 passed` (2 tests más init y cleanup).
 - [ ] **Step 8: Commit:** `git commit -m "Resorte, formas y configuración portados del prototipo" -- shell/core shell/tests`
 
-### Tarea 8: Fondos incluidos (ola B)
+### Task 8: Fondos incluidos (ola B)
 
 **Files:** `tools/fondos.mjs`, `shell/assets/fondos/{cordillera,salar,quebrada,noche}.jpg`
 
@@ -338,7 +338,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 
 ---
 
-### Tarea 9: `smooty-core serve` (ola C, necesita 2 a 6)
+### Task 9: `smooty-core serve` (ola C, necesita 2 a 6)
 
 **Files:** `core/src/serve.rs`, Modify `core/src/main.rs`, Test `core/tests/serve.rs`
 
@@ -364,7 +364,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 4:** `cargo test`. Esperado: todo pasa (las Tareas 1 a 6 más estas 5).
 - [ ] **Step 5: Commit:** `git commit -m "Bucle serve del núcleo" -- core`
 
-### Tarea 10: Singletons de la shell: Config, Core y Theme (ola C, necesita 7)
+### Task 10: Singletons de la shell: Config, Core y Theme (ola C, necesita 7)
 
 **Files:** `shell/core/Config.qml`, `shell/core/Core.qml`, `shell/core/Theme.qml`; Modify `shell/core/qmldir`; Create `shell/tests/lint.sh`
 
@@ -394,7 +394,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 4: Verificar.** Corré `bash shell/tests/lint.sh`. Esperado: sale con 0 y no imprime nada.
 - [ ] **Step 5: Commit:** `git commit -m "Config, Core y Theme de la shell" -- shell`
 
-### Tarea 11: Fondo de pantalla (ola D, necesita 8 y 10)
+### Task 11: Fondo de pantalla (ola D, necesita 8 y 10)
 
 **Files:** `shell/background/Wallpaper.qml`
 
@@ -410,7 +410,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 2:** `bash shell/tests/lint.sh`. Esperado: sale con 0.
 - [ ] **Step 3: Commit:** `git commit -m "Fondo con transición de círculo" -- shell/background`
 
-### Tarea 12: La barra de islas (ola D, necesita 10)
+### Task 12: La barra de islas (ola D, necesita 10)
 
 **Files:** `shell/bar/{Bar.qml,Island.qml,Icon.qml,TagShape.qml,Tags.qml,Title.qml,Clock.qml,Music.qml,Status.qml,Bell.qml,Run.qml,Tray.qml,SettingsBtn.qml}`
 
@@ -440,7 +440,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 3:** `bash shell/tests/lint.sh`. Esperado: sale con 0.
 - [ ] **Step 4: Commit:** `git commit -m "Barra de islas" -- shell/bar`
 
-### Tarea 13: Arranque, README y verificación final (ola E)
+### Task 13: Arranque, README y verificación final (ola E)
 
 **Files:** `shell/shell.qml`, `README.md`
 
