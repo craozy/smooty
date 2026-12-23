@@ -201,10 +201,11 @@ TestCase {
         compare(carga.item.win, win());
         verify(String(carga.source).endsWith("sections/Apariencia.qml"));
         const relleno = Qt.createQmlObject("import QtQuick; Item { width: 10; height: 2000 }", carga.item);
-        Qt.createQmlObject("import QtQuick; Item { objectName: 'fondo'; width: 10; height: 1000 }", carga.item);
-        Settings.jump = "fondo";
+        const parte = Qt.createQmlObject("import QtQuick; Item { objectName: 'parte'; width: 10; height: 1000 }", carga.item);
+        Settings.jump = "parte";
         tryCompare(Settings, "jump", "");
-        compare(cuerpo.contentY, 2000 + 1.4 * 16 + 0.2 * 16);
+        verify(parte.y > 2000);
+        compare(cuerpo.contentY, parte.y + 0.2 * 16);
         Settings.tab = "red";
         compare(cuerpo.contentY, 0);
         Settings.close();
