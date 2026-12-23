@@ -10,7 +10,7 @@ El diseño está en `docs/superpowers/specs/` y la referencia visual en `docs/pr
 
 ## Tests
 
-Hace falta Rust estable 1.85 o más nuevo.
+Hace falta Rust estable 1.88 o más nuevo.
 
 ```sh
 cd core && cargo test
