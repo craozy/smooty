@@ -25,6 +25,9 @@ const HOLD: Duration = Duration::from_secs(4);
 /// Cuánto se espera que un programa termine con `TERM` antes de matarlo.
 const STOP_WAIT: Duration = Duration::from_secs(1);
 
+/// Cuánto del final del stderr del inhibidor se guarda.
+const STDERR_MAX: usize = 4096;
+
 /// Pedidos para el trabajador de logind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogindMsg {
@@ -75,13 +78,20 @@ enum Input {
     Line(String),
     /// `gdbus` cerró su salida.
     Deaf,
+    /// El inhibidor con este pid cerró su stderr (terminó), y lo último que dijo.
+    InhibitorGone(u32, String),
     /// Se soltó el `Sender` de los pedidos.
     Closed,
 }
 
 /// Arranca `command` anotando su pid como `name`, después de cerrar el que haya dejado
 /// un núcleo anterior.
-fn start(env: &Env, name: &str, command: &mut Command) -> Result<Tracked, String> {
+fn start(
+    env: &Env,
+    name: &str,
+    command: &mut Command,
+    (stdout, stderr): (Stdio, Stdio),
+) -> Result<Tracked, String> {
     let prog = command.get_program().to_string_lossy().into_owned();
     let path = env.get("PATH").map(String::as_str);
     let found = cmd::which(&prog, path).ok_or_else(|| format!("no está instalado {prog}"))?;
@@ -93,8 +103,8 @@ fn start(env: &Env, name: &str, command: &mut Command) -> Result<Tracked, String
     real.args(command.get_args())
         .env("PATH", path.unwrap_or_default())
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stdout(stdout)
+        .stderr(stderr);
     Tracked::spawn(&mut real, file).map_err(|e| format!("no se pudo arrancar {prog}: {e}"))
 }
 
@@ -109,8 +119,10 @@ fn stop(mut child: Tracked) {
     }
 }
 
-/// El inhibidor de espera: mientras vive, logind demora la suspensión.
-fn inhibit(env: &Env) -> Result<Tracked, String> {
+/// El inhibidor de espera: mientras vive, logind demora la suspensión. Arrancar no
+/// alcanza (logind o polkit pueden negarlo): se avisa por `tx` cuando termina, con lo
+/// que escribió en stderr.
+fn inhibit(env: &Env, tx: &Sender<Input>) -> Result<Tracked, String> {
     let mut command = Command::new("systemd-inhibit");
     command.args([
         "--what=sleep",
@@ -120,7 +132,17 @@ fn inhibit(env: &Env) -> Result<Tracked, String> {
         "sleep",
         "infinity",
     ]);
-    start(env, "inhibit", &mut command)
+    let stdio = (Stdio::null(), Stdio::piped());
+    let mut child = start(env, "inhibit", &mut command, stdio)?;
+    let (pid, err, tx) = (child.id(), child.child().stderr.take(), tx.clone());
+    thread::spawn(move || {
+        let end = err.map(|err| cmd::tail(err, STDERR_MAX));
+        let end = String::from_utf8_lossy(&end.unwrap_or_default())
+            .trim()
+            .to_string();
+        let _ = tx.send(Input::InhibitorGone(pid, end));
+    });
+    Ok(child)
 }
 
 /// Pasa al canal del trabajador las líneas de `gdbus` y los pedidos.
@@ -150,7 +172,9 @@ fn listen(env: &Env) -> Result<(Tracked, String), String> {
         .ok_or("falta XDG_SESSION_ID")?;
     let mut command = Command::new("gdbus");
     command.args(["monitor", "--system", "--dest", "org.freedesktop.login1"]);
-    Ok((start(env, "logind", &mut command)?, session_path(session)))
+    let stdio = (Stdio::piped(), Stdio::null());
+    let listener = start(env, "logind", &mut command, stdio)?;
+    Ok((listener, session_path(session)))
 }
 
 /// Atiende los pedidos hasta que se suelta el `Sender`.
@@ -164,11 +188,12 @@ pub fn worker(env: Env, rx: Receiver<LogindMsg>, emit: &dyn Fn(Event)) {
             return;
         }
     };
-    let take = || inhibit(&env).map_err(report).ok();
+    let (tx, inputs) = mpsc::channel();
+    let events = tx.clone();
+    let take = || inhibit(&env, &events).map_err(report).ok();
     let mut inhibitor = take();
     // Hasta cuándo se frena la suspensión en curso, si hay una.
     let mut deadline: Option<Instant> = None;
-    let (tx, inputs) = mpsc::channel();
     forward(listener.child().stdout.take(), rx, tx);
     loop {
         let input = match deadline {
@@ -205,7 +230,27 @@ pub fn worker(env: Env, rx: Receiver<LogindMsg>, emit: &dyn Fn(Event)) {
                     stop(child);
                 }
             }
-            Ok(Input::Deaf) => report("se dejó de escuchar a logind".into()),
+            // Sin escuchar a logind, el inhibidor solo demoraría cada suspensión.
+            Ok(Input::Deaf) => {
+                report("se dejó de escuchar a logind".into());
+                deadline = None;
+                if let Some(child) = inhibitor.take() {
+                    stop(child);
+                }
+            }
+            // Si es el que está tomado, terminó solo: los que soltamos ya no están. Se
+            // vuelve a tomar al despertar.
+            Ok(Input::InhibitorGone(pid, said)) => {
+                if let Some(child) = inhibitor.take_if(|child| child.id() == pid) {
+                    stop(child);
+                    let said = if said.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {said}")
+                    };
+                    report(format!("systemd-inhibit terminó{said}"));
+                }
+            }
             Ok(Input::Closed) | Err(RecvTimeoutError::Disconnected) => break,
         }
     }
@@ -295,6 +340,11 @@ mod tests {
 
     impl Fake {
         fn start() -> Fake {
+            Fake::with_inhibitor("exec sleep 30")
+        }
+
+        /// Como `start`, con lo que hace cada inhibidor después de anotarse.
+        fn with_inhibitor(then: &str) -> Fake {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().display();
             script(
@@ -311,7 +361,7 @@ mod tests {
             script(
                 dir.path(),
                 "systemd-inhibit",
-                &format!("echo \"$$ $*\" >> {root}/taken\nexec sleep 30"),
+                &format!("echo \"$$ $*\" >> {root}/taken\n{then}"),
             );
             Fake::run(dir)
         }
@@ -462,14 +512,45 @@ mod tests {
     }
 
     #[test]
-    fn worker_reports_when_listening_stops() {
+    fn worker_reports_a_failed_inhibitor_and_takes_it_again_on_wake() {
+        let fake = Fake::with_inhibitor("echo 'Failed to inhibit: Access denied' >&2\nexit 1");
+        let failed = Event::error_from(
+            "logind",
+            "systemd-inhibit terminó: Failed to inhibit: Access denied",
+        );
+        assert_eq!(fake.event(), failed);
+
+        // Sigue escuchando, y al despertar lo vuelve a intentar.
+        fake.say(WAKE);
+        assert_eq!(fake.event(), logind("wake"));
+        fake.inhibitor(2);
+        assert_eq!(fake.event(), failed);
+    }
+
+    #[test]
+    fn worker_releases_the_inhibitor_when_listening_stops() {
         let dir = tempfile::tempdir().unwrap();
-        script(dir.path(), "gdbus", "exit 1");
-        script(dir.path(), "systemd-inhibit", "exec sleep 30");
+        let root = dir.path().display();
+        // Se va recién cuando el inhibidor ya está tomado.
+        script(
+            dir.path(),
+            "gdbus",
+            &format!("while [ ! -s {root}/taken ]; do sleep 0.02; done\nexit 1"),
+        );
+        script(
+            dir.path(),
+            "systemd-inhibit",
+            &format!("echo \"$$\" >> {root}/taken\nexec sleep 30"),
+        );
         let fake = Fake::run(dir);
+        let pid = fake.inhibitor(1);
         assert_eq!(
             fake.event(),
             Event::error_from("logind", "se dejó de escuchar a logind")
+        );
+        assert!(
+            ends_within(pid, Duration::from_secs(2)).is_some(),
+            "el inhibidor sigue tomado"
         );
     }
 
