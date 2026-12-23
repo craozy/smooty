@@ -24,7 +24,12 @@ function initial() {
             surface: '#15121a', s1: '#1e1a24', s2: '#2a2531', s3: '#37313f',
             on: '#eeeeee', dim: '#bbbbbb', pri: '#d0bcff', onpri: '#381e72',
             pric: '#4f378b', onpric: '#eaddff', ter: '#efb8c8', onter: '#492532'
-        }
+        },
+        sys: null,
+        net: { available: false, wifi: false, kind: 'none', ssid: '', signal: 0, networks: [] },
+        brightness: { available: false, percent: 0 },
+        night: { on: false, tool: '' },
+        weather: null
     };
 }
 
@@ -49,9 +54,46 @@ function paletteRequest(c, fondosDir, th, home) {
     };
 }
 
-// Lo que se le manda al núcleo cada vez que arranca.
+// Pedido de luz cálida según la configuración.
+function nightRequest(c) {
+    return { cmd: 'night', on: c.night === 1, warm: c.warm };
+}
+
+// Pedido del clima; null sin ciudad: sin ciudad no se consulta.
+function weatherRequest(c) {
+    return c.city.trim() ? { cmd: 'weather', city: c.city } : null;
+}
+
+// Lo que se le manda al núcleo cada vez que arranca. La luz cálida apagada no se manda.
 function startCommands(c, fondosDir, th, home) {
-    return [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th, home)];
+    const cmds = [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th, home)];
+    if (c.night === 1)
+        cmds.push(nightRequest(c));
+    return cmds;
+}
+
+// Cuántos miran cada fuente del núcleo. Se pide `watch` al pasar de 0 a 1 y
+// `unwatch` al volver a 0; la cuenta nunca baja de 0.
+function watchStep(counts, source, delta) {
+    const before = counts[source] || 0, after = Math.max(0, before + delta), next = Object.assign({}, counts);
+    next[source] = after;
+    let cmd = null;
+    if (before === 0 && after > 0)
+        cmd = { cmd: 'watch', source: source };
+    else if (before > 0 && after === 0)
+        cmd = { cmd: 'unwatch', source: source };
+    return { counts: next, cmd: cmd };
+}
+
+// Al arrancar el núcleo se vuelven a pedir las fuentes que alguien mira.
+function watchCommands(counts) {
+    return Object.keys(counts).filter(s => counts[s] > 0).map(s => ({ cmd: 'watch', source: s }));
+}
+
+// Monitor con el foco; vacío si no se sabe.
+function focusedOutput(outputs) {
+    const focused = outputs.find(o => o.focused);
+    return focused ? focused.output : '';
 }
 
 // Una línea del núcleo; null si no es un evento.
@@ -75,9 +117,24 @@ function reduce(state, event) {
         return Object.assign({}, state, { windowTitle: event.title });
     case 'palette':
         return Object.assign({}, state, { seeds: event.seeds, colors: event.colors });
+    case 'sys':
+    case 'brightness':
+    case 'night':
+    case 'weather':
+        return withEvent(state, event.ev, event);
+    case 'network':
+        return withEvent(state, 'net', event);
     default:
         return state;
     }
+}
+
+// Guarda el evento sin `ev` en la clave `key`.
+function withEvent(state, key, event) {
+    const v = Object.assign({}, event), next = Object.assign({}, state);
+    delete v.ev;
+    next[key] = v;
+    return next;
 }
 
 function outputFor(outputs, screenName) {

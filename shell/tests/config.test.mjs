@@ -105,3 +105,27 @@ test('leer_sanitizes_and_keeps_unsaved_changes', () => {
     const r = plain(C.leer('{"alto": 44, "rebote": 70}', { rebote: 20, escala: 900 }));
     assert.deepEqual(r.c, { ...def, alto: 44, rebote: 20, escala: 130 });
 });
+
+test('def_has_the_stage_two_keys', () => {
+    const want = { city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60 };
+    for (const [k, v] of Object.entries(want)) assert.equal(def[k], v, k);
+    assert.deepEqual(plain(C.ENUMS.tn), ['3', '5', '10']);
+    for (const k of ['tapas', 'dnd', 'hist', 'crit', 'night']) assert.deepEqual(plain(C.ENUMS[k]), [0, 1], k);
+    assert.deepEqual(plain(C.RANGES.warm), [0, 100]);
+    assert.ok(C.STRINGS.indexOf('city') >= 0);
+});
+
+test('sanitize_stage_two_keys', () => {
+    const c = clean({ tn: '7', dnd: 2, warm: 300, city: 5 });
+    assert.equal(c.tn, '5');
+    assert.equal(c.dnd, 0);
+    assert.equal(c.warm, 100);
+    assert.equal(c.city, '');
+    const ok = clean({ tn: '10', dnd: 1, warm: 20, city: 'Tucumán', night: 1 });
+    assert.deepEqual([ok.tn, ok.dnd, ok.warm, ok.city, ok.night], ['10', 1, 20, 'Tucumán', 1]);
+});
+
+test('sanitize_rounds_warm', () => {
+    assert.equal(clean({ warm: 33.6 }).warm, 34);
+    assert.equal(clean({ warm: 33.4 }).warm, 33);
+});

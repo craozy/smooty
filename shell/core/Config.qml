@@ -25,6 +25,9 @@ Singleton {
     // config.json no se pudo leer: antes de guardar encima se respalda lo que tenía.
     property bool _roto: false
     property string _textoRoto: ""
+    // Lo que se sabe que tiene config.json.roto en el disco. No alcanza con respaldo.text():
+    // si una escritura falla, FileView se queda en memoria con el texto que no pudo escribir.
+    property string _respaldado: ""
 
     function set(key, value) {
         const next = Object.assign({}, c);
@@ -87,17 +90,29 @@ Singleton {
     FileView {
         id: respaldo
         path: archivo.path + ".roto"
+        // Lo normal es que no exista: no hace falta avisarlo.
+        printErrors: false
+        onLoaded: root._respaldado = text()
+        onLoadFailed: root._respaldado = ""
         onSaved: {
+            root._respaldado = text();
             root._roto = false;
             root._guardar();
         }
-        onSaveFailed: error => console.warn("No se pudo respaldar config.json, no se guarda:", FileViewError.toString(error))
+        onSaveFailed: error => {
+            console.warn("No se pudo respaldar config.json, no se guarda:", FileViewError.toString(error));
+            // Vuelve a leer el disco, para que el próximo intento no crea que ya está respaldado.
+            reload();
+        }
     }
 
     Timer {
         id: guardar
         interval: 300
         onTriggered: {
+            // Si el respaldo ya tiene ese texto, setText no avisa `saved`: se guarda directo.
+            if (root._roto && root._respaldado === root._textoRoto)
+                root._roto = false;
             if (root._roto)
                 respaldo.setText(root._textoRoto);
             else
