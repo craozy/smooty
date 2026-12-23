@@ -16,7 +16,7 @@
 - Valores, tiempos, radios, fórmulas y claves salen del prototipo, sin reinventarlos.
 - No se copia ni se adapta código de Serpantinum ni de `serpantinum-core`. Los formatos de los protocolos son públicos: se pueden usar, pero el código se escribe desde cero.
 - Licencia MIT.
-- Smooty escribe solo dentro de `~/.config/smooty/`.
+- En la etapa 1, Smooty escribe solo dentro de `~/.config/smooty/` (desde la etapa 4 también genera la configuración del compositor, con copia de respaldo).
 - Con "Movimiento reducido" (`calma: 'si'`) todo salta al valor final.
 - La onda, el ecualizador y las lecturas del sistema solo corren mientras se ven.
 - Rust estable ≥ 1.88, sin `unsafe` y sin dependencias más allá de las listadas.

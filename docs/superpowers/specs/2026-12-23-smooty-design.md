@@ -62,9 +62,10 @@ adelante, ofrecerla en su instalador.
   cambiar de destino a mitad de camino o paneles que aparecen sin transformarse.
 - Que un ajuste de Pantalla deje la pantalla negra sin volver atrás solo. El
   aviso de "vuelve atrás en 15 s" es obligatorio.
-- Pisar la configuración del compositor que escribió la persona. Smooty
-  escribe **solo en sus propios archivos** y la configuración de la persona
-  los incluye.
+- Reemplazar la configuración del compositor **sin guardar antes una copia**,
+  o sin preguntar cuando la persona ya la había modificado. Tampoco se toca
+  nunca el archivo personal de la persona (ver "Configuración del
+  compositor").
 - Depender del código de Serpantinum o copiarlo. El núcleo se escribe desde
   cero.
 - Gastar CPU sin que nadie mire: la onda, el visualizador y las lecturas del
@@ -250,24 +251,44 @@ cabecera, se maximiza y se cierra igual que en el prototipo.
 | Atajos | núcleo: escribe el archivo propio de atajos del compositor |
 | Apps predeterminadas | `xdg-mime` / `xdg-settings` |
 
-### Archivos propios en cada compositor
+### Configuración del compositor
 
-El núcleo escribe **solo** en `~/.config/smooty/<compositor>/` (por ejemplo,
-`monitors.conf` y `binds.conf`). La primera vez, Smooty muestra la línea que
-hay que agregar a la configuración de la persona para incluirlos y ofrece
-agregarla. Nunca reescribe el archivo de la persona.
+**Smooty es dueño de la configuración del compositor** (decidido con la
+persona): reemplaza la que viene por defecto con el paquete oficial.
 
-- Hyprland: `source = ...`.
-- Sway: `include ...`.
-- Niri: `include` (a verificar desde qué versión).
-- Mango: `source=` (a verificar).
+- Smooty trae una configuración base completa para cada uno de los 4
+  compositores: teclado, mouse, ventanas, mover entre espacios, el arranque
+  de Smooty (`exec-once`, `spawn-at-startup`, `exec`, `exec_once`) y la regla
+  de desenfoque de sus capas. La base de ventanas y espacios se toma de la
+  configuración por defecto de cada paquete oficial.
+- El núcleo **genera** el archivo principal del compositor
+  (`~/.config/hypr/hyprland.conf`, `~/.config/niri/config.kdl`,
+  `~/.config/sway/config`, `~/.config/mango/config.conf`) a partir de esa base
+  y de los Ajustes de Smooty (pantalla, atajos, energía, colores de bordes).
+  Como lo escribe entero, no necesita leer ni interpretar la configuración
+  anterior.
+- **La primera vez**, guarda una copia del archivo que haya, con la fecha en
+  el nombre (por ejemplo `hyprland.conf.bak-2026-12-23`), por si algo falla.
+  Si el archivo no es el de fábrica del paquete (alguien lo modificó),
+  pregunta antes de reemplazarlo.
+- **Archivo personal:** al final del archivo generado se incluye uno que
+  Smooty nunca toca (`personal.conf`, o `personal.kdl` en Niri). Ahí la
+  persona agrega lo suyo a mano. Si edita directamente el archivo generado,
+  se pisa la próxima vez que cambie algo en Ajustes; el archivo generado lo
+  dice en un comentario al principio.
+- Después de escribir, el núcleo le pide al compositor que recargue
+  (`hyprctl reload`, `niri msg action load-config-file` o recarga
+  automática, `swaymsg reload`, `mmsg` recarga).
+- Formas de incluir el archivo personal: Hyprland `source = ...`, Sway
+  `include ...`, Niri `include` (a verificar desde qué versión), Mango
+  `source=` (a verificar). Si un compositor no admite incluir, el contenido
+  personal se copia al final del archivo generado desde
+  `~/.config/smooty/personal/<compositor>`.
 
-Si un compositor no admite incluir archivos, esa sección muestra los valores
-pero los deja en "solo lectura", con una nota.
-
-- **Atajos** maneja solo los atajos de Smooty. No lee ni edita los atajos
-  propios de la persona. Parte de la lista del prototipo (`KY`), con estos
-  cambios y agregados decididos con la persona:
+- **Atajos** maneja **todos** los atajos del compositor, porque el archivo
+  lo genera Smooty. La lista parte de la del prototipo (`KY`) y de los atajos
+  de ventanas y espacios del paquete oficial, con estos cambios y agregados
+  decididos con la persona:
 
   | Acción | Atajo por defecto |
   |---|---|
@@ -289,18 +310,15 @@ pero los deja en "solo lectura", con una nota.
 
   "Cerrar la ventana activa" y abrir la terminal, el navegador o los archivos son acciones del
   compositor (`killactive`, `close-window`, `kill`, `killclient`, o `exec` de
-  la app), no de la shell. Igual van en el archivo de atajos de Smooty.
-  Si la configuración de la persona ya usa la misma combinación para otra
-  cosa (por ejemplo, la configuración por defecto de Hyprland abre la
-  terminal con Super + Q), la sección Atajos lo avisa como conflicto, igual
-  que el aviso de "También la usa…" del prototipo.
+  la app), no de la shell, y van en el archivo generado. Si dos acciones
+  quedan con la misma combinación, la sección Atajos lo avisa con el
+  "También la usa…" del prototipo. Lo que la persona agregue en su archivo
+  personal no se revisa.
 - **Pantalla** muestra los valores que el compositor está usando en ese
-  momento (preguntados por IPC) y escribe los nuevos en el archivo de Smooty.
-  La línea de inclusión va **al final** de la configuración de la persona, así
-  gana Smooty. Si el compositor no acepta el mismo monitor dos veces (puede
-  pasar en Niri), Smooty le dice a la persona qué bloque borrar de su archivo,
-  pero no lo borra.
-- **Temas para otras apps** siguen la misma regla. Smooty escribe sus
+  momento (preguntados por IPC), los aplica en vivo y los guarda en el
+  archivo generado, con los 15 s para volver atrás.
+- **Temas para otras apps** no son del compositor y siguen la regla de no
+  pisar: Smooty escribe sus
   archivos en `~/.config/smooty/temas/` y, la primera vez que se activa cada
   uno, ofrece agregar la línea de importación (`@import` en `gtk.css`,
   `include` en kitty, el esquema de colores en `qt6ct`). Si la persona dice
