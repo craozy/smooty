@@ -470,3 +470,51 @@ fn palette_unreadable_image() {
     assert_palette(&serve.next());
     serve.close();
 }
+
+#[test]
+fn watch_sys_emits_and_unwatch_stops() {
+    let mut serve = Serve::start(Env::new());
+    serve.next();
+    serve.send(r#"{"cmd":"watch","source":"sys"}"#);
+    let (sys, _) = serve.until("sys");
+    assert!(sys["cpu"].as_u64().is_some_and(|cpu| cpu <= 100), "{sys}");
+
+    serve.send(r#"{"cmd":"unwatch","source":"sys"}"#);
+    // Margen para una lectura que ya estaba en camino.
+    let margin = Instant::now() + Duration::from_millis(2500);
+    while let Some(left) = margin.checked_duration_since(Instant::now()) {
+        let _ = serve.lines.recv_timeout(left);
+    }
+    let quiet = Instant::now() + Duration::from_secs(3);
+    while let Some(left) = quiet.checked_duration_since(Instant::now()) {
+        if let Ok(line) = serve.lines.recv_timeout(left) {
+            let event: Value = serde_json::from_str(&line).unwrap();
+            assert_ne!(event["ev"], "sys", "siguió llegando el uso: {event}");
+        }
+    }
+    serve.close();
+}
+
+#[test]
+fn night_without_tools_reports_error() {
+    let empty = tempfile::tempdir().unwrap();
+    let env = Env::from([(
+        "PATH".to_string(),
+        empty.path().to_string_lossy().into_owned(),
+    )]);
+    let mut serve = Serve::start(env);
+    serve.next();
+    serve.send(r#"{"cmd":"night","on":true,"warm":60}"#);
+    let error = serve.next();
+    assert_eq!(error["ev"], "error", "{error}");
+    assert!(
+        error["msg"].as_str().unwrap().contains("wlsunset"),
+        "{error}"
+    );
+    // Después del error la luz cálida queda apagada, y la shell vuelve el ajuste.
+    assert_eq!(
+        serve.next(),
+        serde_json::json!({"ev":"night","on":false,"tool":""})
+    );
+    serve.close();
+}
