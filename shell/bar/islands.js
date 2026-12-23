@@ -2,6 +2,15 @@
 
 // Lo que muestran las islas de red, notificaciones, sistema y clima.
 
+// Cada cuánto se actualiza el clima, y la primera espera para reintentar sin datos; en ms.
+var REFRESH = 30 * 60 * 1000;
+var FIRST_RETRY = 60 * 1000;
+
+// La espera se duplica en cada intento, sin pasar de REFRESH.
+function nextRetry(ms) {
+    return Math.min(REFRESH, ms * 2);
+}
+
 // Ícono de la red; vacío si no se puede saber nada de la red.
 function netIcon(net) {
     if (!net.available)

@@ -13,6 +13,14 @@ test('net_icon', () => {
     assert.equal(I.netIcon(red({ kind: 'none' })), 'wifi_off');
 });
 
+test('weather_retry_doubles_up_to_the_refresh', () => {
+    const esperas = [I.FIRST_RETRY];
+    while (esperas.length < 7)
+        esperas.push(I.nextRetry(esperas.at(-1)));
+    assert.deepEqual(esperas.map(ms => ms / 60000), [1, 2, 4, 8, 16, 30, 30]);
+    assert.equal(I.REFRESH, 30 * 60000);
+});
+
 test('badge_text', () => {
     assert.equal(I.badge(0), '');
     assert.equal(I.badge(3), '3');

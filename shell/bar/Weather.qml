@@ -9,22 +9,41 @@ Island {
     readonly property string city: Config.c.city
     readonly property bool hayDatos: I.weatherShown(Config.c, Core.weather)
 
+    // Espera hasta volver a intentar mientras no hay datos.
+    property int espera: I.FIRST_RETRY
+    readonly property alias reloj: reloj
+
     button: false
     shown: hayDatos
     full: natural([icono.width, temperatura.implicitWidth])
 
-    onCityChanged: Core.refreshWeather()
+    onCityChanged: {
+        espera = I.FIRST_RETRY;
+        Core.refreshWeather();
+    }
+    onHayDatosChanged: espera = I.FIRST_RETRY
+    // Al crearse y cada vez que vuelve a verse.
+    onVisibleChanged: {
+        if (visible)
+            Core.refreshWeather();
+    }
     Component.onCompleted: Core.refreshWeather()
 
-    // Cada 30 min mientras se ve; y sin datos todavía, para volver a intentar.
+    // Con datos, cada 30 min mientras se ve. Sin datos (por ejemplo, al entrar sin red),
+    // vuelve a intentar al minuto y va duplicando la espera.
     Timer {
-        interval: 30 * 60 * 1000
+        id: reloj
+        interval: isla.hayDatos ? I.REFRESH : isla.espera
         repeat: true
         running: isla.city !== "" && (isla.visible || !isla.hayDatos)
-        onTriggered: Core.refreshWeather()
+        onTriggered: {
+            Core.refreshWeather();
+            if (!isla.hayDatos)
+                isla.espera = I.nextRetry(isla.espera);
+        }
     }
 
-    Icon {
+    LazyIcon {
         id: icono
         text: isla.hayDatos ? Core.weather.icon : ""
     }

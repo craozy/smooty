@@ -9,14 +9,30 @@ Island {
     readonly property var lectura: Core.sys ? I.sysParts(Core.sys) : []
     readonly property bool conGpu: lectura.length > 1
 
+    // Se pide mientras `fit()` no la esconda, haya datos o no: sin pedirlo no llegan.
+    // Escondida, `Core.sys` conserva el último valor y la isla el mismo ancho.
+    readonly property bool pedir: !hides("#p-sys")
+    // Si esta isla está pidiendo el uso al núcleo.
+    property bool _mirando: false
+
     shown: Core.sys !== null
     full: natural([iconoCpu.width, cpu.implicitWidth, conGpu ? iconoGpu.width : null, conGpu ? gpu.implicitWidth : null])
 
-    // Se pide desde que existe, sin esperar a que haya datos: sin pedirlo no llegan.
-    Component.onCompleted: Core.watch("sys")
-    Component.onDestruction: Core.unwatch("sys")
+    function _mirar(ver) {
+        if (ver === _mirando)
+            return;
+        _mirando = ver;
+        if (ver)
+            Core.watch("sys");
+        else
+            Core.unwatch("sys");
+    }
 
-    Icon {
+    onPedirChanged: _mirar(pedir)
+    Component.onCompleted: _mirar(pedir)
+    Component.onDestruction: _mirar(false)
+
+    LazyIcon {
         id: iconoCpu
         text: isla.lectura.length > 0 ? isla.lectura[0][0] : ""
     }
@@ -29,7 +45,7 @@ Island {
         font: isla.font(600, .94, true)
     }
 
-    Icon {
+    LazyIcon {
         id: iconoGpu
         visible: isla.conGpu
         text: isla.conGpu ? isla.lectura[1][0] : ""
