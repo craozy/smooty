@@ -20,9 +20,10 @@ Singleton {
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
 
     property var _estado: K.initial()
-    // Cambian solo cuando cambia algo que el núcleo tiene que saber.
-    readonly property string _paleta: JSON.stringify(K.paletteRequest(Config.c, fondosDir, C.TH, Config.home))
-    readonly property int _espacios: Config.c.espacios
+    // Cambian solo cuando cambia algo que el núcleo tiene que saber. Hasta leer
+    // config.json quedan vacíos: así no se manda lo de fábrica y enseguida lo real.
+    readonly property string _paleta: Config.leido ? JSON.stringify(K.paletteRequest(Config.c, fondosDir, C.TH, Config.home)) : ""
+    readonly property int _espacios: Config.leido ? Config.c.espacios : 0
 
     function send(obj) {
         // Si el núcleo no está corriendo, al arrancar recibe lo vigente.
@@ -56,8 +57,14 @@ Singleton {
         }
     }
 
-    on_PaletaChanged: send(JSON.parse(_paleta))
-    on_EspaciosChanged: send({ cmd: "workspace_count", n: _espacios })
+    on_PaletaChanged: {
+        if (_paleta)
+            send(JSON.parse(_paleta));
+    }
+    on_EspaciosChanged: {
+        if (_espacios)
+            send({ cmd: "workspace_count", n: _espacios });
+    }
 
     Process {
         id: nucleo
@@ -68,6 +75,9 @@ Singleton {
             onRead: line => root._recibir(line)
         }
         onStarted: {
+            // Si todavía no se leyó config.json, se manda al leerlo.
+            if (!Config.leido)
+                return;
             for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home))
                 root.send(cmd);
         }
