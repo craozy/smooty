@@ -5,7 +5,7 @@
 //! a una entrada cada vez que se vuelve a copiar. El trabajador además mantiene vivo
 //! `wl-paste --watch cliphist store`, que es lo que llena el historial.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -33,6 +33,11 @@ const THUMBS: usize = 30;
 const PREVIEW: usize = 100;
 /// Formatos de imagen que se muestran.
 const IMAGES: [&str; 6] = ["png", "jpeg", "jpg", "gif", "webp", "bmp"];
+/// Lo que dice `cliphist list` cuando todavía no se copió nada.
+const NO_HISTORY: &str = "please store something first";
+/// Cuántas entradas, de las más nuevas, se miran para confirmar que `cliphist store`
+/// guardó lo que se le dio (pudo entrar otra copia en el medio).
+const STORED: usize = 5;
 /// Espera antes de relanzar el vigía: la primera, y el tope al que llega duplicándose.
 const FIRST_DELAY: Duration = Duration::from_secs(1);
 const MAX_DELAY: Duration = Duration::from_secs(30);
@@ -242,16 +247,43 @@ fn thumb(p: &Paths, id: &str, format: &str) -> PathBuf {
 
 /// El historial y los fijados, como los muestra la shell.
 pub fn snapshot(p: &Paths, t: &Tools) -> Event {
+    read(p, t).0
+}
+
+/// Los textos fijados: de cada vista previa, los hashes de los que la tienen.
+fn pinned_texts(pins: &[ClipItem]) -> HashMap<&str, Vec<&str>> {
+    let mut texts: HashMap<&str, Vec<&str>> = HashMap::new();
+    for pin in pins.iter().filter(|pin| pin.kind == "text") {
+        let stem = pin.id.strip_suffix(".txt").unwrap_or(&pin.id);
+        texts.entry(&pin.text).or_default().push(stem);
+    }
+    texts
+}
+
+/// Si la entrada de texto `id` ya está entre los fijados. Con la vista entera alcanza;
+/// si está recortada, otro texto puede empezar igual y hay que comparar el contenido.
+fn is_pinned(id: &str, view: &str, pinned: &HashMap<&str, Vec<&str>>, t: &Tools) -> bool {
+    pinned.get(view).is_some_and(|stems| {
+        !view.ends_with('…')
+            || decode(id, t).is_ok_and(|bytes| stems.contains(&hash(&bytes).as_str()))
+    })
+}
+
+/// Como `snapshot`, y además por qué no se pudo leer el historial, si falló.
+fn read(p: &Paths, t: &Tools) -> (Event, Option<String>) {
     let pins = pins(p);
-    let listed = (t.pipe)("cliphist", &["list"], b"");
-    // Con otra falla (una base todavía vacía, por ejemplo) queda el historial vacío.
-    let available = !matches!(&listed, Err(e) if e.kind() == ErrorKind::NotFound);
-    let listed = String::from_utf8_lossy(&listed.unwrap_or_default()).into_owned();
-    let pinned: HashSet<&str> = pins
-        .iter()
-        .filter(|pin| pin.kind == "text")
-        .map(|pin| pin.text.as_str())
-        .collect();
+    let (listed, available, error) = match (t.pipe)("cliphist", &["list"], b"") {
+        Ok(out) => (out, true, None),
+        Err(e) if e.kind() == ErrorKind::NotFound => (Vec::new(), false, None),
+        Err(e) if e.to_string().contains(NO_HISTORY) => (Vec::new(), true, None),
+        Err(e) => (
+            Vec::new(),
+            true,
+            Some(format!("no se pudo leer el historial: {e}")),
+        ),
+    };
+    let listed = String::from_utf8_lossy(&listed);
+    let pinned = pinned_texts(&pins);
     let items = parse_list(&listed)
         .into_iter()
         .filter_map(|(id, view)| {
@@ -269,7 +301,7 @@ pub fn snapshot(p: &Paths, t: &Tools) -> Event {
                 }
                 item.kind = "image".into();
                 item.info = format!("{format} {size}");
-            } else if is_binary(&view) || pinned.contains(view.as_str()) {
+            } else if is_binary(&view) || is_pinned(&item.id, &view, &pinned, t) {
                 return None;
             } else {
                 item.text = view;
@@ -277,11 +309,12 @@ pub fn snapshot(p: &Paths, t: &Tools) -> Event {
             Some(item)
         })
         .collect();
-    Event::Clip {
+    let event = Event::Clip {
         available,
         pins,
         items,
-    }
+    };
+    (event, error)
 }
 
 /// Decodifica las miniaturas que falten entre las `max` imágenes más nuevas de `items`
@@ -361,13 +394,33 @@ pub fn delete(p: &Paths, id: &str, pinned: bool, t: &Tools) -> Result<(), String
         .map_err(|e| describe("cliphist", "borrar", &e))
 }
 
+/// Devuelve `bytes` al historial y confirma que quedaron: `cliphist store` puede
+/// descartarlos (por grandes, por ejemplo) sin avisar.
+fn store(bytes: &[u8], t: &Tools) -> Result<(), String> {
+    let failed = |e| describe("cliphist", "desfijar", &e);
+    (t.pipe)("cliphist", &["store"], bytes).map_err(failed)?;
+    let listed = (t.pipe)("cliphist", &["list"], b"").map_err(failed)?;
+    let stored = parse_list(&String::from_utf8_lossy(&listed))
+        .iter()
+        .take(STORED)
+        .any(|(id, _)| decode(id, t).is_ok_and(|kept| kept == bytes));
+    if stored {
+        Ok(())
+    } else {
+        Err("no se pudo desfijar: cliphist no guardó la entrada".into())
+    }
+}
+
 /// Fija una entrada del historial, o la desfija si `pinned`. En los dos sentidos se
 /// guarda primero la copia nueva y recién después se borra la vieja.
 pub fn pin(p: &Paths, id: &str, pinned: bool, t: &Tools) -> Result<(), String> {
     if pinned {
         let bytes = read_pin(p, id)?;
-        (t.pipe)("cliphist", &["store"], &bytes)
-            .map_err(|e| describe("cliphist", "desfijar", &e))?;
+        // `cliphist` descarta lo que está en blanco: se perdería.
+        if String::from_utf8_lossy(&bytes).trim().is_empty() {
+            return Err("no se puede desfijar una entrada en blanco".into());
+        }
+        store(&bytes, t)?;
         return delete(p, id, true, t);
     }
     let bytes = decode(id, t)?;
@@ -463,6 +516,8 @@ fn modified(path: &Path) -> Option<SystemTime> {
 struct View {
     watched: bool,
     last: Option<Event>,
+    /// La última falla al leer el historial, para no repetirla en cada cambio.
+    error: Option<String>,
     stamps: (Option<SystemTime>, Option<SystemTime>),
 }
 
@@ -470,7 +525,21 @@ struct View {
 /// repite lo que ya se mandó: hay versiones de `cliphist` que tocan la base al listar.
 fn refresh(view: &mut View, p: &Paths, t: &Tools, force: bool, emit: &dyn Fn(Event)) {
     view.stamps = (modified(&p.db), modified(&p.pins));
-    let event = snapshot(p, t);
+    let (event, error) = read(p, t);
+    if let Some(msg) = &error {
+        if force || view.error != error {
+            emit(Event::error_from(SOURCE, msg.clone()));
+        }
+        view.error = error;
+        // Queda lo que ya se mostraba y no se toca ninguna miniatura. Si todavía no se
+        // mostró nada, el panel igual recibe los fijados.
+        if view.last.is_none() {
+            view.last = Some(event.clone());
+            emit(event);
+        }
+        return;
+    }
+    view.error = None;
     if force || view.last.as_ref() != Some(&event) {
         view.last = Some(event.clone());
         emit(event.clone());
@@ -498,6 +567,8 @@ fn handle(msg: ClipMsg, view: &mut View, p: Option<&Paths>, t: &Tools, emit: &dy
     let result = match msg {
         ClipMsg::Watch(watched) => {
             view.watched = watched;
+            // La shell empieza de cero: no hay nada mostrado.
+            view.last = None;
             Ok(())
         }
         ClipMsg::Copy { id, pinned } => copy(p, &id, pinned, t),
@@ -834,21 +905,58 @@ mod tests {
         assert_eq!(last.2, b"12\t\n");
     }
 
+    /// `cliphist` con un historial de una sola entrada, la última que se guardó, si
+    /// `stores`; si no, `store` la descarta sin avisar.
+    fn history(stores: bool) -> impl Fn(&str, &[&str], &[u8]) -> io::Result<Vec<u8>> {
+        let kept = RefCell::new(b"otra".to_vec());
+        move |_, args, input| {
+            Ok(match args.first() {
+                Some(&"store") => {
+                    if stores {
+                        *kept.borrow_mut() = input.to_vec();
+                    }
+                    Vec::new()
+                }
+                Some(&"list") => b"8\tvista\n".to_vec(),
+                Some(&"decode") => kept.borrow().clone(),
+                _ => Vec::new(),
+            })
+        }
+    }
+
     #[test]
     fn unpin_stores_back_and_removes() {
         let (_dir, p) = paths();
         fs::write(p.pins.join("x.txt"), "hola").unwrap();
-        let fake = Fake::new(listing(""));
+        let fake = Fake::new(history(true));
         fake.with(|t| pin(&p, "x.txt", true, t)).unwrap();
-        assert_eq!(
-            *fake.calls.borrow(),
-            [(
-                "cliphist".to_string(),
-                vec!["store".to_string()],
-                b"hola".to_vec()
-            )]
-        );
+        let calls = fake.calls.borrow();
+        assert_eq!(calls[0].1, ["store"]);
+        assert_eq!(calls[0].2, b"hola");
         assert!(!p.pins.join("x.txt").exists());
+    }
+
+    #[test]
+    fn unpin_keeps_the_pin_if_the_entry_was_not_stored() {
+        let (_dir, p) = paths();
+        fs::write(p.pins.join("x.txt"), "hola").unwrap();
+        let fake = Fake::new(history(false));
+        let err = fake.with(|t| pin(&p, "x.txt", true, t)).unwrap_err();
+        assert!(err.contains("no se pudo desfijar"), "{err}");
+        assert!(p.pins.join("x.txt").exists());
+    }
+
+    #[test]
+    fn unpin_refuses_blank_content() {
+        let (_dir, p) = paths();
+        for content in ["", " \n\t "] {
+            fs::write(p.pins.join("x.txt"), content).unwrap();
+            let fake = Fake::new(history(true));
+            let err = fake.with(|t| pin(&p, "x.txt", true, t)).unwrap_err();
+            assert!(err.contains("en blanco"), "{err}");
+            assert!(p.pins.join("x.txt").exists());
+            assert!(fake.calls.borrow().is_empty());
+        }
     }
 
     #[test]
@@ -986,5 +1094,102 @@ mod tests {
             }]
         );
         assert!(fake.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn long_texts_are_hidden_only_when_they_are_the_pinned_one() {
+        let (_dir, p) = paths();
+        let start = "a".repeat(100);
+        let (pinned, other) = (format!("{start} uno"), format!("{start} dos"));
+        fs::write(
+            p.pins.join(format!("{}.txt", hash(pinned.as_bytes()))),
+            &pinned,
+        )
+        .unwrap();
+        let list = format!("2\t{}\n1\t{}\n", preview(&other), preview(&pinned));
+        let fake = Fake::new(move |_, args, input| {
+            Ok(match args.first() {
+                Some(&"list") => list.clone().into_bytes(),
+                _ if input == b"1\t\n" => pinned.clone().into_bytes(),
+                _ => other.clone().into_bytes(),
+            })
+        });
+        let (_, _, items) = parts(fake.with(|t| snapshot(&p, t)));
+        let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["2"]);
+    }
+
+    /// Un `cliphist list` que falla con `message`.
+    fn broken(message: &'static str) -> impl Fn(&str, &[&str], &[u8]) -> io::Result<Vec<u8>> {
+        move |_, _, _| Err(io::Error::other(message))
+    }
+
+    #[test]
+    fn a_failing_list_is_reported_and_keeps_the_thumbnails() {
+        let (_dir, p) = paths();
+        fs::write(p.cache.join("2.png"), PNG).unwrap();
+        let fake = Fake::new(broken("timeout"));
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        let mut view = View::default();
+        fake.with(|t| handle(ClipMsg::Watch(true), &mut view, Some(&p), t, &emit));
+        let got = events.borrow().clone();
+        assert_eq!(
+            got[0],
+            Event::error_from("clip", "no se pudo leer el historial: timeout")
+        );
+        // Sin nada mostrado todavía, igual se manda algo para el panel.
+        assert!(matches!(
+            &got[1],
+            Event::Clip {
+                available: true,
+                ..
+            }
+        ));
+        assert_eq!(got.len(), 2);
+        assert!(p.cache.join("2.png").exists());
+        // Un cambio que no arregla nada no repite el aviso.
+        fake.with(|t| refresh(&mut view, &p, t, false, &emit));
+        assert_eq!(events.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_failing_list_does_not_blank_what_is_shown() {
+        let (_dir, p) = paths();
+        let failing = std::cell::Cell::new(false);
+        let fake = Fake::new(|_, _, _| {
+            if failing.get() {
+                Err(io::Error::other("base trabada"))
+            } else {
+                Ok(b"1\thola\n".to_vec())
+            }
+        });
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        let mut view = View::default();
+        fake.with(|t| handle(ClipMsg::Watch(true), &mut view, Some(&p), t, &emit));
+        failing.set(true);
+        fake.with(|t| refresh(&mut view, &p, t, false, &emit));
+        let got = events.borrow();
+        assert_eq!(got.len(), 2);
+        assert!(matches!(&got[1], Event::Error { .. }));
+    }
+
+    #[test]
+    fn a_history_that_does_not_exist_yet_is_just_empty() {
+        let (_dir, p) = paths();
+        let fake = Fake::new(broken("opening db: please store something first"));
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        fake.with(|t| {
+            handle(
+                ClipMsg::Watch(true),
+                &mut View::default(),
+                Some(&p),
+                t,
+                &emit,
+            );
+        });
+        assert!(matches!(events.borrow()[..], [Event::Clip { .. }]));
     }
 }
