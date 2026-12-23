@@ -31,7 +31,7 @@ PanelWindow {
         origin: root.origin
         still: Motion.still
         // Hasta leer config.json no se sabe cuál es: así no arranca con otro.
-        path: Config._leido ? K.wallpaperPath(Config.c, root._fondos) : ""
+        path: Config.leido ? K.wallpaperPath(Config.c, root._fondos) : ""
     }
 
     MultiEffect {

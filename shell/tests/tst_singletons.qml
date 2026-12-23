@@ -25,7 +25,9 @@ TestCase {
     function test_1_primer_arranque_escribe_los_valores_por_defecto() {
         compare(Quickshell.ejecutado, [["mkdir", "-p", "/home/prueba/.config/smooty"]]);
         compare(Stub.archivo.path, "/home/prueba/.config/smooty/config.json");
+        verify(!Config.leido);
         Stub.archivo.loadFailed(FileViewError.FileNotFound);
+        verify(Config.leido);
         tryCompare(Stub.archivo, "guardados", 1);
         compare(JSON.parse(Stub.archivo.disco).barra, "islas");
     }

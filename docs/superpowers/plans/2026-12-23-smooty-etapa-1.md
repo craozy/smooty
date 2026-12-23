@@ -301,7 +301,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
     - `sanitize_drops_unknown_and_duplicate_mods`: `sanitize({mods:{izq:['run','foo','run'],cen:['run'],der:[]}}).mods` es `{izq:['run'],cen:[],der:[]}`.
     - `sanitize_empty_mods_restores_default`: `sanitize({mods:{izq:[],cen:[],der:[]}}).mods` es igual a `DEF.mods`.
     - `sanitize_bad_types`: `sanitize({rebote:'x', alto:900, barra:'otra'})` devuelve `rebote 50`, `alto 56` (recortado a [30, 56]) y `barra 'islas'`.
-- [ ] **Step 2:** `node --test shell/tests/`. Esperado: FAIL (no existen los archivos).
+- [ ] **Step 2:** `node --test shell/tests/*.test.mjs`. Esperado: FAIL (no existen los archivos).
 - [ ] **Step 3: Implementar portando del prototipo.**
   - **`spring.js`:**
     - `kin` y `adv` del prototipo, sin cambios en la matemática. Reciben `rebote`, `velocidad` y `still` por parámetro.
@@ -312,7 +312,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
     - `sanitize` aplica el merge del prototipo y la limpieza de `mods`.
     - **Rangos numéricos** (los de los controles de Ajustes): `rebote` 0–90, `velocidad` 40–200, `redondez` 0–150, `alto` 30–56, `separacion` 2–20, `opacidad` 35–100, `escala` 80–130, `espacios` 1–10.
     - **Los enums** aceptan solo los valores que ofrece el prototipo. Si no, se usa el valor por defecto.
-- [ ] **Step 4:** `node --test shell/tests/`. Esperado: todo pasa.
+- [ ] **Step 4:** `node --test shell/tests/*.test.mjs`. Esperado: todo pasa.
 - [ ] **Step 5: `Spring.qml` y `Motion.qml`.**
   - `Spring` importa `"spring.js" as S` y corre `S.adv` en cada `FrameAnimation.triggered` con `frameTime` limitado a [0.001, 0.034], igual que `loop()`.
   - La animación solo está `running` mientras `adv` devuelva true, y se reactiva al cambiar `target`.
@@ -320,7 +320,7 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
 - [ ] **Step 6: Test de QML** `tst_spring.qml` (`TestCase`):
   - `test_reaches_target`: `target = 100` y después `tryCompare(spring, "value", 100, 3000)`.
   - `test_still`: con `Motion.still = true`, `target = 50` salta enseguida a `value == 50`.
-- [ ] **Step 7: Verificar.** Corré `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import shell -input shell/tests/tst_spring.qml`. Esperado: `Totals: 4 passed` (2 tests más init y cleanup).
+- [ ] **Step 7: Verificar.** Corré `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import shell -import shell/tests/stubs -input shell/tests/tst_spring.qml`. Esperado: `Totals: 4 passed` (2 tests más init y cleanup).
 - [ ] **Step 8: Commit:** `git commit -m "Resorte, formas y configuración portados del prototipo" -- shell/core shell/tests`
 
 ### Task 8: Fondos incluidos (ola B)
@@ -453,6 +453,6 @@ Sockets: `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` para 
   - **La línea para arrancarla en cada compositor**, como en `autostartScript` del os-installer: Hyprland `exec-once = qs -c smooty`, Niri `spawn-at-startup "qs" "-c" "smooty"`, Sway `exec qs -c smooty`, Mango `exec_once=qs -c smooty`.
   - **La regla de desenfoque de Hyprland** para `smooty-barra`.
   - **Qué falta**, que son las etapas 2 a 4.
-- [ ] **Step 3: Verificación completa.** Corré `cd core && cargo test && cargo clippy -- -D warnings`, `node --test shell/tests/`, `bash shell/tests/lint.sh` y el `qmltestrunner` de la Tarea 7. Esperado: todo en verde.
+- [ ] **Step 3: Verificación completa.** Corré `cd core && cargo test && cargo clippy --all-targets -- -D warnings`, `node --test shell/tests/*.test.mjs`, `bash shell/tests/lint.sh` y `QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -import shell -import shell/tests/stubs -input shell/tests/`. Esperado: todo en verde.
 - [ ] **Step 4: Commit:** `git commit -m "Arranque de la shell y README" -- shell/shell.qml README.md`
 - [ ] **Step 5: Push** a `feature/fervent-feynman-wjla8i` y abrir el PR como borrador.

@@ -1,5 +1,6 @@
 import QtQuick
 import "../core"
+import "bar.js" as B
 
 // Un ícono de Material Symbols Rounded, relleno, como `.pill .i` del prototipo.
 Text {
@@ -9,7 +10,7 @@ Text {
     height: size
     font.family: "Material Symbols Rounded"
     font.pixelSize: Math.round(size)
-    font.variableAxes: ({ "FILL": 1 })
+    font.variableAxes: ({ "FILL": 1, "opsz": B.opsz(font.pixelSize) })
     horizontalAlignment: Text.AlignHCenter
     verticalAlignment: Text.AlignVCenter
     color: Theme.on

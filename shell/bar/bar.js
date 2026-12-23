@@ -27,6 +27,12 @@ var FIT = ['#title', '#song', '#p-wea', '#p-lang', '#p-tray', '#p-sys', '#volp',
 var M3 = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 var DD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
+// Tamaño óptico de la fuente de íconos según el tamaño en px, como el
+// `font-optical-sizing` de Chrome; el eje `opsz` va de 20 a 48.
+function opsz(px) {
+    return Math.max(20, Math.min(48, px));
+}
+
 function file(key) {
     return MO[key] ? MO[key][1] : '';
 }

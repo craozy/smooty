@@ -14,6 +14,8 @@ Singleton {
     // Tamaño de letra base, en píxeles.
     property real em: 16 * c.escala / 100
 
+    // Ya se intentó leer config.json, y si se pudo, `c` ya lo tiene.
+    readonly property bool leido: _leido
     property bool _leido: false
 
     function set(key, value) {
@@ -42,8 +44,8 @@ Singleton {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
-            root._leido = true;
             root._aplicar(text());
+            root._leido = true;
         }
         onLoadFailed: error => {
             // Solo en el primer arranque: si desaparece después, se conserva lo que hay.

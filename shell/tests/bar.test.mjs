@@ -173,3 +173,10 @@ test('sample_reads_a_curve_like_css_linear', () => {
     assert.equal(B.sample(pts, 2), 1);
     assert.equal(B.sample(pts, -1), 0);
 });
+
+test('opsz_follows_the_pixel_size_within_the_font_axis', () => {
+    assert.equal(B.opsz(12), 20);
+    assert.equal(B.opsz(19.2), 20);
+    assert.equal(B.opsz(24), 24);
+    assert.equal(B.opsz(96), 48);
+});
