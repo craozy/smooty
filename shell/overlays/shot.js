@@ -1,0 +1,43 @@
+.pragma library
+
+// La captura: el rectángulo que se elige y lo que se corre para guardarlo.
+
+// El rectángulo entre dos esquinas cualesquiera.
+function rect(a, b) {
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+}
+
+// Menos de 8 px es un clic o un temblor, no un área.
+function valid(r) {
+    return r.w >= 8 && r.h >= 8;
+}
+
+function label(r) {
+    return Math.round(r.w) + ' × ' + Math.round(r.h);
+}
+
+// La geometría para `grim -g`: el rectángulo del monitor, corrido a donde está el monitor.
+function geometry(screen, r) {
+    return (screen.x + Math.round(r.x)) + ',' + (screen.y + Math.round(r.y)) + ' ' +
+        Math.round(r.w) + 'x' + Math.round(r.h);
+}
+
+// $1 carpeta, $2 archivo, $3 y $4 qué capturar. wl-copy queda sirviendo el portapapeles: sin
+// soltar sus salidas, el proceso no terminaría.
+var SCRIPT = 'mkdir -p "$1" && grim "$3" "$4" "$2" && wl-copy -t image/png < "$2" >/dev/null 2>&1';
+
+// `flag` es '-g' (una geometría) o '-o' (un monitor).
+function command(flag, value, file, dir) {
+    return ['sh', '-c', SCRIPT, 'sh', dir, file, flag, value];
+}
+
+// Lo que se espera antes de capturar, para no salir en la imagen: la capa de selección se va
+// enseguida; un panel abierto tarda más en cerrarse.
+var DELAY = 150;
+var DELAY_PANEL = 600;
+
+// El cuerpo del aviso cuando falla: la última línea de lo que dijo el programa.
+function failBody(stderr) {
+    const lines = String(stderr).split('\n').map(l => l.trim()).filter(l => l !== '');
+    return lines.length ? lines[lines.length - 1] : 'Revisá que estén instalados grim y wl-clipboard.';
+}
