@@ -1,0 +1,176 @@
+import QtQuick
+import Quickshell
+import Quickshell.Bluetooth
+import Quickshell.Services.Pipewire
+import "../core"
+import "../widgets"
+import "../bar/bar.js" as B
+import "ctl.js" as K
+
+// El Centro de control, como `ctl()` del prototipo. El botón de Ajustes llega en la etapa 4.
+Column {
+    id: control
+
+    property var panel
+
+    readonly property real em: Config.em
+    readonly property var adapter: Bluetooth.defaultAdapter
+    readonly property var sink: Pipewire.defaultAudioSink
+    readonly property var source: Pipewire.defaultAudioSource
+
+    spacing: .9 * em
+
+    // La red y el brillo se leen solo mientras el panel está.
+    Component.onCompleted: {
+        Core.watch("net");
+        Core.watch("brightness");
+    }
+    Component.onDestruction: {
+        Core.unwatch("net");
+        Core.unwatch("brightness");
+    }
+
+    function _checked(key) {
+        switch (key) {
+        case "wifi":
+            return Core.net.wifi;
+        case "bt":
+            return adapter !== null && adapter.enabled;
+        case "dnd":
+            return Notifs.dnd;
+        case "night":
+            return Core.night.on;
+        case "awake":
+            return Ctl.awake;
+        default:
+            return Ctl.rec !== 0;
+        }
+    }
+
+    function _available(key) {
+        if (key === "wifi")
+            return Core.net.available;
+        return key !== "bt" || adapter !== null;
+    }
+
+    function _toggle(key) {
+        switch (key) {
+        case "wifi":
+            Core.wifiRadio(!Core.net.wifi);
+            break;
+        case "bt":
+            adapter.enabled = !adapter.enabled;
+            break;
+        case "dnd":
+            Notifs.setDnd(!Notifs.dnd);
+            break;
+        case "night":
+            // Según el ajuste y no según lo que está prendido: si falló, no queda trabado.
+            Config.set("night", Config.c.night === 1 ? 0 : 1);
+            break;
+        case "awake":
+            Ctl.awake = !Ctl.awake;
+            break;
+        default:
+            Ctl.toggleRec();
+        }
+    }
+
+    PwObjectTracker {
+        objects: [control.sink, control.source].filter(n => n !== null)
+    }
+
+    Head {
+        width: control.width
+        title: "Centro de control"
+
+        Btn {
+            objectName: "bloquear"
+            square: true
+            icon: "lock"
+            onClicked: {
+                Quickshell.execDetached(["loginctl", "lock-session"]);
+                control.panel.close();
+            }
+        }
+    }
+
+    Grid {
+        id: tiles
+        width: control.width
+        columns: 3
+        spacing: .5 * control.em
+
+        Repeater {
+            model: K.TILES
+
+            Tile {
+                required property var modelData
+                readonly property string key: modelData[0]
+
+                objectName: key
+                width: (tiles.width - 2 * tiles.spacing) / 3
+                icon: modelData[1]
+                text: modelData[2]
+                checked: control._checked(key)
+                enabled: control._available(key)
+                opacity: enabled ? 1 : .4
+                onClicked: control._toggle(key)
+            }
+        }
+    }
+
+    Volume {
+        objectName: "volumen"
+        width: control.width
+        label: "Volumen"
+        icon: "volume_up"
+        node: control.sink
+    }
+
+    Opt {
+        objectName: "brillo"
+        width: control.width
+        visible: Core.brightness.available
+        label: "Brillo del monitor"
+        valueText: K.pct(Core.brightness.percent)
+
+        Slider {
+            width: parent.width
+            icon: "brightness_6"
+            value: Core.brightness.percent
+            onMoved: v => Core.setBrightness(v)
+        }
+    }
+
+    Volume {
+        objectName: "microfono"
+        width: control.width
+        visible: control.source !== null
+        label: "Micrófono"
+        icon: "mic"
+        node: control.source
+    }
+
+    // El volumen de una salida o de una entrada de audio.
+    component Volume: Opt {
+        id: vol
+
+        property var node: null
+        property string icon: ""
+        readonly property bool ready: node !== null && node.audio !== null
+        readonly property int percent: ready ? B.volPercent(node.audio.volume) : 0
+
+        valueText: K.pct(percent)
+
+        Slider {
+            width: parent.width
+            icon: vol.icon
+            value: Math.min(100, vol.percent)
+            onMoved: v => {
+                if (vol.ready)
+                    vol.node.audio.volume = v / 100;
+            }
+        }
+    }
+}
