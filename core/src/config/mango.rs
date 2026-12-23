@@ -1,4 +1,4 @@
-//! Configuración generada de Mango.
+//! Configuración generada de Mango, con la sintaxis de la 0.19.
 
 use super::{Ctx, Gen, OutputCfg, keyboard};
 use crate::compositor::Kind;
@@ -6,32 +6,24 @@ use crate::compositor::Kind;
 const BASE: &str = include_str!("base/mango.conf");
 
 /// El desenfoque, también detrás de la barra.
-const BLUR: &str = "blur=1\nblur_layer=1\nlayerrule=noblur:0,layer_name:smooty-barra";
+const BLUR: &str = "blur=1\nblur_layer=1\nlayer_rule=no_blur:0,layer_name:smooty-barra";
 
 /// Todo lo que va después de la marca: arranque, monitores, teclado, base, bordes,
 /// desenfoque, atajos y personal. Mango no puede capturar atajos. Cuando una clave se
 /// repite gana la última: lo que sigue a la base pisa sus valores.
 pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
     let mut parts = vec!["exec_once=qs -c smooty".to_string()];
-    let mut monitors: Vec<String> = settings
+    let monitors: Vec<String> = settings
         .outputs
         .iter()
         .map(|(name, cfg)| monitor(name, cfg))
         .collect();
-    // La sincronía adaptable no va por monitor: alcanza con que uno la pida.
-    if settings
-        .outputs
-        .values()
-        .any(|o| o.vrr == "si" || o.vrr == "juego")
-    {
-        monitors.push("adaptive_sync=1".into());
-    }
     parts.push(monitors.join("\n"));
     parts.push(keyboard(Kind::Mango, &ctx.layout));
     parts.push(BASE.trim_end().to_string());
     if let Some(b) = &settings.borders {
         parts.push(format!(
-            "focuscolor={}\nbordercolor={}",
+            "focus_color={}\nborder_color={}",
             color(&b.active),
             color(&b.inactive)
         ));
@@ -62,19 +54,30 @@ fn number(x: f64) -> String {
         .to_string()
 }
 
-/// `monitorrule=nombre,mfact,nmaster,layout,giro,escala,x,y,ancho,alto,hz`.
+/// El nombre como expresión regular que solo vale para ese monitor (`DP-1` sin anclar
+/// también agarraría `eDP-1`). Sin comas ni controles: cortarían la regla.
+fn exact(name: &str) -> String {
+    let mut pattern = String::from("^");
+    for c in name.chars().filter(|c| !c.is_control() && *c != ',') {
+        if c.is_ascii_punctuation() && !matches!(c, '-' | '_') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern + "$"
+}
+
+/// La regla de un monitor. Sin `x` ni `y`: la posición no se guarda y Mango los acomoda.
 fn monitor(name: &str, cfg: &OutputCfg) -> String {
-    let name: String = name
-        .chars()
-        .filter(|c| !c.is_control() && *c != ',')
-        .collect();
     format!(
-        "monitorrule={name},0.55,1,tile,{},{},0,0,{},{},{}",
-        cfg.transform / 90 % 4,
-        number(cfg.scale),
+        "monitor_rule=name:{},width:{},height:{},refresh:{},scale:{},rr:{},vrr:{}",
+        exact(name),
         cfg.width,
         cfg.height,
         number(cfg.hz),
+        number(cfg.scale),
+        cfg.transform / 90 % 4,
+        u8::from(cfg.vrr == "si" || cfg.vrr == "juego"),
     )
 }
 
@@ -106,6 +109,12 @@ mod tests {
         }
     }
 
+    fn rule(name: &str, rr: u8, vrr: u8) -> String {
+        format!(
+            "monitor_rule=name:{name},width:2560,height:1440,refresh:144,scale:1.5,rr:{rr},vrr:{vrr}"
+        )
+    }
+
     #[test]
     fn mango_monitor_rule_and_colors() {
         let settings = Gen {
@@ -117,33 +126,40 @@ mod tests {
             ..with_outputs([("DP-1", output(90, "no"))])
         };
         let text = body(&settings, &Ctx::default(), &[]);
-        assert!(
-            text.contains("\nmonitorrule=DP-1,0.55,1,tile,1,1.5,0,0,2560,1440,144\n"),
-            "{text}"
-        );
+        assert!(text.lines().any(|l| l == rule("^DP-1$", 1, 0)), "{text}");
         // Van después de los de fábrica: el último gana.
         let last = |key: &str| text.lines().rfind(|l| l.starts_with(key)).unwrap();
-        assert_eq!(last("focuscolor="), "focuscolor=0xaabbccff");
-        assert_eq!(last("bordercolor="), "bordercolor=0x112233ff");
+        assert_eq!(last("focus_color="), "focus_color=0xaabbccff");
+        assert_eq!(last("border_color="), "border_color=0x112233ff");
     }
 
     #[test]
     fn mango_without_borders_keeps_factory_colors() {
         let text = body(&Gen::default(), &Ctx::default(), &[]);
-        assert_eq!(text.matches("focuscolor=").count(), 1, "{text}");
-        assert!(text.contains("\nfocuscolor=0xc9b890ff\n"), "{text}");
-        assert!(text.contains("\nbordercolor=0x444444ff\n"), "{text}");
+        assert_eq!(text.matches("focus_color=").count(), 1, "{text}");
+        assert!(text.contains("\nfocus_color=0xc9b890ff\n"), "{text}");
+        assert!(text.contains("\nborder_color=0x444444ff\n"), "{text}");
+    }
+
+    #[test]
+    fn mango_monitors_are_placed_by_mango() {
+        // Sin `x` ni `y`, Mango los pone uno al lado del otro.
+        let settings = with_outputs([("DP-1", output(0, "no")), ("HDMI-A-1", output(0, "no"))]);
+        let text = body(&settings, &Ctx::default(), &[]);
+        assert_eq!(text.matches("monitor_rule=").count(), 2, "{text}");
+        for line in text.lines().filter(|l| l.starts_with("monitor_rule=")) {
+            assert!(!line.contains(",x:") && !line.contains(",y:"), "{line}");
+        }
     }
 
     #[test]
     fn mango_rotations_and_name_cleanup() {
-        for (degrees, t) in [(0, 0), (180, 2), (270, 3)] {
-            let settings = with_outputs([("D,P\n-1", output(degrees, "no"))]);
+        // El nombre es una expresión regular: va anclado y escapado.
+        for (degrees, rr) in [(0, 0), (180, 2), (270, 3)] {
+            let settings = with_outputs([("D,P\n-1.(a)", output(degrees, "no"))]);
             let text = body(&settings, &Ctx::default(), &[]);
             assert!(
-                text.contains(&format!(
-                    "\nmonitorrule=DP-1,0.55,1,tile,{t},1.5,0,0,2560,1440,144\n"
-                )),
+                text.lines().any(|l| l == rule(r"^DP-1\.\(a\)$", rr, 0)),
                 "{text}"
             );
         }
@@ -154,7 +170,7 @@ mod tests {
         let lines = [
             "blur=1",
             "blur_layer=1",
-            "layerrule=noblur:0,layer_name:smooty-barra",
+            "layer_rule=no_blur:0,layer_name:smooty-barra",
         ];
         let off = body(&Gen::default(), &Ctx::default(), &[]);
         let on = body(
@@ -173,18 +189,14 @@ mod tests {
     }
 
     #[test]
-    fn mango_vrr_global() {
+    fn mango_vrr_per_monitor() {
         for vrr in ["si", "juego"] {
             let settings = with_outputs([("DP-1", output(0, "no")), ("DP-2", output(0, vrr))]);
             let text = body(&settings, &Ctx::default(), &[]);
-            assert_eq!(text.matches("adaptive_sync=1\n").count(), 1, "{text}");
+            assert!(text.lines().any(|l| l == rule("^DP-1$", 0, 0)), "{text}");
+            assert!(text.lines().any(|l| l == rule("^DP-2$", 0, 1)), "{text}");
+            assert!(!text.contains("adaptive_sync"), "{text}");
         }
-        let off = body(
-            &with_outputs([("DP-1", output(0, "no"))]),
-            &Ctx::default(),
-            &[],
-        );
-        assert!(!off.contains("adaptive_sync"), "{off}");
     }
 
     #[test]
@@ -201,9 +213,9 @@ mod tests {
         let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("falta {s}: {text}"));
         let order = [
             at("exec_once=qs -c smooty\n"),
-            at("monitorrule="),
+            at("monitor_rule="),
             at("xkb_rules_layout=us,es\nxkb_rules_options=grp:alt_shift_toggle\n"),
-            at("gappih=5\n"),
+            at("gap_inner_horizontal=5\n"),
             at("bind=SUPER,q,killclient\n"),
             at("source=/home/a/.config/mango/personal.conf\n"),
         ];
