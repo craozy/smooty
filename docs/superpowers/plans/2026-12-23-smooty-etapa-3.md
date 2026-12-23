@@ -33,9 +33,9 @@
   - `vw` = ancho del monitor / 100.
 - **Código ajeno.** No se copia ni se adapta código de Serpantinum ni de `serpantinum-core`.
 - **Qué escribe Smooty.** Solo estas rutas, nada más:
-  - `~/.config/smooty/`: `config.json`, `avisos.json`, `cava.conf` y la carpeta `fijados/`;
+  - `~/.config/smooty/`: `config.json`, `avisos.json`, `cava.conf` y la carpeta `pinned/`;
   - `$XDG_RUNTIME_DIR/smooty/`: los pid y las miniaturas de `clip/`;
-  - `<XDG_PICTURES_DIR>/Capturas/` y `<XDG_VIDEOS_DIR>/Grabaciones/`.
+  - `<XDG_PICTURES_DIR>/Screenshots/` y `<XDG_VIDEOS_DIR>/Recordings/`.
 - **Seguridad del bloqueo.** Solo `PamResult.Success` desbloquea. La contraseña no se guarda en ningún archivo ni sale en un log.
 - **Grabación.** Se para con `INT` y se espera hasta 5 s. `KILL` va solo después de esa espera.
 - **Solo mientras se ven.** El historial del portapapeles se lista solo con el panel abierto (`watch clip`). El reloj del bloqueo y los timers de la captura corren solo mientras se ven. La única excepción es el vigía `wl-paste --watch`, que tiene que correr siempre para guardar lo que se copia.
@@ -83,7 +83,7 @@
 
 ## Decisiones de este plan
 
-- **Fijados del portapapeles.** Viven en `~/.config/smooty/fijados/`, un archivo por fijado: `<hash>.txt`, o `<hash>.<ext>` si es imagen. El hash es FNV-1a de 64 bits del contenido, en 16 dígitos hex.
+- **Fijados del portapapeles.** Viven en `~/.config/smooty/pinned/`, un archivo por fijado: `<hash>.txt`, o `<hash>.<ext>` si es imagen. El hash es FNV-1a de 64 bits del contenido, en 16 dígitos hex.
   - Por qué: `cliphist` cambia el id de una entrada cada vez que se vuelve a copiar, así que un fijado por id se perdería justo al usarlo.
   - **Fijar** escribe el archivo y borra la entrada de `cliphist`.
   - **Desfijar** la devuelve con `cliphist store` y borra el archivo.
@@ -95,8 +95,8 @@
 
   Si la persona ya tiene su propio vigía, no pasa nada: `cliphist` descarta los repetidos.
 - **Miniaturas** en `$XDG_RUNTIME_DIR/smooty/clip/<id>.<ext>`. Se decodifican solo con el panel abierto, hasta las 30 imágenes más nuevas. Las de ids que ya no están se borran.
-- **Carpetas.** Salen de `~/.config/user-dirs.dirs` (`XDG_PICTURES_DIR`, `XDG_VIDEOS_DIR`). Si no hay, `~/Imágenes` y `~/Videos`. Se suman las subcarpetas `Capturas` y `Grabaciones`.
-  - Nombres de archivo: `Captura 2026-12-23 14-05-09.png` y `Grabación 2026-12-23 14-05-09.mp4`.
+- **Carpetas.** Salen de `~/.config/user-dirs.dirs` (`XDG_PICTURES_DIR`, `XDG_VIDEOS_DIR`). Si no hay, `~/Pictures` y `~/Videos`. Se suman las subcarpetas `Screenshots` y `Recordings`.
+  - Nombres de archivo: `Screenshot 2026-12-23 14-05-09.png` y `Recording 2026-12-23 14-05-09.mp4`.
 - **Captura.**
   - La capa de selección aparece en **todos** los monitores. Se elige dentro de uno.
   - Al soltar, se esconde y `grim` corre a los 150 ms, para no salir en la imagen.
@@ -136,9 +136,9 @@
 - **Teclado.** Mientras `run` o `clip` están abiertos, la barra de ese monitor pide `Exclusive`, no `OnDemand` como dice el diseño. Se abren con un atajo y hay que poder escribir enseguida; con `OnDemand` el compositor no da el teclado sin un clic. Al cerrarse vuelve a lo de la etapa 2.
 - **Sin claves de config nuevas.**
 - **Avisos propios** con un ícono de Material Symbols (`symbol`):
-  - "Captura copiada", con `<w> × <h>, también en Imágenes`;
-  - "Grabación guardada", con `Videos/Grabaciones`;
-  - `Imágenes` y `Videos` son la carpeta real relativa a `~`.
+  - "Captura copiada", con `<w> × <h>, también en Pictures/Screenshots`;
+  - "Grabación guardada", con `Videos/Recordings`;
+  - `Pictures/Screenshots` y `Videos/Recordings` son la carpeta real relativa a `~`.
 - **Textos nuevos** que no están en el prototipo:
   - "No se pudo hacer la captura" (cuerpo: la última línea de stderr o "Revisá que estén instalados grim y wl-clipboard.");
   - "Para tener historial hace falta cliphist.".
@@ -283,12 +283,12 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
     - lee la línea `XDG_<key>_DIR="…"` y cambia `$HOME` por `home`;
     - una ruta relativa se toma desde `home`;
     - devuelve `''` si no hay línea, o si la ruta es `home` mismo (así se indica una carpeta apagada).
-  - `FALLBACK = {PICTURES:'Imágenes', VIDEOS:'Videos'}`
+  - `FALLBACK = {PICTURES:'Pictures', VIDEOS:'Videos'}`
   - `stamp(d)`: `"2026-12-23 14-05-09"`.
   - `file(dir, prefix, d, ext)`: `dir + '/' + prefix + ' ' + stamp(d) + '.' + ext`.
   - `relHome(path, home)`: `path` sin el `home + '/'` del principio.
 - Produces (`Dirs.qml`, singleton, **completo**):
-  - `pictures`, `videos`, `shots` (`pictures + '/Capturas'`) y `recordings` (`videos + '/Grabaciones'`).
+  - `pictures`, `videos`, `shots` (`pictures + '/Screenshots'`) y `recordings` (`videos + '/Recordings'`).
   - `shotFile(d)` y `recFile(d)`, con los prefijos `Captura`/`png` y `Grabación`/`mp4`.
   - Un `FileView` sobre `Config.home + '/.config/user-dirs.dirs'`, con `watchChanges` y `printErrors: false`.
 - Produces (`core.js`):
@@ -363,7 +363,7 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
     - una ruta absoluta queda igual;
     - sin línea, o con `"$HOME/"`, da `''`;
     - `stamp(new Date(2026,11,23,14,5,9)) === '2026-12-23 14-05-09'`;
-    - `relHome('/home/p/Videos/Grabaciones', '/home/p') === 'Videos/Grabaciones'`.
+    - `relHome('/home/p/Videos/Recordings', '/home/p') === 'Videos/Recordings'`.
   - `tst_panel_host.qml`: `test_typing_only_for_run_and_clip`. `toggle('run','DP-1')` da `host.typing` true; `toggle('ctl','DP-1')`, false; `close()`, false.
   - `tst_power.qml`: Bloquear deja `Ctl.locked === true`, no suma nada a `Quickshell.ejecutado` y cierra el panel. Las otras 3 filas siguen igual.
   - `tst_widgets.qml`: `test_list_item_image_fit`. `ListItem { source: "fixtures/cian.png"; fit: true }` tiene un `IconCircle` con `hasImage`, y la imagen mide 0.65 del círculo (±1 px).
@@ -371,7 +371,7 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
     - `Core.clipCopy('7', false)` deja en `Stub.proceso.escrito` la línea `{"cmd":"clip_copy","id":"7","pinned":false}`, y `Core.record(true,'DP-1','/v/a.mp4')`, la de `rec`.
     - Un evento `{"ev":"rec","on":true,"path":"/v/a.mp4","tool":"wf-recorder"}` deja `Core.rec.on` en true.
     - Con `Panels.toggle('ctl','DP-1')` y `Shot.selecting = true`, `Ctl.lock()` deja `locked`, `Panels.current === ''` y `selecting` false.
-    - `Dirs.shots === '/home/prueba/Imágenes/Capturas'`. Después de poner `XDG_PICTURES_DIR="$HOME/Fotos"` en el `FileView` de `user-dirs.dirs` y avisar `loaded`, vale `/home/prueba/Fotos/Capturas`.
+    - `Dirs.shots === '/home/prueba/Pictures/Screenshots'`. Después de poner `XDG_PICTURES_DIR="$HOME/Fotos"` en el `FileView` de `user-dirs.dirs` y avisar `loaded`, vale `/home/prueba/Fotos/Screenshots`.
 - [ ] **Step 2:** `node --test shell/tests/*.test.mjs`. Esperado: FAIL.
 - [ ] **Step 3: Implementar** según las Interfaces. `qmldir` suma `singleton Dirs 1.0 Dirs.qml` y `singleton Shot 1.0 Shot.qml`.
 - [ ] **Step 4: Verificar.**
@@ -400,7 +400,7 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
     |---|---|---|
     | `db` | `$XDG_CACHE_HOME/cliphist/db` | `$HOME/.cache/cliphist/db` |
     | `cache` | `$XDG_RUNTIME_DIR/smooty/clip` | `$HOME/.cache/smooty/clip` |
-    | `pins` | `$HOME/.config/smooty/fijados` | |
+    | `pins` | `$HOME/.config/smooty/pinned` | |
 
     Sin `HOME`, devuelve `None`, y el trabajador contesta cada `Watch(true)` con `Clip { available: false, pins: [], items: [] }`.
   - `pub struct Tools<'a> { pub pipe: &'a dyn Fn(&str, &[&str], &[u8]) -> io::Result<Vec<u8>>, pub feed: &'a dyn Fn(&str, &[&str], &[u8]) -> io::Result<()> }`. En producción son `cmd::pipe` y `cmd::feed`, con el programa buscado en el `PATH` de `env` y 5 s de límite.
@@ -535,8 +535,8 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
   - `start_and_stop_through_serve`: `{"cmd":"rec","on":true,"output":"DP-1","path":"<tmp>/v/a.mp4"}` da `{"ev":"rec","on":true,…,"tool":"wf-recorder"}`. `{"cmd":"rec","on":false}` da `on:false` con ese `path`.
   - `eof_finalizes_recording`: se arranca y se cierra la entrada sin parar. Cuando `serve` termina, el archivo dice `listo`.
 - [ ] **Step 5: Test de QML** (`tst_rec.qml`, con `Config.leido`):
-  - `test_toggle_sends_rec`: `Ctl.toggleRec()` manda `rec` con `on:true`, `output` = `Panels.focusedScreen()` y un `path` que empieza con `/home/prueba/Videos/Grabaciones/Grabación ` y termina en `.mp4`. `Ctl.rec` no es 0.
-  - `test_saved_notice`: el evento `{"ev":"rec","on":false,"path":"/x/a.mp4","tool":"wf-recorder"}` deja `Ctl.rec === 0` y, en `Notifs.list[0]`, el título "Grabación guardada" y el cuerpo "Videos/Grabaciones".
+  - `test_toggle_sends_rec`: `Ctl.toggleRec()` manda `rec` con `on:true`, `output` = `Panels.focusedScreen()` y un `path` que empieza con `/home/prueba/Videos/Recordings/Recording ` y termina en `.mp4`. `Ctl.rec` no es 0.
+  - `test_saved_notice`: el evento `{"ev":"rec","on":false,"path":"/x/a.mp4","tool":"wf-recorder"}` deja `Ctl.rec === 0` y, en `Notifs.list[0]`, el título "Grabación guardada" y el cuerpo "Videos/Recordings".
   - `test_failure_resets_without_notice`: un `error` y después `rec` off con `path ""` dejan `Ctl.rec === 0` y no suman avisos.
 - [ ] **Step 6:**
   - `cargo test && cargo clippy --all-targets -- -D warnings`;
@@ -722,7 +722,7 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
     | 0 | `flashed(screenName)` y el aviso "Captura copiada" |
     | otro | el aviso "No se pudo hacer la captura" |
 
-    - "Captura copiada" lleva el cuerpo `label + ', también en ' + relHome(Dirs.pictures, Config.home)` y `symbol` `screenshot_region` (área) o `screenshot_monitor` (pantalla). En pantalla, la medida es la del monitor.
+    - "Captura copiada" lleva el cuerpo `label + ', también en ' + relHome(Dirs.shots, Config.home)` y `symbol` `screenshot_region` (área) o `screenshot_monitor` (pantalla). En pantalla, la medida es la del monitor.
     - "No se pudo hacer la captura" lleva el cuerpo `failBody(stderr)` y `symbol` `broken_image`. El stderr se junta con un `StdioCollector`. Si en la PC llega vacío por el orden de las señales, el cuerpo es el de `failBody('')`, y está bien.
     - Después, `busy = false`.
   - Con `Ctl.locked`, `area()` y `screen()` no hacen nada.
@@ -765,8 +765,8 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
   - `test_escape_cancels`
   - `test_capture_runs_after_delay`: `Shot.capture('DP-1', 100, 50, 300, 200)` pone `selecting` en false.
     - antes de 150 ms no hay ningún `Process` de `sh` corriendo;
-    - después, el `Process` de `Shot` (con `objectName "captura"`, buscado en `Stub.procesos`) está corriendo, con `command[7] === '2020,50 300x200'` y un `command[5]` que empieza con `/home/prueba/Imágenes/Capturas/Captura `.
-  - `test_success_notice_and_flash`: `exited(0, 0)` emite `flashed('DP-1')`, y `Notifs.list[0]` tiene el título "Captura copiada" y el cuerpo "300 × 200, también en Imágenes".
+    - después, el `Process` de `Shot` (con `objectName "captura"`, buscado en `Stub.procesos`) está corriendo, con `command[7] === '2020,50 300x200'` y un `command[5]` que empieza con `/home/prueba/Pictures/Screenshots/Captura `.
+  - `test_success_notice_and_flash`: `exited(0, 0)` emite `flashed('DP-1')`, y `Notifs.list[0]` tiene el título "Captura copiada" y el cuerpo "300 × 200, también en Pictures/Screenshots".
   - `test_failure_notice`: con el stderr en `"grim: no output\n"` y `exited(1, 0)`, el aviso es "No se pudo hacer la captura" con el cuerpo `grim: no output`, y no hay destello.
   - `test_locked_ignores`
 - [ ] **Step 5:** `qmltestrunner … -input shell/tests/tst_shot.qml`, `node --test …` y `lint.sh`. Esperado: todo pasa.
@@ -886,7 +886,7 @@ shell/tests/stubs/Quickshell/...     DesktopEntries, screens, Wayland, Services/
     Si falta alguno, qué pasa.
   - **Portapapeles:**
     - Smooty arranca su propio `wl-paste --watch cliphist store`; uno de la persona no molesta;
-    - los fijados están en `~/.config/smooty/fijados/`.
+    - los fijados están en `~/.config/smooty/pinned/`.
   - **Carpetas** de capturas y grabaciones: salen de `user-dirs.dirs`.
   - **Qué mirar en la PC**, en cada compositor:
     - que el lanzador y el portapapeles reciban el teclado enseguida (`Exclusive`);

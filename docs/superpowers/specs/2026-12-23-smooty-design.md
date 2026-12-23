@@ -216,7 +216,7 @@ cabecera, se maximiza y se cierra igual que en el prototipo.
 
 ### Fondos y origen del color (agregado)
 
-- **Carpeta de fondos vigilada:** por defecto `~/Imágenes/Fondos` (se puede
+- **Carpeta de fondos vigilada:** por defecto `<XDG_PICTURES_DIR>/Wallpapers` (`~/Pictures/Wallpapers` si no hay carpetas XDG) (se puede
   cambiar en Apariencia). Una imagen nueva que aparece ahí (por ejemplo, un
   wallpaper recién bajado) se suma sola a las miniaturas de Ajustes →
   Apariencia → Fondo. También se puede arrastrar una imagen sobre las
@@ -233,6 +233,15 @@ cabecera, se maximiza y se cierra igual que en el prototipo.
     instalado, la opción aparece desactivada con una nota.
   - Con cualquiera de los dos motores, la shell, las plantillas (kitty, GTK,
     Qt, bordes, Neovim, Zen) y las transiciones funcionan igual.
+
+### Nombres de carpetas (decidido con la persona)
+
+Las carpetas que crea Smooty van en inglés: `Screenshots`, `Recordings` y
+`Wallpapers` (dentro de las carpetas XDG de imágenes y videos del sistema, o
+`~/Pictures` y `~/Videos` si no hay), y dentro de `~/.config/smooty/` las
+subcarpetas `pinned/` y `themes/`. Los archivos se llaman
+`Screenshot <fecha y hora>.png` y `Recording <fecha y hora>.mp4`. Los textos
+que ve la persona en la interfaz siguen en español.
 
 ### Configuración
 
@@ -339,7 +348,7 @@ persona): reemplaza la que viene por defecto con el paquete oficial.
   archivo generado, con los 15 s para volver atrás.
 - **Temas para otras apps** no son del compositor y siguen la regla de no
   pisar: Smooty escribe sus
-  archivos en `~/.config/smooty/temas/` y, la primera vez que se activa cada
+  archivos en `~/.config/smooty/themes/` y, la primera vez que se activa cada
   uno, ofrece agregar la línea de importación (`@import` en `gtk.css`,
   `include` en kitty, el esquema de colores en `qt6ct`). Si la persona dice
   que no, no toca nada.
