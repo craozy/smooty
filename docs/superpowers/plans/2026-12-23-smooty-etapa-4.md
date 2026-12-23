@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** La ventana de Ajustes con sus 12 secciones y efectos reales: el editor de la barra con arrastre, la configuración del compositor generada por Smooty (atajos, pantalla, bordes, desenfoque y teclado) en los 4 compositores, la pantalla con los 15 s para volver atrás, la energía y el bloqueo por inactividad, las apps predeterminadas, los temas para otras apps (con Neovim y Zen en vivo), el motor matugen, la carpeta de fondos vigilada, la isla del idioma del teclado y el botón `tune` del Centro de control.
+**Goal:** La ventana de Ajustes con sus 12 secciones y efectos reales: el editor de la barra con arrastre, la configuración del compositor generada por Smooty (atajos, pantalla, bordes, desenfoque y teclado) en los 4 compositores, la pantalla con los 15 s para volver atrás, la energía y el bloqueo por inactividad, las apps predeterminadas, los temas para otras apps (con Neovim y Zen en vivo), el motor matugen, la carpeta de fondos vigilada, la isla del idioma del teclado, el botón `tune` del Centro de control, **la pantalla de inicio de sesión** (greetd + Quickshell) y **el instalador** (`install.sh`), que deja el equipo arrancando en esa pantalla.
 
 **Architecture:**
 - **La ventana** se dibuja dentro de la superficie de la barra de cada monitor (`SettingsHost` en `Bar.qml`), debajo de las islas, y nace del botón de Ajustes. El estado (abierta, monitor, sección, maximizada, posición) lo guarda el singleton `Settings`. Cada sección es un QML propio que se carga solo mientras se ve.
@@ -14,8 +14,10 @@
   - `ruido`: el filtro de reducción de ruido del micrófono;
   - `wallpapers`: lista la carpeta de fondos mientras se mira.
 - **La shell** arma lo que el núcleo escribe (`Gen`), resuelve las apps instaladas y hace la inactividad con `IdleMonitor` (`Idle`).
+- **La pantalla de inicio** (`shell/greeter/`) es una configuración aparte de Quickshell que corre como el usuario `greeter` dentro de un compositor mínimo, la arranca greetd con `smooty-greeter` y habla con greetd por `Quickshell.Services.Greetd`. No usa el núcleo: lee los colores y el fondo que el trabajador `greeter` del núcleo deja en `/var/lib/smooty/greeter/`.
+- **El instalador** (`install.sh`) instala, compila, escribe la configuración de los compositores (`smooty-core setup`), cambia greetd a `smooty-greeter` y, al final, arranca o reinicia en la pantalla de inicio.
 
-**Tech Stack:** Rust (edition 2024; `serde`, `serde_json`, `image`; `tempfile` en tests), Quickshell + QML (Qt 6; `IdleMonitor`, `Pipewire`, `Bluetooth`, `DesktopEntries`, `IpcHandler`, `Process`), Node 22 (`node:test`). Programas en ejecución: `matugen` (opcional), `zenity` o `kdialog` (opcional), `busctl`, `systemd-inhibit`, `wlr-randr` (Mango), `wlopm` (Mango, opcional), `pipewire` + `noise-suppression-for-voice` (opcional), `xdg-mime`, `xdg-settings`, `sudo`, `gsettings`.
+**Tech Stack:** Rust (edition 2024; `serde`, `serde_json`, `image`; `tempfile` en tests), Quickshell + QML (Qt 6; `IdleMonitor`, `Pipewire`, `Bluetooth`, `DesktopEntries`, `IpcHandler`, `Process`), Node 22 (`node:test`). Programas en ejecución: `matugen` (opcional), `zenity` o `kdialog` (opcional), `busctl`, `systemd-inhibit`, `wlr-randr` (Mango), `wlopm` (Mango, opcional), `pipewire` + `noise-suppression-for-voice` (opcional), `xdg-mime`, `xdg-settings`, `sudo`, `gsettings`, `greetd`, `greetd-tuigreet` (respaldo), `systemd-run`, `loginctl`.
 
 **Spec:** `docs/superpowers/specs/2026-12-23-smooty-design.md`.
 - **Referencia de valores, textos y comportamiento:** `docs/prototipo/smooty.html`. Lo que importa: el CSS de `#cfg` a `.chip.fly`, `.swi`, `select`, `.mon`, `#keep`, `.thumbs`, `.sw`; y en el JS `SEC`, `IDX`, `KY`, `VW`, `rg`, `op`, `grp`, `rw`, `rx`, `sw`, `sc`, `sR`, `se2`, `vr`, `chip`, `zoneOf`, `mopt`, `lst`, `min`, `nav`, `view`, `cfgPos`, `cfg`, `center`, `anim`, `setMods`, `mvMod`, `disp`, `keepEnd`, `ACT.{reset,max,cfgx,keep,undo,copy,demo}`, el arrastre de `.chip` (`md`, `mdEnd`) y la captura de teclas (`capt`).
@@ -34,9 +36,13 @@
   - el archivo principal del compositor (con copia fechada la primera vez y permiso si no es el de fábrica) y su archivo personal **solo si no existe**;
   - `~/.config/nvim` (con copia y permiso), y la línea de importación en `kitty.conf`, `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` o `qt6ct.conf` **solo si la persona dice que sí** (con copia fechada antes del primer cambio);
   - en Zen: `user.js`, `chrome/userChrome.css`, `chrome/userContent.css`, `chrome/utils/`, `chrome/JS/` del perfil y, con `sudo`, `config.js` y `defaults/pref/config-prefs.js` en su carpeta de instalación;
-  - `gsettings` `color-scheme` y `xdg-mime`/`xdg-settings` para las apps predeterminadas.
+  - `gsettings` `color-scheme` y `xdg-mime`/`xdg-settings` para las apps predeterminadas;
+  - `/var/lib/smooty/greeter/` (`greeter.json`, `wallpaper.jpg`, `host`), solo si la carpeta existe y se puede escribir;
+  - con `sudo` y la contraseña de la persona, `/etc/greetd/config.toml` (copia fechada antes del primer cambio) para "Entrar sin contraseña";
+  - **solo el instalador**, con `sudo`: `/usr/local/bin/{smooty-core,smooty-greeter}`, `/usr/local/share/smooty/`, `/etc/greetd/config.toml` (copia fechada), `/var/lib/smooty/greeter/` (de la persona, 0755), `/var/cache/smooty-greeter/` (de `greeter`, 0700), activar greetd y desactivar otro gestor de inicio; sin `sudo`, `~/.config/quickshell/smooty` (enlace; lo que hubiera se copia antes) y la configuración de cada compositor con las reglas de la Tarea 6.
 - **Nunca se pierde nada.** Todo lo que se reemplaza se copia antes con `<nombre>.bak-<AAAA-MM-DD>` (si existe, `-2`, `-3`…). Se escribe con archivo temporal + `rename`. El archivo personal nunca se toca después de crearlo.
-- **Contraseña de Zen.** Va de la shell al núcleo y a `sudo -S -k` por stdin. No se guarda, no sale en logs ni en errores, y `Debug` la muestra como `***`.
+- **Contraseña de Zen y de "Entrar sin contraseña".** Va de la shell al núcleo y a `sudo -S -k` por stdin. No se guarda, no sale en logs ni en errores, y `Debug` la muestra como `***`.
+- **Pantalla de inicio.** Solo arranca una sesión si greetd dice que la contraseña es correcta. La contraseña no se guarda, no sale en logs y se borra después de cada intento. Si la pantalla de Smooty no puede arrancar, `smooty-greeter` abre `tuigreet`: **nunca** queda el equipo sin forma de entrar.
 - **Pantalla.** Todo cambio aplicado en vivo vuelve atrás solo a los 15 s sin confirmación, también si se cierra la shell (el núcleo revierte al cerrarse su entrada).
 - **Solo mientras se ven.** Las secciones se cargan solo mientras se ven. `net` y `wallpapers` se miran solo con su sección abierta. `display_query` se pide al abrir Pantalla.
 - **Programas que faltan.** Nada se cae: la opción se muestra desactivada con una nota (matugen, ruido, zenity/kdialog, nvim, Zen) o el núcleo emite un `error` en español.
@@ -58,6 +64,8 @@
 3. **Los atajos quedan rotos.** Una combinación inválida, dos acciones con la misma tecla, la captura que queda trabada (submapa sin salir) o `Mayús` con un número. → Tarea 3: `invalid_combo_is_skipped_and_reported`; Tarea 6: `capture_resets_on_eof`, `capture_resets_after_timeout`; Tarea 26: `dupes_expand_mods_rows`, `test_capture_timeout_resets`, `test_mods_row_keeps_only_modifiers`.
 4. **Plantillas ajenas.** Una plantilla de la comunidad con roles que Smooty no tiene, filtros desconocidos, `<* if *>` anidados o modo claro: nunca entra en pánico, deja lo desconocido igual y lo cuenta. → Tarea 8: `unknown_role_is_left_and_reported`, `if_else_on_mode`, `nested_if`, `light_variant`, `every_matugen_role_resolves`.
 5. **Instalar Zen o Neovim sale mal.** Contraseña equivocada, Zen en flatpak, una actualización de Zen que borró el cargador, una configuración de Neovim existente. La contraseña nunca aparece en un mensaje. → Tarea 11: `wrong_password_message`, `password_never_in_errors`, `flatpak_skips_sudo`, `missing_loader_is_reported`; Tarea 10: `existing_config_asks`, `force_moves_old_aside`; Tarea 1: `secret_debug_hides`.
+
+6. **Nadie puede entrar al equipo.** Falta `qs`, no hay compositor para la pantalla de inicio, el compositor mínimo se cae, greetd tenía otra configuración, otro gestor (SDDM) seguía activo, o el instalador se corta a la mitad. Siempre queda una forma de entrar (`tuigreet`) y la copia de `config.toml`. → Tarea 31: `greeter_falls_back_to_tuigreet`, `greeter_falls_back_when_host_dies_fast`, `greetd_config_backed_up_once`, `other_dm_is_disabled`, `dry_run_changes_nothing`, `stops_before_greetd_if_build_fails`; Tarea 30: `test_only_success_launches`, `test_password_cleared_after_failure`.
 
 ---
 
@@ -98,7 +106,14 @@
 - **Isla `lang`.** Es un botón: el clic pasa a la próxima distribución. Se esconde si el compositor no la informa (Mango, a verificar).
 - **Botón `tune`** del Centro de control: después de Bloquear, abre o cierra Ajustes en el monitor del panel.
 - **IPC nuevo.** `settings toggle` y `settings open <sección>`, donde `<sección>` es una clave de `SEC` o `fondo` (= Apariencia).
-- **Claves de config nuevas** (todas con su saneado): `motor 'smooty'`, `carpeta ''`, `hor 'manual'`, `mas 0`, `ruido 0`, `mudas []`, `lk '10'`, `so '12'`, `su 'nunca'`, `nav ''`, `ter ''`, `arc ''`, `ed ''`, `temas {…}`, `sinLinea []`, `plantillas []`, `atajos {}`, `teclado ''`, `generar ''`, `pantallas {}`.
+- **Pantalla de inicio: greetd + Quickshell, no SDDM** (diseño, "Pantalla de inicio de sesión"). Rutas: QML en `/usr/local/share/smooty/shell/greeter/shell.qml`; guion `/usr/local/bin/smooty-greeter`; configuraciones mínimas en `/usr/local/share/smooty/greeter/<compositor>.conf`; datos en `/var/lib/smooty/greeter/`; estado del greeter (último usuario y sesión) en `/var/cache/smooty-greeter/state.json`.
+  - `smooty-greeter` (sh): lee `host` de la carpeta de datos (`hyprland|niri|sway|mango`); si no está instalado, prueba los otros en ese orden. Sin `qs` o sin compositor → `exec tuigreet --time --remember --remember-session`. Si el compositor sale con error antes de 10 s → `tuigreet` también.
+  - Compositor mínimo: el teclado (`--layout`), sin atajos (salvo los de Hyprland/Mango para salir del modo de ventanas, ninguno), y al arrancar `sh -c 'qs -p <qml>; <salir>'` con `<salir>` = `hyprctl dispatch exit` / `niri msg action quit --skip-confirmation` / `swaymsg exit` / `mmsg -d quit` (Mango, a verificar).
+  - Usuarios: `/etc/passwd` con UID 1000–59999 y un shell que no sea `nologin` ni `false`. Foto: `/var/lib/AccountsService/icons/<usuario>` si existe; si no, la forma con la inicial.
+  - Sesiones: los `.desktop` de `/usr/share/wayland-sessions/`; primero los 4 compositores (con los nombres "Hyprland", "Niri", "MangoWC", "Sway"), después las demás. Se lanza el `Exec`.
+  - `greeter.json`: `{version: 1, dark, colors: {surface, s1, s2, s3, on, dim, pri, onpri, pric, onpric, ter, onter} | null, wallpaper: "wallpaper.jpg" | "", font, redondez, rebote, velocidad, calma, session, remember}`. Sin el archivo, o con `colors: null`: tema Jacarandá oscuro y fondo liso.
+  - Vista previa (Ajustes): `env SMOOTY_GREETER_PREVIEW=1 qs -p <qml>` como un proceso aparte; en vista previa no habla con greetd, Enter muestra "Vista previa: acá se iniciaría la sesión." y Esc la cierra.
+- **Claves de config nuevas** (todas con su saneado): `motor 'smooty'`, `carpeta ''`, `hor 'manual'`, `mas 0`, `ruido 0`, `mudas []`, `lk '10'`, `so '12'`, `su 'nunca'`, `nav ''`, `ter ''`, `arc ''`, `ed ''`, `temas {…}`, `sinLinea []`, `plantillas []`, `atajos {}`, `teclado ''`, `generar ''`, `pantallas {}`, `ses ''` (sesión predeterminada: `''` = la del compositor actual), `dmw 1` (mismo fondo y colores), `dmu 1` (recordar el último usuario).
 - **Textos nuevos** que no están en el prototipo:
   - "Smooty quiere manejar la configuración de <Compositor>" / "Abrí Ajustes → Atajos para decidir.";
   - tarjeta: "Tu configuración de <Compositor> tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a <personal>." con "Reemplazar" y "Ahora no";
@@ -111,15 +126,16 @@
   - Neovim: "Ya tenés una configuración de Neovim. Smooty guarda una copia y pone la suya." con "Reemplazar" y "Cancelar";
   - línea de importación: "¿Agregar la línea en <archivo>?" con "Sí" y "No";
   - "Sumar una plantilla propia" con "Elegir archivo", "Dónde va el resultado" y "Sumar";
-  - "Hace falta noise-suppression-for-voice"; "Escribí tu ciudad en Sistema".
+  - "Hace falta noise-suppression-for-voice"; "Escribí tu ciudad en Sistema";
+  - Inicio de sesión (además de los del prototipo): "La pantalla de inicio de Smooty no está instalada: corré install.sh." (filas desactivadas); "Para cambiar esto, Smooty edita /etc/greetd/config.toml y pide tu contraseña." con el campo "Contraseña" y "Aplicar"; "Vista previa: acá se iniciaría la sesión."; en la pantalla de inicio, "No se pudo verificar la contraseña." (error de greetd) y "Iniciando <sesión>…".
 
 ## Orden y paralelismo
 
 | Ola | Tareas | Paralelo |
 |---|---|---|
 | A | 1, 2 | **sí**: declaran todo lo compartido |
-| B | 3 a 19 | **sí, las 17**: cada una toca solo sus archivos. Si hay que limitar, primero 16 a 19 (destraban la ola C) |
-| C | 20 a 27 | **sí, las 8**: una sección cada una |
+| B | 3 a 19, 29, 30 | **sí, las 19**: cada una toca solo sus archivos. Si hay que limitar, primero 16 a 19 (destraban la ola C) |
+| C | 20 a 27, 31 | **sí, las 9**: una sección cada una, y el instalador |
 | D | 28 | no |
 
 En la ola B, las únicas que tocan archivos de otra etapa son: la 15 (los 4 adaptadores de `compositor/`), la 18 (`Bar.qml`), la 19 (`launcher.js` y `Launcher.qml`). `serve.rs` lo toca solo la Tarea 1.
@@ -151,6 +167,12 @@ shell/panels/{Ipc.qml,Control.qml,notifs.js,launcher.js,Launcher.qml}
 shell/background/Wallpaper.qml
 shell/shell.qml                       + Idle {}, Gen
 shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qml}
+core/src/greeter/{mod,host,sync,auto}.rs   pantalla de inicio: compositor mínimo, datos compartidos, Entrar sin contraseña
+core/src/setup.rs                     `smooty-core setup` (Tarea 31)
+shell/core/Login.qml                  manda el aspecto a la pantalla de inicio (Tarea 25)
+shell/greeter/{shell.qml,Greeter.qml,GreeterState.qml,Look.qml,greeter.js}
+shell/tests/stubs/Quickshell/Services/Greetd/{qmldir,Greetd.qml}
+install.sh, tools/smooty-greeter, tests/install/{run.sh,fake/*}
 ```
 
 ---
@@ -170,6 +192,7 @@ shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qm
   - `pub struct Custom { pub input: String, pub output: String }` (Deserialize, Clone, Debug, PartialEq).
   - `pub struct Secret(pub String)`: `Deserialize` transparente, `Clone`, `PartialEq`; `Debug` escribe `Secret(***)`.
   - Eventos nuevos (snake_case): `Caps { os: String, matugen: bool, rnnoise: bool, nvim: bool, zen: String, others: Vec<String>, chooser: String }` (`zen` `""|"nativo"|"flatpak"`; `chooser` `""|"zenity"|"kdialog"`); `Display { outputs: Vec<Monitor>, pending: String }`; `CompositorConfig { state: String, path: String, backup: String, msg: String }` (`state` `"escrito"|"preguntar"|"no_soportado"|"error"`); `Binds { actions: Vec<BindAction> }`; `Keyboard { layouts: Vec<String>, current: usize, short: String }`; `Themes { apps: Vec<ThemeApp> }`; `Zen { state: String, msg: String }`; `Nvim { state: String, backup: String, msg: String }`; `Logind { event: String }` (`"lock"|"sleep"|"wake"`); `Ruido { available: bool, on: bool }`; `Wallpapers { dir: String, files: Vec<String> }`.
+  - Pantalla de inicio: evento `Greeter { installed: bool, writable: bool, auto_user: String, msg: String }`; comandos `GreeterSync { look: greeter::Look }` y `GreeterAuto { on: bool, user: String, session: String, password: Secret }`.
   - Comandos: `Palette` suma `#[serde(default)] engine: String`; `Night` suma `#[serde(default)] city: String`; nuevos `WriteConfig { settings: config::Gen, #[serde(default)] force: bool }`, `CaptureBinds { on: bool }`, `SwitchLayout`, `DisplayQuery`, `SetDisplay { output: String, mode: config::OutputCfg }`, `ConfirmDisplay`, `RevertDisplay`, `ScreenPower { on: bool }`, `Themes { apps: Vec<String>, #[serde(default)] custom: Vec<Custom> }`, `ThemeLink { id: String }`, `ZenInstall { password: Secret }`, `NvimInstall { force: bool }`, `SleepReady`, `Ruido { on: bool }`, `WallpaperDir { path: String }`.
 - Produces (`config/mod.rs`, **completo**):
   - `#[derive(Deserialize, Clone, Debug, PartialEq, Default)] pub struct Gen { #[serde(default)] pub binds: BTreeMap<String, String>, #[serde(default)] pub apps: Apps, #[serde(default)] pub outputs: BTreeMap<String, OutputCfg>, #[serde(default)] pub keyboard: String, #[serde(default)] pub blur: bool, #[serde(default)] pub borders: Option<Borders> }`
@@ -189,6 +212,9 @@ shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qm
   - `themes::matugen::palette(path: &str, style: Style, dark: bool, which: &dyn Fn(&str) -> Option<PathBuf>) -> Result<Pal, String>` (stub: `Err("todavía no")`);
   - `sys::logind::{LogindMsg, worker}` (`pub enum LogindMsg { SleepReady }`), `sys::ruido::{RuidoMsg, worker}` (`pub enum RuidoMsg { Set(bool) }`), `sys::wallpapers::{WallMsg, worker}` (`pub enum WallMsg { Watch(bool), Dir(String) }`);
   - `sys::caps::caps(env: &Env) -> Event`;
+  - `greeter::{Look, GreeterMsg, worker, status, DATA, SHARE}`: `pub struct Look { pub same: bool, pub font: String, pub redondez: u32, pub rebote: u32, pub velocidad: u32, pub calma: bool, pub session: String, pub remember: bool }` (Serialize, Deserialize con `serde(default)`, Default, Clone, Debug, PartialEq); `pub enum GreeterMsg { Sync(Look), Palette { pal: Pal, path: Option<String> }, Auto { on: bool, user: String, session: String, password: Secret } }`; `pub fn status() -> Event` (stub: `Greeter` todo en falso); `DATA = "/var/lib/smooty/greeter"`, `SHARE = "/usr/local/share/smooty"`;
+  - `greeter::host::config(kind: Kind, layout: &str, qml: &str) -> String` (stub: `""`); `greeter::sync::write(dir: &Path, look: &Look, pal: Option<&Pal>, wall: Option<&Path>) -> Result<(), String>` (stub: `Ok(())`); `greeter::auto::{render, set}` (firmas en la Tarea 29);
+  - `setup::run(home: &Path, yes: bool, input: &mut dyn BufRead, out: &mut dyn Write) -> ExitCode` (stub: escribe "todavía no" y da éxito).
   - `sys::sun::Locator::{new() -> Locator, is_night(&mut self, city: &str, now: SystemTime) -> Option<bool>}` (stub: `None`).
 - Produces (`sys/date.rs` y `sys/files.rs`, **completos**):
   - `pub fn civil(days: i64) -> (i32, u32, u32)` (días desde 1970-01-01 → año, mes, día); `pub fn day_of_year(secs: u64) -> u32`; `pub fn today() -> String`: `date +%F` con 1 s de límite y, si falla, la fecha UTC.
@@ -214,13 +240,16 @@ shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qm
     | `ruido` | `RuidoMsg::Set(on)` |
     | `wallpaper_dir`; `watch`/`unwatch` con `source == "wallpapers"` | `WallMsg::Dir`; `WallMsg::Watch(true/false)` |
 
-  - Al arrancar, después de `compositor`: un hilo emite `caps(&env)`.
+  - Al arrancar, después de `compositor`: un hilo emite `caps(&env)` y otro `greeter::status()`.
+  - Trabajador `greeter` (con `spawn_worker`): `greeter_sync` → `GreeterMsg::Sync(look)`; `greeter_auto` → `GreeterMsg::Auto`; toda paleta emitida le manda también `GreeterMsg::Palette { pal, path }` (el `path` del pedido). Se hace `join` al cerrarse la entrada, como los demás.
   - **Motor de paleta.** `answer_palette` con `engine == "matugen"` y `path`: llama a `matugen::palette`. Con `Ok(pal)` emite la paleta con `colors = pal.colors` y las semillas de Smooty (caché igual que hoy). Con `Err(m)`, emite `Error { "matugen: <m>" }` y sigue con el cálculo de Smooty. Toda paleta emitida manda su `Pal` al trabajador `themes` (`ThemeMsg::Palette`); con Smooty, `other` es `palette_hex(…, !dark)` y `roles` es `None`.
   - **Luz cálida con horario.** El canal pasa a `(bool, u8, String)`. El hilo espera con `recv_timeout(60 s)` y aplica `want = on && (city.is_empty() || locator.is_night(&city, now).unwrap_or(true))` cada vez que llega un pedido o cambia `want`. Lo demás (último pedido, error y luego `night` off, pid) sigue igual.
   - Al cerrarse la entrada: se sueltan los `Sender` y se hace `join` de `config`, `display`, `themes`, `logind`, `ruido` y `wallpapers` antes de `closed` (revertir la pantalla, salir del submapa, cerrar `pipewire`, soltar el inhibidor).
 
+- Produces (`main.rs`): subcomandos `greeter-config <compositor> --layout <xkb> --qml <ruta>` (imprime `greeter::host::config`), `greeter-sync --wallpaper <imagen> [--dir <carpeta>]` (calcula la paleta de Smooty de fábrica —vibrante, oscuro, semilla 0— y llama a `greeter::sync::write` con un `Look` de fábrica: `same: true`, `font "Google Sans Flex"`, `redondez 100`, `rebote 50`, `velocidad 100`, `remember: true`) y `setup [--yes]` (llama a `setup::run`). El texto de uso los nombra.
 - [ ] **Step 1: Tests que fallan.**
   - `proto.rs`:
+    - `greeter_commands_parse`: `{"cmd":"greeter_sync","look":{"same":true,"session":"niri"}}` (lo demás de fábrica); `{"cmd":"greeter_auto","on":true,"user":"ana","session":"Hyprland","password":"x"}`; el `Debug` de este último no contiene `"x"` dentro de la contraseña (muestra `***`).
     - `stage_four_commands_parse`: `{"cmd":"write_config","settings":{"binds":{"run":"Super + Espacio"},"blur":true}}` (`force` false, `apps` vacías); `{"cmd":"set_display","output":"DP-1","mode":{"width":2560,"height":1440,"hz":144.0,"scale":1.5,"transform":90,"vrr":"juego"}}`; `{"cmd":"zen_install","password":"x"}`; `{"cmd":"palette","path":null,"hue":1,"chroma":0.1,"seed":0,"style":"vibrante","dark":true}` da `engine == ""`; `{"cmd":"night","on":true,"warm":60}` da `city == ""`; `{"cmd":"themes","apps":["kitty"]}`.
     - `secret_debug_hides`: `format!("{:?}", Command::ZenInstall{password: Secret("clave".into())})` no contiene `clave` y contiene `***`.
     - `display_event_serializes`: `Display { outputs: [Monitor{name:"DP-1", …}], pending:"" }` da `{"ev":"display","outputs":[{"name":"DP-1",…}],"pending":""}`.
@@ -252,11 +281,12 @@ shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qm
     - `pantallas`: nombre → `{w, h, hz, escala, rot, vrr}` con `w`, `h` enteros > 0, `hz > 0`, `escala` entre 50 y 300, `rot` en 0/90/180/270 y `vrr` en `no|juego|si`;
     - `plantillas`: hasta 20 `{entrada, salida}` de texto no vacío.
 - Produces (`core.js`):
-  - `initial()` suma `caps: null`, `display: {outputs: [], pending: ''}`, `compositorConfig: null`, `binds: []`, `keyboard: null`, `themes: []`, `zen: {state:'', msg:''}`, `nvim: {state:'', backup:'', msg:''}`, `ruido: {available:false, on:false}`, `wallpapers: {dir:'', files:[]}`.
+  - `initial()` suma `greeter: null` (con su `reduce` `withEvent`), `caps: null`, `display: {outputs: [], pending: ''}`, `compositorConfig: null`, `binds: []`, `keyboard: null`, `themes: []`, `zen: {state:'', msg:''}`, `nvim: {state:'', backup:'', msg:''}`, `ruido: {available:false, on:false}`, `wallpapers: {dir:'', files:[]}`.
   - `reduce`: `caps`, `display`, `keyboard`, `zen`, `nvim`, `ruido`, `wallpapers` con `withEvent`; `compositor_config` → `compositorConfig`; `binds` → `event.actions`; `themes` → `event.apps`. `logind` no cambia el estado.
   - `paletteRequest` suma `engine: c.fuente === 'wallpaper' ? c.motor : 'smooty'`. `nightRequest` suma `city: c.hor === 'sol' ? c.city.trim() : ''`.
   - `themesRequest(c) -> {cmd:'themes', apps: [ids con 1 en temas, salvo 'bordes'], custom: plantillas → {input: entrada, output: salida}}`.
   - `startCommands` suma `themesRequest(c)` y, con `ruido === 1`, `{cmd:'ruido', on:true}`.
+  - `greeterLook(c, compositor) -> {same: c.dmw === 1, font: c.letra, redondez: c.redondez, rebote: c.rebote, velocidad: c.velocidad, calma: c.calma === 'si', session: c.ses || compositor, remember: c.dmu === 1}`.
   - `savedDisplays(pantallas, m, vrr) -> pantallas`: copia nueva con `pantallas[m.name] = {w: m.mode.width, h: m.mode.height, hz: m.mode.hz, escala: Math.round(m.scale*100), rot: m.transform, vrr: vrr || m.vrr}`.
 - Produces (`Core.qml`):
   - Propiedades con los nombres de `initial()` nuevos (en la lista de las que se asignan si cambian) y `signal logind(string event)` (se emite con cada evento `logind`).
@@ -270,6 +300,7 @@ shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qm
     | `confirmDisplay()` | `confirm_display`; además, si hay `display.pending`, `Config.set('pantallas', K.savedDisplays(…, el monitor pendiente, _vrrPedido))` |
     | `setThemes(apps, custom)`, `themeLink(id)`, `zenInstall(password)`, `nvimInstall(force)` | `themes`, `theme_link`, `zen_install`, `nvim_install` |
     | `sleepReady()`, `setRuido(on)`, `wallpaperDir(path)` | `sleep_ready`, `ruido`, `wallpaper_dir` |
+    | `greeterSync(look)`, `greeterAuto(on, user, session, password)` | `greeter_sync`, `greeter_auto` (la contraseña no queda en ninguna propiedad) |
 
     `setDisplay` guarda `mode.vrr` en `_vrrPedido`. `zenInstall` no guarda la contraseña en ninguna propiedad.
 - Produces (`settings.js`, **completo**, `.import "../panels/tools.js" as T`):
@@ -295,10 +326,10 @@ shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qm
 - Produces (`Ipc.qml`): blanco `settings` con `toggle(): void` → `Settings.toggle('')` y `open(section: string): void` → `Settings.open(section, '')`.
 - Produces (`Control.qml`): `Btn { objectName: "ajustes"; square: true; icon: "tune" }` después de Bloquear: `Settings.toggle(Panels.shown.screen || Panels.focusedScreen())`.
 - Produces (`Ctl.qml`): `signal wallFrom(string screen, real x, real y)`. `Wallpaper.qml` lo escucha y, si `screen` es el suyo, pone `origin` en `(x, y)`.
-- Produces (`shell.qml`): `Idle {}` una vez fuera del `Variants`, y `Component.onCompleted: Gen.start()`.
+- Produces (`shell.qml`): `Idle {}` y `Login {}` una vez fuera del `Variants`, y `Component.onCompleted: Gen.start()`.
 - Stubs de contenido:
   - `Gen.qml`: `Singleton { function start() {} }`;
-  - `Idle.qml`: `Scope {}`;
+  - `Idle.qml` y `Login.qml`: `Scope {}` (`qmldir` suma `Login 1.0 Login.qml`);
   - `SettingsHost.qml`: `Item { property var bar; readonly property bool visibleHere: false; readonly property Item region: this }`;
   - cada sección: `Column { property var win }`;
   - `Lang.qml`: `Island { shown: false }`.
@@ -306,6 +337,7 @@ shell/tests/stubs/Quickshell/{Services/Pipewire,Bluetooth,Wayland/IdleMonitor.qm
   - `Pipewire` (singleton): `nodes: ({values: []})`, `defaultAudioSink`, `defaultAudioSource`, `preferredDefaultAudioSink`, `preferredDefaultAudioSource`, `ready: true`; `PwObjectTracker { property var objects }`.
   - `Bluetooth` (singleton): `defaultAdapter: null`, `devices: ({values: []})`.
   - `IdleMonitor`: `QtObject { property real timeout; property bool enabled: true; property bool respectInhibitors; property bool isIdle }`.
+  - `Greetd` (singleton, para la Tarea 30): `available: true`, `state`, `user`, `createSession(user)`, `respond(text)`, `cancelSession()`, `launch(command, env)`, señales `authMessage(string message, bool error, bool responseRequired, bool echoResponse)`, `authFailure(string message)`, `readyToLaunch()`, `launched()`, `error(string message)`; guarda lo que recibe en `Stub` para que los tests lo miren. Los nombres se confirman contra la fuente de `Quickshell.Services.Greetd` al implementar.
 
 - [ ] **Step 1: Tests que fallan.**
   - `config.test.mjs`: `stage_four_defaults` (todas las claves nuevas con su valor); `sanitize_compound_keys` (con `mudas: ['a','a',3]` da `['a']`; `temas: {kitty:5, otro:1}` da el de fábrica con `kitty:1`; `pantallas: {'DP-1': {w:2560,h:1440,hz:144,escala:150,rot:90,vrr:'juego'}, 'X': {w:-1}}` conserva solo `DP-1`; `atajos: {run: 7}` da `{}`; 25 plantillas dan 20).
@@ -1282,8 +1314,11 @@ Las Tareas 20 a 27 son una sección cada una. Todas consumen `Group`, `SetRow`, 
 - Produces (`Energia.qml`), como `VW.energia`:
   - "Sin actividad": Bloquear, "Apagar la pantalla", Suspender (`Select` con `MIN`); "Sin suspender" (desc "Frena todo lo anterior hasta reiniciar", `Ctl.awake`).
   - "Ahora": "Bloquear la sesión" (`lock`, `Btn p` "Bloquear" → `Ctl.lock()`).
+  - "Inicio de sesión", como el prototipo: "Pantalla de inicio" (desc "Smooty sobre greetd, con el mismo estilo que el bloqueo", ícono `login`, `Btn p` "Vista previa" → `Quickshell.execDetached(["env","SMOOTY_GREETER_PREVIEW=1","qs","-p","/usr/local/share/smooty/shell/greeter/shell.qml"])`); "Sesión predeterminada" (`Select` con las sesiones instaladas de los 4 compositores → `ses`); "Mismo fondo y colores que la shell" (`dmw`); "Recordar el último usuario" (`dmu`); "Entrar sin contraseña" (`Core.greeter.auto_user` no vacío; al cambiarlo se abre la tarjeta de contraseña y se manda `Core.greeterAuto(on, <usuario actual>, <sesión>, password)`). Con `Core.greeter.installed` falso, las filas van desactivadas con su nota.
+- Produces (`Login.qml`): con 1 s de espera después de cada cambio de `letra`, `redondez`, `rebote`, `velocidad`, `calma`, `ses`, `dmw` o `dmu` (y una vez al arrancar), `Core.greeterSync(K.greeterLook(Config.c, Core.compositor))`.
 - [ ] **Step 1: Tests que fallan:**
   - `idle.test.mjs`: `seconds_values`.
+  - `tst_energia.qml` (inicio de sesión): con `greeter.installed` falso las 5 filas están desactivadas; prender "Entrar sin contraseña", escribir `clave` y "Aplicar" manda `greeter_auto` con `on:true` y la contraseña, y ninguna propiedad guarda `clave`; cambiar `dmw` manda un `greeter_sync` con `same:false` al segundo.
   - `tst_energia.qml`:
     - `Idle {}` con `lk '10'` tiene un monitor de 600 s prendido; con `Ctl.awake` se apagan los 3; con `su 'nunca'` el de suspender está apagado;
     - poner `isIdle = true` en el de bloquear deja `Ctl.locked`;
@@ -1293,7 +1328,7 @@ Las Tareas 20 a 27 son una sección cada una. Todas consumen `Group`, `SetRow`, 
 - [ ] **Step 2:** los tests. Esperado: FAIL.
 - [ ] **Step 3: Implementar.**
 - [ ] **Step 4:** `qmltestrunner … tst_energia.qml`, `node --test …`, `lint.sh`. Esperado: pasa.
-- [ ] **Step 5: Commit:** `git commit -m "Energía: bloquear, apagar la pantalla y suspender por inactividad" -- shell/core shell/settings shell/tests`
+- [ ] **Step 5: Commit:** `git commit -m "Energía: inactividad, logind e inicio de sesión" -- shell/core shell/settings shell/tests`
 
 ### Task 26: Atajos (ola C)
 
@@ -1364,6 +1399,89 @@ Las Tareas 20 a 27 son una sección cada una. Todas consumen `Group`, `SetRow`, 
 
 ---
 
+### Task 29: Núcleo de la pantalla de inicio (ola B)
+
+**Files:** `core/src/greeter/{mod,host,sync,auto}.rs`, `core/tests/greeter.rs`
+
+**Interfaces:**
+- Consumes: `Look`, `GreeterMsg`, `Pal`, `Secret`, `Event::Greeter` (Tarea 1); `files::{backup_name, write_atomic}`, `date::today`, `cmd::{run, feed}`; `image` para achicar el fondo.
+- Produces (`host.rs`): `pub fn config(kind: Kind, layout: &str, qml: &str) -> String`. Cada texto empieza con la marca (`config::marker`) y tiene solo:
+  - el teclado (`<layout>`, con `grp:alt_shift_toggle` si tiene coma), como en las Tareas 4 y 5;
+  - sin huecos, bordes, animaciones ni atajos; Hyprland además `misc { disable_hyprland_logo = true; disable_splash_rendering = true }` (y lo que haga falta para no mostrar avisos de bienvenida, a verificar);
+  - el arranque: `sh -c 'qs -p <qml>; <salir>'` (ver "Decisiones").
+- Produces (`sync.rs`): `pub fn write(dir: &Path, look: &Look, pal: Option<&Pal>, wall: Option<&Path>) -> Result<(), String>`:
+  - si `dir` no existe o no se puede escribir: `Err("no se puede escribir en <dir>")` sin crear nada;
+  - `greeter.json` con el formato de "Decisiones": `colors` = `pal.colors` (los 12 roles en `#rrggbb`) solo con `look.same` y `pal`; si no, `null`;
+  - `wallpaper.jpg`: con `look.same` y `wall`, la imagen achicada a 1920 de ancho como máximo, JPEG calidad 85; solo si cambió la ruta o la fecha del archivo; si `!look.same`, se borra;
+  - `host`: el compositor de `look.session` (`hyprland|niri|sway|mango`, sin importar mayúsculas; `MangoWC` → `mango`), o vacío;
+  - todo con `write_atomic` y permisos 0644.
+- Produces (`auto.rs`):
+  - `pub fn render(old: &str, on: bool, user: &str, session_cmd: &str) -> String`: el `config.toml` de greetd con `[initial_session]` (`command`, `user`) agregado o cambiado (con `on`) o sacado (sin `on`); lo demás del archivo queda igual, comentarios incluidos;
+  - `pub fn auto_user(text: &str) -> String`: el `user` de `[initial_session]`, o vacío;
+  - `pub fn set(on: bool, user: &str, session: &str, password: &Secret, sudo: &dyn Fn(&[&str], &[u8]) -> io::Result<Vec<u8>>, date: &str) -> Event`: lee `/etc/greetd/config.toml`; el `Exec` de la sesión sale del `.desktop` de `/usr/share/wayland-sessions/` cuyo `Name` es `session`; con `sudo -S -k -p ""` copia antes el archivo a su `backup_name` (solo la primera vez: si ya hay un `.bak-*`, no) y lo reemplaza con `install -m644 <temporal> /etc/greetd/config.toml`. La contraseña va solo por stdin. Contraseña mala: `Greeter { …, msg: "La contraseña no es correcta." }`.
+- Produces (`mod.rs`): `status()` (`installed` = existe `SHARE/shell/greeter/shell.qml` y `config.toml` usa `smooty-greeter`; `writable` = se puede escribir en `DATA`; `auto_user`); el trabajador guarda el último `Look` y la última `Pal`/ruta, y con cada mensaje espera 1 s sin mensajes nuevos antes de `sync::write`; emite `Greeter` después de cada escritura y de cada `Auto`.
+- [ ] **Step 1: Tests que fallan** (en `tempdir`, con `sudo` de mentira):
+  - `host_config_has_layout_and_start` (los 4: tienen `latam`, `qs -p /x/shell.qml` y su orden de salir; ninguno tiene `bind`); `host_two_layouts_add_toggle`;
+  - `sync_writes_json_colors_and_host` (`same:true` con una `Pal` da los 12 colores, `wallpaper "wallpaper.jpg"`, `host "niri"` para `session "Niri"`); `sync_not_same_has_null_colors_and_removes_wallpaper`; `sync_shrinks_wallpaper` (una imagen de 3000×1000 queda de 1920 de ancho); `sync_unwritable_dir_errors_and_creates_nothing`;
+  - `render_adds_changes_and_removes_initial_session` (con comentarios que siguen iguales); `auto_user_reads_it`;
+  - `set_backs_up_once_and_installs` (el primer `set` pide `cp` al `.bak-<fecha>` e `install`; el segundo, solo `install`); `set_wrong_password_message`; `password_never_in_events_or_errors`;
+  - `worker_debounces_sync` (tres `Sync` seguidos dan una escritura).
+- [ ] **Step 2:** `cd core && cargo test greeter`. Esperado: FAIL.
+- [ ] **Step 3: Implementar.**
+- [ ] **Step 4:** `cd core && cargo test && cargo clippy --all-targets -- -D warnings`. Esperado: pasa.
+- [ ] **Step 5: Commit:** `git commit -m "Núcleo de la pantalla de inicio: compositor mínimo, datos y entrar sin contraseña" -- core`
+
+### Task 30: La pantalla de inicio (ola B)
+
+**Files:** `shell/greeter/{shell.qml,Greeter.qml,GreeterState.qml,Look.qml,greeter.js}`, `shell/tests/{greeter.test.mjs,tst_greeter.qml}`, `shell/tests/stubs/Quickshell/Services/Greetd/*` (si hay que completar el de la Tarea 2)
+
+**Interfaces:**
+- Consumes: `Greetd` (Quickshell); las piezas puras de la shell (formas, `Spring`, `Ease`, `Btn`, `Field`, `Seg`/`Select`, los íconos) por import relativo (`../widgets`, `../core/*.js`). **No** usa los singletons que leen `~/.config/smooty` ni el núcleo (`Config`, `Core`, `Theme`, `Ctl`).
+- Produces (`greeter.js`, puro):
+  - `users(passwd) -> [{name, uid, gecos}]`: UID 1000–59999, shell que no termine en `nologin` ni `false`, ordenados por UID;
+  - `sessions(files) -> [{name, exec}]` a partir de `[{file, text}]` de `.desktop` (`Name`, `Exec`, salteando `NoDisplay=true` y `Hidden=true`): primero los 4 compositores con sus nombres ("Hyprland", "Niri", "MangoWC", "Sway"), después los demás por nombre;
+  - `pickSession(list, state, user, def) -> name`: la última de ese usuario si `remember` y sigue instalada; si no, `def`; si no, la primera;
+  - `look(json) -> {dark, colors, wallpaper, font, redondez, rebote, velocidad, calma}` con Jacarandá oscuro de fábrica para lo que falte o venga mal.
+- Produces (`GreeterState.qml`), mismo contrato que `LockState` de la etapa 3: `pw` (tope 512; las formas, 24), `shapes`, `busy`, `bad`, `msg`; `submit()`:
+  - `Greetd.createSession(user)`; con `authMessage` que pide respuesta y no es visible → `Greetd.respond(pw)`; visible → cancela y falla con "No se pudo verificar la contraseña.";
+  - `authFailure` → tiembla, "Contraseña incorrecta. Probá de nuevo.", `pw` vacía, `Greetd.cancelSession()`;
+  - `readyToLaunch` → "Iniciando <sesión>…", guarda `state.json` (si `remember`) y `Greetd.launch(exec)`; con `launched`, `Qt.quit()`;
+  - `error` → "No se pudo verificar la contraseña.";
+  - en vista previa (`SMOOTY_GREETER_PREVIEW=1`) no llama a `Greetd`: Enter muestra "Vista previa: acá se iniciaría la sesión." y Esc sale.
+- Produces (`Greeter.qml`, una `PanelWindow` por monitor con `WlrLayershell` `Overlay` y teclado `Exclusive`): la vista del prototipo (`#login`, `lview`, `lkeys`, `lsubmit`): fondo desenfocado (o liso), hora y fecha grandes, tarjeta `.lc` con `.av`, nombre (clic → siguiente usuario), campo con las formas y el botón de entrar, mensaje; abajo, la sesión (`Select`), el idioma del teclado y Suspender / Reiniciar / Apagar (`systemctl suspend|reboot|poweroff`). La tarjeta, en el monitor con el mouse al arrancar; en los demás, solo el fondo y la hora. Entrada y salida con el resorte (`.go`: escala .7 y opacidad 0).
+- [ ] **Step 1: Tests que fallan:**
+  - `greeter.test.mjs`: `users_filters_system_accounts`; `sessions_orders_compositors_first`; `pick_session_remembers_per_user`; `look_defaults_when_missing_or_bad`.
+  - `tst_greeter.qml` (con el stub `Greetd`): `test_only_success_launches` (`authFailure` y `error` no llaman a `launch`; solo `readyToLaunch` lo hace, con el `Exec` de la sesión elegida); `test_password_cleared_after_failure`; `test_visible_prompt_is_refused`; `test_preview_never_calls_greetd`; `test_switch_user_resets_password`; `test_shapes_cap_24_password_512`.
+- [ ] **Step 2:** los tests. Esperado: FAIL.
+- [ ] **Step 3: Implementar.** Comprobar los nombres de `Quickshell.Services.Greetd` contra la fuente de Quickshell y ajustar el stub si difieren (decirlo en el reporte).
+- [ ] **Step 4:** `node --test …`, `lint.sh` (que también revise `shell/greeter/`) y `qmltestrunner … tst_greeter.qml`. Esperado: pasa.
+- [ ] **Step 5: Commit:** `git commit -m "Pantalla de inicio de sesión" -- shell/greeter shell/tests`
+
+### Task 31: Instalador (ola C)
+
+**Files:** `install.sh`, `tools/smooty-greeter`, `core/src/setup.rs`, `core/tests/setup.rs`, `tests/install/{run.sh,fake/*}`
+
+**Interfaces:**
+- Consumes: `config::{generate, binds, write::{apply, context, main_path, factory_paths}}` (Tarea 6), `greeter` (Tarea 29), los subcomandos de la Tarea 1.
+- Produces (`setup.rs`): `setup::run(home, yes, input, out)`: por cada compositor instalado (`Hyprland`, `niri`, `sway`, `mango` en el `PATH`), genera el archivo con los ajustes de fábrica (atajos de la Tarea 3, apps predeterminadas instaladas, teclado del sistema) y lo escribe con `write::apply` y sus reglas. Con `preguntar`, pregunta "Tu configuración de <Compositor> tiene cambios tuyos. ¿Guardar una copia y reemplazarla? [s/N]" (con `yes`, sí). Imprime una línea por compositor con el resultado y la copia.
+- Produces (`tools/smooty-greeter`, sh): lo de "Decisiones" (orden de compositores, respaldo con `tuigreet`, salida rápida con error → `tuigreet`).
+- Produces (`install.sh`, bash con `set -euo pipefail`), en este orden; cada orden con efecto pasa por `run` (que con `--dry-run` solo la imprime):
+  1. Revisar: no correr como root; `pacman` presente; al menos un compositor de los 4; `sudo -v`.
+  2. Paquetes: `sudo pacman -S --needed` con los de los repos (`rust`, `greetd`, `greetd-tuigreet`, `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, letras); `quickshell` con `pacman` y, si no está en los repos, con `paru` o `yay`; si no se puede, se corta con un mensaje claro **antes** de tocar greetd.
+  3. `cargo build --release` en `core/`; si falla, se corta antes de tocar nada del sistema.
+  4. `sudo install` del binario y de `tools/smooty-greeter` en `/usr/local/bin/`; `shell/` a `/usr/local/share/smooty/shell/` (reemplazando la copia anterior); `~/.config/quickshell/smooty` → enlace a esa carpeta (si había otra cosa, se mueve a `.bak-<fecha>`).
+  5. `smooty-core setup` (con `--yes` si se pidió).
+  6. Sin `--no-greeter`: `smooty-core greeter-config <c> --layout <xkb del sistema> --qml /usr/local/share/smooty/shell/greeter/shell.qml` para cada compositor instalado → `/usr/local/share/smooty/greeter/<c>.conf`; crear `/var/lib/smooty/greeter` (de la persona, 0755) y `/var/cache/smooty-greeter` (de `greeter`, 0700); `smooty-core greeter-sync --wallpaper /usr/local/share/smooty/shell/assets/fondos/<el de fábrica>`; copia fechada de `/etc/greetd/config.toml` (solo si no hay una) y escribir `[default_session] command = "smooty-greeter"`, `user = "greeter"` (el `vt` que hubiera se conserva; si no, `1`).
+  7. Otro gestor: si `systemctl is-enabled` da `enabled` para `sddm`, `gdm`, `lightdm` o `ly`, avisa "Smooty va a usar greetd como pantalla de inicio y desactivar <gestor>." (pregunta con [S/n], salvo `--yes`), lo desactiva y hace `sudo systemctl enable greetd`.
+  8. Final: muestra qué hizo y las copias. Sin sesión gráfica (`$WAYLAND_DISPLAY` vacío y `$XDG_SESSION_TYPE` `tty` o vacío) → `sudo systemctl restart greetd` enseguida. Con sesión gráfica → "¿Reiniciar ahora para entrar con la pantalla de inicio de Smooty? [S/n/c]" (`c` = cerrar la sesión: `sudo systemd-run --on-active=2 systemctl restart <gestor que corría o greetd>` y `loginctl terminate-session "$XDG_SESSION_ID"`, a verificar); `S` → `systemctl reboot`. Con `--yes`, reinicia.
+- [ ] **Step 1: Tests que fallan:**
+  - `core/tests/setup.rs`: `setup_writes_each_installed_compositor` (con `PATH` de mentira con `niri` y `sway`, escribe los dos y no los otros); `setup_asks_when_modified` (responde `n`: no toca; `--yes`: copia y reemplaza).
+  - `tests/install/run.sh` (bash, sin red; `fake/` trae `pacman`, `sudo`, `systemctl`, `cargo`, `paru`, `localectl`, `loginctl`, `systemd-run`, `smooty-core` de mentira que anotan en un registro, y `HOME`, `/etc`, `/usr/local`, `/var` redirigidos a una carpeta temporal con variables `SMOOTY_ROOT`): `dry_run_changes_nothing`; `stops_before_greetd_if_build_fails`; `quickshell_from_aur_when_not_in_repos`; `greetd_config_backed_up_once` (dos corridas: una sola copia); `other_dm_is_disabled` (con `sddm` activo: `disable sddm` y `enable greetd`); `tty_starts_greetd_now`; `graphical_session_asks_and_reboots_with_yes`; `greeter_falls_back_to_tuigreet` (`smooty-greeter` sin `qs` en el `PATH` corre `tuigreet`); `greeter_falls_back_when_host_dies_fast`.
+- [ ] **Step 2:** `bash tests/install/run.sh` y `cargo test setup`. Esperado: FAIL.
+- [ ] **Step 3: Implementar.** Las rutas del sistema salen de `${SMOOTY_ROOT:-}` + la ruta real, solo para los tests.
+- [ ] **Step 4:** `bash tests/install/run.sh`, `shellcheck install.sh tools/smooty-greeter` (si está instalado) y `cd core && cargo test && cargo clippy --all-targets -- -D warnings`. Esperado: pasa.
+- [ ] **Step 5: Commit:** `git commit -m "Instalador que deja la pantalla de inicio de Smooty" -- install.sh tools core tests`
+
 ### Task 28: README y verificación (ola D)
 
 **Files:** `README.md`
@@ -1378,11 +1496,14 @@ Las Tareas 20 a 27 son una sección cada una. Todas consumen `Group`, `SetRow`, 
   - **Atajos:** la tabla de la Tarea 3 y los nombres de IPC nuevos (`settings toggle`, `settings open <sección>`).
   - **Temas para otras apps:** `~/.config/smooty/themes/`, las líneas que se ofrecen, Neovim (`~/.config/nvim` con copia) y Zen (fx-autoconfig con `sudo`, el riesgo y el flatpak). Créditos y licencias: lucid (MIT), omarchy-nvim (MIT), fx-autoconfig (MPL-2.0).
   - **Dependencias nuevas:** las de la cabecera de este plan, cuáles son opcionales y qué pasa sin cada una.
+  - **Instalación:** `./install.sh` (y `--yes`, `--dry-run`, `--no-greeter`), qué instala y dónde, y que al terminar arranca o reinicia en la pantalla de inicio.
+  - **Pantalla de inicio:** cómo funciona (greetd + `smooty-greeter` + Quickshell), el respaldo con `tuigreet` y **cómo volver atrás desde una consola** (Ctrl + Alt + F2): `sudo cp /etc/greetd/config.toml.bak-<fecha> /etc/greetd/config.toml && sudo systemctl restart greetd`.
   - **Qué mirar en la PC**, en cada compositor:
     - que el archivo generado arranque bien (base, monitores, teclado, bordes, desenfoque, submapa de captura);
     - las rutas de fábrica y la versión que admite `include` en Niri;
     - la sintaxis de Mango (`exec_once`, `monitorrule`, `source`, blur, `reload_config`);
     - las órdenes en vivo de la pantalla (sobre todo Niri y `wlr-randr`) y que vuelva atrás sola;
+    - la pantalla de inicio en cada compositor mínimo (que salga sola al iniciar sesión), el respaldo con `tuigreet`, Entrar sin contraseña y el final del instalador (reiniciar y cerrar sesión);
     - `wlopm` en Mango;
     - el formato de `busctl monitor --json=short` y el bloqueo antes de suspender;
     - la configuración de `pipewire` del ruido;
@@ -1395,6 +1516,7 @@ Las Tareas 20 a 27 son una sección cada una. Todas consumen `Group`, `SetRow`, 
   - `cd core && cargo test && cargo clippy --all-targets -- -D warnings`, 3 veces seguidas (hay tests con tiempos);
   - `node --test shell/tests/*.test.mjs`;
   - `bash shell/tests/lint.sh`;
+  - `bash tests/install/run.sh`;
   - `qmltestrunner` sobre cada `shell/tests/tst_*.qml`;
   - `printf '{}' | HOME=$(mktemp -d) core/target/debug/smooty-core config hyprland` (y `niri`, `sway`, `mango`): cada uno imprime un archivo que empieza con la marca y tiene el arranque de Smooty.
 

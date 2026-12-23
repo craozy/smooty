@@ -43,6 +43,9 @@ adelante, ofrecerla en su instalador.
   bluetooth, uso del sistema, portapapeles, capturas y bloqueo.
 - Colores sacados del fondo de pantalla (OKLCH), aplicados a la shell y, si se
   elige, a otras apps (terminal, GTK, Qt y bordes de ventanas).
+- **Pantalla de inicio de sesión propia** (agregado): al terminar de instalar
+  Smooty, el equipo arranca en la pantalla de inicio de Smooty, con el mismo
+  estilo que el bloqueo, para entrar a cualquiera de los 4 compositores.
 
 ## Fuera del alcance (por ahora)
 
@@ -51,7 +54,8 @@ adelante, ofrecerla en su instalador.
 - Compositores fuera de los 4.
 - X11.
 - Empaquetado (PKGBUILD) y la opción en el `os-installer`: van en una etapa
-  posterior.
+  posterior. Mientras tanto, Smooty se instala desde el repo con
+  `install.sh` (ver "Instalación").
 - Las piezas **de demostración** del prototipo: las ventanas falsas del
   escritorio, la barra inferior de "Accesos de la demo" y los valores
   inventados.
@@ -452,6 +456,84 @@ capa (`layerrule` en Hyprland y lo equivalente en Mango y Niri, si existe).
 En Sway no hay blur: el ajuste "Desenfoque" se muestra desactivado con una
 nota.
 
+### Pantalla de inicio de sesión (agregado)
+
+Diseño: la pantalla "Inicio de sesión" del prototipo (botón de la barra de
+la demo, o Ajustes → Energía y bloqueo → Inicio de sesión → Vista previa).
+
+- **Qué se ve.** El fondo desenfocado con los colores de la shell; arriba la
+  hora y la fecha grandes, como el bloqueo; al medio una tarjeta con el
+  avatar (una forma con la inicial, o la foto de AccountsService si existe),
+  el nombre (un clic pasa al siguiente usuario) y la contraseña, que dibuja
+  una forma por letra; abajo a la izquierda la sesión (Hyprland, Niri,
+  MangoWC o Sway, solo las instaladas) y abajo a la derecha el idioma del
+  teclado, Suspender, Reiniciar y Apagar. Contraseña mal: la fila tiembla y
+  dice "Contraseña incorrecta. Probá de nuevo.". Bien: la tarjeta se achica y
+  se desvanece con "Iniciando <sesión>…".
+- **Con qué se hace: greetd + Quickshell, no SDDM** (decidido al diseñarlo;
+  primero se había pensado en SDDM). Razones:
+  - el `os-installer` ya instala y activa `greetd` (hoy con `tuigreet`):
+    Smooty solo cambia el programa que muestra, sin cambiar de gestor;
+  - Quickshell trae el módulo `Quickshell.Services.Greetd`, así que la
+    pantalla de inicio es QML de Smooty: las mismas formas, el mismo resorte
+    y los mismos colores, sin copiar nada a la API de temas de SDDM;
+  - `tuigreet` queda instalado como **respaldo**: si la pantalla de Smooty no
+    puede arrancar, aparece `tuigreet` y se puede entrar igual.
+- **Cómo corre.** greetd arranca `smooty-greeter` como el usuario `greeter`.
+  Ese guion abre un compositor mínimo (el de la sesión predeterminada si
+  está instalado; si no, el primero instalado de los 4) con una
+  configuración propia de Smooty (solo el teclado y el arranque), que corre
+  la pantalla de inicio de Quickshell. Al iniciar sesión, la pantalla se
+  cierra, el compositor mínimo también, y greetd arranca la sesión elegida.
+- **Colores y fondo.** La pantalla de inicio corre antes de que exista la
+  sesión, así que no puede preguntarle nada a la shell. Cada vez que cambian
+  el fondo o los colores (y "Mismo fondo y colores que la shell" está
+  prendido), el núcleo copia una versión chica del fondo y los colores a
+  `/var/lib/smooty/greeter/`, una carpeta que el instalador le da a la
+  persona. Apagado, usa un fondo liso con el tema Jacarandá.
+- **Recuerda** el último usuario y la última sesión de cada uno (en
+  `/var/cache/smooty-greeter/`, del usuario `greeter`), salvo que se apague
+  "Recordar el último usuario". La sesión predeterminada es la de Ajustes.
+- **Entrar sin contraseña** escribe la sesión inicial de greetd
+  (`initial_session`) en `/etc/greetd/config.toml`; pide la contraseña de la
+  persona para `sudo`, con las mismas reglas que Zen (no se guarda, no sale
+  en mensajes).
+- **Seguridad:** la misma regla que el bloqueo. Solo arranca la sesión si
+  greetd dice que la contraseña es correcta; la contraseña no se guarda, no
+  sale en logs y se borra después de cada intento.
+
+### Instalación (agregado)
+
+Smooty se instala desde el repo con `./install.sh`, como un usuario común
+(usa `sudo` para lo del sistema). Al terminar, **el equipo arranca en la
+pantalla de inicio de Smooty** (decidido con la persona). Pasos:
+
+1. Revisa que sea un sistema con `pacman` y que haya al menos uno de los 4
+   compositores.
+2. Instala lo que falta con `pacman` (y `paru` o `yay` para lo que esté en
+   AUR, como `quickshell` si no está en los repos).
+3. Compila el núcleo y copia Smooty a `/usr/local/` (`bin/smooty-core`,
+   `bin/smooty-greeter`, `share/smooty/`). `~/.config/quickshell/smooty`
+   apunta a esa copia.
+4. Escribe la configuración de cada compositor instalado con las reglas de
+   "Configuración del compositor" (copia fechada; si alguien la modificó,
+   pregunta).
+5. Pantalla de inicio: guarda una copia fechada de `/etc/greetd/config.toml`
+   y lo cambia para usar `smooty-greeter`; crea `/var/lib/smooty/greeter/`
+   (de la persona) y `/var/cache/smooty-greeter/` (de `greeter`); copia el
+   fondo y los colores iniciales. Si hay otro gestor activo (SDDM, GDM,
+   LightDM, ly), avisa, lo desactiva y activa greetd.
+6. Al final muestra qué hizo y dónde quedaron las copias, y:
+   - desde una consola sin sesión gráfica, arranca greetd enseguida;
+   - desde una sesión gráfica, pregunta "¿Reiniciar ahora para entrar con la
+     pantalla de inicio de Smooty?" (Sí por defecto); también ofrece cerrar
+     la sesión en vez de reiniciar.
+
+Opciones: `--yes` (responde que sí a todo, para el `os-installer`),
+`--dry-run` (muestra lo que haría sin hacer nada) y `--no-greeter` (sin la
+pantalla de inicio). El README explica cómo volver atrás desde una consola
+(la copia de `config.toml`).
+
 ## Etapas
 
 1. **Base:** el núcleo con detección y espacios de los 4 compositores; la
@@ -463,6 +545,7 @@ nota.
    la grabación y la pantalla de bloqueo.
 4. **Ajustes:** la ventana y las 12 secciones, incluido el editor de la barra
    con arrastre. Pantalla, Atajos y Energía escriben a través del núcleo.
+   También la pantalla de inicio de sesión y el instalador (`install.sh`).
 5. (Después) Empaquetado y opción en el `os-installer`.
 
 Cada etapa deja algo que se puede usar.
@@ -481,7 +564,8 @@ Cada etapa deja algo que se puede usar.
 
 Quickshell (paquete `quickshell`), Qt 6, Rust estable; en ejecución: `grim`,
 `wl-clipboard`, `cliphist`, `ddcutil` (opcional), `cava` (opcional),
-`wf-recorder`, `wlsunset`/`hyprsunset`, NetworkManager. Letras: Google Sans
+`wf-recorder`, `wlsunset`/`hyprsunset`, NetworkManager; para la pantalla de
+inicio, `greetd` (y `greetd-tuigreet` como respaldo). Letras: Google Sans
 Flex, Nunito, Rubik, JetBrains Mono y Material Symbols Rounded.
 
 ## Lo que queda para quien lo construya
