@@ -29,7 +29,9 @@ function initial() {
         net: { available: false, wifi: false, kind: 'none', ssid: '', signal: 0, networks: [] },
         brightness: { available: false, percent: 0 },
         night: { on: false, tool: '' },
-        weather: null
+        weather: null,
+        clip: null,
+        rec: { on: false, path: '', tool: '' }
     };
 }
 
@@ -121,6 +123,8 @@ function reduce(state, event) {
     case 'brightness':
     case 'night':
     case 'weather':
+    case 'clip':
+    case 'rec':
         return withEvent(state, event.ev, event);
     case 'network':
         return withEvent(state, 'net', event);

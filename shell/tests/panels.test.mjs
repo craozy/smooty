@@ -12,23 +12,24 @@ test('df_matches_prototype', () => {
     const src = html.match(/^const DF=(\{.*?\});$/m)[1].replace(/,f:\w+/g, '');
     const proto = new Function(`return (${src})`)();
     const df = plain(P.DF);
-    // `run` y `clip` son de la etapa 3.
-    assert.deepEqual(Object.keys(df).sort(), Object.keys(proto).filter(k => k !== 'run' && k !== 'clip').sort());
+    assert.deepEqual(Object.keys(df).sort(), Object.keys(proto).sort());
     for (const [k, d] of Object.entries(df)) {
         for (const f of ['s', 'w', 'a', 'tr'])
             assert.equal(d[f], proto[k][f], `${k}.${f}`);
     }
     assert.deepEqual(Object.fromEntries(Object.entries(df).map(([k, d]) => [k, d.file])), {
-        dash: 'Dash.qml', osd: 'Osd.qml', music: 'MusicPanel.qml', ctl: 'Control.qml',
+        dash: 'Dash.qml', run: 'Launcher.qml', clip: 'Clip.qml', osd: 'Osd.qml', music: 'MusicPanel.qml', ctl: 'Control.qml',
         notes: 'Notes.qml', toast: 'Toast.qml', pow: 'PowerPanel.qml'
     });
 });
 
 test('resolve_alias_and_unknown', () => {
     for (const k of Object.keys(plain(P.DF))) assert.equal(P.resolve(k), k);
-    assert.deepEqual(plain(P.ALIAS), { energia: 'pow' });
+    assert.deepEqual(plain(P.ALIAS), { energia: 'pow', lanzador: 'run', portapapeles: 'clip' });
     assert.equal(P.resolve('energia'), 'pow');
-    for (const bad of ['nada', '', 'run', 'toString', '__proto__', undefined]) assert.equal(P.resolve(bad), '', String(bad));
+    assert.equal(P.resolve('lanzador'), 'run');
+    assert.equal(P.resolve('portapapeles'), 'clip');
+    for (const bad of ['nada', '', 'launcher', 'toString', '__proto__', undefined]) assert.equal(P.resolve(bad), '', String(bad));
 });
 
 test('duration_uses_tn', () => {
@@ -36,5 +37,12 @@ test('duration_uses_tn', () => {
     assert.equal(P.duration('toast', C.sanitize({})), 5000);
     assert.equal(P.duration('toast', C.sanitize({ tn: '10' })), 10000);
     assert.equal(P.duration('toast', C.sanitize({ tn: '3' })), 3000);
-    for (const k of ['dash', 'music', 'ctl', 'notes', 'pow', 'nada']) assert.equal(P.duration(k, C.sanitize({})), 0, k);
+    for (const k of ['dash', 'run', 'clip', 'music', 'ctl', 'notes', 'pow', 'nada']) assert.equal(P.duration(k, C.sanitize({})), 0, k);
+});
+
+test('typing_only_run_and_clip', () => {
+    // Solo los paneles donde se escribe enseguida piden el teclado entero.
+    assert.equal(P.typing('run'), true);
+    assert.equal(P.typing('clip'), true);
+    for (const k of ['dash', 'osd', 'music', 'ctl', 'notes', 'toast', 'pow', 'lanzador', '', 'nada']) assert.equal(P.typing(k), false, k);
 });

@@ -290,6 +290,25 @@ TestCase {
         compare(debajo.clics, 1);
     }
 
+    function test_typing_only_for_run_and_clip() {
+        verify(!host.typing);
+        Panels.toggle("run", "DP-1");
+        verify(host.typing);
+        Panels.toggle("clip", "DP-1");
+        verify(host.typing);
+        Panels.toggle("ctl", "DP-1");
+        verify(!host.typing);
+        Panels.toggle("run", "DP-1");
+        verify(host.typing);
+        Panels.close();
+        verify(!host.typing);
+        // Mientras vuelve a la isla todavía está en pantalla, pero ya no pide el teclado.
+        verify(host.busy);
+        // En otro monitor no cuenta.
+        Panels.toggle("clip", "HDMI-A-1");
+        verify(!host.typing);
+    }
+
     function test_still_jumps_to_the_end() {
         Motion.still = true;
         Panels.toggle("ctl", "DP-1");

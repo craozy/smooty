@@ -3,7 +3,8 @@ import Quickshell
 import "../core"
 import "../widgets"
 
-// El panel Apagar, como `power()` del prototipo.
+// El panel Apagar, como `power()` del prototipo. Bloquear muestra la pantalla de bloqueo de
+// la shell; las demás filas corren su comando.
 Column {
     id: power
 
@@ -11,7 +12,7 @@ Column {
     property var panel: null
 
     readonly property var filas: [
-        { icon: "lock", text: "Bloquear", command: ["loginctl", "lock-session"] },
+        { icon: "lock", text: "Bloquear" },
         { icon: "bedtime", text: "Suspender", command: ["systemctl", "suspend"] },
         { icon: "restart_alt", text: "Reiniciar", command: ["systemctl", "reboot"] },
         { icon: "power_settings_new", text: "Apagar", command: ["systemctl", "poweroff"] }
@@ -38,6 +39,11 @@ Column {
                 icon: modelData.icon
                 text: modelData.text
                 onClicked: {
+                    // Bloquear ya cierra el panel.
+                    if (!modelData.command) {
+                        Ctl.lock();
+                        return;
+                    }
                     Quickshell.execDetached(modelData.command);
                     power.panel.close();
                 }

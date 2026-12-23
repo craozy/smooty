@@ -21,6 +21,9 @@ Singleton {
     property var brightness: K.initial().brightness
     property var night: K.initial().night
     property var weather: null
+    // Historial del portapapeles (solo mientras se mira) y estado de la grabación.
+    property var clip: null
+    property var rec: K.initial().rec
 
     // Carpeta de los fondos incluidos, terminada en `/`.
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
@@ -94,6 +97,24 @@ Singleton {
             send(r);
     }
 
+    // Portapapeles: `pinned` dice si `id` es un fijado o una entrada del historial.
+    function clipCopy(id, pinned) {
+        send({ cmd: "clip_copy", id: id, pinned: pinned });
+    }
+
+    function clipDelete(id, pinned) {
+        send({ cmd: "clip_delete", id: id, pinned: pinned });
+    }
+
+    function clipPin(id, pinned) {
+        send({ cmd: "clip_pin", id: id, pinned: pinned });
+    }
+
+    // Empieza o para la grabación del monitor `output` en el archivo `path`.
+    function record(on, output, path) {
+        send({ cmd: "rec", on: on, output: output, path: path });
+    }
+
     function _recibir(line) {
         const ev = K.parseLine(line);
         if (!ev)
@@ -116,7 +137,7 @@ Singleton {
         const antes = _estado;
         _estado = s;
         // Solo se asigna lo que cambió, para no redibujar de más.
-        for (const k of ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather"]) {
+        for (const k of ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec"]) {
             if (s[k] !== antes[k])
                 root[k] = s[k];
         }

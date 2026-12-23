@@ -33,8 +33,9 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.namespace: "smooty-barra"
-    // Con un panel en pantalla, para que Esc lo cierre y se pueda escribir en él.
-    WlrLayershell.keyboardFocus: host.busy ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // Con un panel en pantalla, para que Esc lo cierre y se pueda escribir en él. El lanzador y
+    // el portapapeles se abren con un atajo y hay que escribir ya: piden todo el teclado.
+    WlrLayershell.keyboardFocus: host.typing ? WlrKeyboardFocus.Exclusive : host.busy ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     // Con un panel de verdad abierto, la pantalla entera, así el clic afuera lo cierra.
     // Si no, la barra; y siempre cada panel por separado, para no comerse los clics entre dos.

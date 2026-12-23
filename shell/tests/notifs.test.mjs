@@ -13,12 +13,19 @@ test('make_maps_the_notification', () => {
     const n = { id: 7, appName: 'Chat', appIcon: 'chat', image: '/tmp/a.png', summary: 'Hola', body: 'Qué tal', urgent: true, hasInlineReply: true, transient: true };
     assert.deepEqual(plain(N.make(n, 1000, 3)), {
         key: '7:3', app: 'Chat', icon: 'chat', image: '/tmp/a.png', title: 'Hola', body: 'Qué tal',
-        time: 1000, urgent: true, reply: true, transient: true
+        time: 1000, urgent: true, reply: true, transient: true, symbol: ''
     });
     assert.deepEqual(plain(N.make({ id: 1 }, 5, 0)), {
         key: '1:0', app: '', icon: '', image: '', title: '', body: '',
-        time: 5, urgent: false, reply: false, transient: false
+        time: 5, urgent: false, reply: false, transient: false, symbol: ''
     });
+});
+
+test('make_keeps_symbol', () => {
+    // Los avisos propios traen un ícono de Material Symbols en vez de imagen.
+    const nota = N.make({ id: 2, summary: 'Captura copiada', symbol: 'screenshot_region' }, 1, 0);
+    assert.equal(nota.symbol, 'screenshot_region');
+    assert.equal(nota.image, '');
 });
 
 test('add_caps_at_50', () => {

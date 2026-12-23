@@ -17,6 +17,8 @@ FocusScope {
 
     // Hay algún panel en pantalla, abierto o volviendo a su isla.
     readonly property bool busy: _list.length > 0
+    // Hay abierto un panel donde se escribe enseguida (lanzador o portapapeles).
+    readonly property bool typing: _cur !== null && _cur.on && P.typing(_cur.name)
     // El rectángulo que une todos los paneles.
     readonly property Item area: zona
     readonly property var instances: _list

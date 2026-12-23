@@ -6,7 +6,12 @@ Item {
     id: it
 
     property string icon: ""
+    // Una imagen en el círculo en vez del ícono; con `fit`, entera y más chica.
+    property string source: ""
+    property bool fit: false
     property string text: ""
+    // Tamaño del texto principal, en em.
+    property real textSize: 1
     property string trailing: ""
     property bool selected: false
 
@@ -33,19 +38,24 @@ Item {
 
     IconCircle {
         id: ico
+        objectName: "circulo"
         x: .6 * it.em
         anchors.verticalCenter: parent.verticalCenter
         icon: it.icon
+        source: it.source
+        fit: it.fit
         color: it.selected ? Theme.pri : Theme.pric
         fg: it.selected ? Theme.onpri : Theme.onpric
     }
 
     Label {
         id: label
+        objectName: "texto"
         x: ico.x + ico.width + .8 * it.em
         width: (it.trailing !== "" ? side.x - .8 * it.em : it.width - .6 * it.em) - x
         anchors.verticalCenter: parent.verticalCenter
         text: it.text
+        size: it.textSize
         color: it.selected ? Theme.onpric : Theme.on
         weight: 600
         elide: Text.ElideRight

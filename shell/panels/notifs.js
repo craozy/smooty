@@ -16,7 +16,9 @@ function make(n, now, seq) {
         time: now,
         urgent: !!n.urgent,
         reply: !!n.hasInlineReply,
-        transient: !!n.transient
+        transient: !!n.transient,
+        // Los avisos propios: un ícono de Material Symbols para cuando no hay imagen.
+        symbol: n.symbol || ''
     };
 }
 
