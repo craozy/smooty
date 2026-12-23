@@ -80,7 +80,11 @@ pub fn build(monitors: &Value, workspaces: &Value, active: &Value, count: u32) -
         title: text(&active["title"]),
     });
 
-    State { outputs, window }
+    State {
+        outputs,
+        window,
+        keyboard: None,
+    }
 }
 
 /// Indica si una línea `evento>>datos` obliga a volver a consultar.
@@ -157,7 +161,7 @@ fn connect(env: &Env, socket: &str) -> io::Result<UnixStream> {
 }
 
 /// Un pedido por conexión: la respuesta termina cuando Hyprland la cierra.
-fn request(env: &Env, command: &str) -> io::Result<String> {
+pub(crate) fn request(env: &Env, command: &str) -> io::Result<String> {
     let mut stream = connect(env, ".socket.sock")?;
     stream.write_all(command.as_bytes())?;
     let mut reply = String::new();

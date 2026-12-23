@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{Serve, WAIT};
+use common::{Serve, WAIT, fake_sway};
 use serde_json::Value;
 use smooty_core::compositor::Env;
 
@@ -184,8 +184,8 @@ fn serve_reports_missing_socket_once() {
     let msg = error["msg"].as_str().unwrap();
     assert!(msg.starts_with("no se pudo conectar con niri"), "{error}");
     // Sigue reintentando cada segundo, pero sin repetir el aviso.
-    let more = serve.lines.recv_timeout(Duration::from_millis(2500));
-    assert!(more.is_err(), "llegó otra línea: {more:?}");
+    let more = serve.idle(Duration::from_millis(2500));
+    assert!(more.is_none(), "llegó otra línea: {more:?}");
     serve.close();
 }
 
@@ -245,8 +245,8 @@ fn stale_watch_ends_on_its_next_event() {
         matches!(read, Ok(0)),
         "la conexión vieja sigue abierta: {read:?}"
     );
-    let more = serve.lines.recv_timeout(Duration::from_millis(500));
-    assert!(more.is_err(), "llegó otra línea: {more:?}");
+    let more = serve.idle(Duration::from_millis(500));
+    assert!(more.is_none(), "llegó otra línea: {more:?}");
     serve.close();
 }
 
@@ -489,5 +489,111 @@ fn stale_nmcli_monitor_is_reaped_at_start() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(!file.exists());
+    serve.close();
+}
+
+#[test]
+fn caps_is_emitted_at_start() {
+    let serve = Serve::start(Env::new());
+    assert_eq!(serve.next()["ev"], "compositor");
+    let (caps, _) = serve.until("caps");
+    for key in ["os", "zen", "chooser"] {
+        assert!(caps[key].is_string(), "{caps}");
+    }
+    for key in ["matugen", "rnnoise", "nvim"] {
+        assert!(caps[key].is_boolean(), "{caps}");
+    }
+    assert!(caps["others"].is_array(), "{caps}");
+    serve.close();
+}
+
+#[test]
+fn greeter_status_is_emitted_at_start() {
+    let root = tempfile::tempdir().unwrap();
+    let env = Env::from([(
+        "SMOOTY_ROOT".to_string(),
+        root.path().to_string_lossy().into_owned(),
+    )]);
+    let serve = Serve::start(env);
+    let (greeter, _) = serve.until("greeter");
+    // Nada instalado en la raíz de mentira.
+    assert_eq!(greeter["installed"], false, "{greeter}");
+    assert_eq!(greeter["writable"], false, "{greeter}");
+    assert!(greeter["sessions"].is_array(), "{greeter}");
+    serve.close();
+}
+
+#[test]
+fn display_starts_empty_without_asking() {
+    let serve = Serve::start(Env::new());
+    assert_eq!(
+        serve.until("display").0,
+        serde_json::json!({"ev":"display","outputs":[],"pending":""})
+    );
+    serve.close();
+}
+
+#[test]
+fn stage_four_commands_parse_in_serve() {
+    // Todo lo que podría escribir algo cae en carpetas temporales.
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let dir = |d: &tempfile::TempDir| d.path().to_string_lossy().into_owned();
+    let env = Env::from([
+        ("HOME".to_string(), dir(&home)),
+        ("XDG_RUNTIME_DIR".to_string(), dir(&home)),
+        ("SMOOTY_ROOT".to_string(), dir(&root)),
+        ("PATH".to_string(), dir(&root)),
+    ]);
+    let walls = home.path().join("Fondos").to_string_lossy().into_owned();
+    let commands = [
+        serde_json::json!({"cmd":"write_config","settings":{"binds":{"run":"Super + Espacio"},"apps":{"terminal":"kitty"},"outputs":{"DP-1":{"width":1920,"height":1080,"hz":60.0,"scale":1.0,"transform":0,"vrr":"no"}},"keyboard":"latam","blur":true,"borders":{"active":"#aabbcc","inactive":"#112233","text":"#ffffff"}},"force":false}),
+        serde_json::json!({"cmd":"capture_binds","on":false}),
+        serde_json::json!({"cmd":"switch_layout"}),
+        serde_json::json!({"cmd":"display_query"}),
+        serde_json::json!({"cmd":"set_display","output":"DP-1","mode":{"width":1920,"height":1080,"hz":60.0,"scale":1.0,"transform":0,"vrr":"no"}}),
+        serde_json::json!({"cmd":"confirm_display"}),
+        serde_json::json!({"cmd":"revert_display"}),
+        serde_json::json!({"cmd":"screen_power","on":true}),
+        serde_json::json!({"cmd":"themes","apps":["kitty"],"custom":[{"input":"/no/existe.tpl","output":"~/salida.txt"}]}),
+        serde_json::json!({"cmd":"theme_link","id":"kitty"}),
+        serde_json::json!({"cmd":"zen_install","password":"x"}),
+        serde_json::json!({"cmd":"nvim_install","force":false}),
+        serde_json::json!({"cmd":"sleep_ready"}),
+        serde_json::json!({"cmd":"ruido","on":false}),
+        serde_json::json!({"cmd":"wallpaper_dir","path":walls}),
+        serde_json::json!({"cmd":"watch","source":"wallpapers"}),
+        serde_json::json!({"cmd":"unwatch","source":"wallpapers"}),
+        serde_json::json!({"cmd":"greeter_sync","look":{"same":true,"font":"Google Sans Flex","redondez":100,"rebote":50,"velocidad":100,"calma":false,"session":"Niri","remember":true}}),
+        serde_json::json!({"cmd":"greeter_auto","on":true,"user":"ana","session":"Sesión que no existe","password":"x"}),
+        serde_json::json!({"cmd":"palette","path":null,"hue":302,"chroma":0.14,"seed":0,"style":"vibrante","dark":true,"engine":"smooty"}),
+        serde_json::json!({"cmd":"night","on":false,"warm":60,"city":"Tucumán"}),
+    ];
+    let mut serve = Serve::start(env);
+    for command in &commands {
+        serve.send(&command.to_string());
+    }
+    serve.send(r#"{"cmd":"no_existe"}"#);
+    // El primer pedido inválido tiene que ser el último, el único que no existe.
+    loop {
+        let (error, _) = serve.until("error");
+        let msg = error["msg"].as_str().unwrap();
+        if msg.contains("pedido inválido") {
+            assert!(msg.contains("no_existe"), "{error}");
+            break;
+        }
+    }
+    serve.close();
+}
+
+#[test]
+fn fake_sway_answers_the_watch() {
+    let (_dir, env, log) = fake_sway(&[]);
+    let serve = Serve::start(env);
+    assert_eq!(serve.next()["name"], "sway");
+    let (workspaces, _) = serve.until("workspaces");
+    assert_eq!(workspaces["outputs"], serde_json::json!([]), "{workspaces}");
+    let kinds: Vec<u32> = log.lock().unwrap().iter().map(|(k, _)| *k).collect();
+    assert!(kinds.starts_with(&[2]), "{kinds:?}");
     serve.close();
 }

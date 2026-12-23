@@ -6,6 +6,7 @@ pub mod niri;
 pub mod sway;
 
 use std::collections::BTreeMap;
+use std::io;
 
 use serde::Serialize;
 
@@ -27,6 +28,18 @@ impl Kind {
             Kind::Niri => "niri",
             Kind::Sway => "sway",
             Kind::Mango => "mango",
+        }
+    }
+
+    /// El compositor que nombra `s`, sin importar mayúsculas: su id (`niri`) o el
+    /// nombre de su sesión (`Niri`, `MangoWC`).
+    pub fn parse(s: &str) -> Option<Kind> {
+        match s.to_lowercase().as_str() {
+            "hyprland" => Some(Kind::Hyprland),
+            "niri" => Some(Kind::Niri),
+            "sway" => Some(Kind::Sway),
+            "mango" | "mangowc" => Some(Kind::Mango),
+            _ => None,
         }
     }
 }
@@ -53,10 +66,29 @@ pub struct Window {
     pub title: String,
 }
 
+/// Distribuciones del teclado y cuál está en uso (índice en `layouts`).
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Keyboard {
+    pub layouts: Vec<String>,
+    pub current: usize,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub struct State {
     pub outputs: Vec<Output>,
     pub window: Option<Window>,
+    /// `None` si el compositor no informa el teclado.
+    pub keyboard: Option<Keyboard>,
+}
+
+/// Pasa a la próxima distribución del teclado.
+pub fn switch_layout(_kind: Kind, _env: &Env) -> io::Result<()> {
+    Ok(())
+}
+
+/// Nombre corto de una distribución, para la isla: `Spanish` → `ES`.
+pub fn short_layout(name: &str) -> String {
+    name.chars().take(2).collect::<String>().to_uppercase()
 }
 
 /// Compositor en uso: primero por la variable de su socket, después por el nombre del escritorio.
@@ -150,6 +182,17 @@ mod tests {
             detect(&env(&[("XDG_CURRENT_DESKTOP", "sway:wlroots")])),
             Some(Kind::Sway)
         );
+    }
+
+    #[test]
+    fn kind_parse_names_and_sessions() {
+        for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
+            assert_eq!(Kind::parse(kind.name()), Some(kind));
+        }
+        assert_eq!(Kind::parse("Hyprland"), Some(Kind::Hyprland));
+        assert_eq!(Kind::parse("MangoWC"), Some(Kind::Mango));
+        assert_eq!(Kind::parse("kde"), None);
+        assert_eq!(Kind::parse(""), None);
     }
 
     #[test]

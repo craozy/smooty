@@ -1,12 +1,20 @@
-use std::io::BufReader;
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use smooty_core::color::Style;
-use smooty_core::compositor::{Env, detect};
-use smooty_core::serve::{image_seeds, palette_event, serve};
+use smooty_core::compositor::{Env, Kind, detect};
+use smooty_core::greeter::{self, Look, auto, host};
+use smooty_core::serve::{chosen_seed, image_seeds, palette_event, serve};
+use smooty_core::setup;
+use smooty_core::themes::Pal;
 
-const USAGE: &str =
-    "uso: smooty-core serve | detect | palette <imagen> [--style vibrante] [--light] [--seed 0]";
+const USAGE: &str = "uso: smooty-core serve | detect
+       smooty-core palette <imagen> [--style vibrante] [--light] [--seed 0]
+       smooty-core setup [--yes]
+       smooty-core greeter-config <compositor> [--layout <xkb>] [--qml <ruta>]
+       smooty-core greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]
+       smooty-core greetd-config --command <comando> --user <usuario> < config.toml";
 
 fn process_env() -> Env {
     std::env::vars_os()
@@ -60,6 +68,125 @@ fn palette(args: &[String]) -> ExitCode {
     }
 }
 
+/// Lee `--opción valor` de `args`: cada opción de `names`, una vez. Si sobra o falta
+/// algo, `None`.
+fn options<'a>(args: &'a [String], names: &[&str]) -> Option<Vec<Option<&'a str>>> {
+    let mut found = vec![None; names.len()];
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let i = names.iter().position(|name| name == arg)?;
+        if found[i].is_some() {
+            return None;
+        }
+        found[i] = Some(args.next()?.as_str());
+    }
+    Some(found)
+}
+
+/// `greeter-config <compositor> [--layout <xkb>] [--qml <ruta>]`: la configuración del
+/// compositor mínimo de la pantalla de inicio.
+fn greeter_config(args: &[String]) -> ExitCode {
+    let Some(kind) = args.first().and_then(|name| Kind::parse(name)) else {
+        return usage();
+    };
+    let Some([layout, qml]) = options(&args[1..], &["--layout", "--qml"])
+        .and_then(|found| <[Option<&str>; 2]>::try_from(found).ok())
+    else {
+        return usage();
+    };
+    let default_qml = format!("{}/shell/greeter/shell.qml", greeter::SHARE);
+    print!(
+        "{}",
+        host::config(kind, layout.unwrap_or(""), qml.unwrap_or(&default_qml))
+    );
+    ExitCode::SUCCESS
+}
+
+/// El aspecto de fábrica de la pantalla de inicio.
+fn factory_look(session: &str) -> Look {
+    Look {
+        same: true,
+        font: "Google Sans Flex".into(),
+        redondez: 100,
+        rebote: 50,
+        velocidad: 100,
+        calma: false,
+        session: session.into(),
+        remember: true,
+    }
+}
+
+/// `greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]`: deja en
+/// la carpeta de la pantalla de inicio el aspecto de fábrica con la paleta de la imagen.
+fn greeter_sync(args: &[String]) -> ExitCode {
+    let Some([Some(wallpaper), dir, session]) =
+        options(args, &["--wallpaper", "--dir", "--session"])
+            .and_then(|found| <[Option<&str>; 3]>::try_from(found).ok())
+    else {
+        return usage();
+    };
+    let dir = dir.map_or_else(
+        || greeter::Paths::from_env(&process_env()).data,
+        PathBuf::from,
+    );
+    let pal = match image_seeds(wallpaper) {
+        Ok(seeds) => {
+            let (hue, chroma) = chosen_seed(&seeds, 0);
+            Pal::smooty(hue, chroma, Style::Vibrante, true)
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let look = factory_look(session.unwrap_or(""));
+    match greeter::sync::write(&dir, &look, Some(&pal), Some(Path::new(wallpaper))) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) => {
+            eprintln!("{msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `greetd-config --command <comando> --user <usuario>`: lee el `config.toml` de greetd
+/// por la entrada e imprime el mismo con esa `[default_session]`.
+fn greetd_config(args: &[String]) -> ExitCode {
+    let Some([Some(command), Some(user)]) = options(args, &["--command", "--user"])
+        .and_then(|found| <[Option<&str>; 2]>::try_from(found).ok())
+    else {
+        return usage();
+    };
+    let mut old = String::new();
+    if let Err(e) = std::io::stdin().read_to_string(&mut old) {
+        eprintln!("no se pudo leer la configuración de greetd: {e}");
+        return ExitCode::FAILURE;
+    }
+    print!("{}", auto::default_session(&old, command, user));
+    ExitCode::SUCCESS
+}
+
+/// `setup [--yes]`: configura los compositores instalados.
+fn run_setup(args: &[String]) -> ExitCode {
+    let yes = match args {
+        [] => false,
+        [flag] if flag == "--yes" => true,
+        _ => return usage(),
+    };
+    let env = process_env();
+    let Some(home) = env.get("HOME").filter(|home| !home.is_empty()).cloned() else {
+        eprintln!("falta HOME");
+        return ExitCode::FAILURE;
+    };
+    setup::run(
+        &env,
+        Path::new(&home),
+        yes,
+        &mut std::io::stdin().lock(),
+        &mut std::io::stdout(),
+    )
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -77,6 +204,10 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("palette") => palette(&args[1..]),
+        Some("setup") => run_setup(&args[1..]),
+        Some("greeter-config") => greeter_config(&args[1..]),
+        Some("greeter-sync") => greeter_sync(&args[1..]),
+        Some("greetd-config") => greetd_config(&args[1..]),
         _ => usage(),
     }
 }

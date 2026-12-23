@@ -1,0 +1,230 @@
+//! Configuración del compositor que genera Smooty.
+
+pub mod binds;
+pub mod display;
+pub mod hyprland;
+pub mod keys;
+pub mod mango;
+pub mod niri;
+pub mod sway;
+pub mod write;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::compositor::Kind;
+
+/// Lo que la shell le pide escribir.
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Gen {
+    /// Los atajos que cambió la persona: id de la acción → combinación (`Super + D`).
+    #[serde(default)]
+    pub binds: BTreeMap<String, String>,
+    #[serde(default)]
+    pub apps: Apps,
+    /// Los monitores guardados, por nombre.
+    #[serde(default)]
+    pub outputs: BTreeMap<String, OutputCfg>,
+    /// Distribución del teclado en XKB (`latam`, `us,es`), o vacía.
+    #[serde(default)]
+    pub keyboard: String,
+    #[serde(default)]
+    pub blur: bool,
+    /// Los colores de los bordes, si están prendidos.
+    #[serde(default)]
+    pub borders: Option<Borders>,
+}
+
+/// Las apps predeterminadas, con su comando ya listo.
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Apps {
+    pub terminal: String,
+    pub browser: String,
+    pub files: String,
+}
+
+/// Cómo se usa un monitor.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+pub struct OutputCfg {
+    pub width: u32,
+    pub height: u32,
+    pub hz: f64,
+    pub scale: f64,
+    /// En grados: 0, 90, 180 o 270.
+    pub transform: u16,
+    /// `"no"`, `"si"` o `"juego"`.
+    pub vrr: String,
+}
+
+/// Colores de los bordes de las ventanas, en `#rrggbb`.
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Borders {
+    pub active: String,
+    pub inactive: String,
+    pub text: String,
+}
+
+/// Lo que se sabe del compositor al generar.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Ctx {
+    pub version: String,
+    /// Si el archivo principal puede incluir el personal.
+    pub include: bool,
+    pub personal: PathBuf,
+    /// El contenido del personal, para copiarlo al final si no se puede incluir.
+    pub personal_text: String,
+    /// La distribución del teclado, ya resuelta.
+    pub layout: String,
+    /// Hyprland ≥ 0.53: la sintaxis nueva de `layerrule`.
+    pub new_rules: bool,
+}
+
+/// Cómo empieza un comentario en el archivo del compositor.
+pub fn comment(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Niri => "//",
+        _ => "#",
+    }
+}
+
+/// La primera línea de todo archivo que genera Smooty: así se sabe que es suyo.
+pub fn marker(kind: Kind) -> String {
+    format!(
+        "{} Generado por Smooty. No lo edites: se pisa al cambiar algo en Ajustes. Lo tuyo va en el archivo personal.",
+        comment(kind)
+    )
+}
+
+/// El archivo entero del compositor, con las líneas de atajos ya armadas.
+pub fn generate(kind: Kind, settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
+    let body = match kind {
+        Kind::Hyprland => hyprland::body(settings, ctx, binds),
+        Kind::Niri => niri::body(settings, ctx, binds),
+        Kind::Sway => sway::body(settings, ctx, binds),
+        Kind::Mango => mango::body(settings, ctx, binds),
+    };
+    format!("{}\n{body}", marker(kind))
+}
+
+/// Opción de XKB para cambiar de distribución con Alt + Mayús.
+const TOGGLE: &str = "grp:alt_shift_toggle";
+
+/// El bloque del teclado para `kind`, sin salto de línea al final. Con más de una
+/// distribución (`us,es`) suma Alt + Mayús para cambiar. De `layout` quedan solo las
+/// letras, los números y `,_-()`: nada que corte la línea o la cadena. Vacía, `us`.
+pub fn keyboard(kind: Kind, layout: &str) -> String {
+    let mut layout: String = layout
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | '_' | '-' | '(' | ')'))
+        .collect();
+    if layout.is_empty() {
+        layout = "us".into();
+    }
+    let many = layout.contains(',');
+    let mut lines = Vec::new();
+    match kind {
+        Kind::Hyprland => {
+            lines.push("input {".to_string());
+            lines.push(format!("    kb_layout = {layout}"));
+            if many {
+                lines.push(format!("    kb_options = {TOGGLE}"));
+            }
+            lines.push("}".into());
+        }
+        Kind::Sway => {
+            lines.push("input type:keyboard {".to_string());
+            lines.push(format!("    xkb_layout {layout}"));
+            if many {
+                lines.push(format!("    xkb_options {TOGGLE}"));
+            }
+            lines.push("}".into());
+        }
+        Kind::Niri => {
+            lines.extend(["input {", "    keyboard {", "        xkb {"].map(String::from));
+            lines.push(format!("            layout \"{layout}\""));
+            if many {
+                lines.push(format!("            options \"{TOGGLE}\""));
+            }
+            lines.extend(["        }", "    }", "}"].map(String::from));
+        }
+        Kind::Mango => {
+            lines.push(format!("xkb_rules_layout={layout}"));
+            if many {
+                lines.push(format!("xkb_rules_options={TOGGLE}"));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generate_starts_with_marker() {
+        let niri = generate(Kind::Niri, &Gen::default(), &Ctx::default(), &[]);
+        assert!(
+            niri.starts_with("// Generado por Smooty. No lo edites: se pisa al cambiar algo en Ajustes. Lo tuyo va en el archivo personal.\n"),
+            "{niri}"
+        );
+        let sway = generate(Kind::Sway, &Gen::default(), &Ctx::default(), &[]);
+        assert!(sway.starts_with("# Generado por Smooty."), "{sway}");
+        assert_eq!(comment(Kind::Hyprland), "#");
+        assert_eq!(comment(Kind::Mango), "#");
+    }
+
+    #[test]
+    fn keyboard_one_layout() {
+        assert_eq!(
+            keyboard(Kind::Hyprland, "latam"),
+            "input {\n    kb_layout = latam\n}"
+        );
+        assert_eq!(
+            keyboard(Kind::Sway, "latam"),
+            "input type:keyboard {\n    xkb_layout latam\n}"
+        );
+        assert_eq!(
+            keyboard(Kind::Niri, "latam"),
+            "input {\n    keyboard {\n        xkb {\n            layout \"latam\"\n        }\n    }\n}"
+        );
+        assert_eq!(keyboard(Kind::Mango, "latam"), "xkb_rules_layout=latam");
+    }
+
+    #[test]
+    fn keyboard_comma_adds_toggle() {
+        assert_eq!(
+            keyboard(Kind::Hyprland, "us,es"),
+            "input {\n    kb_layout = us,es\n    kb_options = grp:alt_shift_toggle\n}"
+        );
+        assert_eq!(
+            keyboard(Kind::Sway, "us,es"),
+            "input type:keyboard {\n    xkb_layout us,es\n    xkb_options grp:alt_shift_toggle\n}"
+        );
+        assert_eq!(
+            keyboard(Kind::Niri, "us,es"),
+            "input {\n    keyboard {\n        xkb {\n            layout \"us,es\"\n            options \"grp:alt_shift_toggle\"\n        }\n    }\n}"
+        );
+        assert_eq!(
+            keyboard(Kind::Mango, "us,es"),
+            "xkb_rules_layout=us,es\nxkb_rules_options=grp:alt_shift_toggle"
+        );
+    }
+
+    #[test]
+    fn keyboard_cleans_what_the_person_typed() {
+        // Los espacios sobran y nada puede cortar la línea ni la cadena de Niri.
+        assert_eq!(
+            keyboard(Kind::Mango, " us, es "),
+            keyboard(Kind::Mango, "us,es")
+        );
+        assert_eq!(
+            keyboard(Kind::Mango, "us\nexec_once=rm\""),
+            "xkb_rules_layout=usexec_oncerm"
+        );
+        assert_eq!(keyboard(Kind::Mango, ""), "xkb_rules_layout=us");
+    }
+}

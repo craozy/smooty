@@ -1,10 +1,13 @@
 //! Mensajes entre el núcleo y la shell: un JSON por línea.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
 use crate::compositor::Output;
+use crate::config::{Gen, OutputCfg};
+use crate::greeter::Look;
 
 /// Una red wifi a la vista.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -26,6 +29,72 @@ pub struct ClipItem {
     pub image: String,
     /// Formato y tamaño de la imagen (`"png 1920x1080"`), o `""` en el texto.
     pub info: String,
+}
+
+/// Un modo de un monitor.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Mode {
+    pub width: u32,
+    pub height: u32,
+    pub hz: f64,
+}
+
+/// Un monitor, como lo informa el compositor.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Monitor {
+    pub name: String,
+    pub desc: String,
+    /// Sin repetir, de mayor a menor.
+    pub modes: Vec<Mode>,
+    pub mode: Mode,
+    pub scale: f64,
+    /// En grados: 0, 90, 180 o 270.
+    pub transform: u16,
+    /// `"no"`, `"si"` o `"juego"` (solo en pantalla completa).
+    pub vrr: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Una fila de Atajos: la acción y su combinación de fábrica.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct BindAction {
+    pub id: String,
+    pub label: String,
+    pub group: String,
+    pub keys: String,
+    /// La fila edita solo los modificadores (`Super + 1…9`, `Super + flechas`).
+    pub mods_only: bool,
+}
+
+/// Una app de "Temas para otras apps".
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ThemeApp {
+    pub id: String,
+    pub on: bool,
+    /// La línea de importación ya está en su archivo.
+    pub linked: bool,
+    /// El archivo donde iría la línea, o `""` si la app no la usa.
+    pub file: String,
+    pub msg: String,
+}
+
+/// Una plantilla propia: el archivo elegido y dónde va el resultado.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Custom {
+    pub input: String,
+    pub output: String,
+}
+
+/// Una contraseña: no se guarda ni se muestra (`Debug` escribe `Secret(***)`).
+#[derive(Deserialize, Clone, PartialEq)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(***)")
+    }
 }
 
 /// Lo que el núcleo le manda a la shell.
@@ -97,6 +166,74 @@ pub enum Event {
         path: String,
         tool: String,
     },
+    /// Lo que hay instalado. `zen` es `""`, `"nativo"` o `"flatpak"`; `chooser`, `""`,
+    /// `"zenity"` o `"kdialog"`; `others`, los programas de fondo ajenos que corren.
+    Caps {
+        os: String,
+        matugen: bool,
+        rnnoise: bool,
+        nvim: bool,
+        zen: String,
+        others: Vec<String>,
+        chooser: String,
+    },
+    /// Los monitores; `pending` es el que espera confirmación, o `""`.
+    Display {
+        outputs: Vec<Monitor>,
+        pending: String,
+    },
+    /// Resultado de escribir la configuración del compositor. `state` es `"escrito"`,
+    /// `"preguntar"`, `"no_soportado"` o `"error"`.
+    CompositorConfig {
+        state: String,
+        path: String,
+        backup: String,
+        msg: String,
+    },
+    /// La lista de atajos.
+    Binds {
+        actions: Vec<BindAction>,
+    },
+    /// Distribuciones del teclado, la que está en uso y su nombre corto.
+    Keyboard {
+        layouts: Vec<String>,
+        current: usize,
+        short: String,
+    },
+    Themes {
+        apps: Vec<ThemeApp>,
+    },
+    Zen {
+        state: String,
+        msg: String,
+    },
+    Nvim {
+        state: String,
+        backup: String,
+        msg: String,
+    },
+    /// `event` es `"lock"`, `"sleep"` o `"wake"`.
+    Logind {
+        event: String,
+    },
+    Ruido {
+        available: bool,
+        on: bool,
+    },
+    Wallpapers {
+        dir: String,
+        files: Vec<String>,
+    },
+    /// La pantalla de inicio: si está instalada, si se pueden escribir sus datos, quién
+    /// entra sin contraseña y las sesiones instaladas (los `Name`, los 4 compositores
+    /// primero).
+    Greeter {
+        installed: bool,
+        writable: bool,
+        auto_user: String,
+        msg: String,
+        sessions: Vec<String>,
+    },
 }
 
 impl Event {
@@ -134,6 +271,9 @@ pub enum Command {
         seed: usize,
         style: String,
         dark: bool,
+        /// `"matugen"` para que la calcule matugen; cualquier otro, Smooty.
+        #[serde(default)]
+        engine: String,
     },
     /// Empieza a mirar una fuente (`sys`, `net`, `brightness`).
     Watch {
@@ -154,9 +294,12 @@ pub enum Command {
         password: Option<String>,
     },
     WifiDisconnect,
+    /// Con `city`, la luz se prende solo de noche allá.
     Night {
         on: bool,
         warm: u8,
+        #[serde(default)]
+        city: String,
     },
     Weather {
         city: String,
@@ -183,6 +326,64 @@ pub enum Command {
         output: String,
         #[serde(default)]
         path: String,
+    },
+    /// Genera y escribe la configuración del compositor; `force` reemplaza un archivo
+    /// con cambios de la persona.
+    WriteConfig {
+        settings: Gen,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Empieza o termina de capturar una combinación de teclas.
+    CaptureBinds {
+        on: bool,
+    },
+    SwitchLayout,
+    DisplayQuery,
+    /// Aplica un modo en vivo, con 15 s para confirmar.
+    SetDisplay {
+        output: String,
+        mode: OutputCfg,
+    },
+    ConfirmDisplay,
+    RevertDisplay,
+    ScreenPower {
+        on: bool,
+    },
+    /// Las apps prendidas en "Temas para otras apps" y las plantillas propias.
+    Themes {
+        apps: Vec<String>,
+        #[serde(default)]
+        custom: Vec<Custom>,
+    },
+    /// Agrega la línea de importación en el archivo de la app `id`.
+    ThemeLink {
+        id: String,
+    },
+    ZenInstall {
+        password: Secret,
+    },
+    NvimInstall {
+        force: bool,
+    },
+    /// La shell ya bloqueó: se puede suspender.
+    SleepReady,
+    Ruido {
+        on: bool,
+    },
+    WallpaperDir {
+        path: String,
+    },
+    /// El aspecto que se le pasa a la pantalla de inicio.
+    GreeterSync {
+        look: Look,
+    },
+    /// Entrar sin contraseña con `user` y `session`.
+    GreeterAuto {
+        on: bool,
+        user: String,
+        session: String,
+        password: Secret,
     },
 }
 
@@ -215,7 +416,11 @@ mod tests {
         );
         assert_eq!(
             parse(r#"{"cmd":"night","on":true,"warm":60}"#),
-            Command::Night { on: true, warm: 60 }
+            Command::Night {
+                on: true,
+                warm: 60,
+                city: String::new()
+            }
         );
         assert_eq!(
             parse(r#"{"cmd":"weather","city":"Tucumán"}"#),
@@ -294,6 +499,168 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Event::error_from("night", "no está wlsunset")).unwrap(),
             r#"{"ev":"error","msg":"no está wlsunset","source":"night"}"#
+        );
+    }
+
+    #[test]
+    fn greeter_commands_parse() {
+        assert_eq!(
+            parse(r#"{"cmd":"greeter_sync","look":{"same":true,"session":"niri"}}"#),
+            Command::GreeterSync {
+                look: Look {
+                    same: true,
+                    session: "niri".into(),
+                    ..Look::default()
+                }
+            }
+        );
+        let auto = parse(
+            r#"{"cmd":"greeter_auto","on":true,"user":"ana","session":"Hyprland","password":"x"}"#,
+        );
+        assert_eq!(
+            auto,
+            Command::GreeterAuto {
+                on: true,
+                user: "ana".into(),
+                session: "Hyprland".into(),
+                password: Secret("x".into()),
+            }
+        );
+        let debug = format!("{auto:?}");
+        assert!(debug.contains("password: Secret(***)"), "{debug}");
+        assert!(!debug.contains("\"x\""), "{debug}");
+    }
+
+    #[test]
+    fn stage_four_commands_parse() {
+        let mut binds = BTreeMap::new();
+        binds.insert("run".to_string(), "Super + Espacio".to_string());
+        assert_eq!(
+            parse(
+                r#"{"cmd":"write_config","settings":{"binds":{"run":"Super + Espacio"},"blur":true}}"#
+            ),
+            Command::WriteConfig {
+                settings: Gen {
+                    binds,
+                    blur: true,
+                    ..Gen::default()
+                },
+                force: false,
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"set_display","output":"DP-1","mode":{"width":2560,"height":1440,"hz":144.0,"scale":1.5,"transform":90,"vrr":"juego"}}"#
+            ),
+            Command::SetDisplay {
+                output: "DP-1".into(),
+                mode: OutputCfg {
+                    width: 2560,
+                    height: 1440,
+                    hz: 144.0,
+                    scale: 1.5,
+                    transform: 90,
+                    vrr: "juego".into(),
+                },
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"zen_install","password":"x"}"#),
+            Command::ZenInstall {
+                password: Secret("x".into())
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"palette","path":null,"hue":1,"chroma":0.1,"seed":0,"style":"vibrante","dark":true}"#
+            ),
+            Command::Palette {
+                path: None,
+                hue: 1.0,
+                chroma: 0.1,
+                seed: 0,
+                style: "vibrante".into(),
+                dark: true,
+                engine: String::new(),
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"night","on":true,"warm":60}"#),
+            Command::Night {
+                on: true,
+                warm: 60,
+                city: String::new()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"themes","apps":["kitty"]}"#),
+            Command::Themes {
+                apps: vec!["kitty".into()],
+                custom: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn secret_debug_hides() {
+        let debug = format!(
+            "{:?}",
+            Command::ZenInstall {
+                password: Secret("clave".into())
+            }
+        );
+        assert!(!debug.contains("clave"), "{debug}");
+        assert!(debug.contains("***"), "{debug}");
+    }
+
+    #[test]
+    fn display_event_serializes() {
+        let mode = Mode {
+            width: 2560,
+            height: 1440,
+            hz: 143.998,
+        };
+        let event = Event::Display {
+            outputs: vec![Monitor {
+                name: "DP-1".into(),
+                desc: "Dell".into(),
+                modes: vec![mode.clone()],
+                mode,
+                scale: 1.25,
+                transform: 90,
+                vrr: "si".into(),
+                x: 0,
+                y: 0,
+            }],
+            pending: String::new(),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"ev":"display","outputs":[{"name":"DP-1","desc":"Dell","modes":[{"width":2560,"height":1440,"hz":143.998}],"mode":{"width":2560,"height":1440,"hz":143.998},"scale":1.25,"transform":90,"vrr":"si","x":0,"y":0}],"pending":""}"#
+        );
+    }
+
+    #[test]
+    fn keyboard_and_greeter_events_serialize() {
+        assert_eq!(
+            serde_json::to_string(&Event::Keyboard {
+                layouts: vec!["Spanish".into(), "English (US)".into()],
+                current: 0,
+                short: "ES".into(),
+            })
+            .unwrap(),
+            r#"{"ev":"keyboard","layouts":["Spanish","English (US)"],"current":0,"short":"ES"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::Greeter {
+                installed: true,
+                writable: false,
+                auto_user: "ana".into(),
+                msg: String::new(),
+                sessions: vec!["Niri".into()],
+            })
+            .unwrap(),
+            r#"{"ev":"greeter","installed":true,"writable":false,"auto_user":"ana","msg":"","sessions":["Niri"]}"#
         );
     }
 

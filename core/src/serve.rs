@@ -6,17 +6,26 @@ use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::color::{self, Style};
-use crate::compositor::{self, Env, Kind, Output, State, Window};
+use crate::compositor::{self, Env, Keyboard, Kind, Output, State, Window};
+use crate::config::display::{self, DisplayMsg};
+use crate::config::write::{self as config_write, ConfigMsg};
+use crate::greeter::{self, GreeterMsg};
 use crate::proto::{Command, Event};
 use crate::sys::clip::{self, ClipMsg};
+use crate::sys::logind::{self, LogindMsg};
 use crate::sys::night::{self, Night};
 use crate::sys::rec::{self, RecMsg};
-use crate::sys::{Emit, brightness, cmd, feeds::Feeds, net, panic_text, weather};
+use crate::sys::ruido::{self, RuidoMsg};
+use crate::sys::sun::Locator;
+use crate::sys::wallpapers::{self, WallMsg};
+use crate::sys::{Emit, brightness, caps, cmd, feeds::Feeds, net, panic_text, weather};
+use crate::themes::{self, Pal, ThemeMsg, matugen};
 
 type WatchFn = fn(&Env, &AtomicU32, &mut dyn FnMut(State) -> bool) -> io::Result<()>;
 type FocusFn = fn(&Env, &str) -> io::Result<()>;
@@ -27,6 +36,18 @@ type Worker<M> = fn(Env, mpsc::Receiver<M>, &dyn Fn(Event));
 
 /// La fuente que mira el trabajador del portapapeles, no `Feeds`.
 const CLIP: &str = "clip";
+
+/// La fuente que mira el trabajador de la carpeta de fondos, no `Feeds`.
+const WALLPAPERS: &str = "wallpapers";
+
+/// Fuente de los errores de la paleta.
+const PALETTE: &str = "palette";
+
+/// El motor de paleta que no es el de Smooty.
+const MATUGEN: &str = "matugen";
+
+/// Cada cuánto la luz cálida con ciudad vuelve a mirar si allá es de noche.
+const DUSK_CHECK: Duration = Duration::from_secs(60);
 
 /// Fuente de los errores de la conexión con el compositor y del cambio de espacio.
 const COMPOSITOR: &str = "compositor";
@@ -54,6 +75,7 @@ struct Out<W> {
     generation: u64,
     workspaces: Option<Vec<Output>>,
     window: Option<Window>,
+    keyboard: Option<Keyboard>,
     closed: bool,
 }
 
@@ -72,6 +94,7 @@ impl<W: Write> Out<W> {
         self.generation += 1;
         self.workspaces = None;
         self.window = None;
+        self.keyboard = None;
         self.generation
     }
 }
@@ -92,6 +115,7 @@ impl<W: Write> Shared<W> {
                 generation: 0,
                 workspaces: None,
                 window: None,
+                keyboard: None,
                 closed: false,
             }),
         }
@@ -128,6 +152,19 @@ impl<W: Write> Shared<W> {
             });
             out.window = Some(window);
         }
+        if let Some(keyboard) = state.keyboard
+            && out.keyboard.as_ref() != Some(&keyboard)
+        {
+            out.write(&Event::Keyboard {
+                short: keyboard
+                    .layouts
+                    .get(keyboard.current)
+                    .map_or_else(String::new, |name| compositor::short_layout(name)),
+                layouts: keyboard.layouts.clone(),
+                current: keyboard.current,
+            });
+            out.keyboard = Some(keyboard);
+        }
         true
     }
 
@@ -144,6 +181,7 @@ impl<W: Write> Shared<W> {
         // Al reconectarse se vuelve a mandar el estado entero.
         out.workspaces = None;
         out.window = None;
+        out.keyboard = None;
         true
     }
 
@@ -197,13 +235,18 @@ pub fn image_seeds(path: &str) -> Result<Vec<(f64, f64)>, String> {
     Ok(color::extract(&img.to_rgb8()))
 }
 
-/// Evento de paleta a partir de la semilla número `seed` (la primera si no existe).
-pub fn palette_event(seeds: Vec<(f64, f64)>, seed: usize, style: Style, dark: bool) -> Event {
-    let (hue, chroma) = seeds
+/// La semilla número `seed`, o la primera si no existe.
+pub fn chosen_seed(seeds: &[(f64, f64)], seed: usize) -> (f64, f64) {
+    seeds
         .get(seed)
         .or_else(|| seeds.first())
         .copied()
-        .unwrap_or((270.0, 0.006));
+        .unwrap_or((270.0, 0.006))
+}
+
+/// Evento de paleta a partir de la semilla número `seed` (la primera si no existe).
+pub fn palette_event(seeds: Vec<(f64, f64)>, seed: usize, style: Style, dark: bool) -> Event {
+    let (hue, chroma) = chosen_seed(&seeds, seed);
     Event::Palette {
         colors: color::palette_hex(hue, chroma, style, dark),
         seeds,
@@ -218,41 +261,89 @@ struct PaletteRequest {
     seed: usize,
     style: String,
     dark: bool,
+    engine: String,
 }
 
 /// Semillas ya extraídas, por ruta.
 type Seeds = HashMap<String, Vec<(f64, f64)>>;
 
 /// Lo que contesta un pedido de paleta.
-type PaletteJob = fn(&mut Seeds, PaletteRequest) -> Result<Event, String>;
+struct Answer {
+    /// Un aviso para antes de la paleta: matugen falló y se usó la de Smooty.
+    warning: Option<Event>,
+    event: Event,
+    /// La paleta para los temas y la pantalla de inicio.
+    pal: Pal,
+}
 
-fn answer_palette(seeds: &mut Seeds, request: PaletteRequest) -> Result<Event, String> {
+/// A quiénes más les llega cada paleta que se emite.
+struct Sinks {
+    themes: mpsc::Sender<ThemeMsg>,
+    greeter: mpsc::Sender<GreeterMsg>,
+}
+
+/// Con el motor matugen y una imagen, los colores los calcula matugen (`which` lo
+/// busca); si falla, se avisa y se usa la paleta de Smooty. Las semillas siempre son
+/// las de Smooty.
+fn answer_palette(
+    seeds: &mut Seeds,
+    request: PaletteRequest,
+    which: &dyn Fn(&str) -> Option<PathBuf>,
+) -> Result<Answer, String> {
     let style = Style::parse(&request.style);
-    let (seed, dark) = (request.seed, request.dark);
-    match request.path {
-        None => Ok(palette_event(
-            vec![(request.hue, request.chroma)],
-            0,
-            style,
-            dark,
-        )),
-        Some(path) => match seeds.get(&path) {
-            Some(found) => Ok(palette_event(found.clone(), seed, style, dark)),
-            None => image_seeds(&path).map(|found| {
-                seeds.insert(path, found.clone());
-                palette_event(found, seed, style, dark)
-            }),
+    let found = match &request.path {
+        None => vec![(request.hue, request.chroma)],
+        Some(path) => match seeds.get(path) {
+            Some(found) => found.clone(),
+            None => {
+                let found = image_seeds(path)?;
+                seeds.insert(path.clone(), found.clone());
+                found
+            }
         },
+    };
+    let mut warning = None;
+    if request.engine == MATUGEN
+        && let Some(path) = &request.path
+    {
+        match matugen::palette(path, style, request.dark, which) {
+            Ok(pal) => {
+                return Ok(Answer {
+                    warning: None,
+                    event: Event::Palette {
+                        seeds: found,
+                        colors: pal.colors.clone(),
+                    },
+                    pal,
+                });
+            }
+            Err(msg) => warning = Some(Event::error_from(PALETTE, format!("matugen: {msg}"))),
+        }
     }
+    let (hue, chroma) = chosen_seed(&found, request.seed);
+    let pal = Pal::smooty(hue, chroma, style, request.dark);
+    Ok(Answer {
+        warning,
+        event: Event::Palette {
+            seeds: found,
+            colors: pal.colors.clone(),
+        },
+        pal,
+    })
 }
 
 /// Contesta los pedidos de paleta en un hilo propio, de a uno y en el orden en que
 /// llegan: decodificar una imagen tarda y no tiene que frenar los otros pedidos.
-/// Termina cuando se suelta el `Sender`, después de contestar lo que quedaba.
+/// Cada paleta también va a `sinks`. Termina cuando se suelta el `Sender`, después
+/// de contestar lo que quedaba.
 fn spawn_palettes<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
+    sinks: Sinks,
 ) -> (mpsc::Sender<PaletteRequest>, JoinHandle<()>) {
-    spawn_palettes_with(shared, answer_palette)
+    let path = shared.env.get("PATH").cloned();
+    spawn_palettes_with(shared, sinks, move |seeds, request| {
+        answer_palette(seeds, request, &|prog| cmd::which(prog, path.as_deref()))
+    })
 }
 
 /// Corre un pedido de un hilo de trabajo y devuelve lo que hay que emitir; los errores
@@ -277,19 +368,34 @@ fn shielded<S>(
 /// Como `spawn_palettes`, contestando con `job`.
 fn spawn_palettes_with<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
-    job: PaletteJob,
+    sinks: Sinks,
+    mut job: impl FnMut(&mut Seeds, PaletteRequest) -> Result<Answer, String> + Send + 'static,
 ) -> (mpsc::Sender<PaletteRequest>, JoinHandle<()>) {
     let (tx, rx) = mpsc::channel::<PaletteRequest>();
     let worker = thread::spawn(move || {
         let mut seeds = Seeds::new();
         for request in rx {
-            shared.emit(&shielded(
+            let path = request.path.clone();
+            let event = shielded(
                 &mut seeds,
                 Seeds::new,
-                "palette",
+                PALETTE,
                 "el cálculo de la paleta",
-                |seeds| job(seeds, request),
-            ));
+                |seeds| {
+                    let answer = job(seeds, request)?;
+                    if let Some(warning) = &answer.warning {
+                        shared.emit(warning);
+                    }
+                    // Si un trabajador ya no está, no hay a quién dársela.
+                    let _ = sinks.themes.send(ThemeMsg::Palette(answer.pal.clone()));
+                    let _ = sinks.greeter.send(GreeterMsg::Palette {
+                        pal: answer.pal,
+                        path,
+                    });
+                    Ok(answer.event)
+                },
+            );
+            shared.emit(&event);
         }
     });
     (tx, worker)
@@ -329,27 +435,42 @@ fn spawn_net<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
     tx
 }
 
+/// Pedido de luz cálida: prendida, calidez y ciudad (vacía: sin horario).
+type NightRequest = (bool, u8, String);
+
 /// Prende, ajusta o apaga la luz cálida en un hilo propio que es dueño del programa
-/// que la hace. Al soltarse el `Sender` el hilo termina y el programa se cierra.
+/// que la hace. Con ciudad, la luz pedida se prende solo de noche allá. Al soltarse el
+/// `Sender` el hilo termina y el programa se cierra.
 fn spawn_night<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
     kind: Option<Kind>,
-) -> (mpsc::Sender<(bool, u8)>, JoinHandle<()>) {
+) -> (mpsc::Sender<NightRequest>, JoinHandle<()>) {
     let path = shared.env.get("PATH").cloned();
     let pid_file = night::pid_file(&shared.env);
-    spawn_night_with(shared, pid_file, move |night, on, warm| {
-        night.apply(kind, on, warm, &|prog| cmd::which(prog, path.as_deref()))
-    })
+    let mut locator = Locator::new();
+    spawn_night_with(
+        shared,
+        pid_file,
+        DUSK_CHECK,
+        move |city, now| locator.is_night(city, now),
+        move |night, on, warm| {
+            night.apply(kind, on, warm, &|prog| cmd::which(prog, path.as_deref()))
+        },
+    )
 }
 
-/// Como `spawn_night`, aplicando cada pedido con `job`. Con `pid_file`, al arrancar
-/// cierra el programa que haya dejado un núcleo anterior y anota ahí el suyo.
+/// Como `spawn_night`, aplicando con `job` y preguntando con `is_night` si es de noche
+/// en una ciudad (`None`: no se sabe, y entonces se prende). Además de con cada pedido,
+/// cada `check` vuelve a mirar y aplica si cambió. Con `pid_file`, al arrancar cierra
+/// el programa que haya dejado un núcleo anterior y anota ahí el suyo.
 fn spawn_night_with<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
     pid_file: Option<PathBuf>,
+    check: Duration,
+    mut is_night: impl FnMut(&str, SystemTime) -> Option<bool> + Send + 'static,
     mut job: impl FnMut(&mut Night, bool, u8) -> Result<Event, String> + Send + 'static,
-) -> (mpsc::Sender<(bool, u8)>, JoinHandle<()>) {
-    let (tx, rx) = mpsc::channel::<(bool, u8)>();
+) -> (mpsc::Sender<NightRequest>, JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel::<NightRequest>();
     let worker = thread::spawn(move || {
         if let Some(file) = &pid_file {
             night::kill_stale(file);
@@ -360,17 +481,37 @@ fn spawn_night_with<W: Write + Send + 'static>(
                 .map_or_else(Night::new, Night::with_pid_file)
         };
         let mut night = fresh();
-        while let Ok(mut request) = rx.recv() {
-            // Mientras se aplicaba el anterior pudieron llegar varios (al mover la
-            // calidez): solo importa el último.
-            while let Ok(newer) = rx.try_recv() {
-                request = newer;
+        // El último pedido y si quedó prendida al aplicarlo.
+        let mut last: Option<NightRequest> = None;
+        let mut applied: Option<bool> = None;
+        loop {
+            let asked = match rx.recv_timeout(check) {
+                Ok(mut request) => {
+                    // Mientras se aplicaba el anterior pudieron llegar varios (al mover
+                    // la calidez): solo importa el último.
+                    while let Ok(newer) = rx.try_recv() {
+                        request = newer;
+                    }
+                    last = Some(request);
+                    true
+                }
+                Err(RecvTimeoutError::Timeout) => false,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            let Some((on, warm, city)) = &last else {
+                continue;
+            };
+            let want =
+                *on && (city.is_empty() || is_night(city, SystemTime::now()).unwrap_or(true));
+            if !asked && applied == Some(want) {
+                continue;
             }
-            let (on, warm) = request;
+            applied = Some(want);
+            let warm = *warm;
             // Tras un pánico se arranca de cero: al soltarse el `Night` anterior se
             // cierra su programa.
             let event = shielded(&mut night, fresh, "night", "la luz cálida", |night| {
-                job(night, on, warm)
+                job(night, want, warm)
             });
             let failed = matches!(event, Event::Error { .. });
             shared.emit(&event);
@@ -442,18 +583,40 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     if let Some(kind) = kind {
         spawn_watch(shared.clone(), kind, 0);
     }
+    // Lo que hay instalado y cómo está la pantalla de inicio: leerlo puede tardar.
+    {
+        let shared = shared.clone();
+        thread::spawn(move || shared.emit(&caps::caps(&shared.env)));
+    }
+    {
+        let shared = shared.clone();
+        thread::spawn(move || {
+            shared.emit(&greeter::status(&greeter::Paths::from_env(&shared.env)));
+        });
+    }
     net::reap_stale(&shared.env);
 
     let emit: Emit = {
         let shared = shared.clone();
         Arc::new(move |event| shared.emit(&event))
     };
-    let (palettes, palette_worker) = spawn_palettes(shared.clone());
+    let (themes, themes_worker) = spawn_worker(shared.clone(), themes::worker);
+    let (greeters, greeter_worker) = spawn_worker(shared.clone(), greeter::worker);
+    let sinks = Sinks {
+        themes: themes.clone(),
+        greeter: greeters.clone(),
+    };
+    let (palettes, palette_worker) = spawn_palettes(shared.clone(), sinks);
     let networks = spawn_net(shared.clone());
     let (nights, night_worker) = spawn_night(shared.clone(), kind);
     let weathers = spawn_weather(shared.clone());
     let (clips, clip_worker) = spawn_worker(shared.clone(), clip::worker);
     let (recs, rec_worker) = spawn_worker(shared.clone(), rec::worker);
+    let (configs, config_worker) = spawn_worker(shared.clone(), config_write::worker);
+    let (displays, display_worker) = spawn_worker(shared.clone(), display::worker);
+    let (logind, logind_worker) = spawn_worker(shared.clone(), logind::worker);
+    let (ruido, ruido_worker) = spawn_worker(shared.clone(), ruido::worker);
+    let (walls, wall_worker) = spawn_worker(shared.clone(), wallpapers::worker);
     let mut feeds = Feeds::new(emit.clone());
     let bright = brightness::setter(emit);
 
@@ -511,6 +674,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 seed,
                 style,
                 dark,
+                engine,
             } => {
                 // El hilo de paletas vive hasta que se suelta `palettes`, más abajo.
                 let _ = palettes.send(PaletteRequest {
@@ -520,6 +684,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                     seed,
                     style,
                     dark,
+                    engine,
                 });
             }
             // Si un hilo de trabajo ya no está, el pedido se pierde: no hay a quién dárselo.
@@ -528,6 +693,12 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             }
             Command::Unwatch { source } if source == CLIP => {
                 let _ = clips.send(ClipMsg::Watch(false));
+            }
+            Command::Watch { source } if source == WALLPAPERS => {
+                let _ = walls.send(WallMsg::Watch(true));
+            }
+            Command::Unwatch { source } if source == WALLPAPERS => {
+                let _ = walls.send(WallMsg::Watch(false));
             }
             Command::Watch { source } => feeds.set(&source, true),
             Command::Unwatch { source } => feeds.set(&source, false),
@@ -543,8 +714,8 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::WifiDisconnect => {
                 let _ = networks.send(NetAction::Disconnect);
             }
-            Command::Night { on, warm } => {
-                let _ = nights.send((on, warm));
+            Command::Night { on, warm, city } => {
+                let _ = nights.send((on, warm, city));
             }
             Command::Weather { city } => {
                 let _ = weathers.send(city);
@@ -568,22 +739,103 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::Rec { on: false, .. } => {
                 let _ = recs.send(RecMsg::Stop);
             }
+            Command::WriteConfig { settings, force } => {
+                let _ = configs.send(ConfigMsg::Write {
+                    settings: Box::new(settings),
+                    force,
+                });
+            }
+            Command::CaptureBinds { on } => {
+                let _ = configs.send(ConfigMsg::Capture(on));
+            }
+            Command::SwitchLayout => {
+                let _ = configs.send(ConfigMsg::SwitchLayout);
+            }
+            Command::DisplayQuery => {
+                let _ = displays.send(DisplayMsg::Query);
+            }
+            Command::SetDisplay { output, mode } => {
+                let _ = displays.send(DisplayMsg::Set { output, mode });
+            }
+            Command::ConfirmDisplay => {
+                let _ = displays.send(DisplayMsg::Confirm);
+            }
+            Command::RevertDisplay => {
+                let _ = displays.send(DisplayMsg::Revert);
+            }
+            Command::ScreenPower { on } => {
+                let _ = displays.send(DisplayMsg::Power(on));
+            }
+            Command::Themes { apps, custom } => {
+                let _ = themes.send(ThemeMsg::Config { apps, custom });
+            }
+            Command::ThemeLink { id } => {
+                let _ = themes.send(ThemeMsg::Link(id));
+            }
+            Command::ZenInstall { password } => {
+                let _ = themes.send(ThemeMsg::Zen(password));
+            }
+            Command::NvimInstall { force } => {
+                let _ = themes.send(ThemeMsg::Nvim(force));
+            }
+            Command::SleepReady => {
+                let _ = logind.send(LogindMsg::SleepReady);
+            }
+            Command::Ruido { on } => {
+                let _ = ruido.send(RuidoMsg::Set(on));
+            }
+            Command::WallpaperDir { path } => {
+                let _ = walls.send(WallMsg::Dir(path));
+            }
+            Command::GreeterSync { look } => {
+                let _ = greeters.send(GreeterMsg::Sync(look));
+            }
+            Command::GreeterAuto {
+                on,
+                user,
+                session,
+                password,
+            } => {
+                let _ = greeters.send(GreeterMsg::Auto {
+                    on,
+                    user,
+                    session,
+                    password,
+                });
+            }
         }
     }
 
     feeds.stop_all();
     drop((
-        palettes, networks, nights, weathers, clips, recs, bright, feeds,
+        palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
+        logind, ruido, walls,
     ));
-    // Se contestan las paletas que quedaban antes de cerrar la salida, el hilo de
-    // luz cálida termina cerrando su programa, el del portapapeles cierra su vigía y
-    // el de grabación la para y guarda el archivo (puede tardar 5 s). Los de red y
-    // clima no se esperan (conectarse puede tardar 30 s): lo que emitan después se
-    // descarta.
+    // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
+    // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
+    // cuando termina se pueden soltar los de acá.
     let _ = palette_worker.join();
-    let _ = night_worker.join();
-    let _ = clip_worker.join();
-    let _ = rec_worker.join();
+    drop((themes, greeters));
+    // El hilo de luz cálida termina cerrando su programa, el del portapapeles cierra su
+    // vigía, el de grabación la para y guarda el archivo (puede tardar 5 s), el de la
+    // pantalla vuelve atrás lo que no se confirmó, el de la configuración sale de la
+    // captura de teclas, el del ruido cierra su `pipewire` y el de logind suelta el
+    // inhibidor. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
+    // que emitan después se descarta.
+    for worker in [
+        night_worker,
+        clip_worker,
+        rec_worker,
+        config_worker,
+        display_worker,
+        themes_worker,
+        greeter_worker,
+        logind_worker,
+        ruido_worker,
+        wall_worker,
+    ] {
+        let _ = worker.join();
+    }
     // Lo que siga llegando de hilos sueltos ya no se escribe.
     shared.out().closed = true;
 }
@@ -599,6 +851,7 @@ mod tests {
                 ..Output::default()
             }],
             window: None,
+            keyboard: None,
         }
     }
 
@@ -639,6 +892,51 @@ mod tests {
         assert!(written(&shared).contains("workspaces"));
     }
 
+    fn with_keyboard(layouts: &[&str], current: usize) -> State {
+        State {
+            keyboard: Some(Keyboard {
+                layouts: layouts.iter().map(|l| l.to_string()).collect(),
+                current,
+            }),
+            ..state("DP-1")
+        }
+    }
+
+    #[test]
+    fn keyboard_change_is_emitted_once() {
+        let shared = Shared::new(Env::new(), Vec::new());
+        shared.emit_state(0, with_keyboard(&["Spanish", "English (US)"], 0));
+        shared.emit_state(0, with_keyboard(&["Spanish", "English (US)"], 0));
+        let keyboards: Vec<serde_json::Value> = events(&shared)
+            .into_iter()
+            .filter(|e| e["ev"] == "keyboard")
+            .collect();
+        assert_eq!(
+            keyboards,
+            [serde_json::json!({
+                "ev": "keyboard",
+                "layouts": ["Spanish", "English (US)"],
+                "current": 0,
+                "short": compositor::short_layout("Spanish"),
+            })]
+        );
+
+        // Otro idioma se emite; un estado sin teclado no emite nada.
+        shared.emit_state(0, with_keyboard(&["Spanish", "English (US)"], 1));
+        shared.emit_state(0, state("DP-1"));
+        let after = events(&shared);
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert_eq!(after[0]["current"], 1, "{after:?}");
+
+        // Una conexión nueva lo vuelve a mandar aunque no haya cambiado.
+        let generation = shared.out().restart();
+        shared.emit_state(generation, with_keyboard(&["Spanish", "English (US)"], 1));
+        assert!(
+            events(&shared).iter().any(|e| e["ev"] == "keyboard"),
+            "no se volvió a mandar el teclado"
+        );
+    }
+
     fn request(path: Option<&str>) -> PaletteRequest {
         PaletteRequest {
             path: path.map(String::from),
@@ -647,21 +945,103 @@ mod tests {
             seed: 0,
             style: "vibrante".into(),
             dark: true,
+            engine: String::new(),
         }
     }
 
+    /// Ningún programa instalado.
+    fn nothing(_: &str) -> Option<PathBuf> {
+        None
+    }
+
     /// Como `answer_palette`, pero entra en pánico con la ruta `pánico`.
-    fn panicky(seeds: &mut Seeds, request: PaletteRequest) -> Result<Event, String> {
+    fn panicky(seeds: &mut Seeds, request: PaletteRequest) -> Result<Answer, String> {
         if request.path.as_deref() == Some("pánico") {
             panic!("se rompió todo");
         }
-        answer_palette(seeds, request)
+        answer_palette(seeds, request, &nothing)
+    }
+
+    /// Los canales de temas y de la pantalla de inicio, con sus receptores.
+    fn sinks() -> (Sinks, mpsc::Receiver<ThemeMsg>, mpsc::Receiver<GreeterMsg>) {
+        let (themes, themes_rx) = mpsc::channel();
+        let (greeter, greeter_rx) = mpsc::channel();
+        (Sinks { themes, greeter }, themes_rx, greeter_rx)
+    }
+
+    #[test]
+    fn palette_goes_to_themes_and_greeter() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let (sinks, themes, greeter) = sinks();
+        let (tx, worker) = spawn_palettes_with(shared.clone(), sinks, panicky);
+        tx.send(request(None)).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+
+        let lines = events(&shared);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0]["ev"], "palette", "{lines:?}");
+        let expected = Pal::smooty(302.0, 0.14, Style::Vibrante, true);
+        assert_eq!(
+            expected.other,
+            color::palette_hex(302.0, 0.14, Style::Vibrante, false)
+        );
+        assert_eq!(expected.roles, None);
+        assert_eq!(
+            lines[0]["colors"],
+            serde_json::to_value(&expected.colors).unwrap()
+        );
+        match themes.try_recv() {
+            Ok(ThemeMsg::Palette(pal)) => assert_eq!(pal, expected),
+            other => panic!("temas recibió {other:?}"),
+        }
+        match greeter.try_recv() {
+            Ok(GreeterMsg::Palette { pal, path }) => {
+                assert_eq!(pal, expected);
+                assert_eq!(path, None);
+            }
+            other => panic!("la pantalla de inicio recibió {other:?}"),
+        }
+    }
+
+    #[test]
+    fn matugen_failure_warns_and_uses_smooty() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let (sinks, themes, _greeter) = sinks();
+        let salar = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shell/assets/fondos/salar.jpg"
+        );
+        let (tx, worker) = spawn_palettes_with(shared.clone(), sinks, panicky);
+        tx.send(PaletteRequest {
+            engine: "matugen".into(),
+            ..request(Some(salar))
+        })
+        .unwrap();
+        drop(tx);
+        worker.join().unwrap();
+
+        let lines = events(&shared);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0]["ev"], "error", "{lines:?}");
+        assert_eq!(lines[0]["source"], "palette", "{lines:?}");
+        assert!(
+            lines[0]["msg"].as_str().unwrap().starts_with("matugen: "),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1]["ev"], "palette", "{lines:?}");
+        assert_eq!(lines[1]["colors"].as_object().unwrap().len(), 12);
+        match themes.try_recv() {
+            Ok(ThemeMsg::Palette(pal)) => assert_eq!(pal.roles, None),
+            other => panic!("temas recibió {other:?}"),
+        }
     }
 
     #[test]
     fn palette_panic_reports_and_keeps_answering() {
         let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
-        let (tx, worker) = spawn_palettes_with(shared.clone(), panicky);
+        let (sinks, _themes, _greeter) = sinks();
+        let (tx, worker) = spawn_palettes_with(shared.clone(), sinks, panicky);
         tx.send(request(Some("pánico"))).unwrap();
         tx.send(request(None)).unwrap();
         drop(tx);
@@ -763,10 +1143,10 @@ mod tests {
     #[test]
     fn night_error_is_followed_by_off() {
         let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
-        let (tx, worker) = spawn_night_with(shared.clone(), None, |_, _, _| {
+        let (tx, worker) = spawn_night_with(shared.clone(), None, DAWN, unplaced, |_, _, _| {
             Err("no está instalado wlsunset ni hyprsunset".into())
         });
-        tx.send((true, 60)).unwrap();
+        tx.send((true, 60, String::new())).unwrap();
         drop(tx);
         worker.join().unwrap();
 
@@ -780,7 +1160,7 @@ mod tests {
     #[test]
     fn night_panic_is_followed_by_off_and_keeps_answering() {
         let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
-        let (tx, worker) = spawn_night_with(shared.clone(), None, |_, on, warm| {
+        let (tx, worker) = spawn_night_with(shared.clone(), None, DAWN, unplaced, |_, on, warm| {
             if warm == 13 {
                 panic!("se apagó el sol");
             }
@@ -789,14 +1169,14 @@ mod tests {
                 tool: "wlsunset".into(),
             })
         });
-        tx.send((true, 13)).unwrap();
+        tx.send((true, 13, String::new())).unwrap();
         // Se espera a que conteste, para que no se junte con el siguiente.
         let limit = Instant::now() + Duration::from_secs(5);
         while shared.out().writer.iter().filter(|&&b| b == b'\n').count() < 2 {
             assert!(Instant::now() < limit, "no contestó el primero");
             thread::sleep(Duration::from_millis(5));
         }
-        tx.send((true, 60)).unwrap();
+        tx.send((true, 60, String::new())).unwrap();
         drop(tx);
         worker.join().expect("el hilo de la luz no tiene que morir");
 
@@ -820,7 +1200,7 @@ mod tests {
         let (go, gate) = mpsc::channel::<()>();
         let (tx, worker) = {
             let applied = applied.clone();
-            spawn_night_with(shared.clone(), None, move |_, on, warm| {
+            spawn_night_with(shared.clone(), None, DAWN, unplaced, move |_, on, warm| {
                 applied.lock().unwrap().push((on, warm));
                 // El primero se queda esperando mientras llegan los demás.
                 if warm == 10 {
@@ -833,10 +1213,10 @@ mod tests {
                 })
             })
         };
-        tx.send((true, 10)).unwrap();
+        tx.send((true, 10, String::new())).unwrap();
         started.recv_timeout(Duration::from_secs(5)).unwrap();
-        for request in [(true, 20), (false, 30), (true, 40)] {
-            tx.send(request).unwrap();
+        for (on, warm) in [(true, 20), (false, 30), (true, 40)] {
+            tx.send((on, warm, String::new())).unwrap();
         }
         go.send(()).unwrap();
         drop(tx);
@@ -844,6 +1224,87 @@ mod tests {
 
         assert_eq!(*applied.lock().unwrap(), [(true, 10), (true, 40)]);
         assert_eq!(events(&shared).len(), 2);
+    }
+
+    /// Espera de la luz cálida en las pruebas que no miran el horario.
+    const DAWN: Duration = Duration::from_secs(60);
+
+    /// Ninguna ciudad se puede ubicar.
+    fn unplaced(_: &str, _: SystemTime) -> Option<bool> {
+        None
+    }
+
+    #[test]
+    fn night_follows_the_schedule_of_the_city() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let applied = Arc::new(Mutex::new(Vec::new()));
+        // De día, de día, de noche, y después siempre de noche.
+        let answers = Arc::new(Mutex::new(vec![Some(false), Some(false), Some(true)]));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (tx, worker) = {
+            let (applied, answers, asked) = (applied.clone(), answers.clone(), asked.clone());
+            spawn_night_with(
+                shared.clone(),
+                None,
+                Duration::from_millis(20),
+                move |city, _| {
+                    asked.lock().unwrap().push(city.to_string());
+                    let mut answers = answers.lock().unwrap();
+                    if answers.is_empty() {
+                        Some(true)
+                    } else {
+                        answers.remove(0)
+                    }
+                },
+                move |_, on, warm| {
+                    applied.lock().unwrap().push((on, warm));
+                    Ok(Event::Night {
+                        on,
+                        tool: "wlsunset".into(),
+                    })
+                },
+            )
+        };
+        tx.send((true, 60, "Tucumán".into())).unwrap();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while applied.lock().unwrap().len() < 2 {
+            assert!(Instant::now() < limit, "no se prendió de noche");
+            thread::sleep(Duration::from_millis(10));
+        }
+        // Siguió mirando, pero sin volver a aplicar lo mismo.
+        thread::sleep(Duration::from_millis(100));
+        drop(tx);
+        worker.join().unwrap();
+
+        assert_eq!(*applied.lock().unwrap(), [(false, 60), (true, 60)]);
+        assert!(asked.lock().unwrap().iter().all(|c| c == "Tucumán"));
+        let lines = events(&shared);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0]["on"], false, "{lines:?}");
+        assert_eq!(lines[1]["on"], true, "{lines:?}");
+    }
+
+    #[test]
+    fn night_without_city_or_place_does_what_was_asked() {
+        let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
+        let applied = Arc::new(Mutex::new(Vec::new()));
+        let (tx, worker) = {
+            let applied = applied.clone();
+            spawn_night_with(shared.clone(), None, DAWN, unplaced, move |_, on, warm| {
+                applied.lock().unwrap().push((on, warm));
+                Ok(Event::Night {
+                    on,
+                    tool: String::new(),
+                })
+            })
+        };
+        // Sin ciudad no se pregunta; una ciudad que no se ubica cuenta como de noche.
+        tx.send((true, 40, String::new())).unwrap();
+        tx.send((true, 50, "Ningunlado".into())).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        let applied = applied.lock().unwrap();
+        assert_eq!(applied.last(), Some(&(true, 50)), "{applied:?}");
     }
 
     #[test]
@@ -854,12 +1315,13 @@ mod tests {
         // Un pid que no es de ningún wlsunset: se borra el archivo sin tocar a nadie.
         std::fs::write(&file, std::process::id().to_string()).unwrap();
         let shared = Arc::new(Shared::new(Env::new(), Vec::new()));
-        let (tx, worker) = spawn_night_with(shared, Some(file.clone()), |_, on, _| {
-            Ok(Event::Night {
-                on,
-                tool: String::new(),
-            })
-        });
+        let (tx, worker) =
+            spawn_night_with(shared, Some(file.clone()), DAWN, unplaced, |_, on, _| {
+                Ok(Event::Night {
+                    on,
+                    tool: String::new(),
+                })
+            });
         drop(tx);
         worker.join().unwrap();
         assert!(!file.exists());
