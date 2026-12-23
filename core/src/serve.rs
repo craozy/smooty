@@ -94,11 +94,13 @@ impl<W: Write> Shared<W> {
         self.out().write(event);
     }
 
-    /// Emite los espacios y la ventana que cambiaron, si `generation` sigue vigente.
-    fn emit_state(&self, generation: u64, state: State) {
+    /// Emite los espacios y la ventana que cambiaron, si `generation` sigue vigente, y
+    /// devuelve si lo está. Se mira con la salida tomada: si se emitió, la conexión
+    /// sigue escuchando hasta su próximo evento aunque justo después quede vieja.
+    fn emit_state(&self, generation: u64, state: State) -> bool {
         let mut out = self.out();
-        if out.generation != generation {
-            return;
+        if out.generation != generation || out.closed {
+            return false;
         }
         if out.workspaces.as_ref() != Some(&state.outputs) {
             out.write(&Event::Workspaces {
@@ -114,6 +116,7 @@ impl<W: Write> Shared<W> {
             });
             out.window = Some(window);
         }
+        true
     }
 
     /// Registra que falló la conexión `generation` y, si hay `msg`, lo emite.
@@ -151,8 +154,7 @@ fn spawn_watch<W: Write + Send + 'static>(shared: Arc<Shared<W>>, kind: Kind, ge
             let mut connected = false;
             let result = watch(&shared.env, &shared.count, &mut |state| {
                 connected = true;
-                shared.emit_state(generation, state);
-                shared.current(generation)
+                shared.emit_state(generation, state)
             });
             // Ok solo si se le pidió parar: la conexión ya no está vigente, no es una falla.
             let Err(error) = result else {
@@ -546,18 +548,23 @@ mod tests {
     #[test]
     fn stale_generation_is_discarded() {
         let shared = Shared::new(Env::new(), Vec::new());
-        shared.emit_state(0, state("DP-1"));
+        // Lo que se emitió es de una conexión vigente: tiene que seguir escuchando.
+        assert!(shared.emit_state(0, state("DP-1")));
         assert!(written(&shared).contains("DP-1"));
 
         let generation = shared.out().restart();
-        shared.emit_state(0, state("VIEJA-1"));
+        assert!(!shared.emit_state(0, state("VIEJA-1")));
         assert_eq!(written(&shared), "");
         assert!(!shared.failed(0, Some("vieja".into())));
         assert_eq!(written(&shared), "");
 
         // La conexión nueva vuelve a emitir aunque el estado no haya cambiado.
-        shared.emit_state(generation, state("DP-1"));
+        assert!(shared.emit_state(generation, state("DP-1")));
         assert!(written(&shared).contains("DP-1"));
+
+        // Con la salida cerrada ninguna conexión sigue.
+        shared.out().closed = true;
+        assert!(!shared.emit_state(generation, state("DP-2")));
     }
 
     #[test]
