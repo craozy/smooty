@@ -67,6 +67,16 @@ TestCase {
         cierres = 0;
     }
 
+    // Con Qt < 6.7 Icon.qml no carga y QML lo avisa por cada ícono: dos por tarjeta (el
+    // círculo y el botón Responder). Es esperado; cualquier otro aviso hace fallar el test.
+    readonly property bool sinIconos: Qt.createComponent("../bar/Icon.qml").status === Component.Error
+
+    function tarjetas(n) {
+        if (sinIconos)
+            for (let i = 0; i < 2 * n; i++)
+                ignoreWarning(new RegExp("Icon\\.qml.*variableAxes"));
+    }
+
     function cleanup() {
         // El foco vuelve al monitor principal (vacío), aunque un test falle.
         if (Stub.proceso)
@@ -120,6 +130,7 @@ TestCase {
     }
 
     function test_lista_y_limpiar() {
+        tarjetas(2);
         Notifs.push({ id: 1, summary: "Uno" }, null);
         Notifs.push({ id: 2, summary: "Dos", body: "<b>hola</b>\nchau" }, null);
         const p = crear(notas);
@@ -138,6 +149,7 @@ TestCase {
     }
 
     function test_arrastrar_lejos_descarta() {
+        tarjetas(1);
         const a = vivo();
         Notifs.push({ id: 3 }, a);
         const carta = uno(crear(notas), "aviso");
@@ -150,6 +162,7 @@ TestCase {
     }
 
     function test_arrastrar_poco_vuelve() {
+        tarjetas(1);
         const a = vivo();
         Notifs.push({ id: 4 }, a);
         const carta = uno(crear(notas), "aviso");
@@ -163,6 +176,7 @@ TestCase {
     }
 
     function test_clic_invoca() {
+        tarjetas(1);
         const corridas = [];
         const a = vivo({ actions: [{ identifier: "default", invoke: () => corridas.push("default") }] });
         Notifs.push({ id: 5 }, a);
@@ -173,6 +187,7 @@ TestCase {
     }
 
     function test_responder() {
+        tarjetas(2);
         const a = vivo();
         Notifs.push({ id: 6, hasInlineReply: true }, a);
         const p = crear(notas);
@@ -195,6 +210,7 @@ TestCase {
     }
 
     function test_aviso_muestra_el_ultimo_y_se_cierra_al_descartar() {
+        tarjetas(1);
         Notifs.push({ id: 8, summary: "Viejo" }, null);
         const a = vivo();
         Notifs.push({ id: 9, summary: "Nuevo" }, a);
@@ -212,6 +228,7 @@ TestCase {
     }
 
     function test_aviso_se_cierra_si_no_queda_ninguno() {
+        tarjetas(1);
         const key = Notifs.push({ id: 10 }, null);
         const t = crear(aviso);
         t.panel = { close: () => caso.cierres++ };
@@ -221,6 +238,7 @@ TestCase {
     }
 
     function test_arrastrar_en_vertical_no_es_un_clic() {
+        tarjetas(1);
         const corridas = [];
         const a = vivo({ actions: [{ identifier: "default", invoke: () => corridas.push("invoke") }] });
         Notifs.push({ id: 11 }, a);
@@ -240,6 +258,7 @@ TestCase {
 
     // Con No molestar o con un panel abierto, lo que llega no reemplaza al aviso en pantalla.
     function test_aviso_solo_cambia_cuando_corresponde() {
+        tarjetas(2);
         const host = createTemporaryObject(paneles, caso);
         Notifs.setDnd(true);
         const key = Notifs.push({ id: 12, summary: "Urgente", urgent: true }, null);
@@ -268,6 +287,7 @@ TestCase {
     }
 
     function test_respondiendo_no_se_reemplaza() {
+        tarjetas(2);
         Notifs.push({ id: 16, summary: "Pregunta", hasInlineReply: true }, vivo());
         const t = crear(aviso);
         mouseClick(uno(t, "responder"));
@@ -289,6 +309,7 @@ TestCase {
     }
 
     function test_respondiendo_no_se_cierra_solo() {
+        tarjetas(1);
         Config.set("tn", "3");
         const host = createTemporaryObject(paneles, caso);
         Notifs.push({ id: 19, hasInlineReply: true }, vivo());
@@ -321,6 +342,7 @@ TestCase {
 
     // Un aviso nuevo sale en el monitor con el foco; el que ya está en otro no cambia.
     function test_aviso_nuevo_solo_en_su_monitor() {
+        tarjetas(3);
         verify(Core);
         const a = createTemporaryObject(paneles, caso);
         const b = createTemporaryObject(otroMonitor, caso);

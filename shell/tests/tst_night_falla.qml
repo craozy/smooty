@@ -11,6 +11,12 @@ TestCase {
         Stub.proceso.stdout.read(JSON.stringify(o));
     }
 
+    // Core avisa cada error del núcleo por la consola: acá es esperado.
+    function error(msg) {
+        ignoreWarning("smooty-core: " + msg);
+        evento({ ev: "error", msg: msg });
+    }
+
     function initTestCase() {
         verify(Core);
         Stub.archivo.disco = '{}';
@@ -23,7 +29,7 @@ TestCase {
     }
 
     function test_apagado_despues_de_un_error() {
-        evento({ ev: "error", msg: "no está instalado wlsunset ni hyprsunset" });
+        error("no está instalado wlsunset ni hyprsunset");
         // Puede colarse un evento de otra fuente en el medio.
         evento({ ev: "sys", cpu: 1, gpu: null, ram: 2, temp: 3 });
         evento({ ev: "night", on: false, tool: "" });
@@ -41,13 +47,13 @@ TestCase {
     }
 
     function test_cada_error_del_hilo_de_la_luz(data) {
-        evento({ ev: "error", msg: data.msg });
+        error(data.msg);
         evento({ ev: "night", on: false, tool: "" });
         compare(Config.c.night, 0);
     }
 
     function test_un_error_ajeno_no_cuenta() {
-        evento({ ev: "error", msg: "no se pudo conectar a Casa" });
+        error("no se pudo conectar a Casa");
         evento({ ev: "night", on: false, tool: "wlsunset" });
         compare(Config.c.night, 1);
     }
