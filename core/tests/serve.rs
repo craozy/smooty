@@ -378,6 +378,17 @@ fn invalid_command_is_reported_and_ignored() {
 }
 
 #[test]
+fn watch_unknown_source_reports_error() {
+    let mut serve = Serve::start(Env::new());
+    serve.next();
+    serve.send(r#"{"cmd":"watch","source":"nada"}"#);
+    let error = serve.next();
+    assert_eq!(error["ev"], "error", "{error}");
+    assert!(error["msg"].as_str().unwrap().contains("nada"), "{error}");
+    serve.close();
+}
+
+#[test]
 fn palette_command() {
     let mut serve = Serve::start(Env::new());
     serve.next();
