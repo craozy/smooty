@@ -434,10 +434,11 @@ fn watch_clip_is_not_a_feed() {
     assert_eq!(serve.next()["ev"], "compositor");
     serve.send(r#"{"cmd":"watch","source":"clip"}"#);
     serve.send("esto no es json");
-    // Lo primero que llega es el error de la línea inválida: `clip` no pasó por las
-    // fuentes, que habrían contestado "no conozco la fuente clip".
-    let error = serve.next();
-    assert_eq!(error["ev"], "error", "{error}");
+    // El primer error es el de la línea inválida: `clip` no pasó por las fuentes, que
+    // habrían contestado "no conozco la fuente clip". Antes puede llegar el historial
+    // que contesta su trabajador.
+    let (error, before) = serve.until("error");
+    assert!(before.iter().all(|e| e["ev"] == "clip"), "{before:?}");
     assert!(
         error["msg"].as_str().unwrap().contains("pedido inválido"),
         "{error}"
