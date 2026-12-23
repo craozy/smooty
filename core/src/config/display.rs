@@ -28,6 +28,10 @@ const WAIT: Duration = Duration::from_secs(15);
 const TICK: Duration = Duration::from_millis(250);
 /// Límite para leer o escribir en el socket del compositor.
 const SOCKET_WAIT: Duration = Duration::from_secs(5);
+/// Hyprland con Lua aplica un monitor en el próximo cuadro: se lo vuelve a leer cada
+/// tanto, hasta este límite, antes de decir que no lo aplicó.
+const HYPR_POLL: Duration = Duration::from_millis(75);
+const HYPR_SETTLE: Duration = Duration::from_secs(2);
 /// Límite para `wlr-randr` y `wlopm`.
 const PROGRAM_WAIT: Duration = Duration::from_secs(5);
 /// Diferencia de Hz que se toma como el mismo modo: Hyprland redondea a 2 decimales.
@@ -399,13 +403,47 @@ pub fn power_args(dialect: Dialect, on: bool) -> Applied {
 }
 
 /// Si el monitor quedó como se pidió (Hyprland con Lua contesta `ok` aunque un campo
-/// esté mal). El VRR no se mira: con "juego" se prende solo en pantalla completa.
+/// esté mal). La escala vale también ajustada como la ajusta Hyprland. El VRR no se
+/// mira: con "juego" se prende solo en pantalla completa.
 pub fn took_effect(monitor: &Monitor, m: &OutputCfg) -> bool {
+    let snapped = hyprland_scale(m.width, m.height, m.scale);
     monitor.mode.width == m.width
         && monitor.mode.height == m.height
         && (monitor.mode.hz - m.hz).abs() <= 1.0
-        && (monitor.scale - m.scale).abs() < 0.01
+        && [m.scale, snapped]
+            .iter()
+            .any(|scale| (monitor.scale - scale).abs() < 0.01)
         && monitor.transform == m.transform % 360
+}
+
+/// La escala que usa Hyprland en un modo de `width`x`height` cuando se le pide `scale`.
+/// Si no da píxeles enteros, busca la k/120 válida más cercana (primero la de arriba).
+/// Hace las mismas cuentas que `CMonitor::applyMonitorRule` de Hyprland 0.57.
+pub fn hyprland_scale(width: u32, height: u32, scale: f64) -> f64 {
+    let (width, height) = (f64::from(width), f64::from(height));
+    let clean = |s: f64| {
+        let (x, y) = (width / s, height / s);
+        x == x.round() && y == y.round()
+    };
+    if clean(scale) {
+        return scale;
+    }
+    // Hyprland lo redondea en un `float`.
+    let search = f64::from((scale * 120.0).round() as f32);
+    if clean(search / 120.0) {
+        return search / 120.0;
+    }
+    for i in 1..90 {
+        let up = (search + f64::from(i)) / 120.0;
+        if clean(up) {
+            return up;
+        }
+        let down = (search - f64::from(i)) / 120.0;
+        if clean(down) {
+            return down;
+        }
+    }
+    scale
 }
 
 /// Un pedido al socket de Hyprland, con tiempo límite.
@@ -541,6 +579,8 @@ struct Live<'a> {
     env: &'a Env,
     kind: Option<Kind>,
     lua: Cell<Option<bool>>,
+    poll: Duration,
+    settle: Duration,
 }
 
 impl Live<'_> {
@@ -569,7 +609,12 @@ impl Live<'_> {
     fn send(&self, args: impl Fn(Dialect) -> Applied) -> Result<Dialect, String> {
         let dialect = self.dialect()?;
         match run(self.env, &args(dialect)) {
-            Err(e) if dialect == Dialect::Hyprland && e.contains("unknown request") => {
+            // `keyword` ya no existe; `dispatch` con la forma vieja da un error de Lua.
+            Err(e)
+                if dialect == Dialect::Hyprland
+                    && (e.contains("unknown request")
+                        || e.contains("dispatch in lua is a shorthand")) =>
+            {
                 self.lua.set(Some(true));
                 run(self.env, &args(Dialect::HyprlandLua)).map(|()| Dialect::HyprlandLua)
             }
@@ -581,15 +626,23 @@ impl Live<'_> {
         read(self.kind.ok_or("compositor desconocido")?, self.env)
     }
 
-    /// Aplica y, con Lua, comprueba que haya quedado así.
+    /// Aplica y, con Lua, comprueba que haya quedado así. Hyprland lo aplica en el
+    /// próximo cuadro, no al contestar: se lo vuelve a leer cada `poll` hasta `settle`.
     fn apply(&self, output: &str, m: &OutputCfg, pos: Pos) -> Result<(), String> {
         if self.send(|d| apply_args(d, output, m, pos))? != Dialect::HyprlandLua {
             return Ok(());
         }
-        let monitors = self.query()?;
-        match monitors.iter().find(|monitor| monitor.name == output) {
-            Some(monitor) if took_effect(monitor, m) => Ok(()),
-            _ => Err(format!("Hyprland no aplicó el cambio en {output}")),
+        let deadline = Instant::now() + self.settle;
+        loop {
+            let monitors = self.query()?;
+            let monitor = monitors.iter().find(|monitor| monitor.name == output);
+            if monitor.is_some_and(|monitor| took_effect(monitor, m)) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("Hyprland no aplicó el cambio en {output}"));
+            }
+            std::thread::sleep(self.poll);
         }
     }
 
@@ -790,6 +843,8 @@ pub fn worker(env: Env, rx: Receiver<DisplayMsg>, emit: &dyn Fn(Event)) {
         env: &env,
         kind: compositor::detect(&env),
         lua: Cell::new(None),
+        poll: HYPR_POLL,
+        settle: HYPR_SETTLE,
     };
     let query = || live.query();
     let apply = |output: &str, m: &OutputCfg, pos: Pos| live.apply(output, m, pos);
@@ -1565,11 +1620,18 @@ mod tests {
         assert_eq!(displays.tick(t0 + secs(30.0)), None);
     }
 
-    /// Un Hyprland de mentira en `<dir>/hypr/sig/.socket.sock`: anota cada pedido y
-    /// contesta con `version`, sin `keyword` si `lua`, y con el fixture de monitores.
+    /// Un Hyprland de mentira que nunca muestra el cambio.
+    const NEVER: usize = usize::MAX;
+
+    /// Un Hyprland de mentira en `<dir>/hypr/sig/.socket.sock`. Anota cada pedido y
+    /// contesta con `version`. Con `lua`, no conoce `keyword` y un `dispatch` con la
+    /// forma vieja da el error de Lua con la nota. `j/monitors all` da el fixture hasta
+    /// que se leyó `changes_after` veces; desde ahí, el Dell como `fhd()` (así se ve que
+    /// Hyprland aplica en el próximo cuadro, no al contestar).
     fn fake_hyprland(
         version: &str,
         lua: bool,
+        changes_after: usize,
     ) -> (tempfile::TempDir, Env, Arc<Mutex<Vec<String>>>) {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("hypr/sig");
@@ -1577,9 +1639,22 @@ mod tests {
         let listener = UnixListener::bind(socket.join(".socket.sock")).unwrap();
         let log = Arc::new(Mutex::new(Vec::new()));
         let version = json!({"version": version}).to_string();
+        let before = include_str!("../../tests/fixtures/display/hyprland.json").to_string();
+        let mut after: Value = serde_json::from_str(&before).unwrap();
+        for (key, value) in [
+            ("width", json!(1920)),
+            ("height", json!(1080)),
+            ("refreshRate", json!(60.0)),
+            ("scale", json!(1.0)),
+            ("transform", json!(0)),
+        ] {
+            after[0][key] = value;
+        }
+        let after = after.to_string();
         {
             let log = log.clone();
             std::thread::spawn(move || {
+                let mut reads = 0;
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else { return };
                     let mut buf = [0; 4096];
@@ -1588,9 +1663,17 @@ mod tests {
                     let reply = match request.as_str() {
                         "j/version" => version.as_str(),
                         "j/monitors all" => {
-                            include_str!("../../tests/fixtures/display/hyprland.json")
+                            reads += 1;
+                            if reads > changes_after {
+                                &after
+                            } else {
+                                &before
+                            }
                         }
                         r if r.starts_with("keyword") && lua => "unknown request",
+                        r if r.starts_with("dispatch ") && !r.contains('(') && lua => {
+                            "[string \"return hl.dispatch(dpms off)\"]:1: ')' expected near 'off'\n\n → Note: dispatch in lua is a shorthand for hl.dispatch(...), your syntax might need to be updated."
+                        }
                         _ => "ok",
                     };
                     log.lock().unwrap().push(request);
@@ -1608,17 +1691,24 @@ mod tests {
         (dir, env, log)
     }
 
+    /// Con esperas cortas, para que la suite no tarde.
     fn live(env: &Env) -> Live<'_> {
         Live {
             env,
             kind: Some(Kind::Hyprland),
             lua: Cell::new(None),
+            poll: Duration::from_millis(5),
+            settle: Duration::from_millis(300),
         }
+    }
+
+    fn reads(log: &[String]) -> usize {
+        log.iter().filter(|r| *r == "j/monitors all").count()
     }
 
     #[test]
     fn hyprland_old_uses_keyword() {
-        let (_dir, env, log) = fake_hyprland("0.56.1", false);
+        let (_dir, env, log) = fake_hyprland("0.56.1", false, NEVER);
         let live = live(&env);
         assert_eq!(live.apply("DP-1", &fhd(), (1920, 0)), Ok(()));
         assert_eq!(live.power(false), Ok(()));
@@ -1634,24 +1724,80 @@ mod tests {
 
     #[test]
     fn hyprland_lua_checks_that_it_took_effect() {
-        let (_dir, env, log) = fake_hyprland("v0.57.2", true);
+        let (_dir, env, log) = fake_hyprland("v0.57.2", true, NEVER);
         let live = live(&env);
-        // El fixture no cambia: lo de antes "quedó", el modo nuevo no.
+        // El fixture no cambia: lo de antes "quedó" a la primera.
         assert_eq!(live.apply("DP-1", &dell_before(), (1920, 0)), Ok(()));
-        assert_eq!(
-            live.apply("DP-1", &fhd(), (1920, 0)),
-            Err("Hyprland no aplicó el cambio en DP-1".to_string())
-        );
-        assert_eq!(live.power(true), Ok(()));
         assert_eq!(
             *log.lock().unwrap(),
             [
                 "j/version",
                 r#"eval hl.monitor({output="DP-1", mode="2560x1440@143.998", position="1920x0", scale=1.25, transform=1, vrr=1})"#,
                 "j/monitors all",
-                r#"eval hl.monitor({output="DP-1", mode="1920x1080@60", position="1920x0", scale=1, transform=0, vrr=0})"#,
-                "j/monitors all",
-                r#"dispatch hl.dsp.dpms({action="on"})"#,
+            ]
+        );
+        // El modo nuevo nunca aparece: después de esperar, falla.
+        let start = Instant::now();
+        assert_eq!(
+            live.apply("DP-1", &fhd(), (1920, 0)),
+            Err("Hyprland no aplicó el cambio en DP-1".to_string())
+        );
+        assert!(start.elapsed() >= Duration::from_millis(300));
+        let log = log.lock().unwrap().clone();
+        assert_eq!(
+            log[3],
+            r#"eval hl.monitor({output="DP-1", mode="1920x1080@60", position="1920x0", scale=1, transform=0, vrr=0})"#
+        );
+        assert!(reads(&log[4..]) >= 3, "{log:?}");
+        assert_eq!(reads(&log[4..]), log.len() - 4, "{log:?}");
+    }
+
+    #[test]
+    fn hyprland_lua_waits_for_the_next_frame() {
+        // Hyprland aplica en el próximo cuadro: la tercera lectura ya lo muestra.
+        let (_dir, env, log) = fake_hyprland("v0.57.2", true, 2);
+        let live = live(&env);
+        assert_eq!(live.apply("DP-1", &fhd(), (1920, 0)), Ok(()));
+        let log = log.lock().unwrap();
+        assert!(log[1].starts_with("eval hl.monitor("), "{log:?}");
+        assert_eq!(log[2..], ["j/monitors all"; 3]);
+    }
+
+    #[test]
+    fn hyprland_scale_snaps_like_hyprland() {
+        // 2560 / 1,5 no da píxeles enteros: Hyprland usa 1,6.
+        assert_eq!(hyprland_scale(2560, 1440, 1.5), 1.6);
+        assert_eq!(hyprland_scale(2560, 1440, 1.25), 1.25);
+        assert_eq!(hyprland_scale(1920, 1080, 1.5), 1.5);
+        assert_eq!(hyprland_scale(1920, 1080, 2.0), 2.0);
+        // Lo que pidió la persona quedó, ajustado.
+        let snapped = Monitor {
+            scale: 1.6,
+            ..dell()
+        };
+        assert!(took_effect(
+            &snapped,
+            &cfg(2560, 1440, 143.998, 1.5, 90, "si")
+        ));
+        assert!(!took_effect(
+            &snapped,
+            &cfg(2560, 1440, 143.998, 2.0, 90, "si")
+        ));
+    }
+
+    #[test]
+    fn hyprland_dispatch_note_switches_to_lua() {
+        // 0.57 sin versión reconocible: la forma vieja de `dispatch` da un error de Lua
+        // con la nota, no "unknown request".
+        let (_dir, env, log) = fake_hyprland("git", true, NEVER);
+        let live = live(&env);
+        assert_eq!(live.power(false), Ok(()));
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "j/version",
+                "dispatch dpms off",
+                r#"dispatch hl.dsp.dpms({action="off"})"#,
             ]
         );
     }
@@ -1659,7 +1805,7 @@ mod tests {
     #[test]
     fn hyprland_without_keyword_switches_to_lua() {
         // La versión no dice nada útil, pero `keyword` ya no existe.
-        let (_dir, env, log) = fake_hyprland("git", true);
+        let (_dir, env, log) = fake_hyprland("git", true, NEVER);
         let live = live(&env);
         assert_eq!(live.apply("DP-1", &dell_before(), (1920, 0)), Ok(()));
         assert_eq!(live.power(false), Ok(()));
@@ -1668,7 +1814,7 @@ mod tests {
         assert!(log[1].starts_with("keyword monitor DP-1,"), "{log:?}");
         assert!(log[2].starts_with("eval hl.monitor("), "{log:?}");
         assert_eq!(log[3], "j/monitors all");
-        // Ya sabe que es Lua: no vuelve a probar `keyword`.
+        // Ya sabe que es Lua: no vuelve a probar la forma vieja.
         assert_eq!(log[4..], [r#"dispatch hl.dsp.dpms({action="off"})"#]);
     }
 }
