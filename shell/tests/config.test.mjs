@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { load, plain } from './run.mjs';
+
+const C = load(new URL('../core/config.js', import.meta.url));
+const def = plain(C.DEF);
+const clean = raw => plain(C.sanitize(raw));
+
+test('def_has_the_prototype_values', () => {
+    assert.equal(def.barra, 'islas');
+    assert.equal(def.espacios, 5);
+    assert.deepEqual(def.mods, { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] });
+    assert.deepEqual(plain(C.ZONES), ['izq', 'cen', 'der']);
+    assert.equal(C.MO_KEYS.length, 13);
+});
+
+test('sanitize_defaults_on_garbage', () => {
+    for (const raw of [null, '{', undefined, 7, 'null', '[1]', [1], '"hola"'])
+        assert.deepEqual(clean(raw), def, `entrada: ${JSON.stringify(raw)}`);
+});
+
+test('sanitize_returns_a_fresh_copy', () => {
+    for (const raw of [null, C.DEF]) {
+        const c = C.sanitize(raw);
+        assert.notEqual(c, C.DEF);
+        assert.notEqual(c.mods, C.DEF.mods);
+        c.mods.izq.push('pow');
+        assert.deepEqual(plain(C.DEF), def);
+    }
+});
+
+test('sanitize_keeps_valid_values_from_string_or_object', () => {
+    const raw = { barra: 'continua', alto: 44, formato: '12', fondo: 3, letra: 'Rubik', espacios: 9 };
+    const want = { ...def, ...raw };
+    assert.deepEqual(clean(raw), want);
+    assert.deepEqual(clean(JSON.stringify(raw)), want);
+});
+
+test('sanitize_drops_unknown_and_duplicate_mods', () => {
+    const c = clean({ mods: { izq: ['run', 'foo', 'run', 'toString'], cen: ['run'], der: [] } });
+    assert.deepEqual(c.mods, { izq: ['run'], cen: [], der: [] });
+});
+
+test('sanitize_empty_mods_restores_default', () => {
+    for (const mods of [{ izq: [], cen: [], der: [] }, null, 'x', { izq: 'run' }])
+        assert.deepEqual(clean({ mods }).mods, def.mods);
+});
+
+test('sanitize_bad_types', () => {
+    const c = clean({ rebote: 'x', alto: 900, barra: 'otra' });
+    assert.equal(c.rebote, 50);
+    assert.equal(c.alto, 56);
+    assert.equal(c.barra, 'islas');
+});
+
+test('sanitize_clips_every_range', () => {
+    for (const [k, [min, max]] of Object.entries(plain(C.RANGES))) {
+        assert.equal(clean({ [k]: -1000 })[k], min, k);
+        assert.equal(clean({ [k]: 1000 })[k], max, k);
+        for (const bad of [null, '40', true, {}]) assert.equal(clean({ [k]: bad })[k], def[k], k);
+    }
+    assert.equal(clean({ espacios: 3.6 }).espacios, 4);
+});
+
+test('sanitize_rejects_values_outside_each_enum', () => {
+    for (const [k, values] of Object.entries(plain(C.ENUMS))) {
+        assert.ok(values.includes(def[k]), k);
+        for (const v of values) assert.equal(clean({ [k]: v })[k], v, k);
+        for (const bad of ['otro', 4, -1, 1.5, null]) assert.equal(clean({ [k]: bad })[k], def[k], k);
+    }
+});
+
+test('every_key_is_validated', () => {
+    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), 'mods'].sort();
+    assert.deepEqual(checked, Object.keys(def).sort());
+});
