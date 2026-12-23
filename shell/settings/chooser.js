@@ -24,5 +24,5 @@ function command(kind, tool, start) {
 
 // Copia `src` a la carpeta `dir`, sin pisar lo que ya esté.
 function copyCommand(src, dir) {
-    return ["sh", "-c", "mkdir -p \"$1\" && cp -n \"$2\" \"$1\"/", "sh", dir, src];
+    return ["sh", "-c", "mkdir -p \"$1\" && { [ -e \"$1/${2##*/}\" ] || cp \"$2\" \"$1\"/; }", "sh", dir, src];
 }

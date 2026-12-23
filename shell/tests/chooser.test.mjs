@@ -20,5 +20,5 @@ test('kdialog_commands', () => {
 
 test('copy_command_never_overwrites', () => {
     assert.deepEqual(plain(C.copyCommand('/a/b c.png', '/fondos')),
-        ['sh', '-c', 'mkdir -p "$1" && cp -n "$2" "$1"/', 'sh', '/fondos', '/a/b c.png']);
+        ['sh', '-c', 'mkdir -p "$1" && { [ -e "$1/${2##*/}" ] || cp "$2" "$1"/; }', 'sh', '/fondos', '/a/b c.png']);
 });

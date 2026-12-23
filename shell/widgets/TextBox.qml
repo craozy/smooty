@@ -2,6 +2,9 @@ import QtQuick
 import "../core"
 
 // Campo de texto de Ajustes (`input.btn`).
+//
+// `accepted` no sale solo con Enter: también al perder el foco, al esconderse o al destruirse, si
+// se escribió algo. Un campo de contraseña no tiene que actuar solo por esa señal.
 Item {
     id: box
 
@@ -9,7 +12,7 @@ Item {
     property string placeholder: ""
     property bool password: false
 
-    // Con Enter o al perder el foco.
+    // Con Enter, o al dejar el campo con algo escrito.
     signal accepted(string text)
 
     readonly property real em: Config.em
@@ -23,6 +26,9 @@ Item {
 
     implicitWidth: 16 * em
     implicitHeight: 2.75 * em
+
+    onVisibleChanged: if (!visible && _edited) _accept()
+    Component.onDestruction: if (_edited) _accept()
 
     Rectangle {
         anchors.fill: parent

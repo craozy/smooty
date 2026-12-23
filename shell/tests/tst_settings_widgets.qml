@@ -108,6 +108,64 @@ TestCase {
         text: "Salta"
     }
 
+    Item {
+        y: 660
+        width: 600
+
+        SetRow {
+            id: anchoPuesto
+            width: 600
+            label: "Con ancho"
+
+            TextBox {
+                id: angosto
+                width: 12 * Config.em
+            }
+        }
+
+        SetRow {
+            id: varios
+            width: 600
+            label: "Varios"
+
+            Rectangle {
+                id: bajo
+                implicitWidth: 50
+                implicitHeight: 20
+            }
+
+            Repeater {
+                model: 0
+                Item {}
+            }
+
+            Rectangle {
+                id: alto_
+                width: 80
+                height: 40
+            }
+        }
+    }
+
+    Component {
+        id: campoSuelto
+
+        TextBox {}
+    }
+
+    Loader {
+        id: cargador
+        x: 300
+        y: 20
+        active: false
+        sourceComponent: campoSuelto
+    }
+
+    SignalSpy {
+        id: sueltos
+        signalName: "accepted"
+    }
+
     Chooser {
         id: selector
     }
@@ -292,6 +350,59 @@ TestCase {
         caso.forceActiveFocus();
         compare(aceptados.count, 2);
         compare(aceptados.signalArguments[1][0], "Saltas");
+    }
+
+    function test_row_right_aligns_the_control() {
+        const borde = 600 - 1.1 * Config.em;
+        // Solo con ancho implícito.
+        fuzzyCompare(control.mapToItem(fila, control.width, 0).x, borde, 1);
+        // Con el ancho puesto, mayor o menor que el implícito.
+        compare(angosto.width, 12 * Config.em);
+        fuzzyCompare(angosto.mapToItem(anchoPuesto, angosto.width, 0).x, borde, 1);
+        angosto.width = 20 * Config.em;
+        fuzzyCompare(angosto.mapToItem(anchoPuesto, angosto.width, 0).x, borde, 1);
+        angosto.width = 12 * Config.em;
+    }
+
+    function test_row_centers_several_controls() {
+        fuzzyCompare(bajo.mapToItem(varios, 0, 10).y, alto_.mapToItem(varios, 0, 20).y, 1);
+        // El Repeater no ocupa lugar: un solo espacio entre los dos.
+        fuzzyCompare(alto_.mapToItem(varios, 0, 0).x - bajo.mapToItem(varios, 50, 0).x, Config.em, 1);
+        fuzzyCompare(alto_.mapToItem(varios, 80, 0).x, 600 - 1.1 * Config.em, 1);
+    }
+
+    function test_textbox_accepts_when_hidden_or_unloaded() {
+        for (const salida of ["ocultar", "descargar"]) {
+            cargador.active = true;
+            sueltos.target = cargador.item;
+            sueltos.clear();
+            hijo(cargador.item, "entrada").forceActiveFocus();
+            keyClick(Qt.Key_X);
+            compare(sueltos.count, 0);
+            if (salida === "ocultar")
+                cargador.visible = false;
+            else
+                cargador.active = false;
+            compare(sueltos.count, 1, salida);
+            compare(sueltos.signalArguments[0][0], "x");
+            caso.forceActiveFocus();
+            cargador.active = false;
+            cargador.visible = true;
+            compare(sueltos.count, 1, salida + ", una sola vez");
+        }
+    }
+
+    function test_select_keeps_tab() {
+        const entrada = hijo(ciudad, "entrada");
+        mouseClick(lista, lista.width / 2, lista.height / 2);
+        keyClick(Qt.Key_Tab);
+        verify(!entrada.activeFocus);
+        keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
+        verify(!entrada.activeFocus);
+        verify(!hijo(clave, "entrada").activeFocus);
+        compare(capa.children.length, 1);
+        keyClick(Qt.Key_Escape);
+        tryCompare(capa.children, "length", 0);
     }
 
     function test_chooser_emits_path() {

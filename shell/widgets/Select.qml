@@ -117,6 +117,9 @@ Item {
             anchors.fill: parent
             focus: true
             Keys.onEscapePressed: sel.close()
+            // Con la lista abierta, el foco no pasa a los campos de abajo.
+            Keys.onTabPressed: event => event.accepted = true
+            Keys.onBacktabPressed: event => event.accepted = true
 
             MouseArea {
                 anchors.fill: parent
