@@ -707,8 +707,10 @@ impl<'a> Displays<'a> {
         }
     }
 
-    /// Los monitores como los informa el compositor, con `"juego"` donde se pidió y
-    /// el VRR está prendido.
+    /// Los monitores como los informa el compositor, con `"juego"` donde fue lo último
+    /// pedido. La VRR que se informa es lo que eligió la persona: en "solo en pantalla
+    /// completa" el compositor dice prendido o apagado según haya una ventana así, y eso
+    /// no cambia la elección.
     pub fn monitors(&self) -> Result<Vec<Monitor>, String> {
         let mut monitors = (self.query)()?;
         for monitor in &mut monitors {
@@ -716,7 +718,7 @@ impl<'a> Displays<'a> {
                 .asked_vrr
                 .iter()
                 .find(|(name, _)| *name == monitor.name);
-            if monitor.vrr == "si" && asked.is_some_and(|(_, vrr)| vrr == "juego") {
+            if asked.is_some_and(|(_, vrr)| vrr == "juego") {
                 monitor.vrr = "juego".into();
             }
         }
@@ -1206,7 +1208,8 @@ mod tests {
     }
 
     /// Un compositor de mentira: anota lo que se le aplica y lo refleja en lo que
-    /// informa (sin "juego", como los de verdad). Rechaza los modos de ancho 1.
+    /// informa. Como Hyprland, de la VRR dice si está activa ahora: con "juego" y sin
+    /// una ventana en pantalla completa, apagada. Rechaza los modos de ancho 1.
     struct Fake {
         monitors: RefCell<Vec<Monitor>>,
         applied: RefCell<Vec<(String, OutputCfg)>>,
@@ -1244,7 +1247,7 @@ mod tests {
             monitor.mode = mode(m.width, m.height, m.hz);
             monitor.scale = m.scale;
             monitor.transform = m.transform;
-            monitor.vrr = if m.vrr == "no" { "no" } else { "si" }.into();
+            monitor.vrr = if m.vrr == "si" { "si" } else { "no" }.into();
             Ok(())
         }
 
@@ -1574,11 +1577,18 @@ mod tests {
         let game = cfg(2560, 1440, 143.998, 1.25, 90, "juego");
 
         let event = displays.set("DP-1", &game, t0).unwrap();
-        // El compositor solo dice "prendido"; como lo último pedido fue "juego", queda así.
+        // Sin una ventana en pantalla completa el compositor la da apagada; como lo
+        // último pedido fue "juego", se informa "juego".
+        assert_eq!(fake.query().unwrap()[0].vrr, "no");
         assert_eq!(outputs(&event)[0].vrr, "juego");
         assert_eq!(outputs(&event)[1].vrr, "no");
         let event = displays.confirm().unwrap();
+        assert_eq!(confirmed(&event), ["DP-1"]);
         assert_eq!(outputs(&event)[0].vrr, "juego");
+
+        // Con un juego en pantalla completa la prende: sigue siendo "juego".
+        fake.monitors.borrow_mut()[0].vrr = "si".into();
+        assert_eq!(outputs(&displays.event())[0].vrr, "juego");
 
         // Lo de antes de otro cambio también se guarda con "juego".
         displays.set("DP-1", &fhd(), t0).unwrap();
@@ -1587,9 +1597,13 @@ mod tests {
         assert_eq!(fake.applied().last(), Some(&on("DP-1", game)));
         assert_eq!(outputs(&displays.event())[0].vrr, "juego");
 
-        // Si el compositor dice apagado, es "no" aunque se haya pedido "juego".
-        fake.monitors.borrow_mut()[0].vrr = "no".into();
-        assert_eq!(outputs(&displays.event())[0].vrr, "no");
+        // Lo pedido explícito se informa como lo dice el compositor.
+        displays
+            .set("DP-1", &cfg(2560, 1440, 143.998, 1.25, 90, "si"), t0)
+            .unwrap();
+        assert_eq!(outputs(&displays.event())[0].vrr, "si");
+        // Sin pedidos, como lo dice el compositor.
+        assert_eq!(outputs(&displays.event())[1].vrr, "no");
     }
 
     #[test]

@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import "../core"
+import "../../core/tests/fixtures/display/juego.js" as J
 
 // El estado de la ventana de Ajustes y los pedidos nuevos de Core.
 TestCase {
@@ -133,25 +134,21 @@ TestCase {
         }
     }
 
+    // Con los eventos que emite el núcleo de verdad (los verifica core/tests/display.rs):
+    // "Pantalla completa" queda guardada como "juego", aunque el compositor la dé apagada.
     function test_confirmar_la_pantalla_la_guarda() {
-        const modo = { width: 2560, height: 1440, hz: 144, scale: 1.25, transform: 0, vrr: "juego" };
-        const salidas = [{
-            name: "DP-1", desc: "Dell", modes: [], mode: { width: 2560, height: 1440, hz: 144 },
-            scale: 1.25, transform: 0, vrr: "no", x: 0, y: 0
-        }];
+        const modo = J.REQUEST.mode;
         Core.setDisplay("DP-1", modo);
-        evento({ ev: "display", outputs: salidas, pending: "DP-1" });
+        evento(J.EVENTS[1]);
         compare(Core.display.pending, "DP-1");
         Core.confirmDisplay();
         // Se guarda recién cuando el núcleo responde que lo conservó.
         compare(Config.c.pantallas, {});
         // Una respuesta sin `confirmed` (por ejemplo, la vuelta atrás) no guarda.
-        evento({ ev: "display", outputs: salidas, pending: "" });
+        evento(Object.assign({}, J.EVENTS[2], { confirmed: [] }));
         compare(Config.c.pantallas, {});
-        // Los valores salen del evento: el núcleo informa "juego" si se pidió y está prendida.
-        salidas[0].vrr = "juego";
-        evento({ ev: "display", outputs: salidas, pending: "", confirmed: ["DP-1"] });
-        compare(Config.c.pantallas["DP-1"], { w: 2560, h: 1440, hz: 144, escala: 125, rot: 0, vrr: "juego" });
+        evento(J.EVENTS[2]);
+        compare(Config.c.pantallas["DP-1"], { w: 2560, h: 1440, hz: 143.998, escala: 125, rot: 90, vrr: "juego" });
         compare(pedidos(), [
             { cmd: "set_display", output: "DP-1", mode: modo },
             { cmd: "confirm_display" }

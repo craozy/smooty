@@ -3,6 +3,7 @@ import QtTest
 import Quickshell.Io
 import "../core"
 import "../settings"
+import "../../core/tests/fixtures/display/juego.js" as J
 
 // Ajustes → Pantalla, dentro de la ventana de verdad: las opciones de cada monitor, la barra de
 // "¿Se ve bien?" (la vuelta atrás la hace el núcleo) y la luz.
@@ -284,26 +285,43 @@ TestCase {
     function test_confirm_saves_after_core_answers() {
         abrir();
         pantalla([dell(), tele()]);
-        elegir("vrr", "juego");
-        pantalla([dell({ vrr: "juego" }), tele()], "DP-1");
+        elegir("rotacion", 180);
+        pantalla([dell({ transform: 180 }), tele()], "DP-1");
         elegir("monitor", "HDMI-A-1");
         elegir("escala", 125);
-        pantalla([dell({ vrr: "juego" }), Object.assign(tele(), { scale: 1.25 })], "HDMI-A-1");
+        pantalla([dell({ transform: 180 }), Object.assign(tele(), { scale: 1.25 })], "HDMI-A-1");
         mouseClick(hijo("conservar"));
         compare(pedidos("confirm_display"), [{ cmd: "confirm_display" }]);
         // Todavía no respondió.
         compare(Config.c.pantallas, {});
         evento({
             ev: "display",
-            outputs: [dell({ vrr: "juego" }), Object.assign(tele(), { scale: 1.25 })],
+            outputs: [dell({ transform: 180 }), Object.assign(tele(), { scale: 1.25 })],
             pending: "",
             confirmed: ["DP-1", "HDMI-A-1"]
         });
         compare(Config.c.pantallas, {
-            "DP-1": { w: 2560, h: 1440, hz: 143.97, escala: 100, rot: 0, vrr: "juego" },
+            "DP-1": { w: 2560, h: 1440, hz: 143.97, escala: 100, rot: 180, vrr: "no" },
             "HDMI-A-1": { w: 1920, h: 1080, hz: 60, escala: 125, rot: 0, vrr: "no" }
         });
         verify(!hijo("keep").visible);
+    }
+
+    // "Pantalla completa" se guarda como "juego" aunque el compositor la dé apagada (no hay
+    // un juego abierto). Los eventos son los que emite el núcleo de verdad: los verifica
+    // core/tests/display.rs con el mismo archivo.
+    function test_juego_saved_from_core_events() {
+        abrir();
+        evento(J.EVENTS[0]);
+        compare(hijo("vrr").current, "no");
+        elegir("vrr", "juego");
+        compare(pedidos("set_display"), [J.REQUEST]);
+        evento(J.EVENTS[1]);
+        compare(hijo("vrr").current, "juego");
+        mouseClick(hijo("conservar"));
+        compare(Config.c.pantallas, {});
+        evento(J.EVENTS[2]);
+        compare(Config.c.pantallas, { "DP-1": { w: 2560, h: 1440, hz: 143.998, escala: 125, rot: 90, vrr: "juego" } });
     }
 
     // Solo la frecuencia variable: también se guarda.

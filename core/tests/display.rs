@@ -103,3 +103,45 @@ fn rejected_change_reports_and_reverts() {
     assert_eq!(output_commands(&log), [CHANGE, BEFORE]);
     serve.close();
 }
+
+/// Lo que dice `fixtures/display/juego.js`, que también lee la prueba de la shell
+/// (`tst_pantalla.qml`): `var <nombre> = <JSON>;`.
+fn shared(name: &str) -> Value {
+    let text = include_str!("fixtures/display/juego.js");
+    let start = text
+        .find(&format!("var {name} = "))
+        .unwrap_or_else(|| panic!("falta {name}"))
+        + format!("var {name} = ").len();
+    serde_json::Deserializer::from_str(&text[start..])
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap()
+}
+
+/// "Pantalla completa" en un compositor que informa la VRR activa: sin una ventana en
+/// pantalla completa la da apagada, pero lo que se informa y se conserva es "juego".
+#[test]
+fn juego_through_serve_matches_shell_fixture() {
+    let off = OUTPUTS.replace(
+        r#""adaptive_sync_status": "enabled""#,
+        r#""adaptive_sync_status": "disabled""#,
+    );
+    let (_dir, env, log) = fake_sway(&[(3, &off)]);
+    let mut serve = Serve::start(env);
+    let events = shared("EVENTS");
+
+    serve.send(r#"{"cmd":"display_query"}"#);
+    assert_eq!(answer(&serve), events[0]);
+
+    serve.send(&shared("REQUEST").to_string());
+    assert_eq!(answer(&serve), events[1]);
+    assert_eq!(
+        output_commands(&log),
+        ["output DP-1 mode 2560x1440@143.998Hz scale 1.25 transform 90 adaptive_sync on"]
+    );
+
+    serve.send(r#"{"cmd":"confirm_display"}"#);
+    assert_eq!(answer(&serve), events[2]);
+    serve.close();
+}
