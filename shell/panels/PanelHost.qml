@@ -135,10 +135,14 @@ FocusScope {
             if (!host._mine(screen) || Panels.current !== "")
                 return;
             const t = host._list.find(it => it.on && it.isTransient && it.name === name);
-            if (t)
-                t.rearm();
-            else
+            if (!t) {
                 host._open(name);
+                return;
+            }
+            t.rearm();
+            // El aviso que ya se ve pasa al más nuevo, solo en este monitor.
+            if (t.content && typeof t.content.take === "function")
+                t.content.take();
         }
     }
 

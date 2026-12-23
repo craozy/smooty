@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Quickshell.Io
 import "../core"
 import "../panels"
 
@@ -41,6 +42,17 @@ TestCase {
         }
     }
 
+    // Otro monitor, para los avisos con varios.
+    Component {
+        id: otroMonitor
+
+        PanelHost {
+            width: 500
+            height: 900
+            screenName: "HDMI-A-1"
+        }
+    }
+
     // Cuántas veces pidió cerrarse el aviso.
     property int cierres: 0
 
@@ -53,6 +65,12 @@ TestCase {
         Notifs.setDnd(false);
         Notifs.clear();
         cierres = 0;
+    }
+
+    function cleanup() {
+        // El foco vuelve al monitor principal (vacío), aunque un test falle.
+        if (Stub.proceso)
+            foco("");
     }
 
     // Un aviso vivo de mentira: anota lo que le piden.
@@ -222,26 +240,31 @@ TestCase {
 
     // Con No molestar o con un panel abierto, lo que llega no reemplaza al aviso en pantalla.
     function test_aviso_solo_cambia_cuando_corresponde() {
+        const host = createTemporaryObject(paneles, caso);
         Notifs.setDnd(true);
         const key = Notifs.push({ id: 12, summary: "Urgente", urgent: true }, null);
-        const t = crear(aviso);
-        t.panel = { close: () => caso.cierres++ };
+        compare(host.instances.length, 1);
+        const panel = host.instances[0];
+        const titulo = () => uno(panel, "aviso").note.title;
+        tryVerify(() => todos(panel, "aviso").length === 1);
+        compare(titulo(), "Urgente");
         Notifs.push({ id: 13, summary: "Callado" }, null);
-        compare(uno(t, "aviso").note.title, "Urgente");
+        compare(titulo(), "Urgente");
         Notifs.update(key, { title: "Más urgente" });
-        compare(uno(t, "aviso").note.title, "Más urgente");
+        compare(titulo(), "Más urgente");
         Notifs.setDnd(false);
-        Panels.toggle("dash", "DP-1");
+        // Abierto en otro monitor: este no lo muestra, pero igual frena los avisos.
+        Panels.toggle("dash", "HDMI-A-1");
         Notifs.push({ id: 14, summary: "Con panel" }, null);
-        compare(uno(t, "aviso").note.title, "Más urgente");
+        compare(titulo(), "Más urgente");
         Panels.close();
         Notifs.push({ id: 15, summary: "Nuevo" }, null);
-        compare(uno(t, "aviso").note.title, "Nuevo");
-        compare(cierres, 0);
+        compare(titulo(), "Nuevo");
+        verify(panel.on);
         // Si la app retira el que se ve, se cierra aunque queden otros.
         Notifs.forget(Notifs.list[0].key);
-        compare(cierres, 1);
-        compare(uno(t, "aviso").note.title, "Nuevo");
+        verify(!panel.on);
+        compare(titulo(), "Nuevo");
     }
 
     function test_respondiendo_no_se_reemplaza() {
@@ -251,7 +274,9 @@ TestCase {
         const campo = uno(t, "respuesta");
         tryVerify(() => campo.activeFocus);
         verify(t.hold);
+        // Lo que hace PanelHost cuando llega otro para este monitor.
         Notifs.push({ id: 17, summary: "Otro" }, null);
+        t.take();
         compare(uno(t, "aviso").note.title, "Pregunta");
         keyClick("a");
         campo.focus = false;
@@ -259,6 +284,7 @@ TestCase {
         campo.text = "";
         verify(!t.hold);
         Notifs.push({ id: 18, summary: "Último" }, null);
+        t.take();
         compare(uno(t, "aviso").note.title, "Último");
     }
 
@@ -283,5 +309,35 @@ TestCase {
         verify(panel.on);
         tryCompare(panel, "on", false, 3000);
         Config.set("tn", "5");
+    }
+
+    // El monitor con el foco, como lo manda el núcleo.
+    function foco(output) {
+        Stub.proceso.stdout.read(JSON.stringify({
+            ev: "workspaces",
+            outputs: ["DP-1", "HDMI-A-1"].map(o => ({ output: o, focused: o === output, workspaces: [] }))
+        }));
+    }
+
+    // Un aviso nuevo sale en el monitor con el foco; el que ya está en otro no cambia.
+    function test_aviso_nuevo_solo_en_su_monitor() {
+        verify(Core);
+        const a = createTemporaryObject(paneles, caso);
+        const b = createTemporaryObject(otroMonitor, caso);
+        Notifs.push({ id: 20, summary: "Uno" }, null);
+        compare(a.instances.length, 1);
+        compare(b.instances.length, 0);
+        const enA = a.instances[0];
+        tryVerify(() => todos(enA, "aviso").length === 1);
+        foco("HDMI-A-1");
+        Notifs.push({ id: 21, summary: "Dos" }, null);
+        compare(b.instances.length, 1);
+        tryVerify(() => todos(b.instances[0], "aviso").length === 1);
+        compare(uno(b.instances[0], "aviso").note.title, "Dos");
+        compare(uno(enA, "aviso").note.title, "Uno");
+        // En su monitor, el siguiente reemplaza al que se ve.
+        Notifs.push({ id: 22, summary: "Tres" }, null);
+        compare(uno(b.instances[0], "aviso").note.title, "Tres");
+        compare(uno(enA, "aviso").note.title, "Uno");
     }
 }

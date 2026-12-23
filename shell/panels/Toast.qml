@@ -17,8 +17,9 @@ Item {
 
     implicitHeight: cards.height - .8 * Config.em
 
-    // La más nueva: al nacer y cada vez que Notifs avisa que hay que mostrarla.
-    function _take() {
+    // Muestra la más nueva: al nacer y cuando PanelHost, que filtra por monitor, avisa
+    // que llegó otra para este.
+    function take() {
         if (!_leaving && !hold && Notifs.count > 0)
             _note = Notifs.list[0];
     }
@@ -46,22 +47,13 @@ Item {
         if (_leaving || !_note)
             _close();
     }
-    Component.onCompleted: _take()
+    Component.onCompleted: take()
 
     Connections {
         target: Notifs
 
         function onListChanged() {
             toast._refresh();
-        }
-    }
-
-    Connections {
-        target: Panels
-
-        function onFlashed(name, screen) {
-            if (name === "toast" && toast.enabled)
-                toast._take();
         }
     }
 
