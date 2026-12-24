@@ -43,10 +43,12 @@ test('module_files_exist', () => {
 });
 
 test('open_matches_prototype_data_open', () => {
-    assert.deepEqual(plain(B.OPEN), { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    assert.deepEqual(plain(B.OPEN), { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    // El del clima abre su panel en otro prototipo.
+    const html3 = readFileSync(new URL('../../docs/prototipo/pronostico.html', import.meta.url), 'utf8');
     for (const [k, name] of Object.entries(plain(B.OPEN))) {
         const id = B.MO[k][0].slice(1);
-        const tag = html.match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))[0];
+        const tag = (k === 'wea' ? html3 : html).match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))[0];
         assert.equal(tag.match(/data-open="([^"]*)"/)[1], name, k);
     }
 });

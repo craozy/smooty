@@ -351,6 +351,7 @@ TestCase {
         iconos(1);
         const w = createTemporaryObject(cClima, caso, { sample: clima });
         verify(w.shown);
+        verify(!w.button);
         verify(!w.reloj.running);
         compare(pedidos(["weather"]), []);
         w.visible = false;
@@ -366,6 +367,7 @@ TestCase {
         iconos(1);
         evento({ ev: "weather", city: "Salta", temp: 20, max: 24, min: 13, icon: "sunny", desc: "x" });
         verify(w.shown);
+        verify(w.button);
         compare(hijo(w, "temperatura").text, "20°");
         compare(hijo(w, "detalle").text, "máx 24° · mín 13°");
         Config.set("city", "");

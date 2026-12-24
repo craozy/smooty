@@ -38,7 +38,7 @@ var LABEL = {
 };
 
 // Isla → panel que abre, como el `data-open` del prototipo.
-var OPEN = { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' };
+var OPEN = { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' };
 
 var ZONES = ['izq', 'cen', 'der'];
 

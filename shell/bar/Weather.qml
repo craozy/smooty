@@ -5,7 +5,8 @@ import "bar.js" as B
 import "islands.js" as I
 
 // El clima de la ciudad escrita, en el estilo elegido: Clásico, Píldora (en una píldora llena)
-// o Detalle (con la máxima y la mínima). Sin ciudad no se muestra ni se consulta.
+// o Detalle (con la máxima y la mínima). Sin ciudad no se muestra ni se consulta. Al tocarlo se
+// abre el pronóstico.
 Island {
     id: isla
 
@@ -28,7 +29,8 @@ Island {
     property int espera: I.FIRST_RETRY
     readonly property alias reloj: reloj
 
-    button: false
+    // Una vista previa no es un botón.
+    button: sample === null
     shown: hayDatos
     pad: pildora ? .3 * em : .85 * em
     full: natural([caja.width, style === "detalle" ? extra.implicitWidth : null])

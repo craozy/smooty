@@ -117,6 +117,30 @@ impl Drop for Secret {
     }
 }
 
+/// Una hora del pronóstico. `rain` es la probabilidad de lluvia o nieve, en %.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct WeatherHour {
+    pub temp: f64,
+    pub icon: String,
+    pub rain: Option<u8>,
+}
+
+/// Un día del pronóstico. `date` va como `2026-12-24`, y la salida y la puesta del sol, `06:04`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct WeatherDay {
+    pub date: String,
+    pub icon: String,
+    pub desc: String,
+    pub max: i32,
+    pub min: i32,
+    pub rain: Option<u8>,
+    pub humidity: Option<u8>,
+    pub wind: Option<u32>,
+    pub uv: Option<u32>,
+    pub sunrise: String,
+    pub sunset: String,
+}
+
 /// Lo que el núcleo le manda a la shell.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "ev", rename_all = "snake_case")]
@@ -186,7 +210,8 @@ pub enum Event {
         on: bool,
         tool: String,
     },
-    /// `city` es el texto que pidió la shell, tal cual.
+    /// `city` es el texto que pidió la shell, tal cual. `offset` son los segundos que la hora de
+    /// allá le lleva a la de Greenwich; `hours` va de a una desde las 0 del primero de `days`.
     Weather {
         city: String,
         temp: i32,
@@ -194,6 +219,12 @@ pub enum Event {
         min: i32,
         icon: String,
         desc: String,
+        feels: Option<i32>,
+        humidity: Option<u8>,
+        wind: Option<u32>,
+        offset: i64,
+        hours: Vec<WeatherHour>,
+        days: Vec<WeatherDay>,
     },
     /// Historial del portapapeles; `available` es false si falta `cliphist`.
     Clip {

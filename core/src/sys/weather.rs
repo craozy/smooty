@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::proto::Event;
+use crate::proto::{Event, WeatherDay, WeatherHour};
 use crate::sys::cmd;
 
 /// Cuánto vale una respuesta guardada.
@@ -38,12 +38,15 @@ pub fn geo_url(city: &str) -> String {
     )
 }
 
-/// La URL del clima de ahora y la máxima y la mínima de hoy en esas coordenadas.
+/// La URL del clima de ahora y del pronóstico de siete días, contando hoy, en esas coordenadas.
 pub fn forecast_url(lat: f64, lon: f64) -> String {
     format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}\
-         &current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min\
-         &timezone=auto&forecast_days=1"
+         &current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m\
+         &hourly=temperature_2m,weather_code,is_day,precipitation_probability\
+         &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,\
+         relative_humidity_2m_mean,wind_speed_10m_max,uv_index_max,sunrise,sunset\
+         &timezone=auto&forecast_days=7"
     )
 }
 
@@ -75,16 +78,74 @@ pub fn wmo(code: u32, day: bool) -> (&'static str, &'static str) {
     }
 }
 
+/// El número de `key` en `v`, si está.
+fn number(v: &Value, key: &str) -> Option<f64> {
+    v.get(key)?.as_f64()
+}
+
+/// El número `i` de la lista `key`, si está.
+fn item(v: &Value, key: &str, i: usize) -> Option<f64> {
+    v.get(key)?.get(i)?.as_f64()
+}
+
+/// Un porcentaje entero, de 0 a 100.
+fn percent(v: f64) -> u8 {
+    v.round().clamp(0.0, 100.0) as u8
+}
+
+/// La hora `i` del pronóstico; None si falta o le falta la temperatura o el tiempo.
+fn hour(hourly: &Value, i: usize) -> Option<WeatherHour> {
+    let temp = item(hourly, "temperature_2m", i)?;
+    let code = item(hourly, "weather_code", i)? as u32;
+    let day = item(hourly, "is_day", i).unwrap_or(1.0) != 0.0;
+    Some(WeatherHour {
+        temp: (temp * 10.0).round() / 10.0,
+        icon: wmo(code, day).0.to_string(),
+        rain: item(hourly, "precipitation_probability", i).map(percent),
+    })
+}
+
+/// El día `i` del pronóstico; None si falta o le faltan las temperaturas o el tiempo.
+fn day(daily: &Value, i: usize) -> Option<WeatherDay> {
+    let text = |key: &str| daily.get(key)?.get(i)?.as_str();
+    // De `2026-12-24T06:04`, la hora.
+    let time = |key: &str| {
+        text(key)
+            .and_then(|t| t.split_once('T'))
+            .map(|(_, t)| t.to_string())
+            .unwrap_or_default()
+    };
+    let whole = |key: &str| item(daily, key, i).map(|v| v.round().max(0.0) as u32);
+    let (icon, desc) = wmo(item(daily, "weather_code", i)? as u32, true);
+    Some(WeatherDay {
+        date: text("time")?.to_string(),
+        icon: icon.to_string(),
+        desc: desc.to_string(),
+        max: item(daily, "temperature_2m_max", i)?.round() as i32,
+        min: item(daily, "temperature_2m_min", i)?.round() as i32,
+        rain: item(daily, "precipitation_probability_max", i).map(percent),
+        humidity: item(daily, "relative_humidity_2m_mean", i).map(percent),
+        wind: whole("wind_speed_10m_max"),
+        uv: whole("uv_index_max"),
+        sunrise: time("sunrise"),
+        sunset: time("sunset"),
+    })
+}
+
 /// El evento de clima de `city` a partir de la respuesta del pronóstico.
 pub fn parse_forecast(v: &Value, city: &str) -> Option<Event> {
     let current = v.get("current")?;
     let temp = current.get("temperature_2m")?.as_f64()?;
     let code = u32::try_from(current.get("weather_code")?.as_u64()?).ok()?;
-    let day = current.get("is_day")?.as_u64()? != 0;
+    let is_day = current.get("is_day")?.as_u64()? != 0;
     let daily = v.get("daily")?;
-    let max = daily.get("temperature_2m_max")?.get(0)?.as_f64()?;
-    let min = daily.get("temperature_2m_min")?.get(0)?.as_f64()?;
-    let (icon, desc) = wmo(code, day);
+    let max = item(daily, "temperature_2m_max", 0)?;
+    let min = item(daily, "temperature_2m_min", 0)?;
+    let (icon, desc) = wmo(code, is_day);
+    // Hasta el primero incompleto: así cada hora queda en su lugar.
+    let hourly = v.get("hourly").unwrap_or(&Value::Null);
+    let hours = (0..).map_while(|i| hour(hourly, i)).collect();
+    let days = (0..).map_while(|i| day(daily, i)).collect();
     Some(Event::Weather {
         city: city.to_string(),
         temp: temp.round() as i32,
@@ -92,6 +153,12 @@ pub fn parse_forecast(v: &Value, city: &str) -> Option<Event> {
         min: min.round() as i32,
         icon: icon.to_string(),
         desc: desc.to_string(),
+        feels: number(current, "apparent_temperature").map(|t| t.round() as i32),
+        humidity: number(current, "relative_humidity_2m").map(percent),
+        wind: number(current, "wind_speed_10m").map(|w| w.round().max(0.0) as u32),
+        offset: number(v, "utc_offset_seconds").unwrap_or(0.0) as i64,
+        hours,
+        days,
     })
 }
 
@@ -185,7 +252,12 @@ mod tests {
         serde_json::from_str(text).unwrap()
     }
 
+    /// Lo que sale de la respuesta de ejemplo; las horas y los días tienen su prueba.
     fn weather(city: &str) -> Event {
+        let sample = parse_forecast(&json(FORECAST), city).unwrap();
+        let Event::Weather { hours, days, .. } = sample else {
+            panic!("no es el clima")
+        };
         Event::Weather {
             city: city.into(),
             temp: 26,
@@ -193,6 +265,12 @@ mod tests {
             min: 19,
             icon: "partly_cloudy_day".into(),
             desc: "Algo nublado".into(),
+            feels: Some(28),
+            humidity: Some(58),
+            wind: Some(12),
+            offset: -10800,
+            hours,
+            days,
         }
     }
 
@@ -220,6 +298,57 @@ mod tests {
             Some(weather("Tucumán"))
         );
         assert_eq!(parse_forecast(&json(r#"{"error":true}"#), "x"), None);
+    }
+
+    #[test]
+    fn parse_hours_and_days() {
+        let forecast = |v: &Value| match parse_forecast(v, "x") {
+            Some(Event::Weather { hours, days, .. }) => (hours, days),
+            other => panic!("{other:?}"),
+        };
+        let full = json(FORECAST);
+        let (hours, days) = forecast(&full);
+        assert_eq!((hours.len(), days.len()), (48, 2));
+        let hour = |temp, icon: &str, rain| WeatherHour {
+            temp,
+            icon: icon.into(),
+            rain: Some(rain),
+        };
+        assert_eq!(hours[0], hour(22.4, "partly_cloudy_night", 0));
+        assert_eq!(hours[15], hour(31.2, "partly_cloudy_day", 5));
+        assert_eq!(hours[41], hour(30.1, "thunderstorm", 85));
+        assert_eq!(
+            days[1],
+            WeatherDay {
+                date: "2026-12-24".into(),
+                icon: "thunderstorm".into(),
+                desc: "Tormenta".into(),
+                max: 33,
+                min: 22,
+                rain: Some(85),
+                humidity: Some(71),
+                wind: Some(24),
+                uv: Some(7),
+                sunrise: "06:05".into(),
+                sunset: "19:53".into(),
+            }
+        );
+
+        // Lo accesorio puede faltar; sin temperatura se corta ahí.
+        let mut holes = full.clone();
+        holes["daily"]["uv_index_max"][0] = Value::Null;
+        holes["daily"]["sunrise"] = Value::Null;
+        holes["daily"]["temperature_2m_max"][1] = Value::Null;
+        holes["hourly"]["precipitation_probability"][0] = Value::Null;
+        holes["hourly"]["temperature_2m"][5] = Value::Null;
+        let (hours, days) = forecast(&holes);
+        assert_eq!((hours.len(), hours[0].rain), (5, None));
+        assert_eq!((days.len(), days[0].uv), (1, None));
+        assert_eq!(days[0].sunrise, "");
+
+        // Sin las horas, igual está el clima de ahora.
+        holes.as_object_mut().unwrap().remove("hourly");
+        assert!(forecast(&holes).0.is_empty());
     }
 
     #[test]
@@ -311,7 +440,7 @@ mod tests {
             *urls.borrow(),
             [
                 "https://geocoding-api.open-meteo.com/v1/search?name=Tucum%C3%A1n&count=1&language=es&format=json",
-                "https://api.open-meteo.com/v1/forecast?latitude=-26.82&longitude=-65.22&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1",
+                "https://api.open-meteo.com/v1/forecast?latitude=-26.82&longitude=-65.22&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,relative_humidity_2m_mean,wind_speed_10m_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=7",
             ]
         );
     }

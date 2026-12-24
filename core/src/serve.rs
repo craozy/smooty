@@ -1114,6 +1114,12 @@ mod tests {
             min: 19,
             icon: "cloud".into(),
             desc: "Nublado".into(),
+            feels: None,
+            humidity: None,
+            wind: None,
+            offset: 0,
+            hours: Vec::new(),
+            days: Vec::new(),
         })
     }
 

@@ -14,7 +14,7 @@ Una shell de escritorio para Wayland: un núcleo en Rust (`core/`) y una interfa
 
 Lo que queda pendiente o tiene límites conocidos está en "Qué falta".
 
-La referencia visual es el "Prototipo de Smooty", en `docs/prototipo/smooty.html`; la del notch y el selector de fondos, en `docs/prototipo/notch-y-fondos.html`. El diseño está en `docs/superpowers/specs/`.
+La referencia visual es el "Prototipo de Smooty", en `docs/prototipo/smooty.html`; la del notch y el selector de fondos, en `docs/prototipo/notch-y-fondos.html`, y la del pronóstico, en `docs/prototipo/pronostico.html`. El diseño está en `docs/superpowers/specs/`.
 
 ## Requisitos
 
@@ -37,7 +37,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | NetworkManager (`nmcli`) | Wi-Fi del Centro de control y de Ajustes → Red, ícono de red de la isla de estado | el botón de Wi-Fi queda deshabilitado |
 | `ddcutil` (opcional) | brillo de monitores externos | sin pantalla de notebook, no aparece el deslizador de brillo |
 | `wlsunset` o `hyprsunset` | luz cálida (`hyprsunset` solo en Hyprland) | deja un aviso en el registro de Quickshell y el botón vuelve a apagado |
-| `curl` | clima de Open-Meteo y la ubicación de la ciudad para la luz cálida "Del atardecer al amanecer" | no aparece el clima (el error queda en el registro de Quickshell) |
+| `curl` | clima y pronóstico de Open-Meteo y la ubicación de la ciudad para la luz cálida "Del atardecer al amanecer" | no aparece el clima (el error queda en el registro de Quickshell) |
 | `cava` (opcional) | visualizador del panel de Música (su configuración va en `$XDG_RUNTIME_DIR/smooty/cava.conf`) | el visualizador usa una animación propia |
 | `nvidia-smi` (opcional) | uso de una GPU NVIDIA en el Dashboard (las AMD se leen de `/sys`) | la GPU muestra "–" |
 | systemd y logind (`loginctl`, `systemctl`, `busctl`, `systemd-inhibit`, `localectl`) | cerrar sesión, suspender, reiniciar y apagar; brillo de notebook sin permisos especiales; bloquear antes de suspender; la distribución del teclado del sistema | esos botones de Apagar no hacen nada y el brillo se escribe directo en `/sys` (puede pedir permisos); sin `localectl`, el teclado es `us` |
@@ -332,7 +332,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 
 Llamadas por IPC:
 
-- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
+- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `clima`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
 - `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
@@ -386,6 +386,7 @@ En Ajustes → Módulos se elige cómo se ve cada módulo de la barra. Cada tarj
 - **Estado (red, volumen y batería):** la rueda del mouse sobre el volumen lo sube o lo baja de a 5 % y muestra el OSD (subirlo quita el silencio). Íconos, Texto (cada ícono con su porcentaje) y Anillo. El número del volumen, solo en Íconos, y "Mostrar la batería": el ícono con el porcentaje según el estilo, solo si hay una batería (la da UPower). En una PC de escritorio no aparece nada.
 - **Sistema (CPU y GPU):** Texto, Anillo y Onda (un gráfico chico de lo último).
 - **Bandeja:** los íconos de las apps van con el color de los demás de la barra. Los de varios tonos conservan el dibujo: el tono que más ocupa va pleno y los otros, más transparentes.
+- **Clima:** al tocarlo se abre el pronóstico: el tiempo de ahora con un aviso de lluvia, la humedad, el viento, el índice UV y el próximo amanecer o atardecer, la temperatura y la lluvia de las próximas 24 horas, y siete días contando hoy. Tocar un día muestra lo de ese día arriba; tocarlo de nuevo vuelve a hoy. Se actualiza cada media hora.
 - **Los demás:** Launcher (Ícono, Texto, Puntos), Título de ventana (Texto, Con ícono, Píldora), Clima (Clásico, Píldora, Detalle), Notificaciones (Insignia, Punto, Contador), Apagar (Ícono, Acento, Texto), Bandeja (Íconos, Recuadros, Plegada), Idioma del teclado (Texto, Con ícono, Píldora) y Ajustes (Ícono, Giro, Texto). En Notificaciones, "Animar la campanita": se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto.
 
 En `config.json` son `tags`, `reloj`, `musica`, `estado`, `sistema`, `lanzador`, `titulo`, `clima`, `avisos`, `apagar`, `bandeja`, `idioma` y `ajustes` (de fábrica, el primero de cada lista, que es como se veía antes), y `bateria` y `campana` (`si` o `no`). Un valor desconocido vuelve al de fábrica, así que una configuración vieja se ve igual que antes.
@@ -511,6 +512,7 @@ Los tests corren sin Wayland ni Quickshell, así que esto queda para probar a ma
 - **Recorte redondeado:** el contenido de cada panel (tapas de discos, imágenes de los avisos, el contenido que se desplaza) no se sale de las esquinas redondeadas.
 - **Máscara de entrada:** sin un panel abierto, los clics fuera de la barra llegan a las ventanas de abajo, también mientras se ve el OSD o un aviso. Con un panel abierto, un clic en cualquier parte de cualquier monitor lo cierra.
 - **Foco del teclado:** con un panel abierto con un clic o con un atajo, Esc lo cierra sin hacer clic antes (mientras está abierto, la barra de ese monitor se queda con todo el teclado), y se puede escribir en el campo para responder un aviso. Al cerrar el panel, el foco vuelve a la ventana que lo tenía. Con el OSD o un aviso en pantalla, el teclado sigue en la ventana donde estabas escribiendo.
+- **Pronóstico:** con una ciudad en Ajustes → Sistema y el módulo Clima en la barra, tocarlo abre el panel; los datos son los de la ciudad, y las horas, las de allá.
 - **OSD de volumen:** las teclas de volumen del teclado y la rueda sobre el volumen de la barra muestran el OSD en el monitor con el foco, y se va solo. También con un panel táctil.
 - **Centro de control:** los deslizadores de volumen, brillo y micrófono cambian el valor de verdad (y siguen los cambios hechos desde afuera); el botón de Bluetooth prende y apaga el adaptador.
 - **Sin suspender:** con el botón prendido, la pantalla no se apaga ni la sesión se suspende por inactividad.
