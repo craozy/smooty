@@ -5,6 +5,8 @@ import "../core"
 Item {
     id: it
 
+    readonly property var th: Theme.of(it)
+
     property string icon: ""
     // Una imagen en el círculo en vez del ícono; con `fit`, entera y más chica.
     property string source: ""
@@ -29,7 +31,7 @@ Item {
         anchors.fill: parent
         radius: radio.value
         // Sin fondo, s2 transparente: así el color aparece sin pasar por negro.
-        color: it.selected ? Theme.pric : Qt.rgba(Theme.s2.r, Theme.s2.g, Theme.s2.b, it.hovered ? 1 : 0)
+        color: it.selected ? it.th.pric : Qt.rgba(it.th.s2.r, it.th.s2.g, it.th.s2.b, it.hovered ? 1 : 0)
 
         Behavior on color {
             ColorAnimation { duration: Motion.still ? 0 : 150 }
@@ -44,8 +46,8 @@ Item {
         icon: it.icon
         source: it.source
         fit: it.fit
-        color: it.selected ? Theme.pri : Theme.pric
-        fg: it.selected ? Theme.onpri : Theme.onpric
+        color: it.selected ? it.th.pri : it.th.pric
+        fg: it.selected ? it.th.onpri : it.th.onpric
     }
 
     Label {
@@ -56,7 +58,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: it.text
         size: it.textSize
-        color: it.selected ? Theme.onpric : Theme.on
+        color: it.selected ? it.th.onpric : it.th.on
         weight: 600
         elide: Text.ElideRight
     }
@@ -69,7 +71,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: it.trailing
         size: .86
-        color: it.selected ? Theme.onpric : Theme.dim
+        color: it.selected ? it.th.onpric : it.th.dim
     }
 
     MouseArea {

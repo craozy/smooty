@@ -134,6 +134,26 @@ pub enum Event {
     Palette {
         seeds: Vec<(f64, f64)>,
         colors: BTreeMap<String, String>,
+        /// Los del modo oscuro, para lo que va sobre negro; iguales a `colors` si es el modo
+        /// en uso.
+        dark: BTreeMap<String, String>,
+    },
+    /// El radio de las ventanas del compositor, en px.
+    Rounding {
+        px: u32,
+    },
+    /// Cómo quedarían los colores con otro fondo (ver `Command::Preview`).
+    Preview {
+        path: Option<String>,
+        seed: usize,
+        seeds: Vec<(f64, f64)>,
+        colors: BTreeMap<String, String>,
+        dark: BTreeMap<String, String>,
+    },
+    /// Los colores de una imagen; sin ninguno si no se pudo leer.
+    ImageSeeds {
+        path: String,
+        seeds: Vec<(f64, f64)>,
     },
     /// `source` dice de quién es (`"night"`, `"net"`, `"rec"`…), para que la shell lo
     /// ubique sin leer el texto. Sin fuente (un pedido inválido) no se manda.
@@ -293,6 +313,20 @@ impl Event {
     }
 }
 
+/// Pedido de paleta: de la imagen `path` o, sin ella, de `hue` y `chroma`.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct PaletteRequest {
+    pub path: Option<String>,
+    pub hue: f64,
+    pub chroma: f64,
+    pub seed: usize,
+    pub style: String,
+    pub dark: bool,
+    /// `"matugen"` para que la calcule matugen; cualquier otro, Smooty.
+    #[serde(default)]
+    pub engine: String,
+}
+
 /// Lo que la shell le pide al núcleo.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -303,16 +337,12 @@ pub enum Command {
     WorkspaceCount {
         n: u32,
     },
-    Palette {
-        path: Option<String>,
-        hue: f64,
-        chroma: f64,
-        seed: usize,
-        style: String,
-        dark: bool,
-        /// `"matugen"` para que la calcule matugen; cualquier otro, Smooty.
-        #[serde(default)]
-        engine: String,
+    Palette(PaletteRequest),
+    /// La paleta de otro fondo, sin aplicarla a nada. Solo se contesta la última.
+    Preview(PaletteRequest),
+    /// Los colores de cada una de estas imágenes; reemplaza lo que faltaba del pedido anterior.
+    ImageSeeds {
+        paths: Vec<String>,
     },
     /// Empieza a mirar una fuente (`sys`, `net`, `brightness`).
     Watch {
@@ -631,7 +661,7 @@ mod tests {
             parse(
                 r#"{"cmd":"palette","path":null,"hue":1,"chroma":0.1,"seed":0,"style":"vibrante","dark":true}"#
             ),
-            Command::Palette {
+            Command::Palette(PaletteRequest {
                 path: None,
                 hue: 1.0,
                 chroma: 0.1,
@@ -639,6 +669,18 @@ mod tests {
                 style: "vibrante".into(),
                 dark: true,
                 engine: String::new(),
+            })
+        );
+        assert!(matches!(
+            parse(
+                r#"{"cmd":"preview","path":"/a.jpg","hue":1,"chroma":0.1,"seed":2,"style":"sobrio","dark":false,"engine":"matugen"}"#
+            ),
+            Command::Preview(PaletteRequest { path: Some(p), seed: 2, dark: false, .. }) if p == "/a.jpg"
+        ));
+        assert_eq!(
+            parse(r#"{"cmd":"image_seeds","paths":["/a.jpg"]}"#),
+            Command::ImageSeeds {
+                paths: vec!["/a.jpg".into()]
             }
         );
         assert_eq!(

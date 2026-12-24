@@ -5,8 +5,12 @@ import "../core"
 Item {
     id: btn
 
+    readonly property var th: Theme.of(btn)
+
     property string icon: ""
     property string text: ""
+    // La tecla que hace lo mismo, al lado del texto.
+    property string keys: ""
     property string kind: ""
     property bool square: false
     property bool on: false
@@ -16,7 +20,7 @@ Item {
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
     readonly property string look: on ? "p" : kind
-    property color fg: look === "p" ? Theme.onpri : look === "t" ? Theme.onpric : Theme.on
+    property color fg: look === "p" ? btn.th.onpri : look === "t" ? btn.th.onpric : btn.th.on
 
     signal clicked
 
@@ -32,7 +36,7 @@ Item {
         objectName: "fondo"
         anchors.fill: parent
         radius: radio.value
-        color: btn.look === "p" ? Theme.pri : btn.look === "t" ? Theme.pric : btn.hovered ? Theme.s3 : Theme.s2
+        color: btn.look === "p" ? btn.th.pri : btn.look === "t" ? btn.th.pric : btn.hovered ? btn.th.s3 : btn.th.s2
 
         Behavior on color {
             ColorAnimation { duration: Motion.still ? 0 : 200 }
@@ -47,6 +51,8 @@ Item {
         // El ícono se carga solo si hay uno: Icon.qml pide Qt ≥ 6.7 y así lo demás se prueba igual.
         Loader {
             active: btn.icon !== ""
+            // Vacío conserva el tamaño del último ícono: escondido, no corre el texto.
+            visible: active
             source: "../bar/Icon.qml"
             anchors.verticalCenter: parent.verticalCenter
             onLoaded: {
@@ -63,6 +69,24 @@ Item {
             color: btn.fg
             size: .94
             weight: 650
+        }
+
+        Rectangle {
+            visible: btn.keys !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            width: tecla.implicitWidth + .8 * btn.em
+            height: 1.5 * btn.em
+            radius: .4 * btn.em
+            color: Qt.alpha(btn.fg, .16)
+
+            Label {
+                id: tecla
+                anchors.centerIn: parent
+                text: btn.keys
+                color: btn.fg
+                size: .78
+                weight: 650
+            }
         }
     }
 

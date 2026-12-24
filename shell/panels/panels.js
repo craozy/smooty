@@ -7,6 +7,7 @@ var DF = {
     dash: { s: '#p-clock', w: 44, a: 'c', file: 'Dash.qml' },
     run: { s: '#p-clock', w: 34, a: 'c', file: 'Launcher.qml' },
     clip: { s: '#p-clock', w: 32, a: 'c', file: 'Clip.qml' },
+    fondos: { s: '#p-clock', w: 60, a: 'c', file: '../wallpapers/Selector.qml' },
     osd: { s: '#p-clock', w: 20, a: 'c', file: 'Osd.qml', tr: 1400 },
     music: { s: '#mus', w: 25, a: 'r', file: 'MusicPanel.qml' },
     ctl: { s: '#p-ctl', w: 27, a: 'r', file: 'Control.qml' },

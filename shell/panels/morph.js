@@ -4,10 +4,35 @@
 // La cuenta del panel que nace de su isla, como `open`, `place` y `tick` del prototipo.
 // geo = {W, H, em, gap, bar, redondez, abajo, desprende}: tamaño del monitor y ajustes, en px.
 // src = {x, y, w, h}: el rectángulo de la isla de origen.
+//
+// Con la barra en Notch, geo lleva además `notch`, `pest` (los costados en pestañas) y `nr` (el
+// radio de sus curvas), y el panel cuelga del borde de la pantalla: tiene una curva hacia afuera
+// de `e` px arriba de cada lado. Uno que sale de una pestaña va pegado al costado de la pantalla:
+// su `src` llega hasta ahí y lleva `flush` ('l' o 'r') y `gx`, lo que se estiró.
 
 function cl(v, a, b) {
     const lo = a === undefined ? 0 : a, hi = b === undefined ? 1 : b;
     return Math.min(hi, Math.max(lo, v));
+}
+
+// El panel cuelga del borde: con el notch y `transforma`.
+function hang(geo) {
+    return !!geo.notch && !geo.desprende;
+}
+
+// La curva hacia afuera de un panel abierto.
+function curve(geo) {
+    return hang(geo) ? 1.1 * geo.em * geo.redondez / 100 : 0;
+}
+
+// El origen de un panel que cuelga, desde el rectángulo `r` de su isla en el costado `a` ('l' o
+// 'r'), o del notch entero ('c').
+function edgeSource(r, a, geo) {
+    const out = { x: r.x, y: geo.abajo ? geo.H - r.h : 0, w: r.w, h: r.h, flush: '', gx: 0 };
+    if (!geo.pest || a === 'c')
+        return out;
+    const right = geo.W - r.x - r.w;
+    return Object.assign(out, a === 'l' ? { x: 0, w: r.x + r.w, flush: 'l', gx: r.x } : { w: geo.W - r.x, flush: 'r', gx: right });
 }
 
 // La isla de la que sale el panel. `islands` = [{sel, zone, …}], visibles y en orden.
@@ -28,7 +53,8 @@ function anchor(name, zone) {
 
 // Un punto arriba (o abajo) al centro, para cuando no hay ninguna isla.
 function virtualSource(geo) {
-    return { x: geo.W / 2, y: geo.abajo ? geo.H - geo.gap - geo.bar : geo.gap, w: 0, h: geo.bar };
+    const gap = geo.notch ? 0 : geo.gap;
+    return { x: geo.W / 2, y: geo.abajo ? geo.H - gap - geo.bar : gap, w: 0, h: geo.bar };
 }
 
 // Con `desprende` el panel se abre debajo de la barra.
@@ -42,42 +68,48 @@ function maxHeight(geo) {
 
 // Adónde va el panel abierto. `contentH` es el alto del contenido con su relleno.
 function target(name, a, src, geo, contentH) {
-    const w = Math.min(P.DF[name].w * geo.em, geo.W - 2 * geo.gap);
+    // La curva tampoco se sale de la pantalla.
+    const e = curve(geo), m = geo.gap + e;
+    const w = Math.min(P.DF[name].w * geo.em, geo.W - 2 * m);
     const h = Math.min(contentH, maxHeight(geo));
     const off = offset(geo);
     const x = a === 'c' ? (geo.W - w) / 2 : a === 'l' ? src.x : src.x + src.w - w;
     return {
-        x: cl(x, geo.gap, Math.max(geo.gap, geo.W - w - geo.gap)),
+        x: src.flush ? (src.flush === 'l' ? 0 : geo.W - w) : cl(x, m, Math.max(m, geo.W - w - m)),
         y: geo.abajo ? src.y + src.h - off : src.y + off,
         w: w,
         h: h,
-        r: Math.min(1.9 * geo.em * geo.redondez / 100, h / 2),
+        r: Math.min((hang(geo) ? 2.1 : 1.9) * geo.em * geo.redondez / 100, h / 2),
+        e: e,
         o: 1
     };
 }
 
-// Adónde vuelve al cerrarse: la píldora de la isla.
+// Adónde vuelve al cerrarse: la píldora de la isla, o el notch.
 function rest(src, geo) {
     return {
         x: src.x,
         y: geo.abajo ? src.y + src.h : src.y,
         w: src.w,
         h: src.h,
-        r: src.h / 2 * Math.min(1, geo.redondez / 100),
+        r: hang(geo) ? geo.nr : src.h / 2 * Math.min(1, geo.redondez / 100),
+        e: hang(geo) ? geo.nr : 0,
         o: 0
     };
 }
 
 // Un cuadro de la animación a partir de los resortes `s = {x, y, w, h, r, o}`.
 // ctx = {a, on, old, abajo, desprende, targetW, inW, ghostW}: `targetW` es el destino de
-// `w`, `inW` el ancho del contenido y `ghostW` el del fantasma.
+// `w`, `inW` el ancho del contenido y `ghostW` el del fantasma. Los que van contra un costado
+// llevan `flush`, `gx` y `W`, el ancho de la pantalla: de ese lado no se despegan nunca.
 function frame(s, ctx) {
-    const w = Math.max(8, s.w), h = Math.max(8, s.h), o = cl(s.o), q = cl((o - .2) / .7);
+    const x = ctx.flush === 'l' ? 0 : s.x, gx = ctx.gx || 0;
+    const w = Math.max(8, ctx.flush === 'l' ? s.x + s.w : ctx.flush === 'r' ? ctx.W - s.x : s.w), h = Math.max(ctx.minH || 8, s.h), o = cl(s.o), q = cl((o - .2) / .7);
     let inLeft = ctx.a === 'l' ? 0 : ctx.a === 'c' ? (w - ctx.targetW) / 2 : w - (ctx.on ? ctx.targetW : ctx.inW);
     if (!ctx.on && ctx.a === 'c')
         inLeft = (w - ctx.inW) / 2;
     return {
-        x: s.x,
+        x: x,
         y: ctx.abajo ? s.y - h : s.y,
         w: w,
         h: h,
@@ -86,7 +118,7 @@ function frame(s, ctx) {
         inScale: .92 + .08 * q,
         inLeft: inLeft,
         ghostOpacity: ctx.desprende && !ctx.old ? 0 : cl(1 - o / .4),
-        ghostLeft: ctx.a === 'l' ? 0 : ctx.a === 'c' ? (w - ctx.ghostW) / 2 : w - ctx.ghostW
+        ghostLeft: ctx.a === 'l' ? gx : ctx.a === 'c' ? (w - ctx.ghostW) / 2 : w - ctx.ghostW - gx
     };
 }
 

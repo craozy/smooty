@@ -9,6 +9,8 @@ import "dash.js" as D
 Column {
     id: dash
 
+    readonly property var th: Theme.of(dash)
+
     property var panel
 
     readonly property real em: Config.em
@@ -69,13 +71,13 @@ Column {
                 id: reloj
                 width: parent.width
                 pad: 1.3
-                color: Theme.pric
+                color: dash.th.pric
 
                 Text {
                     objectName: "hora"
                     width: parent.width
                     text: B.clock(dash.now, Object.assign({}, Config.c, { segundos: "no" }), I18n.t).time
-                    color: Theme.onpric
+                    color: dash.th.onpric
                     wrapMode: Text.Wrap
                     lineHeight: .95
                     font: Qt.font({
@@ -90,7 +92,7 @@ Column {
                 Label {
                     width: parent.width
                     text: D.dateLong(dash.now, I18n.t)
-                    color: Theme.onpric
+                    color: dash.th.onpric
                     weight: 650
                     wrapMode: Text.Wrap
                 }
@@ -115,7 +117,7 @@ Column {
                         Blob {
                             anchors.fill: parent
                             n: 3
-                            color: Theme.ter
+                            color: dash.th.ter
                         }
 
                         // El ícono se carga solo si hay uno: Icon.qml pide Qt ≥ 6.7 y así lo demás se prueba igual.
@@ -125,7 +127,7 @@ Column {
                             anchors.centerIn: parent
                             onLoaded: {
                                 item.text = Qt.binding(() => Core.weather ? Core.weather.icon : "");
-                                item.color = Qt.binding(() => Theme.onter);
+                                item.color = Qt.binding(() => dash.th.onter);
                                 item.size = Qt.binding(() => 1.35 * dash.em);
                             }
                         }

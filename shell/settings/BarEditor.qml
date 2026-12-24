@@ -207,7 +207,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     x: .3 * editor.em
                     width: abrir.x - x - .8 * editor.em
-                    text: I18n.t("Arrastrá los módulos para ordenarlos. Soltá uno sobre otro para que compartan isla") + (editor.c.barra === "continua" ? I18n.t(" (se ve con la barra en Islas)") : "")
+                    text: I18n.t("Arrastrá los módulos para ordenarlos. Soltá uno sobre otro para que compartan isla") + (editor.c.barra !== "islas" ? I18n.t(" (se ve con la barra en Islas)") : "")
                     size: .92
                     weight: 650
                     dim: true
@@ -439,7 +439,7 @@ Item {
                 objectName: "fila-isla"
                 visible: i >= 0
                 label: I18n.t("Isla compartida")
-                desc: editor.c.barra === "continua" ? I18n.t("Se ve con la barra en Islas") : grupo.length ? I18n.t("Comparte isla con {0}", grupo.filter(x => x !== editor.sel).map(x => I18n.t(B.LABEL[x][0])).join(", ")) : I18n.t("Tiene su propia isla")
+                desc: editor.c.barra !== "islas" ? I18n.t("Se ve con la barra en Islas") : grupo.length ? I18n.t("Comparte isla con {0}", grupo.filter(x => x !== editor.sel).map(x => I18n.t(B.LABEL[x][0])).join(", ")) : I18n.t("Tiene su propia isla")
 
                 Row {
                     spacing: .6 * editor.em

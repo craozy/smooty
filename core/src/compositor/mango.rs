@@ -97,6 +97,7 @@ impl Mango {
                 layouts: vec![layout.clone()],
                 current: 0,
             }),
+            rounding: None,
         }
     }
 }

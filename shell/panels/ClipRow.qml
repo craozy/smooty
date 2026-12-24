@@ -8,6 +8,8 @@ import "clip.js" as C
 Item {
     id: row
 
+    readonly property var th: Theme.of(row)
+
     // Una fila de clip.js: {id, pinned, label, sub, icon, swatch, image}.
     property var item: null
     property bool selected: false
@@ -28,7 +30,7 @@ Item {
         anchors.fill: parent
         radius: radio.value
         // Sin fondo, s2 transparente: así el color aparece sin pasar por negro.
-        color: row.selected ? Theme.pric : Qt.rgba(Theme.s2.r, Theme.s2.g, Theme.s2.b, row.hovered ? 1 : 0)
+        color: row.selected ? row.th.pric : Qt.rgba(row.th.s2.r, row.th.s2.g, row.th.s2.b, row.hovered ? 1 : 0)
 
         Behavior on color {
             ColorAnimation { duration: Motion.still ? 0 : 150 }
@@ -53,8 +55,8 @@ Item {
         icon: row.item ? row.item.icon : ""
         source: row.item ? C.url(row.item.image) : ""
         // Un color copiado se ve en su círculo, también en la fila elegida.
-        color: row.item && row.item.swatch !== "" ? row.item.swatch : row.selected ? Theme.pri : Theme.pric
-        fg: row.selected ? Theme.onpri : Theme.onpric
+        color: row.item && row.item.swatch !== "" ? row.item.swatch : row.selected ? row.th.pri : row.th.pric
+        fg: row.selected ? row.th.onpri : row.th.onpric
     }
 
     Column {
@@ -69,7 +71,7 @@ Item {
             text: row.item ? row.item.label : ""
             // Es lo que se copió: nunca se interpreta como marcado.
             textFormat: Text.PlainText
-            color: row.selected ? Theme.onpric : Theme.on
+            color: row.selected ? row.th.onpric : row.th.on
             weight: 600
             elide: Text.ElideRight
         }
@@ -79,7 +81,7 @@ Item {
             width: texts.width
             text: row.item ? row.item.sub : ""
             size: .86
-            color: row.selected ? Theme.onpric : Theme.dim
+            color: row.selected ? row.th.onpric : row.th.dim
             weight: 600
             elide: Text.ElideRight
         }

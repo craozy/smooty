@@ -6,7 +6,7 @@ Una shell de escritorio para Wayland: un núcleo en Rust (`core/`) y una interfa
 
 **Etapa 4 de 4 (Ajustes).** Ya están:
 
-- la barra de islas en cada monitor, el fondo de pantalla con su transición y los colores sacados del fondo (etapa 1);
+- la barra en cada monitor (islas, continua o notch), el fondo de pantalla con su transición y los colores sacados del fondo (etapa 1);
 - los paneles que nacen de su isla: Dashboard, Música, Centro de control, OSD de volumen, Notificaciones con sus avisos en pantalla, y Apagar (etapa 2);
 - las herramientas: lanzador con calculadora, portapapeles con historial y fijados, captura de área y de pantalla, grabación y pantalla de bloqueo (etapa 3);
 - la ventana de Ajustes con sus 14 secciones, y Smooty genera la configuración del compositor: atajos, monitores, teclado, bordes y desenfoque (etapa 4);
@@ -14,7 +14,7 @@ Una shell de escritorio para Wayland: un núcleo en Rust (`core/`) y una interfa
 
 Lo que queda pendiente o tiene límites conocidos está en "Qué falta".
 
-La referencia visual es el "Prototipo de Smooty", en `docs/prototipo/smooty.html`. El diseño está en `docs/superpowers/specs/`.
+La referencia visual es el "Prototipo de Smooty", en `docs/prototipo/smooty.html`; la del notch y el selector de fondos, en `docs/prototipo/notch-y-fondos.html`. El diseño está en `docs/superpowers/specs/`.
 
 ## Requisitos
 
@@ -304,7 +304,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 | Super + Enter | abrir la terminal | — |
 | Super + Mayús + B | abrir el navegador | — |
 | Super + Mayús + F | abrir el gestor de archivos | — |
-| Super + Mayús + W | elegir fondo de pantalla | `settings open fondo` |
+| Super + Mayús + W | selector de fondos | `panel toggle fondos` |
 | Super + Mayús + S | capturar un área | `shot area` |
 | Mayús + Impr | capturar el monitor con el foco | `shot screen` |
 | Super + Impr | empezar o parar la grabación | `rec toggle` |
@@ -332,7 +332,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 
 Llamadas por IPC:
 
-- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
+- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
 - `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
@@ -347,9 +347,16 @@ Algunas cosas que conviene saber:
 - **Sonido → Reducción de ruido:** un `pipewire` propio (`$XDG_RUNTIME_DIR/smooty/ruido.conf`) con el filtro de `noise-suppression-for-voice`. Crea la entrada "Micrófono sin ruido" y la pone como predeterminada.
 - **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila. Una red con usuario y contraseña (802.1X, la de muchas oficinas) no se conecta desde Smooty: hay que hacerlo desde la configuración de la red.
 - **Errores del núcleo:** cada sección muestra el último error de lo suyo, aunque haya llegado con la sección cerrada: Atajos (la captura de teclas y el cambio de teclado), Pantalla, Apariencia (la carpeta de fondos y los colores), Sonido (la reducción de ruido) y Energía (logind y la pantalla de inicio). Se va con "Cerrar" o cuando se vuelve a pedir lo mismo.
-- **Barra superior → islas compartidas:** con la barra en "Islas", módulos vecinos de una misma zona pueden compartir una isla: un solo fondo, cada módulo con su estilo y, con "Divisor en las islas compartidas" (en Forma, prendido de fábrica), una línea finita entre ellos. Se agrupan soltando un módulo encima de otro (mientras se arrastra, el de destino se resalta), o con "Unir al anterior / siguiente" en la fila "Isla compartida" de sus opciones; se separan con el botón `link_off` de cada divisor entre módulos agrupados, o con "Separar del anterior / siguiente". Soltar un módulo entre otros dos lo reordena y lo saca de su grupo, salvo que esos dos compartan isla: entonces entra con ellos. En `config.json` son `grupos` (listas de claves de módulos, de fábrica ninguna) y `divisor` (`si` o `no`). Los grupos se rehacen desde el orden de las zonas: un módulo que se mueve a otro lugar, se esconde o se quita sale de su grupo, y un grupo de uno desaparece. Si falta lugar, la isla cubre solo los módulos que quedan a la vista. Con la barra "Continua" se ve como siempre, y los grupos vuelven al pasar a "Islas".
+- **Barra superior → Notch:** en Forma → Estilo, "Notch" pega la barra al borde de la pantalla como el de un celular: lo del centro va en una forma que sale del borde, con las esquinas curvadas hacia afuera, y los paneles cuelgan de ella.
+  - "A los costados" deja lo de cada lado en una pestaña por esquina (de fábrica) o suelto sobre el fondo, con un velo suave atrás para que se lea.
+  - "Color del notch" es negro (con los colores del modo oscuro, también con la shell en claro) o el del tema.
+  - Las curvas usan el radio de las ventanas de Hyprland. Los otros compositores no lo dicen: ahí sale de "Redondez".
+  - "Cámara y parlante" es un dibujo, sin función.
+  - En `config.json`: `barra` (`islas`, `continua` o `notch`), `costados` (`pestanas` o `sueltos`), `ncolor` (`negro` o `tema`), `nancho` (de 160 a 420) y `lente` (`si` o `no`).
+- **Barra superior → islas compartidas:** con la barra en "Islas", módulos vecinos de una misma zona pueden compartir una isla: un solo fondo, cada módulo con su estilo y, con "Divisor en las islas compartidas" (en Forma, prendido de fábrica), una línea finita entre ellos. Se agrupan soltando un módulo encima de otro (mientras se arrastra, el de destino se resalta), o con "Unir al anterior / siguiente" en la fila "Isla compartida" de sus opciones; se separan con el botón `link_off` de cada divisor entre módulos agrupados, o con "Separar del anterior / siguiente". Soltar un módulo entre otros dos lo reordena y lo saca de su grupo, salvo que esos dos compartan isla: entonces entra con ellos. En `config.json` son `grupos` (listas de claves de módulos, de fábrica ninguna) y `divisor` (`si` o `no`). Los grupos se rehacen desde el orden de las zonas: un módulo que se mueve a otro lugar, se esconde o se quita sale de su grupo, y un grupo de uno desaparece. Si falta lugar, la isla cubre solo los módulos que quedan a la vista. Con la barra "Continua" o "Notch" se ve como siempre, y los grupos vuelven al pasar a "Islas".
 - **Bluetooth:** vincula antes de conectar. Los aparatos que piden un PIN pueden no vincularse (ver "Qué falta").
 - **Apariencia:**
+  - el selector de fondos (Super + Mayús + W, o "Abrir") muestra los incluidos y los de tu carpeta. Las flechas o la rueda los recorren y toda la shell toma sus colores para que veas cómo queda; Enter (o tocar el elegido) lo pone y Esc deja todo como estaba. Se filtra por origen o por color, se ve también en cuadrícula, elige uno al azar y suma imágenes. Con un tema fijo, los colores no cambian al recorrerlos;
   - la carpeta de fondos es `Wallpapers` dentro de tu carpeta de imágenes (`XDG_PICTURES_DIR`, o `~/Pictures`), y se cambia con "Cambiar";
   - para sumar un fondo, arrastrá la imagen sobre las miniaturas o usá el "+". Smooty la **copia** a la carpeta (si ya hay otra con el mismo nombre, como `nombre-2`) y la elige;
   - con el motor "Matugen", los colores los calcula `matugen` y se esconde "Color principal". Si `matugen` falla, avisa "matugen: <motivo>" y vuelve a los colores de Smooty.
@@ -557,7 +564,8 @@ Lo de la etapa 4, en cada compositor:
 - **Ajustes → Módulos:** las vistas previas con sus íconos (en los tests no cargan), que se achiquen si no entran en el tile, y que al tocar uno la barra cambie con el resorte.
 - **La terminal flotante** en Niri, Sway y Mango: que se abra en el medio, de 900 × 560, también si kitty se cerró maximizada.
 - **Tema "como el sistema":** con `xdg-desktop-portal-gtk` instalado, que una app con esa opción (o `gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop --method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme`, que da 1 en oscuro y 2 en claro) siga el modo de Smooty.
-- **Fondos:** arrastrar imágenes desde el gestor de archivos a las miniaturas.
+- **Fondos:** arrastrar imágenes desde el gestor de archivos a las miniaturas. En el selector, recorrer una carpeta con muchas imágenes grandes, la rueda del mouse y el panel táctil, y agregar una imagen con zenity y con kdialog.
+- **Notch:** en Niri, Sway y Mango, que quede pegado al borde y que los paneles cuelguen de él; en todos, con varios monitores y con el desenfoque.
 - **La pantalla de inicio:**
   - que aparezca en cada compositor mínimo y que el compositor salga solo al iniciar la sesión;
   - el respaldo con `tuigreet` cuando la de Smooty falla;

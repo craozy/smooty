@@ -6,12 +6,14 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     readonly property color ink: "#2b0805"
     // El momento que muestra; el Timer lo avanza mientras la isla se ve.
     property real now: Date.now()
 
     shown: Ctl.rec !== 0
-    tint: Theme.err
+    tint: isla.th.err
     full: natural([icono.item ? icono.width : null, tiempo.implicitWidth])
 
     onActivated: Ctl.toggleRec()

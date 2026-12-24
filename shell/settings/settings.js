@@ -85,7 +85,8 @@ var IDX = [
     ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
     ['Copiar la configuración', 'sistema'], ['Idioma de la shell', 'sistema'],
     ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
-    ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
+    ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse'],
+    ['Notch', 'barra'], ['Ancho mínimo del notch', 'barra'], ['Selector de fondos', 'apariencia']
 ];
 
 // Ajustes → Módulos, como `ST` del prototipo: módulo → [clave de la config, [[estilo, nombre]],
@@ -171,19 +172,24 @@ function barHeight(em, c) {
     return c.alto / 16 * em;
 }
 
+// Lo que ocupa la barra desde su borde, con la separación de cada lado; el notch va pegado.
+function barSpace(em, c) {
+    return barHeight(em, c) + (c.barra === 'notch' ? 1 : 2) * gap(em, c);
+}
+
 // Tamaño de la ventana en un monitor de W × H.
 function size(W, H, em, c) {
     const g = gap(em, c);
     return {
         w: Math.min(66 * em, W - 2 * g),
-        h: Math.min(46 * em, H - barHeight(em, c) - 3 * g - 4.2 * em)
+        h: Math.min(46 * em, H - barSpace(em, c) - g - 4.2 * em)
     };
 }
 
 // Lugar y tamaño maximizada: todo menos la barra.
 function maxRect(W, H, em, c) {
-    const g = gap(em, c), bar = barHeight(em, c);
-    return { x: g, y: c.lugar === 'abajo' ? g : bar + 2 * g, w: W - 2 * g, h: H - bar - 3 * g };
+    const g = gap(em, c), bar = barSpace(em, c);
+    return { x: g, y: c.lugar === 'abajo' ? g : bar, w: W - 2 * g, h: H - bar - g };
 }
 
 function clamp(v, a, b) {
@@ -197,9 +203,9 @@ function clampPos(x, y, w, W, H, g) {
 
 // Centrada en lo que deja la barra, como `center` del prototipo.
 function centerPos(W, H, w, h, em, c) {
-    const g = gap(em, c), bar = barHeight(em, c);
+    const g = gap(em, c), bar = barSpace(em, c);
     return {
         x: (W - w) / 2,
-        y: c.lugar === 'abajo' ? 4.2 * em : bar + 2 * g + Math.max(0, (H - bar - 3 * g - 4.2 * em - h) / 2)
+        y: c.lugar === 'abajo' ? 4.2 * em : bar + Math.max(0, (H - bar - g - 4.2 * em - h) / 2)
     };
 }

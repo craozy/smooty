@@ -54,7 +54,8 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
         ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
         ['Copiar la configuración', 'sistema'], ['Idioma de la shell', 'sistema'],
         ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
-        ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
+        ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse'],
+        ['Notch', 'barra'], ['Ancho mínimo del notch', 'barra'], ['Selector de fondos', 'apariencia']
     ];
     // El tercer dato del prototipo es la tarjeta de Módulos a la que salta.
     assert.deepEqual(plain(S.IDX), [...IDX, ...extra]);
@@ -149,4 +150,10 @@ test('size_max_clamp_center', () => {
     assert.equal(S.centerPos(2560, 1440, 1056, 736, 16, { ...c, lugar: 'abajo' }).y, 4.2 * 16);
     // Sin lugar sobrante, pegada debajo de la barra.
     assert.equal(S.centerPos(1000, 600, 984, 900, 16, c).y, 56);
+    // El notch va pegado al borde: no hay separación arriba de la barra.
+    const n = { ...c, barra: 'notch' };
+    assert.deepEqual(plain(S.maxRect(2560, 1440, 16, n)), { x: 8, y: 48, w: 2544, h: 1440 - 40 - 16 });
+    assert.equal(S.maxRect(2560, 1440, 16, { ...n, lugar: 'abajo' }).h, 1440 - 40 - 16);
+    assert.equal(S.size(1000, 600, 16, n).h, 600 - 40 - 16 - 67.2);
+    assert.equal(S.centerPos(1000, 600, 984, 900, 16, n).y, 48);
 });

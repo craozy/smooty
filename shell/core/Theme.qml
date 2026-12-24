@@ -2,44 +2,47 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
-// Colores de la shell: siguen la última paleta del núcleo.
+// Colores de la shell: siguen la última paleta del núcleo o, mientras se elige un fondo, la de
+// ese fondo.
 Singleton {
     id: root
 
-    // Con movimiento reducido el color salta al valor final.
-    readonly property int _ms: Motion.still ? 0 : 500
+    readonly property color surface: _base.surface
+    readonly property color s1: _base.s1
+    readonly property color s2: _base.s2
+    readonly property color s3: _base.s3
+    readonly property color on: _base.on
+    readonly property color dim: _base.dim
+    readonly property color pri: _base.pri
+    readonly property color onpri: _base.onpri
+    readonly property color pric: _base.pric
+    readonly property color onpric: _base.onpric
+    readonly property color ter: _base.ter
+    readonly property color onter: _base.onter
+    readonly property color err: _base.err
+    readonly property color glass: _base.glass
+    readonly property color panel: _base.panel
 
-    property color surface: Core.colors.surface
-    property color s1: Core.colors.s1
-    property color s2: Core.colors.s2
-    property color s3: Core.colors.s3
-    property color on: Core.colors.on
-    property color dim: Core.colors.dim
-    property color pri: Core.colors.pri
-    property color onpri: Core.colors.onpri
-    property color pric: Core.colors.pric
-    property color onpric: Core.colors.onpric
-    property color ter: Core.colors.ter
-    property color onter: Core.colors.onter
+    // Lo que va sobre el notch negro: los colores del modo oscuro, también en claro.
+    readonly property Paleta black: Paleta {
+        black: true
+        colors: Core.look.dark
+    }
 
-    property color err: "#ff8a7a"
-    property color glass: Qt.rgba(surface.r, surface.g, surface.b, Config.c.opacidad / 100)
-    // Fondo de los paneles: nunca más transparente que 78 %.
-    property color panel: Qt.rgba(surface.r, surface.g, surface.b, Math.max(Config.c.opacidad, 78) / 100)
+    readonly property Paleta _base: Paleta {
+        colors: Core.look.colors
+    }
 
     // Letra de la shell: la elegida o, si no está instalada, Nunito.
     readonly property string family: Qt.fontFamilies().indexOf(Config.c.letra) >= 0 ? Config.c.letra : "Nunito"
 
-    Behavior on surface { ColorAnimation { duration: root._ms } }
-    Behavior on s1 { ColorAnimation { duration: root._ms } }
-    Behavior on s2 { ColorAnimation { duration: root._ms } }
-    Behavior on s3 { ColorAnimation { duration: root._ms } }
-    Behavior on on { ColorAnimation { duration: root._ms } }
-    Behavior on dim { ColorAnimation { duration: root._ms } }
-    Behavior on pri { ColorAnimation { duration: root._ms } }
-    Behavior on onpri { ColorAnimation { duration: root._ms } }
-    Behavior on pric { ColorAnimation { duration: root._ms } }
-    Behavior on onpric { ColorAnimation { duration: root._ms } }
-    Behavior on ter { ColorAnimation { duration: root._ms } }
-    Behavior on onter { ColorAnimation { duration: root._ms } }
+    // Los colores que le tocan a `item`: los de `paleta`, si alguno de los que lo contienen tiene
+    // esa propiedad con una, o los de siempre. En un binding se rehace si cambia de lugar.
+    function of(item) {
+        for (let p = item; p; p = p.parent) {
+            if (p.paleta)
+                return p.paleta;
+        }
+        return root;
+    }
 }

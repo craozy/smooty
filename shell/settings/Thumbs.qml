@@ -1,10 +1,8 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import Quickshell.Widgets
 import "../core"
 import "../core/core.js" as K
-import "chooser.js" as Ch
+import "../wallpapers"
 import "../widgets"
 
 // Las miniaturas de los fondos, como `.thumbs`: los incluidos, los de la carpeta y el "+".
@@ -18,8 +16,6 @@ Item {
     readonly property real em: Config.em
     readonly property real gap: .4 * em
     readonly property real lado: Math.max(0, (width - 4 * gap) / 5)
-    // La carpeta de fondos, según el núcleo; vacía hasta que conteste.
-    readonly property string carpeta: Core.wallpapers.dir
     // El fondo que se ve ahora.
     readonly property string actual: K.wallpaperPath(Config.c, Core.fondosDir, Config.home)
     // Dónde se hizo clic o se soltó la imagen, en el monitor: de ahí crece el fondo nuevo.
@@ -35,58 +31,16 @@ Item {
             Config.set(key, value);
     }
 
-    function _fallo() {
-        Notifs.push({
-            id: 0,
-            summary: I18n.t("No pude abrir la imagen"),
-            body: I18n.t("Probá con un JPG, PNG o WebP"),
-            symbol: "broken_image"
-        }, null);
-    }
-
-    // Copia la imagen a la carpeta (sin pisar nada, ver chooser.js) y al terminar la elige.
-    function _copiar(src) {
-        if (!/\.(jpe?g|png|webp)$/i.test(src)) {
-            _fallo();
-            return;
-        }
-        if (carpeta === "" || copia.running)
-            return;
-        copia.command = Ch.copyCommand(src, carpeta);
-        copia.running = true;
-    }
-
-    // Lo que se soltó encima, en (x, y): la primera dirección es la que vale.
+    // Lo que se soltó encima, en (x, y).
     function soltar(urls, x, y) {
         _punto = thumbs.mapToItem(null, x, y);
-        const url = urls.length > 0 ? String(urls[0]) : "";
-        if (url.startsWith("file://"))
-            _copiar(K.localPath(url));
-        else
-            _fallo();
+        sumar.take(urls);
     }
 
-    Process {
-        id: copia
-        stdout: StdioCollector {
-            id: copiada
-        }
-        onExited: code => {
-            if (code === 0 && copiada.text !== "")
-                thumbs._elegir(thumbs._punto, [["fondoPropio", copiada.text], ["semilla", 0]]);
-            else
-                thumbs._fallo();
-        }
-    }
-
-    Chooser {
-        id: chooser
-        onChosen: path => thumbs._copiar(path)
-        // Sin selector, se abre la carpeta para que la persona la copie a mano.
-        onUnavailable: {
-            if (thumbs.carpeta !== "")
-                Quickshell.execDetached(["xdg-open", thumbs.carpeta]);
-        }
+    // Copia la imagen a la carpeta y al terminar la elige.
+    Add {
+        id: sumar
+        onAdded: path => thumbs._elegir(thumbs._punto, [["fondoPropio", path], ["semilla", 0]])
     }
 
     // Una miniatura: la elegida es un círculo con anillo.
@@ -187,7 +141,7 @@ Item {
             Accessible.name: I18n.t("Usar una imagen tuya")
             onPicked: punto => {
                 thumbs._punto = punto;
-                chooser.pick("imagen");
+                sumar.pick();
             }
 
             Loader {

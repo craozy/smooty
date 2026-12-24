@@ -63,6 +63,11 @@ function zoneIndex(mods, key) {
     return ZONES.findIndex(z => (mods[z] || []).indexOf(key) >= 0);
 }
 
+// Lo mismo para un selector; la grabación va en el centro.
+function zoneOf(mods, sel) {
+    return sel === '#rec' ? 1 : zoneIndex(mods, Object.keys(MO).find(k => MO[k][0] === sel));
+}
+
 // La máscara cubre toda la pantalla solo con un panel de verdad abierto, así el clic afuera
 // lo cierra. Los de paso (OSD, aviso) no cuentan: `current` es solo el panel de verdad.
 function fullMask(current) {
@@ -177,11 +182,13 @@ function clockPads(look, date) {
 // `g` es el grupo de la isla (-1 o sin `g`: ninguno): pegada a la anterior del mismo grupo, sale
 // con `join` y a `gj` de ella (de fábrica, `gi`).
 // `gz`: separación entre zonas; `gi`: entre islas. Devuelve [{sel, x, w, join}] en orden.
-function place(zones, W, gz, gi, gj) {
+// Con `cmin` (el notch) el centro mide por lo menos eso, con sus islas en el medio; la lista
+// lleva además `cen`, [x, ancho] del centro, y `over`: los costados no entran en su lugar.
+function place(zones, W, gz, gi, gj, cmin) {
     const pegada = (a, i) => i > 0 && a[i].g >= 0 && a[i].g === a[i - 1].g;
     const gap = (a, i) => i === 0 ? 0 : pegada(a, i) ? (gj === undefined ? gi : gj) : gi;
     const total = a => a.reduce((s, e, i) => s + e.w + gap(a, i), 0);
-    const C = total(zones.cen), side = Math.max(0, (W - 2 * gz - C) / 2), out = [];
+    const T = total(zones.cen), C = Math.max(T, cmin || 0), side = Math.max(0, (W - 2 * gz - C) / 2), out = [];
     function lay(items, start, avail, end) {
         let excess = total(items) - avail;
         const ws = items.map(e => e.w);
@@ -195,6 +202,8 @@ function place(zones, W, gz, gi, gj) {
             });
         }
         const used = ws.reduce((s, w, i) => s + w + gap(items, i), 0);
+        if (cmin !== undefined && used > avail + 1)
+            out.over = true;
         let x = end ? start + avail - used : start;
         items.forEach((e, i) => {
             x += gap(items, i);
@@ -206,8 +215,10 @@ function place(zones, W, gz, gi, gj) {
         });
     }
     lay(zones.izq, 0, side, false);
-    lay(zones.cen, side + gz, Math.min(C, Math.max(0, W - 2 * gz)), false);
+    lay(zones.cen, side + gz + (C - T) / 2, Math.min(T, Math.max(0, W - 2 * gz)), false);
     lay(zones.der, W - side, side, true);
+    if (cmin !== undefined)
+        out.cen = [side + gz, C];
     return out;
 }
 
@@ -215,7 +226,7 @@ function place(zones, W, gz, gi, gj) {
 // Las pegadas a la anterior (`join`) pueden estar a menos de 2 px.
 function bad(placed, W) {
     const a = placed.filter(e => e.w > 0), T = a.find(e => e.sel === '#title');
-    return a.some((e, i) => i && e.x < a[i - 1].x + a[i - 1].w + (e.join ? -1 : 2)) ||
+    return placed.over === true || a.some((e, i) => i && e.x < a[i - 1].x + a[i - 1].w + (e.join ? -1 : 2)) ||
         a.length > 0 && (a[0].x < 0 || a[a.length - 1].x + a[a.length - 1].w > W + 1) ||
         !!T && T.w < 64;
 }
@@ -223,8 +234,8 @@ function bad(placed, W) {
 // Esconde en el orden de FIT hasta que todo entre. Cada isla puede tener `parts`:
 // {selector: ancho que suma}, y `g`, su grupo (ver `place`). Devuelve {hidden, x, w, order}
 // con lo que queda a la vista; `order` [{sel, g}], en el orden en que quedaron, con su grupo
-// (-1: ninguno), para `shared()`.
-function fit(zones, W, gz, gi, gj) {
+// (-1: ninguno), para `shared()`. Con `cmin`, también `cen` (ver `place`).
+function fit(zones, W, gz, gi, gj, cmin) {
     const hidden = [];
     const present = s => ZONES.some(z => zones[z].some(e => e.sel === s || (e.parts && s in e.parts)));
     function current() {
@@ -239,14 +250,14 @@ function fit(zones, W, gz, gi, gj) {
                 return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut), cede: !!e.cede, g: e.g };
             });
         }
-        const placed = place(z, W, gz, gi, gj);
+        const placed = place(z, W, gz, gi, gj, cmin);
         if (!bad(placed, W))
             return placed;
         // Lo que cede se cierra antes de esconder algo: en el centro, así le devuelve el lugar a
         // los costados.
         for (const k of ZONES)
             z[k] = z[k].map(e => e.cede ? Object.assign({}, e, { w: e.min }) : e);
-        return place(z, W, gz, gi, gj);
+        return place(z, W, gz, gi, gj, cmin);
     }
     let placed = current();
     for (const s of FIT) {
@@ -266,7 +277,10 @@ function fit(zones, W, gz, gi, gj) {
         x[e.sel] = e.x;
         w[e.sel] = e.w;
     }
-    return { hidden: hidden, x: x, w: w, order: placed.map(e => ({ sel: e.sel, g: g[e.sel] })) };
+    const out = { hidden: hidden, x: x, w: w, order: placed.map(e => ({ sel: e.sel, g: g[e.sel] })) };
+    if (placed.cen)
+        out.cen = placed.cen;
+    return out;
 }
 
 // Las islas compartidas a la vista, como `isl()` y `joinUI()` del prototipo: los tramos de

@@ -8,6 +8,8 @@ import "widgets.js" as W
 Item {
     id: gauge
 
+    readonly property var th: Theme.of(gauge)
+
     property var value: null
     property string unit: ""
     property string label: ""
@@ -34,7 +36,7 @@ Item {
 
             ShapePath {
                 fillColor: "transparent"
-                strokeColor: Theme.s3
+                strokeColor: gauge.th.s3
                 strokeWidth: 11 * gauge.k
 
                 PathAngleArc {
@@ -49,7 +51,7 @@ Item {
 
             ShapePath {
                 fillColor: "transparent"
-                strokeColor: gauge.known ? Theme.pri : "transparent"
+                strokeColor: gauge.known ? gauge.th.pri : "transparent"
                 strokeWidth: 11 * gauge.k
                 capStyle: ShapePath.RoundCap
 
@@ -71,7 +73,7 @@ Item {
             // Como el `<text y="57">` del prototipo: la línea de base va en 57.
             y: 57 * gauge.k - baselineOffset
             text: gauge.known ? Math.round(gauge.value) + gauge.unit : "–"
-            color: Theme.on
+            color: gauge.th.on
             font.family: Theme.family
             font.pixelSize: Math.max(1, Math.round(22 * gauge.k))
             font.weight: 750

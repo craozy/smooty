@@ -9,6 +9,8 @@ import "islands.js" as I
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.clima
     // Datos de muestra {icon, temp, max, min}: con ellos no se consulta nada.
@@ -74,7 +76,7 @@ Island {
             anchors.fill: parent
             visible: isla.pildora
             radius: height / 2 * Math.min(1, Config.c.redondez / 100)
-            color: Theme.ter
+            color: isla.th.ter
         }
 
         Row {
@@ -89,7 +91,7 @@ Island {
                 text: isla.datos !== null ? isla.datos.icon : ""
                 onLoaded: {
                     item.size = Qt.binding(() => (isla.pildora ? 1.05 : 1.2) * isla.em);
-                    item.color = Qt.binding(() => isla.pildora ? Theme.onter : Theme.on);
+                    item.color = Qt.binding(() => isla.pildora ? isla.th.onter : isla.th.on);
                 }
             }
 
@@ -98,7 +100,7 @@ Island {
                 objectName: "temperatura"
                 anchors.verticalCenter: parent.verticalCenter
                 text: isla.datos !== null ? isla.datos.temp + "°" : ""
-                color: isla.pildora ? Theme.onter : Theme.on
+                color: isla.pildora ? isla.th.onter : isla.th.on
                 font: isla.font()
             }
         }
@@ -110,7 +112,7 @@ Island {
         anchors.verticalCenter: parent.verticalCenter
         visible: isla.style === "detalle"
         text: isla.detalle
-        color: Theme.dim
+        color: isla.th.dim
         font: isla.font(600, .82, true)
     }
 }

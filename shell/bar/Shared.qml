@@ -5,15 +5,17 @@ import "bar.js" as B
 
 // Las islas compartidas, como `#isl` del prototipo: un fondo por grupo de módulos vecinos,
 // debajo de las islas (que no tienen fondo propio), del tamaño de sus módulos a la vista. Sus
-// bordes siguen a los módulos con el resorte; uno nuevo crece desde su primer módulo. Con la
-// barra continua no hay ninguno.
+// bordes siguen a los módulos con el resorte; uno nuevo crece desde su primer módulo. Solo
+// con la barra en Islas.
 Item {
     id: shared
+
+    readonly property var th: Theme.of(shared)
 
     // Lo asigna Bar: el `fit()` de la barra, {hidden, x, w, order}.
     property var lay: ({ hidden: [], x: {}, w: {}, order: [] })
 
-    // Los grupos que se ven: ninguno con la barra continua.
+    // Los grupos que se ven: solo con la barra en Islas.
     readonly property var grupos: Config.c.barra === "islas" ? Config.c.grupos : []
     // Sale solo de `lay`: los grupos llegan con `fit()`, junto con los lugares.
     readonly property var info: B.shared(lay)
@@ -88,7 +90,7 @@ Item {
             width: Math.max(0, fin.value - borde.value)
             height: shared.height
             radius: height / 2 * Math.min(1, Config.c.redondez / 100)
-            color: Theme.glass
+            color: shared.th.glass
 
             Spring {
                 id: borde

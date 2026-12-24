@@ -16,6 +16,19 @@ Singleton {
     property var seeds: []
     // Colores del último evento `palette`; los usa Theme.
     property var colors: K.initial().colors
+    // Los mismos en modo oscuro, para lo que va sobre el notch negro.
+    property var dark: K.initial().dark
+    // El radio de las ventanas del compositor, en px; -1 si no lo dice.
+    property int rounding: -1
+    // Vista previa de otro fondo y los colores de cada imagen; los pide `shell/wallpapers`.
+    property var preview: null
+    property var imageSeeds: ({})
+    // Los colores que se ven: los de la vista previa mientras hay una.
+    readonly property var look: _mirando && preview ? preview : { colors: colors, dark: dark }
+    // Se está viendo cómo quedaría otro fondo.
+    property bool _mirando: false
+    // Se eligió ese fondo: la vista previa sigue hasta que llegue su paleta.
+    property bool _esperando: false
     // Uso del sistema, red, brillo, luz cálida y clima: el último evento de cada uno, sin `ev`.
     property var sys: null
     property var net: K.initial().net
@@ -68,7 +81,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -221,6 +234,30 @@ Singleton {
         send({ cmd: "ruido", on: on });
     }
 
+    // Muestra en toda la shell los colores del pedido de paleta `request`, sin aplicarlos.
+    function showPreview(request) {
+        _esperando = false;
+        // Hasta que llegue la respuesta quedan los de ahora, no los de una vista previa vieja.
+        if (!_mirando) {
+            _estado = Object.assign({}, _estado, { preview: null });
+            preview = null;
+        }
+        _mirando = send(Object.assign({}, request, { cmd: "preview" }));
+    }
+
+    // Vuelve a los colores de siempre. Con `wait`, recién cuando lleguen los del fondo que se
+    // acaba de elegir, para no pasar por los de antes.
+    function endPreview(wait) {
+        _esperando = wait === true && _mirando;
+        if (!_esperando)
+            _mirando = false;
+    }
+
+    // Pide los colores de estas imágenes: llegan de a uno a `imageSeeds`.
+    function askSeeds(paths) {
+        send({ cmd: "image_seeds", paths: paths });
+    }
+
     function wallpaperDir(path) {
         send({ cmd: "wallpaper_dir", path: path });
     }
@@ -260,6 +297,8 @@ Singleton {
             console.warn("smooty-core:", ev.msg);
             errores = K.withError(errores, ev.source || "", ev.msg);
             failed(ev.source || "", ev.msg);
+            if (ev.source === "palette" && _esperando)
+                endPreview();
             // Los de la luz cálida nombran su programa o a ella (sys/night.rs y serve.rs).
             if (/wlsunset|hyprsunset|la luz cálida/.test(ev.msg))
                 _fallo = true;
@@ -286,6 +325,8 @@ Singleton {
             if (s[k] !== antes[k])
                 root[k] = s[k];
         }
+        if (ev.ev === "palette" && _esperando)
+            endPreview();
     }
 
     on_PaletaChanged: {
@@ -323,6 +364,7 @@ Singleton {
         }
         // `sh` sale con 127 si no encuentra el núcleo y con 126 si no lo puede ejecutar.
         onExited: code => {
+            root.endPreview();
             if (code === 127)
                 console.warn("no se encontró smooty-core (PATH o SMOOTY_CORE)");
             else if (code === 126)

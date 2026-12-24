@@ -84,6 +84,7 @@ pub fn build(workspaces: &Value, tree: &Value, count: u32) -> State {
         outputs,
         window: focused_window(tree),
         keyboard: None,
+        rounding: None,
     }
 }
 

@@ -47,7 +47,7 @@ Item {
         const e = bar && typeof bar.islands === "function" ? bar.islands().find(i => i.sel === "#p-set") : null;
         if (e && e.island.visible)
             return e.island.mapToItem(host, e.island.width / 2, e.island.height / 2);
-        const g = S.gap(Config.em, Config.c), alto = S.barHeight(Config.em, Config.c);
+        const alto = S.barHeight(Config.em, Config.c), g = Config.c.barra === "notch" ? 0 : S.gap(Config.em, Config.c);
         return Qt.point(width / 2, Config.c.lugar === "abajo" ? height - g - alto / 2 : g + alto / 2);
     }
 

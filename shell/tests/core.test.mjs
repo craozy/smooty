@@ -99,7 +99,18 @@ test('reduce_applies_each_event', () => {
         { ev: 'window', app_id: 'foot', title: 'Terminal' },
         { ev: 'palette', seeds: [[302, 0.14]], colors }
     ]) s = K.reduce(s, ev);
-    assert.deepEqual(plain(s), { ...plain(K.initial()), compositor: 'niri', outputs, windowTitle: 'Terminal', windowApp: 'foot', seeds: [[302, 0.14]], colors });
+    assert.deepEqual(plain(s), { ...plain(K.initial()), compositor: 'niri', outputs, windowTitle: 'Terminal', windowApp: 'foot', seeds: [[302, 0.14]], colors, dark: colors });
+    // Los de sobre negro, si vienen aparte; el radio de las ventanas; y los de otros fondos.
+    const dark = { ...colors, on: '#ffffff' };
+    s = K.reduce(s, { ev: 'palette', seeds: [], colors, dark });
+    s = K.reduce(s, { ev: 'rounding', px: 10 });
+    s = K.reduce(s, { ev: 'preview', path: '/a.jpg', seed: 0, seeds: [], colors, dark });
+    const antes = s;
+    s = K.reduce(s, { ev: 'image_seeds', path: '/a.jpg', seeds: [[20, 0.1]] });
+    s = K.reduce(s, { ev: 'image_seeds', path: '/b.jpg', seeds: [] });
+    assert.deepEqual([plain(s.dark), s.rounding, s.preview.path], [dark, 10, '/a.jpg']);
+    assert.deepEqual(plain(s.imageSeeds), { '/a.jpg': [[20, 0.1]], '/b.jpg': [] });
+    assert.deepEqual(plain(antes.imageSeeds), {});
 });
 
 test('reduce_keeps_the_state_on_errors_and_unknown_events', () => {

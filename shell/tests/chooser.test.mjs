@@ -33,14 +33,14 @@ function tmp() {
     return mkdtempSync(join(tmpdir(), 'smooty-copia-'));
 }
 
-test('copy_command_is_the_one_thumbs_runs', () => {
+test('copy_command_is_the_one_add_runs', () => {
     const cmd = plain(C.copyCommand('/a/b c.png', '/fondos'));
     assert.deepEqual(cmd.slice(0, 2), ['sh', '-c']);
     // El nombre (para que se lo reconozca en la lista de procesos) y los argumentos.
     assert.deepEqual(cmd.slice(3), ['copiar-fondo', '/fondos', '/a/b c.png']);
-    const thumbs = readFileSync(new URL('../settings/Thumbs.qml', import.meta.url), 'utf8');
-    assert.match(thumbs, /Ch\.copyCommand\(src, carpeta\)/);
-    assert.doesNotMatch(thumbs, /copiar-fondo/);
+    const add = readFileSync(new URL('../wallpapers/Add.qml', import.meta.url), 'utf8');
+    assert.match(add, /Ch\.copyCommand\(src, carpeta\)/);
+    assert.doesNotMatch(add, /copiar-fondo/);
 });
 
 test('copy_command_copies_into_a_new_folder', () => {

@@ -62,7 +62,7 @@ test('target_radius_follows_redondez_and_height', () => {
 });
 
 test('rest_is_the_island_pill', () => {
-    assert.deepEqual(plain(M.rest(S, G)), { x: 1500, y: 8, w: 120, h: 40, r: 20, o: 0 });
+    assert.deepEqual(plain(M.rest(S, G)), { x: 1500, y: 8, w: 120, h: 40, r: 20, e: 0, o: 0 });
     near(M.rest(S, { ...G, redondez: 50 }).r, 10, 'r');
     near(M.rest(S, { ...G, redondez: 150 }).r, 20, 'r');
     near(M.rest({ ...S, y: 1032 }, { ...G, abajo: true }).y, 1072, 'y abajo');
@@ -87,6 +87,14 @@ test('frame_fades_content_after_twenty_percent', () => {
     near(F({ o: -.1 }).ghostOpacity, 1, 'ghostOpacity pasada');
     near(F({ o: 0 }, { desprende: true }).ghostOpacity, 0, 'desprende');
     near(F({ o: 0 }, { desprende: true, old: true }).ghostOpacity, 1, 'desprende con viejo');
+});
+
+test('frame_never_thinner_than_the_notch', () => {
+    // Al volver al notch el rebote pasa de largo: el alto no baja del de la barra.
+    assert.equal(F({ h: 24 }, { minH: 40 }).h, 40);
+    assert.equal(F({ h: 90 }, { minH: 40 }).h, 90);
+    assert.equal(F({ h: 24 }, { minH: 0 }).h, 24);
+    assert.equal(F({ h: 24, y: 1080 }, { minH: 40, abajo: true }).y, 1040);
 });
 
 test('frame_offsets_and_bottom', () => {
@@ -137,6 +145,56 @@ test('source_falls_back_center_then_any_then_null', () => {
 test('virtual_source_when_no_island', () => {
     assert.deepEqual(plain(M.virtualSource(G)), { x: 960, y: 8, w: 0, h: 40 });
     assert.deepEqual(plain(M.virtualSource({ ...G, abajo: true })), { x: 960, y: 1032, w: 0, h: 40 });
+});
+
+// Con el notch: la barra pegada al borde y las curvas de 10 px.
+const N = { ...G, notch: true, pest: false, nr: 10 };
+
+test('notch_panels_hang_from_the_edge', () => {
+    assert.equal(M.hang(N), true);
+    assert.equal(M.hang({ ...N, desprende: true }), false);
+    assert.equal(M.hang(G), false);
+    const src = plain(M.edgeSource({ x: 820, y: 0, w: 280, h: 40 }, 'c', N));
+    assert.deepEqual(src, { x: 820, y: 0, w: 280, h: 40, flush: '', gx: 0 });
+    same(plain(M.rest(src, N)), { x: 820, y: 0, w: 280, h: 40, r: 10, e: 10, o: 0 });
+    const t = T('dash', 'c', src, N, 300);
+    same(t, { x: 608, y: 0, w: 704, h: 300, r: 33.6, e: 17.6, o: 1 });
+    // La curva tampoco se sale: 8 de separación y 17,6 de curva de cada lado.
+    same(T('ctl', 'r', { ...S, x: 380, w: 20, flush: '' }, { ...N, W: 400 }, 300), { x: 25.6, w: 348.8 });
+    // Con la barra abajo, desde el otro borde.
+    const abajo = { ...N, abajo: true }, s = M.edgeSource({ x: 820, y: 1040, w: 280, h: 40 }, 'c', abajo);
+    near(T('dash', 'c', s, abajo, 300).y, 1080, 'y abajo');
+    near(M.rest(s, abajo).y, 1080, 'y cerrado abajo');
+    assert.deepEqual(plain(M.virtualSource(N)), { x: 960, y: 0, w: 0, h: 40 });
+    assert.deepEqual(plain(M.virtualSource(abajo)), { x: 960, y: 1040, w: 0, h: 40 });
+});
+
+test('notch_with_desprende_opens_below_the_bar', () => {
+    const d = { ...N, desprende: true };
+    same(T('ctl', 'r', { ...S, y: 0 }, d, 300), { y: 48, r: 30.4, e: 0 });
+    same(plain(M.rest({ ...S, y: 0 }, d)), { r: 20, e: 0 });
+});
+
+test('tab_panels_stay_against_the_side', () => {
+    const P2 = { ...N, pest: true };
+    const der = plain(M.edgeSource({ x: 1700, y: 0, w: 100, h: 40 }, 'r', P2));
+    assert.deepEqual(der, { x: 1700, y: 0, w: 220, h: 40, flush: 'r', gx: 120 });
+    same(T('ctl', 'r', der, P2, 300), { x: 1920 - 432, w: 432 });
+    const izq = plain(M.edgeSource({ x: 60, y: 0, w: 100, h: 40 }, 'l', P2));
+    assert.deepEqual(izq, { x: 0, y: 0, w: 160, h: 40, flush: 'l', gx: 60 });
+    near(T('dash', 'l', izq, P2, 300).x, 0, 'x izq');
+    // El centro no va contra ningún costado, y sueltos tampoco.
+    assert.equal(M.edgeSource({ x: 820, y: 0, w: 280, h: 40 }, 'c', P2).flush, '');
+    assert.equal(M.edgeSource({ x: 1700, y: 0, w: 100, h: 40 }, 'r', N).flush, '');
+    // El rebote del resorte no lo despega del costado.
+    let f = F({ x: 1500, w: 400 }, { a: 'r', flush: 'r', gx: 120, W: 1920 });
+    near(f.x, 1500, 'x');
+    near(f.w, 420, 'w');
+    near(f.ghostLeft, 420 - 120 - 120, 'fantasma der');
+    f = F({ x: 5, w: 400 }, { a: 'l', flush: 'l', gx: 60, W: 1920 });
+    near(f.x, 0, 'x');
+    near(f.w, 405, 'w');
+    near(f.ghostLeft, 60, 'fantasma izq');
 });
 
 test('done_when_settled_or_nearly_gone', () => {

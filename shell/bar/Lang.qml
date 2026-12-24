@@ -9,6 +9,8 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.idioma
     // Datos de muestra {text}: con ellos no se lee el teclado y no es un botón.
@@ -50,7 +52,7 @@ Island {
             anchors.fill: parent
             visible: isla.pildora
             radius: height / 2 * Math.min(1, Config.c.redondez / 100)
-            color: Theme.pric
+            color: isla.th.pric
         }
 
         Text {
@@ -58,7 +60,7 @@ Island {
             objectName: "codigo"
             anchors.centerIn: parent
             text: isla.codigo
-            color: isla.pildora ? Theme.onpric : Theme.on
+            color: isla.pildora ? isla.th.onpric : isla.th.on
             font: isla.font(isla.pildora ? 750 : 600)
         }
     }

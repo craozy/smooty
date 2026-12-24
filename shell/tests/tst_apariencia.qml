@@ -135,6 +135,38 @@ TestCase {
         compare(espia.count, 2);
     }
 
+    function test_opens_the_selector() {
+        evento({ ev: "binds", actions: [{ id: "fondo", label: "Elegir fondo de pantalla", group: "apps", keys: "Super + Mayús + W", mods_only: false }] });
+        const s = abrir("Apariencia").item;
+        const fila = hijo(s, "selector");
+        compare(fila.desc, "Super + Mayús + W");
+        Config.set("atajos", { fondo: "Super + F2" });
+        compare(fila.desc, "Super + F2");
+        Config.set("atajos", {});
+        mouseClick(fila, fila.width - 3 * Config.em, fila.height / 2);
+        compare(Panels.current, "fondos");
+        compare(Panels.shown.screen, "DP-1");
+    }
+
+    function test_notch_rows_only_with_the_notch() {
+        Config.set("barra", "islas");
+        const s = abrir("Barra").item;
+        for (const n of ["costados", "ncolor", "nancho", "lente"])
+            verify(!hijo(s, n).visible, n);
+        mouseClick(hijo(s, "opcion-notch"));
+        compare(Config.c.barra, "notch");
+        for (const n of ["costados", "ncolor", "nancho", "lente"])
+            verify(hijo(s, n).visible, n);
+        wait(30);
+        mouseClick(hijo(s, "opcion-sueltos"));
+        compare(Config.c.costados, "sueltos");
+        mouseClick(hijo(s, "opcion-tema"));
+        compare(Config.c.ncolor, "tema");
+        mouseClick(hijo(s, "sw-lente"));
+        compare(Config.c.lente, "si");
+        Config.setAll({ barra: "islas", costados: "pestanas", ncolor: "negro", lente: "no" });
+    }
+
     function test_plus_without_chooser_opens_folder() {
         const s = abrir("Apariencia").item;
         mouseClick(miniaturas(s)[6]);

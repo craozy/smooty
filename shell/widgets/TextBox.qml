@@ -8,6 +8,8 @@ import "../core"
 Item {
     id: box
 
+    readonly property var th: Theme.of(box)
+
     property alias text: input.text
     property string placeholder: ""
     property bool password: false
@@ -33,7 +35,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 1.4 * box.em * Math.min(1, Config.c.redondez / 100)
-        color: Theme.s2
+        color: box.th.s2
     }
 
     TextInput {
@@ -44,9 +46,9 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         activeFocusOnTab: true
         clip: true
-        color: Theme.on
-        selectionColor: Theme.pri
-        selectedTextColor: Theme.onpri
+        color: box.th.on
+        selectionColor: box.th.pri
+        selectedTextColor: box.th.onpri
         selectByMouse: true
         echoMode: box.password ? TextInput.Password : TextInput.Normal
         font: Qt.font({ family: Theme.family, pixelSize: Math.round(.94 * box.em), weight: 600 })

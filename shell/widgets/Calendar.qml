@@ -6,6 +6,8 @@ import "widgets.js" as W
 Item {
     id: cal
 
+    readonly property var th: Theme.of(cal)
+
     property var date: new Date()
 
     readonly property var cells: W.calendar(date)
@@ -58,7 +60,7 @@ Item {
                     width: 2.3 * cal.em
                     height: width
                     n: 0
-                    color: Theme.pri
+                    color: cal.th.pri
                 }
 
                 Label {
@@ -69,7 +71,7 @@ Item {
                     text: cell.modelData.n
                     size: .88
                     weight: cell.today ? 800 : 500
-                    color: cell.today ? Theme.onpri : Theme.on
+                    color: cell.today ? cal.th.onpri : cal.th.on
                 }
             }
         }

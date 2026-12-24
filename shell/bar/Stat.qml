@@ -8,6 +8,8 @@ import "islands.js" as I
 Item {
     id: grupo
 
+    readonly property var th: Theme.of(grupo)
+
     property string icon: ""
     // De 0 a 100: lo que llena el anillo.
     property real value: 0
@@ -67,7 +69,7 @@ Item {
         layer.samples: 4
 
         ShapePath {
-            fillColor: Qt.rgba(Theme.pri.r, Theme.pri.g, Theme.pri.b, .28)
+            fillColor: Qt.rgba(grupo.th.pri.r, grupo.th.pri.g, grupo.th.pri.b, .28)
             strokeColor: "transparent"
 
             PathSvg {
@@ -77,7 +79,7 @@ Item {
 
         ShapePath {
             fillColor: "transparent"
-            strokeColor: Theme.pri
+            strokeColor: grupo.th.pri
             strokeWidth: 1.8
             joinStyle: ShapePath.RoundJoin
             capStyle: ShapePath.RoundCap
@@ -95,7 +97,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         visible: !grupo.ring && grupo.text !== "" && !grupo.cut
         text: grupo.text
-        color: Theme.on
+        color: grupo.th.on
         font: grupo.font
     }
 }

@@ -32,12 +32,13 @@ Singleton {
     property bool _verificando: false
 
     function set(key, value) {
-        const next = Object.assign({}, c);
-        next[key] = value;
-        c = C.sanitize(next);
-        const cambios = Object.assign({}, _cambios);
-        cambios[key] = value;
-        _cambios = cambios;
+        setAll({ [key]: value });
+    }
+
+    // Varios ajustes de una vez: los demás ven un solo cambio.
+    function setAll(changes) {
+        c = C.sanitize(Object.assign({}, c, changes));
+        _cambios = Object.assign({}, _cambios, changes);
         // Hasta leer config.json no se guarda: se pisaría lo que tiene.
         if (_leido)
             guardar.restart();

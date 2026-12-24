@@ -257,7 +257,7 @@ fn run(kind: Kind, lua: bool, id: &str, i: usize, apps: &Apps) -> Result<Run, St
         "terminal" => app(&apps.terminal),
         "navegador" => app(&apps.browser),
         "archivos" => app(&apps.files),
-        "fondo" => ipc("settings open fondo"),
+        "fondo" => ipc("panel toggle fondos"),
         "area" => ipc("shot area"),
         "pantalla" => ipc("shot screen"),
         "grabar" => ipc("rec toggle"),
@@ -550,7 +550,7 @@ mod tests {
         let l = built(Kind::Sway, &[]);
         for (combo, call) in [
             ("Mod4+space", "panel toggle run"),
-            ("Mod4+Shift+w", "settings open fondo"),
+            ("Mod4+Shift+w", "panel toggle fondos"),
             ("Mod4+Shift+s", "shot area"),
             ("Shift+Print", "shot screen"),
             ("Mod4+Print", "rec toggle"),

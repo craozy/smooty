@@ -6,9 +6,11 @@ import "../core"
 Item {
     id: row
 
+    readonly property var th: Theme.of(row)
+
     property string label: ""
     property string desc: ""
-    property color descColor: Theme.dim
+    property color descColor: row.th.dim
     // Ícono a la izquierda; vacío, sin ícono.
     property string icon: ""
     // Como `rx`: solo el contenido, de ancho entero.
@@ -67,7 +69,7 @@ Item {
             width: row.width
             height: row.height
             radius: (half.outer ? 1.4 : .4) * row.rk * row.em
-            color: Theme.s1
+            color: row.th.s1
         }
     }
 

@@ -9,6 +9,8 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.ajustes
     // Con muestra ({}) es una vista previa: no es un botón y el engranaje gira solo.
@@ -43,7 +45,7 @@ Island {
         anchors.verticalCenter: parent.verticalCenter
         visible: isla.style === "texto"
         text: I18n.t("Ajustes")
-        color: Theme.on
+        color: isla.th.on
         font: isla.font()
     }
 

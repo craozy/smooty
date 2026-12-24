@@ -5,6 +5,8 @@ import "../core"
 FocusScope {
     id: field
 
+    readonly property var th: Theme.of(field)
+
     property string icon: ""
     property string placeholder: ""
     property real h: 3.4
@@ -35,7 +37,7 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         radius: 1.7 * field.em * Math.min(1, Config.c.redondez / 100)
-        color: Theme.s2
+        color: field.th.s2
 
         Rectangle {
             objectName: "borde"
@@ -43,7 +45,7 @@ FocusScope {
             radius: parent.radius
             color: "transparent"
             border.width: 2
-            border.color: Theme.pri
+            border.color: field.th.pri
             visible: input.activeFocus
         }
     }
@@ -68,9 +70,9 @@ FocusScope {
         anchors.verticalCenter: parent.verticalCenter
         focus: true
         clip: true
-        color: Theme.on
-        selectionColor: Theme.pri
-        selectedTextColor: Theme.onpri
+        color: field.th.on
+        selectionColor: field.th.pri
+        selectedTextColor: field.th.onpri
         selectByMouse: true
         font: Qt.font({ family: Theme.family, pixelSize: Math.round(field.textSize * field.em), weight: 600 })
         onAccepted: field.accepted(text)

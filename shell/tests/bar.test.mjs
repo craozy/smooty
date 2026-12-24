@@ -457,3 +457,31 @@ test('shared_islands_skip_hidden_modules', () => {
     assert.deepEqual(plain(B.shared(lay([]))).runs, []);
     assert.deepEqual(plain(B.shared({ hidden: [], x: {}, w: {} })).runs, []);
 });
+
+// Con el notch, el centro tiene un ancho mínimo.
+test('notch_center_has_a_minimum_width', () => {
+    const z = () => zones([pill('#p-run', 50)], [pill('#p-clock', 100)], [pill('#p-bell', 50)]);
+    const r = plain(B.fit(z(), 1000, 20, GI, GJ, 280));
+    assert.deepEqual(r.cen, [360, 280]);
+    // En el medio del notch.
+    assert.equal(r.x['#p-clock'], 450);
+    assert.deepEqual([r.x['#p-run'], r.x['#p-bell']], [0, 950]);
+    // Si lo del centro mide más, el notch es de ese ancho.
+    assert.deepEqual(plain(B.fit(z(), 1000, 20, GI, GJ, 60)).cen, [450, 100]);
+    // Sin notch, como siempre.
+    assert.equal('cen' in plain(B.fit(z(), 1000, 20, GI, GJ)), false);
+});
+
+test('notch_hides_what_would_go_under_it', () => {
+    const z = zones([], [pill('#p-clock', 100)], [pill('#p-wea', 200), pill('#p-bell', 150)]);
+    // Entran sin tocar el reloj, pero no sin meterse abajo del notch.
+    assert.deepEqual(plain(B.fit(z, 860, 20, GI, GJ)).hidden, []);
+    const r = plain(B.fit(z, 860, 20, GI, GJ, 300));
+    assert.deepEqual(r.hidden, ['#p-wea']);
+    assert.ok(r.x['#p-bell'] >= r.cen[0] + r.cen[1]);
+});
+
+test('zone_of_a_selector', () => {
+    const mods = { izq: ['run'], cen: ['clock'], der: ['bell'] };
+    assert.deepEqual(['#p-run', '#p-clock', '#rec', '#p-bell', '#mus'].map(s => B.zoneOf(mods, s)), [0, 1, 1, 2, -1]);
+});

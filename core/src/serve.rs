@@ -17,7 +17,8 @@ use crate::config::display::{self, DisplayMsg};
 use crate::config::write::{self as config_write, ConfigMsg};
 use crate::cursor::{self, CursorMsg};
 use crate::greeter::{self, GreeterMsg};
-use crate::proto::{Command, Event, Secret};
+use crate::preview::{self, PreviewMsg};
+use crate::proto::{Command, Event, PaletteRequest, Secret};
 use crate::sys::clip::{self, ClipMsg};
 use crate::sys::logind::{self, LogindMsg};
 use crate::sys::night::{self, Night};
@@ -77,6 +78,7 @@ struct Out<W> {
     workspaces: Option<Vec<Output>>,
     window: Option<Window>,
     keyboard: Option<Keyboard>,
+    rounding: Option<u32>,
     closed: bool,
 }
 
@@ -96,6 +98,7 @@ impl<W: Write> Out<W> {
         self.workspaces = None;
         self.window = None;
         self.keyboard = None;
+        self.rounding = None;
         self.generation
     }
 }
@@ -117,6 +120,7 @@ impl<W: Write> Shared<W> {
                 workspaces: None,
                 window: None,
                 keyboard: None,
+                rounding: None,
                 closed: false,
             }),
         }
@@ -166,6 +170,12 @@ impl<W: Write> Shared<W> {
             });
             out.keyboard = Some(keyboard);
         }
+        if let Some(px) = state.rounding
+            && out.rounding != Some(px)
+        {
+            out.write(&Event::Rounding { px });
+            out.rounding = Some(px);
+        }
         true
     }
 
@@ -183,6 +193,7 @@ impl<W: Write> Shared<W> {
         out.workspaces = None;
         out.window = None;
         out.keyboard = None;
+        out.rounding = None;
         true
     }
 
@@ -250,31 +261,31 @@ pub fn palette_event(seeds: Vec<(f64, f64)>, seed: usize, style: Style, dark: bo
     let (hue, chroma) = chosen_seed(&seeds, seed);
     Event::Palette {
         colors: color::palette_hex(hue, chroma, style, dark),
+        dark: color::palette_hex(hue, chroma, style, true),
         seeds,
     }
 }
 
-/// Pedido de paleta, tal como llega de la shell.
-struct PaletteRequest {
-    path: Option<String>,
-    hue: f64,
-    chroma: f64,
-    seed: usize,
-    style: String,
-    dark: bool,
-    engine: String,
-}
-
 /// Semillas ya extraídas, por ruta.
-type Seeds = HashMap<String, Vec<(f64, f64)>>;
+pub(crate) type Seeds = HashMap<String, Vec<(f64, f64)>>;
 
 /// Lo que contesta un pedido de paleta.
-struct Answer {
+pub(crate) struct Answer {
     /// Un aviso para antes de la paleta: matugen falló y se usó la de Smooty.
     warning: Option<Event>,
-    event: Event,
-    /// La paleta para los temas y la pantalla de inicio.
-    pal: Pal,
+    pub(crate) seeds: Vec<(f64, f64)>,
+    /// La paleta, también para los temas y la pantalla de inicio.
+    pub(crate) pal: Pal,
+}
+
+impl Answer {
+    fn event(&self) -> Event {
+        Event::Palette {
+            seeds: self.seeds.clone(),
+            colors: self.pal.colors.clone(),
+            dark: self.pal.on_black().clone(),
+        }
+    }
 }
 
 /// A quiénes más les llega cada paleta que se emite.
@@ -287,7 +298,7 @@ struct Sinks {
 /// Con el motor matugen y una imagen, los colores los calcula matugen (`which` lo
 /// busca); si falla, se avisa y se usa la paleta de Smooty. Las semillas siempre son
 /// las de Smooty.
-fn answer_palette(
+pub(crate) fn answer_palette(
     seeds: &mut Seeds,
     request: PaletteRequest,
     which: &dyn Fn(&str) -> Option<PathBuf>,
@@ -312,10 +323,7 @@ fn answer_palette(
             Ok(pal) => {
                 return Ok(Answer {
                     warning: None,
-                    event: Event::Palette {
-                        seeds: found,
-                        colors: pal.colors.clone(),
-                    },
+                    seeds: found,
                     pal,
                 });
             }
@@ -326,10 +334,7 @@ fn answer_palette(
     let pal = Pal::smooty(hue, chroma, style, request.dark);
     Ok(Answer {
         warning,
-        event: Event::Palette {
-            seeds: found,
-            colors: pal.colors.clone(),
-        },
+        seeds: found,
         pal,
     })
 }
@@ -388,6 +393,7 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
                     if let Some(warning) = &answer.warning {
                         shared.emit(warning);
                     }
+                    let event = answer.event();
                     // Si un trabajador ya no está, no hay a quién dársela.
                     let _ = sinks.themes.send(ThemeMsg::Palette(answer.pal.clone()));
                     let _ = sinks.cursor.send(CursorMsg::Palette(answer.pal.clone()));
@@ -395,7 +401,7 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
                         pal: answer.pal,
                         path,
                     });
-                    Ok(answer.event)
+                    Ok(event)
                 },
             );
             shared.emit(&event);
@@ -622,6 +628,8 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let (logind, logind_worker) = spawn_worker(shared.clone(), logind::worker);
     let (ruido, ruido_worker) = spawn_worker(shared.clone(), ruido::worker);
     let (walls, wall_worker) = spawn_worker(shared.clone(), wallpapers::worker);
+    // No se espera al cerrar: a lo sumo deja una imagen a medio leer.
+    let (previews, _) = spawn_worker(shared.clone(), preview::worker);
     let mut feeds = Feeds::new(emit.clone());
     let bright = brightness::setter(emit);
 
@@ -672,25 +680,15 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                     spawn_watch(shared.clone(), kind, generation);
                 }
             }
-            Command::Palette {
-                path,
-                hue,
-                chroma,
-                seed,
-                style,
-                dark,
-                engine,
-            } => {
+            Command::Palette(request) => {
                 // El hilo de paletas vive hasta que se suelta `palettes`, más abajo.
-                let _ = palettes.send(PaletteRequest {
-                    path,
-                    hue,
-                    chroma,
-                    seed,
-                    style,
-                    dark,
-                    engine,
-                });
+                let _ = palettes.send(request);
+            }
+            Command::Preview(request) => {
+                let _ = previews.send(PreviewMsg::Palette(request));
+            }
+            Command::ImageSeeds { paths } => {
+                let _ = previews.send(PreviewMsg::Seeds(paths));
             }
             // Si un hilo de trabajo ya no está, el pedido se pierde: no hay a quién dárselo.
             Command::Watch { source } if source == CLIP => {
@@ -825,7 +823,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     feeds.stop_all();
     drop((
         palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
-        logind, ruido, walls,
+        logind, ruido, walls, previews,
     ));
     // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
@@ -869,6 +867,7 @@ mod tests {
             }],
             window: None,
             keyboard: None,
+            rounding: None,
         }
     }
 
@@ -952,6 +951,24 @@ mod tests {
             events(&shared).iter().any(|e| e["ev"] == "keyboard"),
             "no se volvió a mandar el teclado"
         );
+    }
+
+    #[test]
+    fn rounding_change_is_emitted_once() {
+        let shared = Shared::new(Env::new(), Vec::new());
+        let with = |px| State {
+            rounding: px,
+            ..state("DP-1")
+        };
+        for px in [Some(10), Some(10), None, Some(0)] {
+            shared.emit_state(0, with(px));
+        }
+        let seen: Vec<_> = events(&shared)
+            .into_iter()
+            .filter(|e| e["ev"] == "rounding")
+            .map(|e| e["px"].clone())
+            .collect();
+        assert_eq!(seen, [10, 0]);
     }
 
     fn request(path: Option<&str>) -> PaletteRequest {

@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../core"
 import "../core/core.js" as K
+import "../notch"
 
 // Fondo de pantalla de un monitor.
 PanelWindow {
@@ -51,5 +52,10 @@ PanelWindow {
         // Sin umbral, lo transparente de la máscara también se vería.
         maskThresholdMin: 0.5
         maskSpreadAtMin: 1.0
+    }
+
+    Veil {
+        width: parent.width
+        y: abajo ? parent.height - height : 0
     }
 }

@@ -8,6 +8,8 @@ import "widgets.js" as W
 Item {
     id: seg
 
+    readonly property var th: Theme.of(seg)
+
     property var options: []
     property var current
     property var disabled: []
@@ -48,8 +50,8 @@ Item {
             readonly property bool last: index === seg.options.length - 1
             // El lado de afuera de los extremos siempre es redondo.
             readonly property real outer: 1.4 * seg.em
-            property color fg: sel ? Theme.onpri : Theme.on
-            property color bg: sel ? Theme.pri : Theme.s2
+            property color fg: sel ? seg.th.onpri : seg.th.on
+            property color bg: sel ? seg.th.pri : seg.th.s2
 
             x: place.x
             y: place.line * (seg.rowHeight + seg.gap)

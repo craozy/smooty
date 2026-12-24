@@ -3,7 +3,7 @@
 
 // Configuración: valores por defecto y limpieza de config.json.
 var DEF = {
-    barra: 'islas', lugar: 'arriba', abrir: 'transforma', rebote: 50, velocidad: 100, redondez: 100,
+    barra: 'islas', costados: 'pestanas', ncolor: 'negro', nancho: 280, lente: 'no', lugar: 'arriba', abrir: 'transforma', rebote: 50, velocidad: 100, redondez: 100,
     alto: 40, separacion: 8, opacidad: 86, blur: 'si', escala: 100, letra: 'Google Sans Flex',
     fuente: 'wallpaper', fondo: 0, fondoPropio: '', semilla: 0, estilo: 'vibrante', modo: 'oscuro', tema: 'jacaranda',
     calma: 'no',
@@ -50,7 +50,7 @@ var ZONES = ['izq', 'cen', 'der'];
 var RANGES = {
     rebote: [0, 90], velocidad: [40, 200], redondez: [0, 150], alto: [30, 56],
     separacion: [2, 20], opacidad: [35, 100], escala: [80, 130], espacios: [1, 10],
-    warm: [0, 100], terTam: [0, 24], curTam: [16, 64]
+    nancho: [160, 420], warm: [0, 100], terTam: [0, 24], curTam: [16, 64]
 };
 
 // Temas fijos: [nombre, tono, croma].
@@ -70,7 +70,11 @@ var STRINGS = ['fondoPropio', 'city', 'carpeta', 'nav', 'ter', 'arc', 'ed', 'tec
 // Claves con opciones fijas.
 var ENUMS = {
     zenDef: [1],
-    barra: ['islas', 'continua'],
+    barra: ['islas', 'continua', 'notch'],
+    // El notch: lo de los costados, su color y si lleva la cámara y el parlante dibujados.
+    costados: ['pestanas', 'sueltos'],
+    ncolor: ['negro', 'tema'],
+    lente: ['no', 'si'],
     divisor: ['si', 'no'],
     lugar: ['arriba', 'abajo'],
     abrir: ['transforma', 'desprende'],

@@ -6,11 +6,15 @@ import { load, plain } from './run.mjs';
 const P = load(new URL('../panels/panels.js', import.meta.url));
 const C = load(new URL('../core/config.js', import.meta.url));
 const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
+const html2 = readFileSync(new URL('../../docs/prototipo/notch-y-fondos.html', import.meta.url), 'utf8');
 
 test('df_matches_prototype', () => {
     // Las `f` del prototipo son funciones: se sacan antes de evaluar.
     const src = html.match(/^const DF=(\{.*?\});$/m)[1].replace(/,f:\w+/g, '');
     const proto = new Function(`return (${src})`)();
+    // El selector de fondos es de otro prototipo.
+    const fondos = html2.match(/fondos:(\{s:[^}]*\})/)[1].replace(/,f:\w+/g, '').replace(/,after:.*(?=\})/, '');
+    proto.fondos = new Function(`return (${fondos})`)();
     const df = plain(P.DF);
     assert.deepEqual(Object.keys(df).sort(), Object.keys(proto).sort());
     for (const [k, d] of Object.entries(df)) {
@@ -19,7 +23,7 @@ test('df_matches_prototype', () => {
     }
     assert.deepEqual(Object.fromEntries(Object.entries(df).map(([k, d]) => [k, d.file])), {
         dash: 'Dash.qml', run: 'Launcher.qml', clip: 'Clip.qml', osd: 'Osd.qml', music: 'MusicPanel.qml', ctl: 'Control.qml',
-        notes: 'Notes.qml', toast: 'Toast.qml', pow: 'PowerPanel.qml'
+        notes: 'Notes.qml', toast: 'Toast.qml', pow: 'PowerPanel.qml', fondos: '../wallpapers/Selector.qml'
     });
 });
 
@@ -37,12 +41,12 @@ test('duration_uses_tn', () => {
     assert.equal(P.duration('toast', C.sanitize({})), 5000);
     assert.equal(P.duration('toast', C.sanitize({ tn: '10' })), 10000);
     assert.equal(P.duration('toast', C.sanitize({ tn: '3' })), 3000);
-    for (const k of ['dash', 'run', 'clip', 'music', 'ctl', 'notes', 'pow', 'nada']) assert.equal(P.duration(k, C.sanitize({})), 0, k);
+    for (const k of ['dash', 'run', 'clip', 'music', 'ctl', 'notes', 'pow', 'fondos', 'nada']) assert.equal(P.duration(k, C.sanitize({})), 0, k);
 });
 
 test('typing_only_run_and_clip', () => {
     // Solo los paneles donde se escribe enseguida piden el teclado entero.
     assert.equal(P.typing('run'), true);
     assert.equal(P.typing('clip'), true);
-    for (const k of ['dash', 'osd', 'music', 'ctl', 'notes', 'toast', 'pow', 'lanzador', '', 'nada']) assert.equal(P.typing(k), false, k);
+    for (const k of ['dash', 'osd', 'music', 'ctl', 'notes', 'toast', 'pow', 'fondos', 'lanzador', '', 'nada']) assert.equal(P.typing(k), false, k);
 });

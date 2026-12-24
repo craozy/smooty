@@ -2,6 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../core"
+import "../notch"
+import "../notch/notch.js" as N
 import "../panels"
 import "../settings"
 import "bar.js" as B
@@ -17,6 +19,12 @@ PanelWindow {
     readonly property real alto: c.alto / 16 * em
     readonly property real sep: c.separacion / 16 * em
     readonly property bool abajo: c.lugar === "abajo"
+    // Con forma de notch: pegada al borde, con el centro en su forma y los costados sueltos o en
+    // pestañas.
+    readonly property bool notch: c.barra === "notch"
+    readonly property bool pestanas: notch && c.costados === "pestanas"
+    // El radio de las curvas del notch.
+    readonly property real radio: N.radius(em, c.redondez, alto, Core.rounding)
     // Qué se esconde y dónde va cada isla, según `fit()`.
     property var lay: ({ hidden: [], x: {}, w: {}, order: [] })
 
@@ -30,6 +38,8 @@ PanelWindow {
     // Cambia solo si cambia el estilo de un módulo o una opción que cambia su ancho.
     readonly property string _estilos: JSON.stringify(B.looks(c))
     property string _vistos: ""
+    // Cambia solo si cambia algo que mueve las islas entre la barra de siempre y el notch.
+    readonly property string _forma: JSON.stringify(notch ? [c.costados, c.nancho, radio] : [])
 
     anchors {
         left: true
@@ -88,7 +98,9 @@ PanelWindow {
         if (rec.shown)
             zones.cen.push({ sel: "#rec", w: rec.full, min: rec.full });
         // Entre los de una isla compartida, .2em: el `margin-left: -.2rem` del prototipo.
-        const next = B.fit(zones, fila.width, .5 * em, .4 * em, .2 * em);
+        // En pestañas, las curvas de cada una y las del notch no se tocan.
+        const gz = pestanas ? Math.max(3.4 * em, 2 * radio + .8 * em) : notch ? 1.4 * em : .5 * em;
+        const next = B.fit(zones, fila.width, gz, .4 * em, .2 * em, notch ? N.minWidth(em, c.nancho, width) : undefined);
         if (JSON.stringify(next) !== JSON.stringify(lay))
             lay = next;
     }
@@ -106,6 +118,25 @@ PanelWindow {
         return out;
     }
 
+    // El módulo de la zona `z` va sobre negro.
+    function _onBlack(z) {
+        return notch && c.ncolor === "negro" && (z === 1 || pestanas);
+    }
+
+    // [desde, hasta] del centro del notch en la pantalla; null si no hay nada en el centro.
+    readonly property var _centro: notch && lay.cen && lay.order.some(e => B.zoneOf(c.mods, e.sel) === 1)
+        ? [fila.x + lay.cen[0], fila.x + lay.cen[0] + lay.cen[1]] : null
+    readonly property var _pestanas: pestanas ? N.tabs(lay, sel => B.zoneOf(c.mods, sel), fila.x, width, .3 * em) : { left: null, right: null }
+
+    // El rectángulo del notch, como se ve ahora: de ahí salen los paneles del centro. null si no
+    // se ve.
+    function notchRect() {
+        if (!_centro)
+            return null;
+        const h = alto + forma.extra;
+        return { x: _centro[0] - forma.grow, y: abajo ? height - h : 0, w: _centro[1] - _centro[0] + 2 * forma.grow, h: h };
+    }
+
     // Cambiaron los módulos o sus grupos: las islas van a su lugar nuevo con el resorte.
     function _reacomodar() {
         // La primera lectura de config.json no es un cambio: las islas salen en su lugar.
@@ -116,6 +147,7 @@ PanelWindow {
 
     on_ClavesChanged: _reacomodar()
     on_JuntasChanged: _reacomodar()
+    on_FormaChanged: _reacomodar()
     // Un estilo nuevo (Ajustes → Módulos) o una opción que cambia el ancho: la barra se acomoda
     // con el resorte y la isla que cambió de estilo hace pop. Las islas toman su ancho nuevo
     // enseguida, pero `lay` se rehace después: acá todavía están en su lugar viejo.
@@ -174,15 +206,37 @@ PanelWindow {
         bar: bar
     }
 
+    Notch {
+        id: forma
+        anchors.fill: parent
+        medio: bar._centro
+        izq: bar._pestanas.left
+        der: bar._pestanas.right
+        tall: bar.alto
+        radius: bar.radio
+        abajo: bar.abajo
+        taken: host.notchTaken
+        hovered: bar._centro !== null && puntero.hovered
+            && puntero.point.position.x + fila.x >= bar._centro[0] && puntero.point.position.x + fila.x <= bar._centro[1]
+    }
+
     Item {
         id: fila
 
+        // El notch va pegado al borde.
+        readonly property real borde: bar.notch ? 0 : bar.sep
+
         x: bar.sep
-        y: bar.abajo ? bar.height - bar.sep - bar.alto : bar.sep
+        y: bar.abajo ? bar.height - borde - bar.alto : borde
         width: bar.width - 2 * bar.sep
         height: bar.alto
         onWidthChanged: bar.relayout()
         onYChanged: Qt.callLater(host.relayout)
+
+        HoverHandler {
+            id: puntero
+            enabled: bar.notch
+        }
 
         // Barra continua: una sola píldora detrás de todas las islas.
         Rectangle {
@@ -209,8 +263,11 @@ PanelWindow {
                 required property string modelData
                 readonly property string sel: B.MO[modelData][0]
                 readonly property bool placed: bar.lay.x[sel] !== undefined
+                readonly property int zone: B.zoneIndex(bar.c.mods, modelData)
+                // Los colores de lo que va sobre negro (ver `Theme.of`).
+                readonly property var paleta: bar._onBlack(zone) ? Theme.black : null
 
-                active: B.zoneIndex(bar.c.mods, modelData) >= 0
+                active: zone >= 0
                 source: B.file(modelData)
                 x: placed ? desliza.x(sel, bar.lay.x[sel]) : 0
                 scale: desliza.scale(sel)
@@ -223,6 +280,7 @@ PanelWindow {
                     item.output = Qt.binding(() => bar.screen ? bar.screen.name : "");
                     item.window = bar;
                     item.cut = Qt.binding(() => bar.lay.hidden);
+                    item.inNotch = Qt.binding(() => bar.notch && carga.zone === 1);
                     item.grouped = Qt.binding(() => compartidas.grouped(modelData));
                     item.edge = Qt.binding(() => compartidas.edge(modelData));
                     for (const s of [item.fullChanged, item.minChanged, item.partsChanged, item.shownChanged])
@@ -248,6 +306,7 @@ PanelWindow {
         Rec {
             id: rec
 
+            inNotch: bar.notch
             readonly property bool placed: bar.lay.x["#rec"] !== undefined
 
             x: placed ? desliza.x("#rec", bar.lay.x["#rec"]) : 0

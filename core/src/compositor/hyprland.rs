@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::{Env, Keyboard, Output, State, Window, Workspace, fill_numbered, layout_name};
 
 /// Eventos de `.socket2.sock` que pueden cambiar el estado.
-const EVENTS: [&str; 24] = [
+const EVENTS: [&str; 25] = [
     "workspace",
     "workspacev2",
     "focusedmon",
@@ -36,6 +36,7 @@ const EVENTS: [&str; 24] = [
     "monitorremoved",
     "monitorremovedv2",
     "activelayout",
+    "configreloaded",
 ];
 
 /// Arma el estado con las respuestas de `j/monitors`, `j/workspaces` y `j/activewindow`.
@@ -85,6 +86,7 @@ pub fn build(monitors: &Value, workspaces: &Value, active: &Value, count: u32) -
         outputs,
         window,
         keyboard: None,
+        rounding: None,
     }
 }
 
@@ -123,6 +125,12 @@ fn query_keyboard(env: &Env) -> Option<Keyboard> {
     keyboard(&devices, option["str"].as_str().unwrap_or_default())
 }
 
+/// El radio de las ventanas; otro agregado, como el teclado.
+fn query_rounding(env: &Env) -> Option<u32> {
+    let option = query(env, "j/getoption decoration:rounding").ok()?;
+    u32::try_from(option["int"].as_i64()?).ok()
+}
+
 /// Indica si una línea `evento>>datos` obliga a volver a consultar.
 pub fn relevant(line: &str) -> bool {
     line.split_once(">>")
@@ -144,6 +152,7 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
             count.load(Ordering::Relaxed),
         );
         state.keyboard = query_keyboard(env);
+        state.rounding = query_rounding(env);
         if !emit(state) {
             return Ok(());
         }
