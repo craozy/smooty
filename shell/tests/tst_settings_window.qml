@@ -174,7 +174,7 @@ TestCase {
 
     function test_nav_and_search() {
         Settings.open("", "DP-1");
-        compare(filas().length, 12);
+        compare(filas().length, 14);
         compare(hijo("titulo").text, "Barra superior");
         const campo = hijo("buscar");
         campo.text = "resolucion";
@@ -189,7 +189,7 @@ TestCase {
         compare(filas().length, 0);
         verify(hijo("nav-nada").visible);
         campo.text = "";
-        compare(filas().length, 12);
+        compare(filas().length, 14);
         verify(!hijo("nav-nada").visible);
     }
 
