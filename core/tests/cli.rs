@@ -130,22 +130,31 @@ fn setup_needs_home() {
     assert!(out.status.success(), "{}", text(&out.stderr));
 }
 
+/// `zen-system` con solo `HOME`, `PATH` y `XDG_RUNTIME_DIR` de mentira (vacíos).
+fn zen_system(args: &[&str], dir: &std::path::Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_smooty-core"))
+        .arg("zen-system")
+        .args(args)
+        .env_clear()
+        .env("HOME", dir.join("home"))
+        .env("PATH", dir.join("bin"))
+        .env("XDG_RUNTIME_DIR", dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn zen_system_takes_no_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = zen_system(&["--de-mas"], dir.path());
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("zen-system"));
+    assert!(!dir.path().join("smooty").exists());
+}
+
 /// Sin Zen instalado, el instalador no tiene nada que copiar.
 #[test]
 fn zen_system_without_zen_prints_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_smooty-core"))
-        .arg("zen-system")
-        .env_clear()
-        .env("PATH", dir.path())
-        .env("XDG_RUNTIME_DIR", dir.path())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let out = child.wait().unwrap();
-    let mut stdout = String::new();
-    std::io::Read::read_to_string(child.stdout.as_mut().unwrap(), &mut stdout).unwrap();
     // En un equipo con Zen en una de las carpetas conocidas sí habría algo.
     let known = [
         "/opt/zen-browser-bin",
@@ -155,11 +164,9 @@ fn zen_system_without_zen_prints_nothing() {
     if known.iter().any(|dir| PathBuf::from(dir).exists()) {
         return;
     }
-    assert!(out.success());
-    assert_eq!(stdout, "");
+    let dir = tempfile::tempdir().unwrap();
+    let out = zen_system(&[], dir.path());
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), "");
     assert!(!dir.path().join("smooty").exists());
-    assert_eq!(
-        smooty(&["zen-system", "--de-mas"], "").status.code(),
-        Some(2)
-    );
 }
