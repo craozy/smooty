@@ -92,7 +92,7 @@ PanelWindow {
                 return l && l.item && l.item.shown;
             }).map(k => {
                 const it = _cargadas[k].item;
-                return { sel: B.MO[k][0], w: it.full, min: it.min, parts: it.parts };
+                return { sel: B.MO[k][0], w: it.full, min: it.min, parts: it.parts, cede: it.cede === true };
             });
         });
         // La grabación va al final del centro y nunca se esconde.

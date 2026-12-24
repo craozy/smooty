@@ -95,3 +95,31 @@ function vividHue(colors) {
 function nearestTurn(from, to) {
     return from + ((((to - from) % 360) + 540) % 360) - 180;
 }
+
+// Categorías de un .desktop → ícono de Material Symbols, en este orden: la primera que esté
+// gana. Video va antes que Audio porque los reproductores de video dicen las dos.
+var APP_SYMBOLS = [
+    [['TerminalEmulator'], 'terminal'],
+    [['WebBrowser'], 'public'],
+    [['Development', 'TextEditor'], 'code'],
+    [['FileManager'], 'folder'],
+    [['Video'], 'movie'],
+    [['Audio', 'Music'], 'music_note'],
+    [['Game'], 'sports_esports'],
+    [['Graphics'], 'palette'],
+    [['Chat', 'InstantMessaging'], 'forum'],
+    [['Email'], 'mail'],
+    [['Office'], 'description'],
+    [['Settings'], 'settings']
+];
+
+// El ícono del título de una ventana según las categorías de su app; sin ninguna conocida, el
+// de ventana.
+function appSymbol(categories) {
+    const cats = categories ? Array.from(categories) : [];
+    for (const [keys, symbol] of APP_SYMBOLS) {
+        if (keys.some(k => cats.indexOf(k) >= 0))
+            return symbol;
+    }
+    return 'web_asset';
+}

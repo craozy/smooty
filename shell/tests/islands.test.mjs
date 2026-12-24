@@ -99,3 +99,30 @@ test('nearest_turn_goes_the_short_way', () => {
     assert.equal(I.nearestTurn(370, 20), 380);
     assert.equal(I.nearestTurn(100, 200), 200);
 });
+
+test('app_symbol_from_the_desktop_categories', () => {
+    const casos = [
+        [['System', 'TerminalEmulator'], 'terminal'],
+        [['Network', 'WebBrowser'], 'public'],
+        [['Development', 'IDE'], 'code'],
+        [['Utility', 'TextEditor'], 'code'],
+        [['System', 'FileManager'], 'folder'],
+        [['AudioVideo', 'Audio', 'Player'], 'music_note'],
+        [['Music'], 'music_note'],
+        // Un reproductor de video también dice Audio: gana Video.
+        [['AudioVideo', 'Audio', 'Video', 'Player'], 'movie'],
+        [['Network', 'FileTransfer', 'Game'], 'sports_esports'],
+        [['Graphics', '2DGraphics'], 'palette'],
+        [['Network', 'InstantMessaging'], 'forum'],
+        [['Chat'], 'forum'],
+        [['Network', 'Email'], 'mail'],
+        [['Office', 'WordProcessor'], 'description'],
+        [['Settings', 'DesktopSettings'], 'settings'],
+        [['Utility'], 'web_asset'],
+        [[], 'web_asset']
+    ];
+    for (const [cats, simbolo] of casos) assert.equal(I.appSymbol(cats), simbolo, cats.join(';'));
+    // Sin entrada (o sin categorías), el ícono de ventana.
+    assert.equal(I.appSymbol(null), 'web_asset');
+    assert.equal(I.appSymbol(undefined), 'web_asset');
+});

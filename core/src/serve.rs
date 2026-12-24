@@ -1094,6 +1094,7 @@ mod tests {
             city: city.into(),
             temp: 26,
             max: 31,
+            min: 19,
             icon: "cloud".into(),
             desc: "Nublado".into(),
         })

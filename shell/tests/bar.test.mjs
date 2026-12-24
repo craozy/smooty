@@ -293,3 +293,22 @@ test('mmss_like_the_prototype', () => {
     // Un reloj que se adelanta un poco no da tiempos negativos.
     assert.equal(B.mmss(-0.01), '0:00');
 });
+
+test('fit_shrinks_the_island_that_gives_way_first', () => {
+    // La bandeja plegada abierta (`cede`) se achica primero, hasta cerrada: el título queda
+    // igual que con la bandeja cerrada y no se esconde nada.
+    const titulo = () => pill('#title', 200, { min: 27 });
+    const cerrada = zones([], [pill('#p-clock', 120)], [titulo(), pill('#p-tray', 40)]);
+    const abierta = zones([], [pill('#p-clock', 120)], [titulo(), pill('#p-tray', 120, { min: 40, cede: true })]);
+    const antes = plain(B.fit(cerrada, 476, GZ, GI));
+    const r = plain(B.fit(abierta, 476, GZ, GI));
+    assert.deepEqual(r.hidden, []);
+    assert.deepEqual(r.hidden, antes.hidden);
+    assert.equal(r.w['#title'], antes.w['#title']);
+    assert.equal(r.w['#p-tray'], 40);
+    // Con lugar, entera.
+    assert.equal(plain(B.fit(abierta, 1000, GZ, GI)).w['#p-tray'], 120);
+    // Sin `cede`, el título se achica primero y se esconde.
+    const sinCeder = zones([], [pill('#p-clock', 120)], [titulo(), pill('#p-tray', 120, { min: 40 })]);
+    assert.deepEqual(plain(B.fit(sinCeder, 476, GZ, GI)).hidden, ['#title']);
+});

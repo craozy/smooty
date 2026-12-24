@@ -38,11 +38,11 @@ pub fn geo_url(city: &str) -> String {
     )
 }
 
-/// La URL del clima de ahora y la máxima de hoy en esas coordenadas.
+/// La URL del clima de ahora y la máxima y la mínima de hoy en esas coordenadas.
 pub fn forecast_url(lat: f64, lon: f64) -> String {
     format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}\
-         &current=temperature_2m,weather_code,is_day&daily=temperature_2m_max\
+         &current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min\
          &timezone=auto&forecast_days=1"
     )
 }
@@ -81,16 +81,15 @@ pub fn parse_forecast(v: &Value, city: &str) -> Option<Event> {
     let temp = current.get("temperature_2m")?.as_f64()?;
     let code = u32::try_from(current.get("weather_code")?.as_u64()?).ok()?;
     let day = current.get("is_day")?.as_u64()? != 0;
-    let max = v
-        .get("daily")?
-        .get("temperature_2m_max")?
-        .get(0)?
-        .as_f64()?;
+    let daily = v.get("daily")?;
+    let max = daily.get("temperature_2m_max")?.get(0)?.as_f64()?;
+    let min = daily.get("temperature_2m_min")?.get(0)?.as_f64()?;
     let (icon, desc) = wmo(code, day);
     Some(Event::Weather {
         city: city.to_string(),
         temp: temp.round() as i32,
         max: max.round() as i32,
+        min: min.round() as i32,
         icon: icon.to_string(),
         desc: desc.to_string(),
     })
@@ -191,6 +190,7 @@ mod tests {
             city: city.into(),
             temp: 26,
             max: 31,
+            min: 19,
             icon: "partly_cloudy_day".into(),
             desc: "Algo nublado".into(),
         }
@@ -311,7 +311,7 @@ mod tests {
             *urls.borrow(),
             [
                 "https://geocoding-api.open-meteo.com/v1/search?name=Tucum%C3%A1n&count=1&language=es&format=json",
-                "https://api.open-meteo.com/v1/forecast?latitude=-26.82&longitude=-65.22&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max&timezone=auto&forecast_days=1",
+                "https://api.open-meteo.com/v1/forecast?latitude=-26.82&longitude=-65.22&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1",
             ]
         );
     }

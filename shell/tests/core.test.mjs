@@ -81,7 +81,7 @@ test('initial_colors_are_the_prototype_ones', () => {
         const full = v.length === 4 ? '#' + [...v.slice(1)].map(d => d + d).join('') : v;
         assert.equal(s.colors[k], full, k);
     }
-    assert.deepEqual([s.compositor, s.outputs, s.windowTitle, s.seeds], ['', [], '', []]);
+    assert.deepEqual([s.compositor, s.outputs, s.windowTitle, s.windowApp, s.seeds], ['', [], '', '', []]);
 });
 
 test('parse_line_ignores_garbage', () => {
@@ -99,7 +99,7 @@ test('reduce_applies_each_event', () => {
         { ev: 'window', app_id: 'foot', title: 'Terminal' },
         { ev: 'palette', seeds: [[302, 0.14]], colors }
     ]) s = K.reduce(s, ev);
-    assert.deepEqual(plain(s), { ...plain(K.initial()), compositor: 'niri', outputs, windowTitle: 'Terminal', seeds: [[302, 0.14]], colors });
+    assert.deepEqual(plain(s), { ...plain(K.initial()), compositor: 'niri', outputs, windowTitle: 'Terminal', windowApp: 'foot', seeds: [[302, 0.14]], colors });
 });
 
 test('reduce_keeps_the_state_on_errors_and_unknown_events', () => {
