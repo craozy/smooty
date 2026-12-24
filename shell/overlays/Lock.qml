@@ -66,6 +66,13 @@ Scope {
         }
     }
 
+    // Para Idle: suspender recién con el bloqueo confirmado por el compositor.
+    Binding {
+        target: Ctl
+        property: "secure"
+        value: sesion.secure
+    }
+
     // Defensa extra: mientras está bloqueada, cambiar un archivo no recarga la shell.
     Binding {
         target: Quickshell

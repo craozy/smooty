@@ -13,6 +13,9 @@ Singleton {
     property bool awake: false
     // La sesión está bloqueada: lo muestra Lock y lo vuelve a false al desbloquear.
     property bool locked: false
+    // El compositor confirmó que el bloqueo cubre todas las pantallas (`WlSessionLock.secure`,
+    // lo copia Lock).
+    property bool secure: false
 
     // El próximo cambio de fondo del monitor `screen` crece desde (x, y): donde se eligió.
     signal wallFrom(string screen, real x, real y)

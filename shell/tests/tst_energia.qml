@@ -136,11 +136,33 @@ TestCase {
         compare(su.timeout, 300);
         compare(su.enabled, true);
         Quickshell.ejecutado = [];
+        Ctl.secure = false;
         su.isIdle = true;
         compare(Ctl.locked, true);
+        // Recién cuando el compositor confirma que el bloqueo cubre todo (WlSessionLock.secure).
+        compare(Quickshell.ejecutado, []);
+        Ctl.secure = true;
         compare(Quickshell.ejecutado, [["systemctl", "suspend"]]);
         su.isIdle = false;
         Ctl.locked = false;
+        Ctl.secure = false;
+        // Si no llega a confirmarlo, a los 300 ms (como antes de avisarle a logind).
+        Quickshell.ejecutado = [];
+        su.isIdle = true;
+        wait(150);
+        compare(Quickshell.ejecutado, []);
+        tryCompare(Quickshell, "ejecutado", [["systemctl", "suspend"]], 1000);
+        su.isIdle = false;
+        // Ya bloqueada y segura: enseguida, y una sola vez.
+        Ctl.secure = true;
+        Quickshell.ejecutado = [];
+        su.isIdle = true;
+        compare(Quickshell.ejecutado, [["systemctl", "suspend"]]);
+        wait(400);
+        compare(Quickshell.ejecutado, [["systemctl", "suspend"]]);
+        su.isIdle = false;
+        Ctl.locked = false;
+        Ctl.secure = false;
         Config.set("su", "nunca");
     }
 

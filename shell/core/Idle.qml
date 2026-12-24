@@ -10,10 +10,20 @@ Scope {
 
     // logind espera a que la sesión esté bloqueada para suspender.
     property bool _durmiendo: false
+    // Se bloqueó por inactividad y falta suspender: se espera al bloqueo confirmado.
+    property bool _suspender: false
 
     function _listo() {
         _durmiendo = false;
         Core.sleepReady();
+    }
+
+    function _suspenderYa() {
+        if (!_suspender)
+            return;
+        _suspender = false;
+        seguro.stop();
+        Quickshell.execDetached(["systemctl", "suspend"]);
     }
 
     IdleMonitor {
@@ -40,12 +50,25 @@ Scope {
         respectInhibitors: true
         timeout: I.seconds(Config.c.su)
         enabled: !Ctl.awake && timeout > 0
+        // Primero el bloqueo, y a suspender recién cuando el compositor confirma que cubre todas
+        // las pantallas (`Ctl.secure`); si no lo confirma, a los 300 ms (`seguro`). Así logind no
+        // recibe el bloqueo como hecho (`Ctl.locked`) antes de que se dibuje.
         onIsIdleChanged: {
             if (!isIdle)
                 return;
             Ctl.lock();
-            Quickshell.execDetached(["systemctl", "suspend"]);
+            root._suspender = true;
+            if (Ctl.secure)
+                root._suspenderYa();
+            else
+                seguro.restart();
         }
+    }
+
+    Timer {
+        id: seguro
+        interval: 300
+        onTriggered: root._suspenderYa()
     }
 
     Connections {
@@ -77,6 +100,11 @@ Scope {
         function onLockedChanged() {
             if (root._durmiendo && Ctl.locked)
                 dibujada.restart();
+        }
+
+        function onSecureChanged() {
+            if (Ctl.secure)
+                root._suspenderYa();
         }
     }
 

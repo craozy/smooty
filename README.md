@@ -334,7 +334,7 @@ Algunas cosas que conviene saber:
   - la carpeta de fondos es `Wallpapers` dentro de tu carpeta de imágenes (`XDG_PICTURES_DIR`, o `~/Pictures`), y se cambia con "Cambiar";
   - para sumar un fondo, arrastrá la imagen sobre las miniaturas o usá el "+". Smooty la **copia** a la carpeta (si ya hay otra con el mismo nombre, como `nombre-2`) y la elige;
   - con el motor "Matugen", los colores los calcula `matugen` y se esconde "Color principal". Si `matugen` falla, avisa "matugen: <motivo>" y vuelve a los colores de Smooty.
-- **Energía y bloqueo:** bloquear, apagar la pantalla y suspender por inactividad, salvo con "Sin suspender" prendido. Antes de suspender siempre se bloquea, y `loginctl lock-session` también bloquea.
+- **Energía y bloqueo:** bloquear, apagar la pantalla y suspender por inactividad, salvo con "Sin suspender" prendido. Antes de suspender siempre se bloquea (por inactividad, suspende recién cuando el compositor confirma que el bloqueo cubre todas las pantallas, o a los 300 ms), y `loginctl lock-session` también bloquea.
 - **Apps:** las apps predeterminadas. La terminal se guarda solo en Smooty (no hay un estándar) y la usan el atajo, el lanzador y las apps de terminal. El navegador, los archivos y el editor se cambian también en el sistema (`xdg-mime`, `xdg-settings`).
 
 ## Temas para otras apps
