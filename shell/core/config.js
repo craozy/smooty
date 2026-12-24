@@ -17,7 +17,7 @@ var DEF = {
     nav: '', ter: '', arc: '', ed: '',
     // `sinLinea` ya no tiene efecto (la línea de importación la agrega el núcleo solo): se
     // conserva para no perder lo que tenga un config.json viejo.
-    temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 }, sinLinea: [], plantillas: [],
+    temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 1, prompt: 0 }, sinLinea: [], plantillas: [],
     // Terminal: vacía o 0, lo que diga kitty.conf.
     promptEstilo: 'pildoras', terLetra: '', terTam: 0,
     // Mouse: de fábrica no se toca el cursor.

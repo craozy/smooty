@@ -71,10 +71,10 @@ TestCase {
         ] };
         Stub.archivo.disco = "{}";
         Stub.archivo.loaded();
-        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
     }
 
     function init() {
+        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
         Config.set("temas", { kitty: 1, gtk: 0, qt: 0, bordes: 1, nvim: 0, zen: 0 });
         Config.set("plantillas", []);
         evento({ ev: "themes", apps: [] });
@@ -161,7 +161,7 @@ TestCase {
         prender("zen");
         evento({ ev: "zen", state: "falta_cargador", msg: "La contraseña no es correcta." });
         const fila = hijo("zen-instalar");
-        compare(fila.desc, "Falta el cargador: una actualización de Zen lo borró.");
+        compare(fila.desc, "Falta el cargador en la carpeta de Zen (no estaba o una actualización lo borró). Smooty lo pone con tu contraseña.");
         compare(hijo("instalar", fila).text, "Instalar de nuevo");
         compare(hijo("tema-zen").desc, "La contraseña no es correcta.");
         compare(hijo("tema-zen").descColor, Theme.err);
@@ -186,6 +186,26 @@ TestCase {
         verify(hijo("zen-instalar").visible);
         // Con Zen nativo no se manda nada sin la contraseña.
         compare(pedidos("zen_install").length, 0);
+    }
+
+    // Sin perfil no hay pasos que dar: el núcleo lo prepara solo apenas aparece.
+    function test_zen_sin_perfil_no_pide_pasos() {
+        evento({ ev: "zen", state: "sin_zen", msg: "" });
+        prender("zen");
+        const nota = hijo("tema-zen").desc;
+        compare(nota, "Zen todavía no tiene perfil: Smooty lo prepara solo apenas lo abras.");
+        verify(nota.indexOf("volvé a prender") < 0);
+        verify(!hijo("zen-instalar").visible);
+    }
+
+    // Zen que aparece con la sesión abierta (el núcleo lo encontró): la fila se ve aunque
+    // al arrancar no estuviera.
+    function test_zen_que_aparece_despues_se_muestra() {
+        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "", chooser: "zenity", os: "", others: [] });
+        evento({ ev: "zen", state: "sin_zen", msg: "" });
+        verify(!hijo("tema-zen").visible);
+        evento({ ev: "zen", state: "falta_cargador", msg: "" });
+        verify(hijo("tema-zen").visible);
     }
 
     function test_zen_que_aparece_despues_como_flatpak_se_prepara() {
