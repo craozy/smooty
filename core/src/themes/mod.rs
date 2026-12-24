@@ -1,6 +1,7 @@
 //! Temas para otras apps: plantillas con la sintaxis de matugen llenas con la paleta.
 
 pub mod apps;
+pub mod gtk;
 pub mod matugen;
 pub mod nvim;
 pub mod roles;
@@ -245,12 +246,31 @@ impl Themes {
         else {
             return false;
         };
-        let (apps, changed) = apps::render_changed(paths, pal, on, custom, terminal);
+        let (mut apps, changed) = apps::render_changed(paths, pal, on, custom, terminal);
         for id in changed {
             self.reload(id);
         }
+        // Las apps GTK, sin botones de ventana con el tema de GTK prendido.
+        let gtk_on = on.iter().any(|app| app == "gtk");
+        let gsettings = |args: &[&str]| self.gsettings(args);
+        if let Err(msg) = gtk::buttons(&paths.home, gtk_on, &gsettings, &date::today())
+            && let Some(row) = apps.iter_mut().find(|row| row.id == "gtk")
+        {
+            row.msg = [row.msg.as_str(), &msg]
+                .into_iter()
+                .filter(|m| !m.is_empty())
+                .collect::<Vec<_>>()
+                .join("; ");
+        }
         emit(Event::Themes { apps });
         true
+    }
+
+    fn gsettings(&self, args: &[&str]) -> io::Result<String> {
+        let prog = self
+            .which("gsettings")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no está gsettings"))?;
+        cmd::run(prog, args, RELOAD)
     }
 
     fn link(&self, id: &str, emit: &dyn Fn(Event)) {
@@ -552,11 +572,33 @@ mod worker_tests {
         let msgs = vec![config(&["kitty", "gtk"]), palette(true)];
         run(env.clone(), msgs.clone());
         let first = "pkill -USR1 -x kitty\n\
-                     gsettings set org.gnome.desktop.interface color-scheme prefer-dark\n";
+                     gsettings set org.gnome.desktop.interface color-scheme prefer-dark\n\
+                     gsettings get org.gnome.desktop.wm.preferences button-layout\n";
         assert_eq!(log(&dir), first);
         // Sin cambios no se vuelve a avisar.
         run(env, msgs);
         assert_eq!(log(&dir), first);
+    }
+
+    /// Con el tema de GTK prendido, las apps GTK no muestran los botones de ventana;
+    /// apagado, vuelven.
+    #[test]
+    fn gtk_theme_hides_the_window_buttons() {
+        let (dir, env) = session();
+        let ini = dir.path().join(".config/gtk-4.0/settings.ini");
+        run(env.clone(), vec![palette(true), config(&["gtk"])]);
+        assert!(
+            log(&dir).contains("gsettings get org.gnome.desktop.wm.preferences button-layout\n"),
+            "{}",
+            log(&dir)
+        );
+        assert_eq!(
+            fs::read_to_string(&ini).unwrap(),
+            "[Settings]\ngtk-decoration-layout=\n"
+        );
+        run(env, vec![palette(true), config(&["kitty"])]);
+        assert_eq!(fs::read_to_string(&ini).unwrap(), "[Settings]\n");
+        assert!(!dir.path().join(".config/smooty/gtk-botones.json").exists());
     }
 
     #[test]
