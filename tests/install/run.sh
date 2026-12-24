@@ -189,27 +189,27 @@ t_installs_and_switches_greetd() {
 }
 
 t_zen_gets_loader_and_policies() {
-    local zen=$T/root/opt/zen-browser-bin hoy
+    local zen=$T/root/opt/zen-browser-bin etc=$T/root/etc/zen/policies hoy
     hoy=$(date +%F)
-    mkdir -p "$zen/distribution"
-    echo viejo >"$zen/distribution/policies.json"
+    mkdir -p "$zen" "$etc"
+    echo viejo >"$etc/policies.json"
     instalar FAKE_ZEN_DIR="$zen" -- --yes
     codigo 0
     anotado "smooty-core zen-system"
     # Lo que había se copia antes, con sudo (la carpeta es de root).
-    anotado "sudo cp -p $zen/distribution/policies.json $zen/distribution/policies.json.bak-$hoy"
-    [[ $(cat "$zen/distribution/policies.json.bak-$hoy") == viejo ]] || falla "la copia no tiene lo de antes"
+    anotado "sudo cp -p $etc/policies.json $etc/policies.json.bak-$hoy"
+    [[ $(cat "$etc/policies.json.bak-$hoy") == viejo ]] || falla "la copia no tiene lo de antes"
     local tmp=$T/run/smooty/zen
     anotado "sudo install -Dm644 $tmp/config.js $zen/config.js"
     anotado "sudo install -Dm644 $tmp/config-prefs.js $zen/defaults/pref/config-prefs.js"
-    anotado "sudo install -Dm644 $tmp/policies.json $zen/distribution/policies.json"
-    [[ $(cat "$zen/distribution/policies.json") == "nuevo policies.json" ]] || falla "no quedó policies.json"
+    anotado "sudo install -Dm644 $tmp/policies.json $etc/policies.json"
+    [[ $(cat "$etc/policies.json") == "nuevo policies.json" ]] || falla "no quedó policies.json"
     [[ $(cat "$zen/defaults/pref/config-prefs.js") == "nuevo config-prefs.js" ]] || falla "no quedó config-prefs.js"
     # Sin copia de lo que no existía, y sin temporales.
     no_anotado "^sudo cp -p $zen/config.js "
     no_existe "$tmp/policies.json"
     no_anotado "^sudo .*$T/home"
-    dice "Zen Browser: cargador de los colores y políticas (Bitwarden, sin bienvenida) en $zen"
+    dice "Zen Browser (cargador de los colores, y políticas con Bitwarden y sin bienvenida): $zen/config.js $zen/defaults/pref/config-prefs.js $etc/policies.json"
 }
 
 t_zen_nothing_without_zen() {
@@ -222,8 +222,34 @@ t_zen_nothing_without_zen() {
 t_zen_failure_is_a_warning() {
     instalar FAKE_ZEN_FAIL=1 -- --yes
     codigo 0
-    dice "Aviso: No se pudo preparar Zen Browser: No se tocó distribution/policies.json de Zen: no se entiende"
+    dice "Aviso: No se pudo preparar Zen Browser: No se tocaron las políticas de Zen (policies.json): no se entiende"
     anotado "sudo systemctl enable greetd"
+}
+
+# Si sudo no puede copiar un archivo, es un aviso: lo demás sigue.
+t_zen_copy_failure_is_a_warning() {
+    local zen=$T/root/opt/zen-browser-bin
+    mkdir -p "$zen"
+    echo viejo >"$zen/config.js"
+    instalar FAKE_ZEN_DIR="$zen" FAKE_SUDO_FAIL='^(cp -p|install -Dm644) .*/config\.js' -- --yes
+    codigo 0
+    dice "Aviso: Zen Browser: no se pudo copiar $zen/config.js"
+    [[ $(cat "$zen/config.js") == viejo ]] || falla "se tocó config.js"
+    anotado "sudo install -Dm644 $T/run/smooty/zen/policies.json $T/root/etc/zen/policies/policies.json"
+    no_existe "$T/run/smooty/zen/config.js"
+    anotado "sudo systemctl enable greetd"
+}
+
+# Los temporales de este paso van en la carpeta privada, no en la temporal compartida.
+t_zen_does_not_use_the_shared_tmp() {
+    # Una TMPDIR que no sirve: si el paso la usara, mktemp fallaría.
+    rm -rf "$T/tmp"
+    : >"$T/tmp"
+    instalar FAKE_ZEN_FAIL=1 -- --yes
+    rm -f "$T/tmp"
+    mkdir "$T/tmp"
+    codigo 0
+    dice "Aviso: No se pudo preparar Zen Browser"
 }
 
 t_zen_never_copies_into_home() {
@@ -235,7 +261,7 @@ t_zen_never_copies_into_home() {
     no_existe "$T/home/.zen/config.js"
     dice "Aviso: Zen Browser: no se copió $T/home/.zen/config.js"
     # Lo demás sí.
-    anotado "sudo install -Dm644 $T/run/smooty/zen/policies.json $zen/distribution/policies.json"
+    anotado "sudo install -Dm644 $T/run/smooty/zen/policies.json $T/root/etc/zen/policies/policies.json"
 }
 
 t_mango_brings_its_packages() {

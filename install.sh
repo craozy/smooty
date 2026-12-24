@@ -297,17 +297,20 @@ else
     aviso "Algún compositor no se pudo configurar (mirá arriba). Lo demás sigue."
 fi
 
-# 5b. Zen Browser nativo: el cargador de los colores en vivo y las políticas (Bitwarden
-# instalado, sin páginas de bienvenida) en su carpeta, que es de root. smooty-core deja
-# los archivos en una carpeta solo de la persona y dice adónde va cada uno.
+# 5b. Zen Browser nativo: el cargador de los colores en vivo en su carpeta, y las
+# políticas (Bitwarden instalado, sin páginas de bienvenida) en /etc/zen/policies/, que Zen
+# lee antes que las de su carpeta y no pisa una actualización. Las dos son de root.
+# smooty-core deja los archivos en una carpeta solo de la persona y dice adónde va cada
+# uno. Si algo no se puede copiar, es un aviso: lo demás sigue.
 paso "Zen Browser"
 zen_sistema() {
-    local lista errores origen destino copia carpeta=""
+    local lista errores origen destino copia copiados=()
     if ((DRY)); then
         muestra "$BIN/smooty-core" zen-system
         return 0
     fi
-    errores=$(mktemp)
+    carpeta_privada
+    errores=$TEMPORALES/zen-errores
     if ! lista=$("$BIN/smooty-core" zen-system 2>"$errores"); then
         aviso "No se pudo preparar Zen Browser: $(cat "$errores")"
         rm -f "$errores"
@@ -321,19 +324,25 @@ zen_sistema() {
             aviso "Zen Browser: no se copió $destino"
             continue
         fi
+        copia=""
         if [[ -e $destino || -L $destino ]]; then
             copia=$(nombre_copia "$destino")
-            run sudo cp -p "$destino" "$copia"
+            if ! run sudo cp -p "$destino" "$copia"; then
+                aviso "Zen Browser: no se pudo copiar $destino (no se tocó)"
+                rm -f "$origen"
+                continue
+            fi
             COPIAS+=("$copia")
         fi
-        run sudo install -Dm644 "$origen" "$destino"
+        if run sudo install -Dm644 "$origen" "$destino"; then
+            copiados+=("$destino")
+        else
+            aviso "Zen Browser: no se pudo copiar $destino"
+        fi
         rm -f "$origen"
-        carpeta=${destino%/config.js}
-        carpeta=${carpeta%/defaults/pref/config-prefs.js}
-        carpeta=${carpeta%/distribution/policies.json}
     done <<<"$lista"
-    if [[ -n $carpeta ]]; then
-        HECHO+=("Zen Browser: cargador de los colores y políticas (Bitwarden, sin bienvenida) en $carpeta")
+    if ((${#copiados[@]})); then
+        HECHO+=("Zen Browser (cargador de los colores, y políticas con Bitwarden y sin bienvenida): ${copiados[*]}")
     fi
 }
 zen_sistema

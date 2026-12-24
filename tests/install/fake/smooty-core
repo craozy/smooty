@@ -18,7 +18,7 @@ case $1 in
         # Como el de verdad: con un Zen (en $FAKE_ZEN_DIR), deja los archivos en la carpeta
         # privada y dice adónde van.
         if [ -n "${FAKE_ZEN_FAIL:-}" ]; then
-            echo "No se tocó distribution/policies.json de Zen: no se entiende" >&2
+            echo "No se tocaron las políticas de Zen (policies.json): no se entiende" >&2
             exit 1
         fi
         [ -n "${FAKE_ZEN_DIR:-}" ] || exit 0
@@ -26,7 +26,7 @@ case $1 in
         mkdir -p "$tmp" && chmod 700 "$XDG_RUNTIME_DIR/smooty" "$tmp"
         for par in "config.js:${FAKE_ZEN_DEST:-$FAKE_ZEN_DIR}/config.js" \
             "config-prefs.js:$FAKE_ZEN_DIR/defaults/pref/config-prefs.js" \
-            "policies.json:$FAKE_ZEN_DIR/distribution/policies.json"; do
+            "policies.json:${FAKE_ZEN_ETC:-$SMOOTY_ROOT/etc/zen}/policies/policies.json"; do
             echo "nuevo ${par%%:*}" >"$tmp/${par%%:*}"
             printf '%s\t%s\n' "$tmp/${par%%:*}" "${par#*:}"
         done
