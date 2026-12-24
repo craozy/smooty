@@ -22,7 +22,8 @@ Column {
     readonly property var deFabrica: ["barra", "lugar", "abrir", "rebote", "velocidad", "redondez", "alto",
         "separacion", "opacidad", "blur", "escala", "letra", "fuente", "fondo", "semilla", "estilo", "modo",
         "tema", "calma", "mods", "fecha", "segundos", "formato", "tags", "cancion", "volnum", "fondoPropio",
-        "espacios"]
+        "espacios", "reloj", "musica", "estado", "sistema", "bateria", "lanzador", "titulo", "clima", "avisos",
+        "apagar", "bandeja", "idioma", "ajustes", "campana"]
 
     function _restablecer() {
         // El fondo nuevo crece desde arriba al centro de cada monitor.

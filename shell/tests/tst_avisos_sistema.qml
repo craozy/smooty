@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import "../core"
 import "../settings/sections"
+import "../core/config.js" as C
 
 // Ajustes → Notificaciones y Sistema.
 TestCase {
@@ -176,6 +177,12 @@ TestCase {
         Config.set("fondoPropio", "/tmp/a.jpg");
         Config.set("espacios", 8);
         Config.set("mods", { izq: ["pow"], cen: [], der: [] });
+        // Los estilos de Ajustes → Módulos también son de la barra.
+        const estilos = { reloj: "insignia", musica: "mini", estado: "anillo", sistema: "onda", bateria: "no",
+            lanzador: "puntos", titulo: "pildora", clima: "detalle", avisos: "contador", apagar: "acento",
+            bandeja: "plegada", idioma: "icono", ajustes: "giro", campana: "no" };
+        for (const k in estilos)
+            Config.set(k, estilos[k]);
         const p = crear(sistema);
         mouseClick(uno(p, "restablecer"));
         compare(Config.c.alto, 40);
@@ -183,6 +190,8 @@ TestCase {
         compare(Config.c.fondoPropio, "");
         compare(Config.c.espacios, 5);
         compare(Config.c.mods.izq, ["run", "tags", "title"]);
+        for (const k in estilos)
+            compare(Config.c[k], C.DEF[k], k);
         compare(origen.count, 1);
         const [pantalla, x, y] = origen.signalArguments[0];
         compare([pantalla, x, y], ["DP-1", 1280, 0]);
