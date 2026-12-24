@@ -13,7 +13,7 @@ use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::color::{self, Style};
 use crate::compositor::Env;
@@ -97,14 +97,27 @@ fn watch(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event), every: Duration
     themes.shielded(emit, |themes| {
         themes.zen_status(emit);
     });
+    // Cuándo toca volver a mirar Zen: no se corre con cada pedido que llega.
+    let mut next_check: Option<Instant> = None;
     loop {
         let msg = if themes.waiting_for_zen() {
-            match rx.recv_timeout(every) {
+            let due = *next_check.get_or_insert_with(|| Instant::now() + every);
+            let left = due.saturating_duration_since(Instant::now());
+            // Ya es la hora: primero se mira, aunque haya pedidos esperando.
+            let msg = match left.is_zero() {
+                true => Err(RecvTimeoutError::Timeout),
+                false => rx.recv_timeout(left),
+            };
+            match msg {
                 Ok(msg) => Some(msg),
-                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Timeout) => {
+                    next_check = None;
+                    None
+                }
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         } else {
+            next_check = None;
             match rx.recv() {
                 Ok(msg) => Some(msg),
                 Err(_) => break,
@@ -554,6 +567,53 @@ mod worker_tests {
         assert!(
             user.contains("toolkit.legacyUserProfileCustomizations"),
             "{user}"
+        );
+    }
+
+    /// Aunque lleguen pedidos más seguido que el intervalo (una paleta que cambia), el
+    /// perfil se vuelve a mirar a tiempo.
+    #[test]
+    fn zen_checked_again_while_other_requests_arrive() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (dir, env) = session();
+        let home = dir.path().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        tx.send(config(&["zen"])).unwrap();
+        let found = Arc::new(AtomicBool::new(false));
+        let stop = found.clone();
+        let sender = std::thread::spawn(move || {
+            let start = std::time::Instant::now();
+            let mut profile = None;
+            // Una paleta cada 20 ms, hasta que aparece el perfil (o 3 s).
+            while !stop.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(3) {
+                if profile.is_none() && start.elapsed() > Duration::from_millis(50) {
+                    profile = Some(zen_profile(&home));
+                }
+                if tx.send(palette(true)).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            profile
+        });
+        let events = RefCell::new(Vec::new());
+        watch(
+            env,
+            rx,
+            &|event| {
+                if matches!(&event, Event::Zen { state, .. } if state != "sin_zen") {
+                    found.store(true, Ordering::SeqCst);
+                }
+                events.borrow_mut().push(event);
+            },
+            Duration::from_millis(100),
+        );
+        sender.join().unwrap();
+        assert!(
+            zen_states(&events.borrow()).contains(&"falta_cargador".to_string()),
+            "{:?}",
+            zen_states(&events.borrow())
         );
     }
 
