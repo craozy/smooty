@@ -482,7 +482,7 @@ mod tests {
     fn curl_errors_in_words() {
         let say = |text: &str| explain(io::Error::other(text.to_string()));
         assert_eq!(
-            say("curl: (6) Could not resolve host: wallhalla.com"),
+            say("curl: (6) Could not resolve host: wallhaven.cc"),
             OFFLINE
         );
         assert_eq!(say("curl: (28) Operation timed out"), SLOW);
@@ -578,14 +578,14 @@ mod tests {
         }
         let no = [
             (WALLHAVEN, "http://w.wallhaven.cc/full/a.jpg"),
-            (WALLHAVEN, "https://wallhalla.com/a.png"),
+            (WALLHAVEN, "https://otro.example/a.png"),
             (WALLHAVEN, "https://w.wallhaven.cc.malo.example/a.jpg"),
             (WALLHAVEN, "https://w.wallhaven.cc@malo.example/a.jpg"),
             (WALLHAVEN, "https://w.wallhaven.cc:8443/a.jpg"),
             (WALLHAVEN, "https://w.wallhaven.cc/a b.jpg"),
             (WALLHAVEN, "file:///etc/passwd"),
-            // Wallhalla ya no es una fuente.
-            ("wallhalla", "https://wallhalla.com/a.png"),
+            // Una fuente que no está.
+            ("otra", "https://otro.example/a.png"),
             ("otra", "https://w.wallhaven.cc/a.jpg"),
         ];
         for (source, url) in no {
@@ -780,7 +780,7 @@ mod tests {
                 "jpg",
             ),
             wanted(WALLHAVEN, "3ll3wd", "https://malo.example/a.jpg", "jpg"),
-            wanted("wallhalla", "3ll3wd", FULL, "jpg"),
+            wanted("otra", "3ll3wd", FULL, "jpg"),
             wanted(WALLHAVEN, "../3ll3wd", FULL, "jpg"),
             wanted(WALLHAVEN, "3ll3wd", FULL, "exe"),
             wanted("otra", "3ll3wd", FULL, "jpg"),
@@ -871,12 +871,12 @@ mod tests {
         Ok((200, WALLHAVEN_JSON.to_string()))
     }
 
-    /// Populares en las dos fuentes de antes y en una inventada: solo cuenta Wallhaven.
+    /// Populares en Wallhaven y en dos fuentes que no están: solo cuenta Wallhaven.
     fn popular(id: u64) -> Search {
         Search {
             id,
             query: String::new(),
-            sources: vec!["wallhalla".into(), WALLHAVEN.into(), "otra".into()],
+            sources: vec!["otra".into(), WALLHAVEN.into(), "inventada".into()],
             min_w: 3840,
             min_h: 2160,
             page: 1,
@@ -916,7 +916,7 @@ mod tests {
         // Sin Wallhaven entre las fuentes no se busca ni se contesta nada.
         let (seen, emit) = recorder();
         let none = Search {
-            sources: vec!["wallhalla".into()],
+            sources: vec!["otra".into()],
             ..popular(8)
         };
         search(
@@ -1018,12 +1018,12 @@ mod tests {
         };
         tx.send(WebMsg::Search(popular(1))).unwrap();
         assert_eq!(answer(next(&got)), (1, 0, false));
-        // Una búsqueda solo en Wallhalla no contesta nada: lo próximo es la 3.
-        let only_wallhalla = Search {
-            sources: vec!["wallhalla".into()],
+        // Una búsqueda sin Wallhaven no contesta nada: lo próximo es la 3.
+        let without_wallhaven = Search {
+            sources: vec!["otra".into()],
             ..popular(2)
         };
-        tx.send(WebMsg::Search(only_wallhalla)).unwrap();
+        tx.send(WebMsg::Search(without_wallhaven)).unwrap();
         tx.send(WebMsg::Search(popular(3))).unwrap();
         assert_eq!(answer(next(&got)), (3, 24, true));
 

@@ -880,12 +880,12 @@ mod tests {
     fn web_commands_parse_and_events_serialize() {
         assert_eq!(
             parse(
-                r#"{"cmd":"web_search","id":3,"query":"sunset","sources":["wallhaven","wallhalla"],"min_w":3840,"min_h":2160,"page":1}"#
+                r#"{"cmd":"web_search","id":3,"query":"sunset","sources":["wallhaven","otra"],"min_w":3840,"min_h":2160,"page":1}"#
             ),
             Command::WebSearch {
                 id: 3,
                 query: "sunset".into(),
-                sources: vec!["wallhaven".into(), "wallhalla".into()],
+                sources: vec!["wallhaven".into(), "otra".into()],
                 min_w: 3840,
                 min_h: 2160,
                 page: 1,

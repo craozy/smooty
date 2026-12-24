@@ -114,7 +114,7 @@ fn search_answers_only_for_wallhaven() {
     let (dir, env) = session();
     let mut serve = Serve::start(env);
     serve.send(
-        r#"{"cmd":"web_search","id":7,"query":"sunset","sources":["wallhaven","wallhalla"],"min_w":3840,"min_h":2160,"page":1}"#,
+        r#"{"cmd":"web_search","id":7,"query":"sunset","sources":["wallhaven","otra"],"min_w":3840,"min_h":2160,"page":1}"#,
     );
     let (wallhaven, _) = serve.until("web_results");
     assert_eq!(wallhaven["source"], "wallhaven");
@@ -123,7 +123,7 @@ fn search_answers_only_for_wallhaven() {
     assert_eq!(wallhaven["items"][0]["id"], "3ll3wd");
     assert_eq!(wallhaven["more"], true);
     assert_eq!(wallhaven["error"], "");
-    // Wallhalla no es una fuente: no contesta nada.
+    // "otra" no es una fuente: no contesta nada.
     assert_eq!(serve.idle(Duration::from_millis(500)), None);
     assert_eq!(
         log(dir.path()),
