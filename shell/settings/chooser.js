@@ -22,7 +22,20 @@ function command(kind, tool, start) {
     return args;
 }
 
-// Copia `src` a la carpeta `dir`, sin pisar lo que ya esté.
+// Copia la imagen `src` a la carpeta `dir` (la crea si falta) e imprime dónde quedó. Se copia a
+// un temporal sin extensión de imagen y después se renombra, así no se lista a medio copiar. No
+// pisa nada, tampoco un enlace roto (a un disco sin montar, por ejemplo): si hay otra con el
+// mismo nombre va como `nombre-2`, `nombre-3`…; si es la misma imagen, no se copia de nuevo.
+// El proceso se llama `copiar-fondo`.
+var COPY_SCRIPT = 'mkdir -p "$1" || exit 1\n' +
+    'n=${2##*/}; d=$1/$n; i=2\n' +
+    'while { [ -e "$d" ] || [ -L "$d" ]; } && ! cmp -s "$2" "$d"; do d=$1/${n%.*}-$i.${n##*.}; i=$((i+1)); done\n' +
+    'if [ ! -e "$d" ] && [ ! -L "$d" ]; then\n' +
+    '    t=$1/.smooty-$$.part\n' +
+    '    cp -- "$2" "$t" && mv -- "$t" "$d" || { rm -f -- "$t"; exit 1; }\n' +
+    'fi\n' +
+    'printf %s "$d"';
+
 function copyCommand(src, dir) {
-    return ["sh", "-c", "mkdir -p \"$1\" && { [ -e \"$1/${2##*/}\" ] || cp \"$2\" \"$1\"/; }", "sh", dir, src];
+    return ["sh", "-c", COPY_SCRIPT, "copiar-fondo", dir, src];
 }

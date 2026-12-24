@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Widgets
 import "../core"
 import "../core/core.js" as K
+import "chooser.js" as Ch
 import "../widgets"
 
 // Las miniaturas de los fondos, como `.thumbs`: los incluidos, los de la carpeta y el "+".
@@ -43,9 +44,7 @@ Item {
         }, null);
     }
 
-    // Copia la imagen a la carpeta y al terminar la elige. Se copia a un temporal sin extensión
-    // de imagen y después se renombra, así no se lista a medio copiar. No pisa nada: si hay otra
-    // con el mismo nombre, va como `nombre-2`.
+    // Copia la imagen a la carpeta (sin pisar nada, ver chooser.js) y al terminar la elige.
     function _copiar(src) {
         if (!/\.(jpe?g|png|webp)$/i.test(src)) {
             _fallo();
@@ -53,16 +52,7 @@ Item {
         }
         if (carpeta === "" || copia.running)
             return;
-        copia.command = ["sh", "-c",
-            "mkdir -p \"$1\" || exit 1\n" +
-            "n=${2##*/}; d=$1/$n; i=2\n" +
-            "while [ -e \"$d\" ] && ! cmp -s \"$2\" \"$d\"; do d=$1/${n%.*}-$i.${n##*.}; i=$((i+1)); done\n" +
-            "if [ ! -e \"$d\" ]; then\n" +
-            "    t=$1/.smooty-$$.part\n" +
-            "    cp -- \"$2\" \"$t\" && mv -- \"$t\" \"$d\" || { rm -f -- \"$t\"; exit 1; }\n" +
-            "fi\n" +
-            "printf %s \"$d\"",
-            "copiar-fondo", carpeta, src];
+        copia.command = Ch.copyCommand(src, carpeta);
         copia.running = true;
     }
 
