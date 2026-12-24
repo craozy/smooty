@@ -1,0 +1,210 @@
+.pragma library
+
+// Lógica de la barra de islas, sacada del prototipo.
+
+// Clave → [selector del prototipo, archivo].
+var MO = {
+    run: ['#p-run', 'Run.qml'],
+    tags: ['#tags', 'Tags.qml'],
+    title: ['#title', 'Title.qml'],
+    clock: ['#p-clock', 'Clock.qml'],
+    mus: ['#mus', 'Music.qml'],
+    sys: ['#p-sys', 'Sys.qml'],
+    wea: ['#p-wea', 'Weather.qml'],
+    tray: ['#p-tray', 'Tray.qml'],
+    lang: ['#p-lang', 'Lang.qml'],
+    ctl: ['#p-ctl', 'Status.qml'],
+    bell: ['#p-bell', 'Bell.qml'],
+    set: ['#p-set', 'SettingsBtn.qml'],
+    pow: ['#p-pow', 'Power.qml']
+};
+
+// Clave → [nombre, ícono], como `MO` del prototipo: lo que muestra el editor de la barra.
+var LABEL = {
+    run: ['Launcher', 'apps'],
+    tags: ['Espacios', 'workspaces'],
+    title: ['Título de ventana', 'title'],
+    clock: ['Fecha y hora', 'schedule'],
+    mus: ['Música', 'music_note'],
+    sys: ['Uso del sistema', 'memory'],
+    wea: ['Clima', 'partly_cloudy_day'],
+    tray: ['Bandeja', 'widgets'],
+    lang: ['Idioma del teclado', 'keyboard'],
+    ctl: ['Red y volumen', 'wifi'],
+    bell: ['Notificaciones', 'notifications'],
+    set: ['Ajustes', 'tune'],
+    pow: ['Apagar', 'power_settings_new']
+};
+
+// Isla → panel que abre, como el `data-open` del prototipo.
+var OPEN = { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' };
+
+var ZONES = ['izq', 'cen', 'der'];
+
+// Si no entra todo, se esconde en este orden.
+var FIT = ['#title', '#song', '#p-wea', '#p-lang', '#p-tray', '#p-sys', '#volp', '#cdate', '#mus', '#p-run'];
+
+var M3 = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+var DD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+// Tamaño óptico de la fuente de íconos según el tamaño en px, como el
+// `font-optical-sizing` de Chrome; el eje `opsz` va de 20 a 48.
+function opsz(px) {
+    return Math.max(20, Math.min(48, px));
+}
+
+function file(key) {
+    return MO[key] ? MO[key][1] : '';
+}
+
+// En qué zona está la isla `key`: 0, 1 o 2 según ZONES; -1 si no está en la barra.
+function zoneIndex(mods, key) {
+    return ZONES.findIndex(z => (mods[z] || []).indexOf(key) >= 0);
+}
+
+// La máscara cubre toda la pantalla solo con un panel de verdad abierto, así el clic afuera
+// lo cierra. Los de paso (OSD, aviso) no cuentan: `current` es solo el panel de verdad.
+function fullMask(current) {
+    return current !== '';
+}
+
+function two(n) {
+    return (n < 10 ? '0' : '') + n;
+}
+
+// Minutos y segundos, como `mmss` del prototipo.
+function mmss(s) {
+    const t = Math.max(0, s);
+    return Math.floor(t / 60) + ':' + two(Math.floor(t % 60));
+}
+
+// Fecha y hora como las escribe `es-AR`. `date` queda vacía si `fecha` está apagada.
+function clock(d, c) {
+    let h = d.getHours(), suf = '';
+    if (c.formato === '12') {
+        suf = h < 12 ? ' a. m.' : ' p. m.';
+        h = h % 12 || 12;
+    }
+    const time = two(h) + ':' + two(d.getMinutes()) + (c.segundos === 'si' ? ':' + two(d.getSeconds()) : '') + suf;
+    const date = c.fecha === 'si' ? DD[d.getDay()].slice(0, 3) + ' ' + d.getDate() + ' ' + M3[d.getMonth()].slice(0, 3) : '';
+    return { date: date, time: time };
+}
+
+// Milisegundos hasta el próximo segundo, o minuto si no se ven los segundos.
+function nextTick(d, seconds) {
+    const ms = d.getMilliseconds();
+    return seconds ? 1000 - ms : 60000 - d.getSeconds() * 1000 - ms;
+}
+
+function clamp(v, a, b) {
+    return Math.min(b, Math.max(a, v));
+}
+
+// Alto de la barra `i` de `n` del ecualizador en el instante `t` (ms).
+function lvl(i, n, t, playing) {
+    const b = Math.pow(Math.max(0, Math.sin(t / 240)), 6);
+    return playing ? clamp((.35 + .3 * Math.sin(t / 310 + i * 1.7) + .22 * Math.sin(t / 170 + i * 2.9) + b * .35) * (1 - i / n * .45), .06, 1) : .05;
+}
+
+// Valor de una curva de `easeCurve` en `p` (de 0 a 1), como `linear()` de CSS.
+function sample(points, p) {
+    const n = points.length - 1, q = clamp(p, 0, 1) * n, i = Math.min(n - 1, Math.floor(q));
+    return points[i] + (points[i + 1] - points[i]) * (q - i);
+}
+
+function volPercent(volume) {
+    return Math.round(volume * 100);
+}
+
+function volIcon(percent, muted) {
+    return muted || percent === 0 ? 'volume_off' : percent < 40 ? 'volume_down' : 'volume_up';
+}
+
+function volText(percent) {
+    return percent + ' %';
+}
+
+// Punto de un espacio: opacidad y clave de color de Theme.
+function dot(occupied, active, numbers) {
+    if (numbers)
+        return active ? { opacity: 1, color: 'onpri' } : { opacity: occupied ? 1 : .45, color: 'on' };
+    return { opacity: active ? 0 : occupied ? 1 : .45, color: occupied ? 'on' : 'dim' };
+}
+
+// Ubica las islas como la grilla `1fr auto 1fr` del prototipo.
+// `zones`: {izq, cen, der}, cada una con [{sel, w, min}]; `min` < `w` si la isla se achica.
+// `gz`: separación entre zonas; `gi`: entre islas. Devuelve [{sel, x, w}] en orden.
+function place(zones, W, gz, gi) {
+    const total = a => a.reduce((s, e) => s + e.w, 0) + gi * Math.max(0, a.length - 1);
+    const C = total(zones.cen), side = Math.max(0, (W - 2 * gz - C) / 2), out = [];
+    function lay(items, start, avail, end) {
+        let excess = total(items) - avail;
+        const ws = items.map(e => {
+            const cut = Math.max(0, Math.min(excess, e.w - e.min));
+            excess -= cut;
+            return e.w - cut;
+        });
+        const used = ws.reduce((s, w) => s + w, 0) + gi * Math.max(0, items.length - 1);
+        let x = end ? start + avail - used : start;
+        items.forEach((e, i) => {
+            out.push({ sel: e.sel, x: x, w: ws[i] });
+            x += ws[i] + gi;
+        });
+    }
+    lay(zones.izq, 0, side, false);
+    lay(zones.cen, side + gz, Math.min(C, Math.max(0, W - 2 * gz)), false);
+    lay(zones.der, W - side, side, true);
+    return out;
+}
+
+// La condición de `fit()` del prototipo: islas encimadas, fuera de la barra o un título muy angosto.
+function bad(placed, W) {
+    const a = placed.filter(e => e.w > 0), T = a.find(e => e.sel === '#title');
+    return a.some((e, i) => i && e.x < a[i - 1].x + a[i - 1].w + 2) ||
+        a.length > 0 && (a[0].x < 0 || a[a.length - 1].x + a[a.length - 1].w > W + 1) ||
+        !!T && T.w < 64;
+}
+
+// Esconde en el orden de FIT hasta que todo entre. Cada isla puede tener `parts`:
+// {selector: ancho que suma}. Devuelve {hidden, x, w} con lo que queda a la vista.
+function fit(zones, W, gz, gi) {
+    const hidden = [];
+    const present = s => ZONES.some(z => zones[z].some(e => e.sel === s || (e.parts && s in e.parts)));
+    function current() {
+        const z = {};
+        for (const k of ZONES) {
+            z[k] = zones[k].filter(e => hidden.indexOf(e.sel) < 0).map(e => {
+                let cut = 0;
+                for (const p in e.parts || {}) {
+                    if (hidden.indexOf(p) >= 0)
+                        cut += e.parts[p];
+                }
+                return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut) };
+            });
+        }
+        return place(z, W, gz, gi);
+    }
+    let placed = current();
+    for (const s of FIT) {
+        if (!bad(placed, W))
+            break;
+        if (present(s)) {
+            hidden.push(s);
+            placed = current();
+        }
+    }
+    const x = {}, w = {};
+    for (const e of placed) {
+        x[e.sel] = e.x;
+        w[e.sel] = e.w;
+    }
+    return { hidden: hidden, x: x, w: w };
+}
+
+// Qué hace un clic en un ícono de la bandeja: 'menu', 'activar' o nada ('').
+// El derecho abre el menú; el izquierdo activa, salvo que el ícono solo tenga menú.
+function trayAction(right, onlyMenu, hasMenu) {
+    if (right || onlyMenu)
+        return hasMenu ? 'menu' : '';
+    return 'activar';
+}

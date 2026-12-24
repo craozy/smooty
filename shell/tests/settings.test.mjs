@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { load, plain } from './run.mjs';
+
+const S = load(new URL('../settings/settings.js', import.meta.url));
+const C = load(new URL('../core/config.js', import.meta.url));
+const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
+
+// Evalúa una expresión JS del prototipo.
+const proto = src => new Function(`return (${src})`)();
+
+test('sec_and_files_match_prototype', () => {
+    const SEC = proto(html.match(/^const SEC=(\[.*?\]);/m)[1]);
+    assert.deepEqual(plain(S.SEC), SEC);
+    assert.deepEqual(plain(S.SEC).map(s => s[0]), [
+        'pantalla', 'sonido', 'barra', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'energia', 'apps', 'sistema'
+    ]);
+    const files = {
+        pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
+        bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', energia: 'Energia', apps: 'Apps', sistema: 'Sistema'
+    };
+    assert.deepEqual(Object.keys(plain(S.FILES)), Object.keys(files));
+    for (const [k, f] of Object.entries(files)) {
+        assert.equal(S.FILES[k], `sections/${f}.qml`, k);
+        assert.ok(existsSync(new URL(`../settings/sections/${f}.qml`, import.meta.url)), f);
+    }
+    assert.equal(S.VERSION, '0.4');
+});
+
+test('idx_is_the_prototype_one_plus_stage_four', () => {
+    const IDX = proto(html.match(/^const IDX=(\[.*?\]);/m)[1]);
+    const extra = [
+        ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
+        ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
+        ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],
+        ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
+        ['Copiar la configuración', 'sistema']
+    ];
+    assert.deepEqual(plain(S.IDX), [...IDX, ...extra]);
+    const keys = plain(S.SEC).map(s => s[0]);
+    for (const [label, tab] of plain(S.IDX)) assert.ok(keys.includes(tab), label);
+});
+
+test('resolve_aliases', () => {
+    for (const [k] of plain(S.SEC)) assert.deepEqual(plain(S.resolve(k)), { tab: k, jump: '' }, k);
+    assert.deepEqual(plain(S.resolve('fondo')), { tab: 'apariencia', jump: 'fondo' });
+    for (const bad of ['', 'Pantalla', 'otra', 'toString', undefined]) assert.equal(S.resolve(bad), null, String(bad));
+});
+
+test('search_finds_accents_and_caps_ten', () => {
+    assert.deepEqual(plain(S.search('resolucion')), [{ label: 'Resolución', tab: 'pantalla', icon: 'desktop_windows', short: 'Pantalla' }]);
+    assert.deepEqual(plain(S.search('  ZEN ')), [{ label: 'Zen Browser', tab: 'apps', icon: 'apps', short: 'Apps' }]);
+    // La primera palabra del título de la sección.
+    assert.equal(S.search('bloqueo automático')[0].short, 'Energía');
+    assert.equal(S.search('alto de la barra')[0].short, 'Barra');
+    assert.equal(S.search('a').length, 10);
+    assert.deepEqual(plain(S.search('a')).map(r => r.label), plain(S.IDX).filter(x => x[0].toLowerCase().normalize('NFD').includes('a')).slice(0, 10).map(x => x[0]));
+    assert.deepEqual(plain(S.search('xyz')), []);
+});
+
+test('size_max_clamp_center', () => {
+    const c = plain(C.sanitize(null));
+    assert.deepEqual(plain(S.size(2560, 1440, 16, c)), { w: 1056, h: 736 });
+    // En un monitor chico, lo que entra.
+    assert.deepEqual(plain(S.size(1000, 600, 16, c)), { w: 1000 - 16, h: 600 - 40 - 24 - 67.2 });
+    assert.deepEqual(plain(S.maxRect(2560, 1440, 16, c)), { x: 8, y: 56, w: 2544, h: 1440 - 40 - 24 });
+    assert.equal(S.maxRect(2560, 1440, 16, { ...c, lugar: 'abajo' }).y, 8);
+    assert.deepEqual(plain(S.clampPos(-5000, -10, 1056, 2560, 1440, 8)), { x: -888, y: 8 });
+    assert.deepEqual(plain(S.clampPos(5000, 5000, 1056, 2560, 1440, 8)), { x: 2440, y: 1350 });
+    assert.deepEqual(plain(S.clampPos(300, 200, 1056, 2560, 1440, 8)), { x: 300, y: 200 });
+    // Un monitor más bajo que 90 px deja la ventana en `g`.
+    assert.equal(S.clampPos(0, 50, 1056, 2560, 60, 8).y, 8);
+    const p = plain(S.centerPos(2560, 1440, 1056, 736, 16, c));
+    assert.equal(p.x, 752);
+    assert.equal(p.y, 56 + Math.max(0, (1440 - 40 - 24 - 67.2 - 736) / 2));
+    assert.equal(S.centerPos(2560, 1440, 1056, 736, 16, { ...c, lugar: 'abajo' }).y, 4.2 * 16);
+    // Sin lugar sobrante, pegada debajo de la barra.
+    assert.equal(S.centerPos(1000, 600, 984, 900, 16, c).y, 56);
+});

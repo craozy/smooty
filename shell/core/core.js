@@ -1,0 +1,285 @@
+.pragma library
+
+// Lógica de la conexión con el núcleo: pedidos, eventos y estado.
+
+// Fondos incluidos, en el orden de la clave `fondo`.
+var FONDOS = ['cordillera', 'salar', 'quebrada', 'noche'];
+
+// Espera antes de volver a lanzar el núcleo, en ms: se duplica en cada intento
+// fallido, hasta 30 s, y vuelve a la primera cuando arranca.
+var FIRST_RETRY = 1000;
+
+function nextRetry(ms) {
+    return Math.min(30000, ms * 2);
+}
+
+// Cómo se lanza el núcleo `core` (vacío: `smooty-core` del PATH). Al cerrar o recargar la
+// shell, Quickshell mata con SIGKILL el proceso que lanzó: así ese es `sh`, el núcleo ve que se
+// cerró su entrada y para bien lo suyo (la grabación con INT, el vigía del portapapeles). El
+// `exit` de después hace falta: sin él, bash (el `sh` de Arch) se reemplaza por el núcleo.
+function coreCommand(core) {
+    return ['sh', '-c', '"$0" serve; exit $?', core || 'smooty-core'];
+}
+
+// Estado antes del primer evento; los colores son los iniciales del prototipo.
+function initial() {
+    return {
+        compositor: '',
+        outputs: [],
+        windowTitle: '',
+        seeds: [],
+        colors: {
+            surface: '#15121a', s1: '#1e1a24', s2: '#2a2531', s3: '#37313f',
+            on: '#eeeeee', dim: '#bbbbbb', pri: '#d0bcff', onpri: '#381e72',
+            pric: '#4f378b', onpric: '#eaddff', ter: '#efb8c8', onter: '#492532'
+        },
+        sys: null,
+        net: { available: false, wifi: false, kind: 'none', ssid: '', signal: 0, networks: [] },
+        brightness: { available: false, percent: 0 },
+        night: { on: false, tool: '' },
+        weather: null,
+        clip: null,
+        rec: { on: false, path: '', tool: '' },
+        // Etapa 4: lo que cada trabajador del núcleo informa para Ajustes.
+        greeter: null,
+        caps: null,
+        display: { outputs: [], pending: '' },
+        compositorConfig: null,
+        binds: [],
+        keyboard: null,
+        themes: [],
+        zen: { state: '', msg: '' },
+        nvim: { state: '', backup: '', msg: '' },
+        ruido: { available: false, on: false },
+        wallpapers: { dir: '', files: [] }
+    };
+}
+
+// Imagen de fondo: la propia, si hay (con `~/` como la carpeta `home`); si no, la incluida.
+function wallpaperPath(c, fondosDir, home) {
+    if (!c.fondoPropio)
+        return fondosDir + FONDOS[c.fondo] + '.jpg';
+    return c.fondoPropio.startsWith('~/') ? home + c.fondoPropio.slice(1) : c.fondoPropio;
+}
+
+// Pedido de paleta según la configuración. Con tema fijo no va imagen, y el motor es el de Smooty.
+function paletteRequest(c, fondosDir, th, home) {
+    const tema = th[c.tema];
+    return {
+        cmd: 'palette',
+        path: c.fuente === 'tema' ? null : wallpaperPath(c, fondosDir, home),
+        hue: tema[1],
+        chroma: tema[2],
+        seed: c.semilla,
+        style: c.estilo,
+        dark: c.modo === 'oscuro',
+        engine: c.fuente === 'wallpaper' ? c.motor : 'smooty'
+    };
+}
+
+// Pedido de luz cálida según la configuración. Con `city`, el núcleo la prende solo de noche.
+function nightRequest(c) {
+    return { cmd: 'night', on: c.night === 1, warm: c.warm, city: c.hor === 'sol' ? c.city.trim() : '' };
+}
+
+// Temas para otras apps: las prendidas (los bordes los escribe la configuración del
+// compositor) y las plantillas propias.
+function themesRequest(c) {
+    return {
+        cmd: 'themes',
+        apps: Object.keys(c.temas).filter(k => c.temas[k] === 1 && k !== 'bordes'),
+        custom: c.plantillas.map(p => ({ input: p.entrada, output: p.salida }))
+    };
+}
+
+// Nombre de la sesión del compositor, como el `Name` de su `.desktop`.
+var SESSIONS = { hyprland: 'Hyprland', niri: 'Niri', mango: 'MangoWC', sway: 'Sway' };
+
+function sessionName(compositor) {
+    return Object.prototype.hasOwnProperty.call(SESSIONS, compositor) ? SESSIONS[compositor] : compositor;
+}
+
+// El aspecto que se manda a la pantalla de inicio.
+function greeterLook(c, compositor) {
+    return {
+        same: c.dmw === 1,
+        font: c.letra,
+        redondez: c.redondez,
+        rebote: c.rebote,
+        velocidad: c.velocidad,
+        calma: c.calma === 'si',
+        session: c.ses || sessionName(compositor),
+        remember: c.dmu === 1,
+        // Vacía: la del sistema.
+        layout: c.teclado
+    };
+}
+
+// `pantallas` con el monitor `m` (como lo da el evento `display`) guardado; `vrr` es el pedido,
+// que gana al del monitor. Devuelve una copia nueva.
+function savedDisplays(pantallas, m, vrr) {
+    const next = Object.assign({}, pantallas);
+    next[m.name] = {
+        w: m.mode.width,
+        h: m.mode.height,
+        hz: m.mode.hz,
+        escala: Math.round(m.scale * 100),
+        rot: m.transform,
+        vrr: vrr || m.vrr
+    };
+    return next;
+}
+
+// Pedido del clima; null sin ciudad: sin ciudad no se consulta.
+function weatherRequest(c) {
+    return c.city.trim() ? { cmd: 'weather', city: c.city } : null;
+}
+
+// Lo que se le manda al núcleo cada vez que arranca. La luz cálida apagada, el clima sin
+// ciudad y la reducción de ruido apagada no se mandan.
+function startCommands(c, fondosDir, th, home, compositor) {
+    const cmds = [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th, home)];
+    const weather = weatherRequest(c);
+    if (weather)
+        cmds.push(weather);
+    if (c.night === 1)
+        cmds.push(nightRequest(c));
+    cmds.push(themesRequest(c));
+    if (c.ruido === 1)
+        cmds.push({ cmd: 'ruido', on: true });
+    cmds.push({ cmd: 'greeter_sync', look: greeterLook(c, compositor) });
+    cmds.push({ cmd: 'wallpaper_dir', path: c.carpeta });
+    return cmds;
+}
+
+// Cuántos miran cada fuente del núcleo. Se pide `watch` al pasar de 0 a 1 y
+// `unwatch` al volver a 0; la cuenta nunca baja de 0.
+function watchStep(counts, source, delta) {
+    const before = counts[source] || 0, after = Math.max(0, before + delta), next = Object.assign({}, counts);
+    next[source] = after;
+    let cmd = null;
+    if (before === 0 && after > 0)
+        cmd = { cmd: 'watch', source: source };
+    else if (before > 0 && after === 0)
+        cmd = { cmd: 'unwatch', source: source };
+    return { counts: next, cmd: cmd };
+}
+
+// Al arrancar el núcleo se vuelven a pedir las fuentes que alguien mira.
+function watchCommands(counts) {
+    return Object.keys(counts).filter(s => counts[s] > 0).map(s => ({ cmd: 'watch', source: s }));
+}
+
+// Monitor con el foco; vacío si no se sabe.
+function focusedOutput(outputs) {
+    const focused = outputs.find(o => o.focused);
+    return focused ? focused.output : '';
+}
+
+// Una línea del núcleo; null si no es un evento.
+function parseLine(line) {
+    try {
+        const ev = JSON.parse(line);
+        return ev && typeof ev.ev === 'string' ? ev : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+// Estado nuevo después de un evento. Los errores y lo desconocido no lo cambian.
+function reduce(state, event) {
+    switch (event.ev) {
+    case 'compositor':
+        return Object.assign({}, state, { compositor: event.name });
+    case 'workspaces':
+        return Object.assign({}, state, { outputs: event.outputs });
+    case 'window':
+        return Object.assign({}, state, { windowTitle: event.title });
+    case 'palette':
+        return Object.assign({}, state, { seeds: event.seeds, colors: event.colors });
+    case 'sys':
+    case 'brightness':
+    case 'night':
+    case 'weather':
+    case 'clip':
+    case 'rec':
+    case 'greeter':
+    case 'caps':
+    case 'display':
+    case 'keyboard':
+    case 'zen':
+    case 'nvim':
+    case 'ruido':
+    case 'wallpapers':
+        return withEvent(state, event.ev, event);
+    case 'network':
+        return withEvent(state, 'net', event);
+    case 'compositor_config':
+        return withEvent(state, 'compositorConfig', event);
+    case 'binds':
+        return Object.assign({}, state, { binds: event.actions });
+    case 'themes':
+        return Object.assign({}, state, { themes: event.apps });
+    // `logind` no es estado: Core lo avisa con una señal.
+    default:
+        return state;
+    }
+}
+
+// Guarda el evento sin `ev` en la clave `key`.
+function withEvent(state, key, event) {
+    const v = Object.assign({}, event), next = Object.assign({}, state);
+    delete v.ev;
+    next[key] = v;
+    return next;
+}
+
+function outputFor(outputs, screenName) {
+    return outputs.find(o => o.output === screenName) || null;
+}
+
+// Ruta local de una URL `file://`.
+function localPath(url) {
+    return decodeURIComponent(String(url).replace(/^file:\/\//, ''));
+}
+
+// La fuente de los errores que puede traer cada pedido (`source` del evento `error`): un
+// pedido nuevo de ese tipo borra el error anterior. Las consultas no están (Pantalla pide la
+// pantalla al abrirse y tiene que mostrar el error), ni la escritura automática de la
+// configuración (no arregla una captura que falló), ni logind (nada lo arregla: se borra al
+// cerrar el aviso).
+var ERROR_SOURCES = {
+    capture_binds: 'config',
+    switch_layout: 'config',
+    set_display: 'display',
+    confirm_display: 'display',
+    revert_display: 'display',
+    screen_power: 'display',
+    palette: 'palette',
+    wallpaper_dir: 'wallpapers',
+    ruido: 'ruido',
+    greeter_sync: 'greeter',
+    greeter_auto: 'greeter'
+};
+
+function errorSource(cmd) {
+    return Object.prototype.hasOwnProperty.call(ERROR_SOURCES, cmd) ? ERROR_SOURCES[cmd] : '';
+}
+
+// El último error de cada fuente, en un objeto nuevo. Sin fuente no hay dónde mostrarlo.
+function withError(errors, source, msg) {
+    if (!source)
+        return errors;
+    const next = Object.assign({}, errors);
+    next[source] = msg;
+    return next;
+}
+
+// Sin el error de `source`; si no había, el mismo objeto.
+function withoutError(errors, source) {
+    if (!Object.prototype.hasOwnProperty.call(errors, source))
+        return errors;
+    const next = Object.assign({}, errors);
+    delete next[source];
+    return next;
+}

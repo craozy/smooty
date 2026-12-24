@@ -1,0 +1,704 @@
+//! Mensajes entre el núcleo y la shell: un JSON por línea.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::compositor::Output;
+use crate::config::{Gen, OutputCfg};
+use crate::greeter::Look;
+
+/// Una red wifi a la vista.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Ap {
+    pub ssid: String,
+    pub signal: u8,
+    pub secure: bool,
+    pub active: bool,
+}
+
+/// Una entrada del portapapeles.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ClipItem {
+    pub id: String,
+    /// `"text"` o `"image"`.
+    pub kind: String,
+    pub text: String,
+    /// Ruta absoluta de la miniatura, o `""`.
+    pub image: String,
+    /// Formato y tamaño de la imagen (`"png 1920x1080"`), o `""` en el texto.
+    pub info: String,
+}
+
+/// Un modo de un monitor.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Mode {
+    pub width: u32,
+    pub height: u32,
+    pub hz: f64,
+}
+
+/// Un monitor, como lo informa el compositor.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Monitor {
+    pub name: String,
+    pub desc: String,
+    /// Sin repetir, de mayor a menor.
+    pub modes: Vec<Mode>,
+    pub mode: Mode,
+    pub scale: f64,
+    /// En grados: 0, 90, 180 o 270.
+    pub transform: u16,
+    /// `"no"`, `"si"` o `"juego"` (solo en pantalla completa).
+    pub vrr: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Una fila de Atajos: la acción y su combinación de fábrica.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct BindAction {
+    pub id: String,
+    pub label: String,
+    pub group: String,
+    pub keys: String,
+    /// La fila edita solo los modificadores (`Super + 1…9`, `Super + flechas`).
+    pub mods_only: bool,
+}
+
+/// Una app de "Temas para otras apps".
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ThemeApp {
+    pub id: String,
+    pub on: bool,
+    /// La línea de importación ya está en su archivo.
+    pub linked: bool,
+    /// El archivo donde iría la línea, o `""` si la app no la usa.
+    pub file: String,
+    pub msg: String,
+}
+
+/// Una plantilla propia: el archivo elegido y dónde va el resultado.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Custom {
+    pub input: String,
+    pub output: String,
+}
+
+/// Una contraseña: no se guarda ni se muestra (`Debug` escribe `Secret(***)`), y al
+/// soltarse sus bytes se ponen en cero.
+#[derive(Deserialize, Clone, PartialEq)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        crate::sys::cmd::wipe_string(&mut self.0);
+    }
+}
+
+/// Lo que el núcleo le manda a la shell.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "ev", rename_all = "snake_case")]
+pub enum Event {
+    Compositor {
+        name: String,
+    },
+    Workspaces {
+        outputs: Vec<Output>,
+    },
+    Window {
+        app_id: String,
+        title: String,
+    },
+    Palette {
+        seeds: Vec<(f64, f64)>,
+        colors: BTreeMap<String, String>,
+    },
+    /// `source` dice de quién es (`"night"`, `"net"`, `"rec"`…), para que la shell lo
+    /// ubique sin leer el texto. Sin fuente (un pedido inválido) no se manda.
+    Error {
+        msg: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+    },
+    /// Uso del sistema, en porcentajes; la temperatura en grados.
+    Sys {
+        cpu: u8,
+        gpu: Option<u8>,
+        ram: u8,
+        temp: Option<i32>,
+    },
+    /// `kind` es `"wifi"`, `"ethernet"` o `"none"`.
+    Network {
+        available: bool,
+        wifi: bool,
+        kind: String,
+        ssid: String,
+        signal: u8,
+        networks: Vec<Ap>,
+    },
+    Brightness {
+        available: bool,
+        percent: u8,
+    },
+    Night {
+        on: bool,
+        tool: String,
+    },
+    /// `city` es el texto que pidió la shell, tal cual.
+    Weather {
+        city: String,
+        temp: i32,
+        max: i32,
+        icon: String,
+        desc: String,
+    },
+    /// Historial del portapapeles; `available` es false si falta `cliphist`.
+    Clip {
+        available: bool,
+        pins: Vec<ClipItem>,
+        items: Vec<ClipItem>,
+    },
+    /// Grabación de pantalla: `path` es el archivo y `tool`, el programa que graba.
+    Rec {
+        on: bool,
+        path: String,
+        tool: String,
+    },
+    /// Lo que hay instalado. `zen` es `""`, `"nativo"` o `"flatpak"`; `chooser`, `""`,
+    /// `"zenity"` o `"kdialog"`; `others`, los programas de fondo ajenos que corren.
+    Caps {
+        os: String,
+        matugen: bool,
+        rnnoise: bool,
+        nvim: bool,
+        zen: String,
+        others: Vec<String>,
+        chooser: String,
+    },
+    /// Los monitores; `pending` es el que espera confirmación, o `""`. `confirmed` son los
+    /// monitores que acaba de conservar un `confirm_display` (con su estado en `outputs`);
+    /// vacío en cualquier otra respuesta.
+    Display {
+        outputs: Vec<Monitor>,
+        pending: String,
+        confirmed: Vec<String>,
+    },
+    /// Resultado de escribir la configuración del compositor. `state` es `"escrito"`,
+    /// `"preguntar"`, `"no_soportado"` o `"error"`. `personal` es el archivo personal, o `""`
+    /// si no se llegó a saber cuál es.
+    CompositorConfig {
+        state: String,
+        path: String,
+        backup: String,
+        msg: String,
+        personal: String,
+    },
+    /// La lista de atajos.
+    Binds {
+        actions: Vec<BindAction>,
+    },
+    /// Distribuciones del teclado, la que está en uso y su nombre corto.
+    Keyboard {
+        layouts: Vec<String>,
+        current: usize,
+        short: String,
+    },
+    Themes {
+        apps: Vec<ThemeApp>,
+    },
+    Zen {
+        state: String,
+        msg: String,
+    },
+    Nvim {
+        state: String,
+        backup: String,
+        msg: String,
+    },
+    /// `event` es `"lock"`, `"sleep"` o `"wake"`.
+    Logind {
+        event: String,
+    },
+    Ruido {
+        available: bool,
+        on: bool,
+    },
+    Wallpapers {
+        dir: String,
+        files: Vec<String>,
+    },
+    /// La pantalla de inicio: si está instalada, si se pueden escribir sus datos, quién
+    /// entra sin contraseña y las sesiones instaladas (los `Name`, los 4 compositores
+    /// primero).
+    Greeter {
+        installed: bool,
+        writable: bool,
+        auto_user: String,
+        msg: String,
+        sessions: Vec<String>,
+    },
+}
+
+impl Event {
+    /// Un error que no es de ninguna fuente.
+    pub fn error(msg: impl Into<String>) -> Event {
+        Event::Error {
+            msg: msg.into(),
+            source: None,
+        }
+    }
+
+    /// Un error de `source`.
+    pub fn error_from(source: &str, msg: impl Into<String>) -> Event {
+        Event::Error {
+            msg: msg.into(),
+            source: Some(source.into()),
+        }
+    }
+}
+
+/// Lo que la shell le pide al núcleo.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum Command {
+    FocusWorkspace {
+        id: String,
+    },
+    WorkspaceCount {
+        n: u32,
+    },
+    Palette {
+        path: Option<String>,
+        hue: f64,
+        chroma: f64,
+        seed: usize,
+        style: String,
+        dark: bool,
+        /// `"matugen"` para que la calcule matugen; cualquier otro, Smooty.
+        #[serde(default)]
+        engine: String,
+    },
+    /// Empieza a mirar una fuente (`sys`, `net`, `brightness`).
+    Watch {
+        source: String,
+    },
+    /// Deja de mirarla.
+    Unwatch {
+        source: String,
+    },
+    SetBrightness {
+        percent: u8,
+    },
+    WifiRadio {
+        on: bool,
+    },
+    WifiConnect {
+        ssid: String,
+        password: Option<Secret>,
+    },
+    WifiDisconnect,
+    /// Con `city`, la luz se prende solo de noche allá.
+    Night {
+        on: bool,
+        warm: u8,
+        #[serde(default)]
+        city: String,
+    },
+    Weather {
+        city: String,
+    },
+    /// Copia una entrada del portapapeles (`pinned` si es un fijado).
+    ClipCopy {
+        id: String,
+        pinned: bool,
+    },
+    /// Borra una entrada del portapapeles (`pinned` si es un fijado).
+    ClipDelete {
+        id: String,
+        pinned: bool,
+    },
+    /// Fija una entrada del historial, o la desfija si `pinned`.
+    ClipPin {
+        id: String,
+        pinned: bool,
+    },
+    /// Empieza a grabar `output` en `path` (`on`), o para la grabación.
+    Rec {
+        on: bool,
+        #[serde(default)]
+        output: String,
+        #[serde(default)]
+        path: String,
+    },
+    /// Genera y escribe la configuración del compositor; `force` reemplaza un archivo
+    /// con cambios de la persona.
+    WriteConfig {
+        settings: Gen,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Empieza o termina de capturar una combinación de teclas.
+    CaptureBinds {
+        on: bool,
+    },
+    SwitchLayout,
+    DisplayQuery,
+    /// Aplica un modo en vivo, con 15 s para confirmar.
+    SetDisplay {
+        output: String,
+        mode: OutputCfg,
+    },
+    ConfirmDisplay,
+    RevertDisplay,
+    ScreenPower {
+        on: bool,
+    },
+    /// Las apps prendidas en "Temas para otras apps" y las plantillas propias.
+    Themes {
+        apps: Vec<String>,
+        #[serde(default)]
+        custom: Vec<Custom>,
+    },
+    /// Agrega la línea de importación en el archivo de la app `id`.
+    ThemeLink {
+        id: String,
+    },
+    ZenInstall {
+        password: Secret,
+    },
+    NvimInstall {
+        force: bool,
+    },
+    /// La shell ya bloqueó: se puede suspender.
+    SleepReady,
+    Ruido {
+        on: bool,
+    },
+    WallpaperDir {
+        path: String,
+    },
+    /// El aspecto que se le pasa a la pantalla de inicio.
+    GreeterSync {
+        look: Look,
+    },
+    /// Entrar sin contraseña con `user` y `session`.
+    GreeterAuto {
+        on: bool,
+        user: String,
+        session: String,
+        password: Secret,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(json: &str) -> Command {
+        serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}"))
+    }
+
+    #[test]
+    fn new_commands_parse() {
+        assert_eq!(
+            parse(r#"{"cmd":"watch","source":"sys"}"#),
+            Command::Watch {
+                source: "sys".into()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"wifi_disconnect"}"#),
+            Command::WifiDisconnect
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"wifi_connect","ssid":"Casa"}"#),
+            Command::WifiConnect {
+                ssid: "Casa".into(),
+                password: None
+            }
+        );
+        // La clave del Wi-Fi también es un `Secret`: no sale en `Debug`.
+        let connect = parse(r#"{"cmd":"wifi_connect","ssid":"Casa","password":"clave-wifi"}"#);
+        assert_eq!(
+            connect,
+            Command::WifiConnect {
+                ssid: "Casa".into(),
+                password: Some(Secret("clave-wifi".into()))
+            }
+        );
+        let debug = format!("{connect:?}");
+        assert!(!debug.contains("clave-wifi"), "{debug}");
+        assert_eq!(
+            parse(r#"{"cmd":"night","on":true,"warm":60}"#),
+            Command::Night {
+                on: true,
+                warm: 60,
+                city: String::new()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"weather","city":"Tucumán"}"#),
+            Command::Weather {
+                city: "Tucumán".into()
+            }
+        );
+    }
+
+    #[test]
+    fn stage_three_commands_parse() {
+        assert_eq!(
+            parse(r#"{"cmd":"clip_copy","id":"12","pinned":false}"#),
+            Command::ClipCopy {
+                id: "12".into(),
+                pinned: false
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"clip_pin","id":"a1.txt","pinned":true}"#),
+            Command::ClipPin {
+                id: "a1.txt".into(),
+                pinned: true
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"clip_delete","id":"7","pinned":false}"#),
+            Command::ClipDelete {
+                id: "7".into(),
+                pinned: false
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"rec","on":false}"#),
+            Command::Rec {
+                on: false,
+                output: String::new(),
+                path: String::new()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"rec","on":true,"output":"DP-1","path":"/v/a.mp4"}"#),
+            Command::Rec {
+                on: true,
+                output: "DP-1".into(),
+                path: "/v/a.mp4".into()
+            }
+        );
+    }
+
+    #[test]
+    fn clip_event_serializes() {
+        let event = Event::Clip {
+            available: true,
+            pins: vec![],
+            items: vec![ClipItem {
+                id: "3".into(),
+                kind: "text".into(),
+                text: "hola".into(),
+                image: String::new(),
+                info: String::new(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"ev":"clip","available":true,"pins":[],"items":[{"id":"3","kind":"text","text":"hola","image":"","info":""}]}"#
+        );
+    }
+
+    #[test]
+    fn error_names_its_source_only_when_it_has_one() {
+        assert_eq!(
+            serde_json::to_string(&Event::error("pedido inválido")).unwrap(),
+            r#"{"ev":"error","msg":"pedido inválido"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::error_from("night", "no está wlsunset")).unwrap(),
+            r#"{"ev":"error","msg":"no está wlsunset","source":"night"}"#
+        );
+    }
+
+    #[test]
+    fn greeter_commands_parse() {
+        assert_eq!(
+            parse(r#"{"cmd":"greeter_sync","look":{"same":true,"session":"niri"}}"#),
+            Command::GreeterSync {
+                look: Look {
+                    same: true,
+                    session: "niri".into(),
+                    ..Look::default()
+                }
+            }
+        );
+        let auto = parse(
+            r#"{"cmd":"greeter_auto","on":true,"user":"ana","session":"Hyprland","password":"x"}"#,
+        );
+        assert_eq!(
+            auto,
+            Command::GreeterAuto {
+                on: true,
+                user: "ana".into(),
+                session: "Hyprland".into(),
+                password: Secret("x".into()),
+            }
+        );
+        let debug = format!("{auto:?}");
+        assert!(debug.contains("password: Secret(***)"), "{debug}");
+        assert!(!debug.contains("\"x\""), "{debug}");
+    }
+
+    #[test]
+    fn stage_four_commands_parse() {
+        let mut binds = BTreeMap::new();
+        binds.insert("run".to_string(), "Super + Espacio".to_string());
+        assert_eq!(
+            parse(
+                r#"{"cmd":"write_config","settings":{"binds":{"run":"Super + Espacio"},"blur":true}}"#
+            ),
+            Command::WriteConfig {
+                settings: Gen {
+                    binds,
+                    blur: true,
+                    ..Gen::default()
+                },
+                force: false,
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"set_display","output":"DP-1","mode":{"width":2560,"height":1440,"hz":144.0,"scale":1.5,"transform":90,"vrr":"juego"}}"#
+            ),
+            Command::SetDisplay {
+                output: "DP-1".into(),
+                mode: OutputCfg {
+                    width: 2560,
+                    height: 1440,
+                    hz: 144.0,
+                    scale: 1.5,
+                    transform: 90,
+                    vrr: "juego".into(),
+                },
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"zen_install","password":"x"}"#),
+            Command::ZenInstall {
+                password: Secret("x".into())
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"palette","path":null,"hue":1,"chroma":0.1,"seed":0,"style":"vibrante","dark":true}"#
+            ),
+            Command::Palette {
+                path: None,
+                hue: 1.0,
+                chroma: 0.1,
+                seed: 0,
+                style: "vibrante".into(),
+                dark: true,
+                engine: String::new(),
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"night","on":true,"warm":60}"#),
+            Command::Night {
+                on: true,
+                warm: 60,
+                city: String::new()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"themes","apps":["kitty"]}"#),
+            Command::Themes {
+                apps: vec!["kitty".into()],
+                custom: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn secret_debug_hides() {
+        let debug = format!(
+            "{:?}",
+            Command::ZenInstall {
+                password: Secret("clave".into())
+            }
+        );
+        assert!(!debug.contains("clave"), "{debug}");
+        assert!(debug.contains("***"), "{debug}");
+    }
+
+    #[test]
+    fn display_event_serializes() {
+        let mode = Mode {
+            width: 2560,
+            height: 1440,
+            hz: 143.998,
+        };
+        let event = Event::Display {
+            outputs: vec![Monitor {
+                name: "DP-1".into(),
+                desc: "Dell".into(),
+                modes: vec![mode.clone()],
+                mode,
+                scale: 1.25,
+                transform: 90,
+                vrr: "si".into(),
+                x: 0,
+                y: 0,
+            }],
+            pending: String::new(),
+            confirmed: vec!["DP-1".into()],
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"ev":"display","outputs":[{"name":"DP-1","desc":"Dell","modes":[{"width":2560,"height":1440,"hz":143.998}],"mode":{"width":2560,"height":1440,"hz":143.998},"scale":1.25,"transform":90,"vrr":"si","x":0,"y":0}],"pending":"","confirmed":["DP-1"]}"#
+        );
+    }
+
+    #[test]
+    fn keyboard_and_greeter_events_serialize() {
+        assert_eq!(
+            serde_json::to_string(&Event::Keyboard {
+                layouts: vec!["Spanish".into(), "English (US)".into()],
+                current: 0,
+                short: "ES".into(),
+            })
+            .unwrap(),
+            r#"{"ev":"keyboard","layouts":["Spanish","English (US)"],"current":0,"short":"ES"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::Greeter {
+                installed: true,
+                writable: false,
+                auto_user: "ana".into(),
+                msg: String::new(),
+                sessions: vec!["Niri".into()],
+            })
+            .unwrap(),
+            r#"{"ev":"greeter","installed":true,"writable":false,"auto_user":"ana","msg":"","sessions":["Niri"]}"#
+        );
+    }
+
+    #[test]
+    fn sys_event_serializes_null_gpu() {
+        let event = Event::Sys {
+            cpu: 18,
+            gpu: None,
+            ram: 41,
+            temp: Some(52),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"ev":"sys","cpu":18,"gpu":null,"ram":41,"temp":52}"#
+        );
+    }
+}

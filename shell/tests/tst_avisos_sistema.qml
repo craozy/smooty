@@ -1,0 +1,213 @@
+import QtQuick
+import QtTest
+import Quickshell
+import "../core"
+import "../settings/sections"
+
+// Ajustes → Notificaciones y Sistema.
+TestCase {
+    id: caso
+    name: "AjustesAvisosSistema"
+    when: windowShown
+    width: 700
+    height: 1200
+    visible: true
+
+    Component {
+        id: avisos
+
+        Avisos {
+            width: 600
+        }
+    }
+
+    Component {
+        id: sistema
+
+        Sistema {
+            width: 600
+        }
+    }
+
+    SignalSpy {
+        id: origen
+        target: Ctl
+        signalName: "wallFrom"
+    }
+
+    function init() {
+        Panels.close();
+        Notifs.clear();
+        Config.set("mudas", []);
+        Config.set("dnd", 0);
+        Config.set("city", "");
+        Config.set("alto", 40);
+        Quickshell.ejecutado = [];
+        Quickshell.screens = [];
+        origen.clear();
+    }
+
+    function todos(item, nombre, lista) {
+        const r = lista || [];
+        if (item.objectName === nombre && item.visible)
+            r.push(item);
+        for (let i = 0; i < item.children.length; i++)
+            todos(item.children[i], nombre, r);
+        return r;
+    }
+
+    function uno(item, nombre) {
+        const r = todos(item, nombre);
+        compare(r.length, 1, nombre);
+        return r[0];
+    }
+
+    function crear(componente) {
+        const p = createTemporaryObject(componente, caso);
+        verify(p);
+        waitForRendering(p);
+        return p;
+    }
+
+    function aviso(app) {
+        Notifs.push({ id: 1, appName: app, summary: "Hola" }, null);
+    }
+
+    function filas(p) {
+        return todos(p, "fila-app").map(f => f.label);
+    }
+
+    function test_una_fila_por_app_y_silenciar() {
+        const p = crear(avisos);
+        compare(filas(p), []);
+        compare(uno(p, "sin-apps").text, "Todavía no llegó ningún aviso.");
+        aviso("Correo");
+        aviso("Chat");
+        aviso("Chat");
+        tryVerify(() => todos(p, "fila-app").length === 2);
+        compare(filas(p), ["Chat", "Correo"]);
+        // La columna acomoda las filas recién en el próximo cuadro.
+        tryVerify(() => todos(p, "fila-app")[1].y > 0);
+        compare(todos(p, "sin-apps").length, 0);
+
+        const chat = uno(todos(p, "fila-app")[0], "interruptor-app");
+        compare(chat.checked, true);
+        mouseClick(chat);
+        compare(Config.c.mudas, ["Chat"]);
+        // La fila no se rearma al cambiar el interruptor.
+        compare(uno(todos(p, "fila-app")[0], "interruptor-app"), chat);
+        compare(chat.checked, false);
+        mouseClick(chat);
+        compare(Config.c.mudas, []);
+    }
+
+    function test_silenciada_sin_avisos_sigue_en_la_lista() {
+        Config.set("mudas", ["Juegos"]);
+        const p = crear(avisos);
+        compare(filas(p), ["Juegos"]);
+    }
+
+    function test_la_silenciada_no_salta() {
+        let saltos = 0;
+        const contar = () => saltos++;
+        Panels.flashed.connect(contar);
+        Config.set("mudas", ["Chat"]);
+        aviso("Chat");
+        compare(saltos, 0);
+        aviso("Correo");
+        compare(saltos, 1);
+        Panels.flashed.disconnect(contar);
+        compare(Notifs.count, 2);
+    }
+
+    function test_no_molestar_y_duracion() {
+        const p = crear(avisos);
+        mouseClick(uno(p, "dnd"));
+        compare(Config.c.dnd, 1);
+        const tres = uno(p, "duracion");
+        tres.picked("10");
+        compare(Config.c.tn, "10");
+        mouseClick(uno(p, "hist"));
+        compare(Config.c.hist, 0);
+        mouseClick(uno(p, "crit"));
+        compare(Config.c.crit, 0);
+        Config.set("hist", 1);
+        Config.set("crit", 1);
+        Config.set("tn", "5");
+    }
+
+    function test_icono_de_la_app() {
+        const ruta = Qt.resolvedUrl("../assets/fondos/salar.jpg").toString().replace("file://", "");
+        Notifs.push({ id: 1, appName: "Chat", appIcon: ruta, summary: "Hola" }, null);
+        Notifs.push({ id: 2, appName: "Chat", summary: "Otra" }, null);
+        // Con Qt < 6.7 las filas no llevan ícono; acá se fuerza, y el círculo avisa que no carga.
+        const sinIconos = Qt.createComponent("../bar/Icon.qml").status === Component.Error;
+        const p = crear(avisos);
+        if (sinIconos) {
+            ignoreWarning(new RegExp("Icon\\.qml.*variableAxes"));
+            p.iconos = true;
+        }
+        const icono = findChild(uno(p, "fila-app"), "icono-app");
+        verify(icono);
+        tryCompare(icono, "hasImage", true);
+        compare(icono.visible, true);
+    }
+
+    function test_equipo() {
+        const p = crear(sistema);
+        compare(uno(p, "equipo").label, "Linux");
+        compare(uno(p, "smooty").desc, "Versión 0.4");
+    }
+
+    function test_copiar() {
+        const p = crear(sistema);
+        const boton = uno(p, "copiar");
+        compare(boton.text, "Copiar");
+        mouseClick(boton);
+        compare(Quickshell.ejecutado, [["wl-copy", JSON.stringify(Config.c, null, 1)]]);
+        compare(boton.text, "Copiado");
+        tryCompare(boton, "text", "Copiar", 3000);
+    }
+
+    function test_restablecer() {
+        Quickshell.screens = [{ name: "DP-1", width: 2560 }];
+        Config.set("alto", 50);
+        Config.set("city", "Salta");
+        Config.set("fondoPropio", "/tmp/a.jpg");
+        Config.set("espacios", 8);
+        Config.set("mods", { izq: ["pow"], cen: [], der: [] });
+        const p = crear(sistema);
+        mouseClick(uno(p, "restablecer"));
+        compare(Config.c.alto, 40);
+        compare(Config.c.city, "Salta");
+        compare(Config.c.fondoPropio, "");
+        compare(Config.c.espacios, 5);
+        compare(Config.c.mods.izq, ["run", "tags", "title"]);
+        compare(origen.count, 1);
+        const [pantalla, x, y] = origen.signalArguments[0];
+        compare([pantalla, x, y], ["DP-1", 1280, 0]);
+    }
+
+    function test_ciudad_con_enter() {
+        const p = crear(sistema);
+        const campo = uno(p, "ciudad");
+        const entrada = findChild(campo, "entrada");
+        entrada.forceActiveFocus();
+        keyClick(Qt.Key_S);
+        keyClick(Qt.Key_A);
+        // Otro ajuste que cambia mientras se escribe no pisa lo escrito.
+        Config.set("alto", 45);
+        compare(campo.text, "sa");
+        compare(Config.c.city, "");
+        keyClick(Qt.Key_Return);
+        compare(Config.c.city, "sa");
+    }
+
+    function test_tapas() {
+        const p = crear(sistema);
+        mouseClick(uno(p, "tapas"));
+        compare(Config.c.tapas, 0);
+        mouseClick(uno(p, "tapas"));
+        compare(Config.c.tapas, 1);
+    }
+}

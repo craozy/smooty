@@ -1,0 +1,14 @@
+#!/bin/sh
+# pacman de mentira: todo está en los repos salvo lo de $FAKE_NOT_IN_REPOS; nada está
+# instalado.
+echo "pacman $*" >>"$FAKE_LOG"
+case $1 in
+    -Si)
+        for p in ${FAKE_NOT_IN_REPOS:-}; do
+            [ "$p" = "$2" ] && exit 1
+        done
+        exit 0
+        ;;
+    -Q | -Qi) exit 1 ;;
+esac
+exit 0

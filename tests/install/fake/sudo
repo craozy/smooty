@@ -1,0 +1,8 @@
+#!/bin/sh
+# sudo de mentira: anota y corre la orden como el mismo usuario (las rutas del sistema
+# están en $SMOOTY_ROOT). `chown` no se corre: los usuarios no existen.
+echo "sudo $*" >>"$FAKE_LOG"
+case $1 in
+    -v | chown) exit 0 ;;
+esac
+exec "$@"

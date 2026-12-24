@@ -1,0 +1,181 @@
+#!/bin/sh
+# smooty-greeter: la pantalla de inicio de Smooty. La arranca greetd como el usuario
+# `greeter`.
+#
+# Abre un compositor mínimo (el de la sesión predeterminada si está instalado; si no, el
+# primero de hyprland, niri, sway y mango) con una configuración que arma
+# `smooty-core greeter-config` en cada arranque, y ese compositor corre la pantalla de
+# inicio de Quickshell. Si algo de eso no puede arrancar, abre `tuigreet`: nunca deja el
+# equipo sin forma de entrar.
+#
+# Antes de abrirlo, el compositor revisa esa configuración (Hyprland `--verify-config`,
+# `niri validate`, `sway -C`, `mango -p`): si la rechaza, `tuigreet`.
+#
+# La pantalla de inicio anota `ready` en su carpeta cuando su ventana ya se ve y, al
+# iniciar una sesión, `launched` y se cierra; el compositor sale con ella y greetd arranca
+# la sesión. Falló, y se abre `tuigreet`, si el compositor:
+# - sale sin que la pantalla haya anotado `ready` (nunca se mostró), cuando sea;
+# - sigue abierto 20 s sin `ready` (arrancó, pero no la muestra);
+# - sale antes de 10 s sin `launched`;
+# - sale sin `launched` por segunda vez seguida (la pantalla se cae siempre): las salidas
+#   sin `launched` se cuentan en `fallos`, que se borra con cada sesión iniciada.
+# Si no, greetd vuelve a abrir la pantalla de inicio.
+
+# Solo para las pruebas: las rutas del sistema cuelgan de esta carpeta.
+root=${SMOOTY_ROOT:-}
+data=$root/var/lib/smooty/greeter
+cache=$root/var/cache/smooty-greeter
+qml=$root/usr/local/share/smooty/shell/greeter/shell.qml
+
+# Cuántos segundos tiene que durar el compositor para que su salida no sea una falla
+# (otro valor, solo para las pruebas).
+rapido=${SMOOTY_GREETER_RAPIDO:-10}
+# A cuántas salidas seguidas sin `launched` se deja de insistir.
+maximo=2
+# Cuántos segundos se espera a que la pantalla de inicio anote `ready` (otro valor, solo
+# para las pruebas).
+espera=${SMOOTY_GREETER_ESPERA:-20}
+# Cuántos segundos puede tardar el compositor en revisar la configuración.
+revision=15
+
+# Abre el respaldo y no vuelve. Sin `tuigreet`, el de greetd.
+respaldo() {
+    if command -v tuigreet >/dev/null 2>&1; then
+        echo "smooty-greeter: $1; se abre tuigreet." >&2
+        exec tuigreet --time --remember --remember-session
+    fi
+    echo "smooty-greeter: $1; no está tuigreet: se abre agreety." >&2
+    exec agreety --cmd /bin/sh
+}
+
+# Corre la orden con un plazo de `revision` segundos, si hay `timeout`.
+con_plazo() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$revision" "$@"
+    else
+        "$@"
+    fi
+}
+
+# Pide al compositor $1 que revise la configuración $2 sin abrirse. Mango la revisa con
+# `-p` (Mango 0.19.20, `src/main.c:945` y `:969`).
+revisar() {
+    p=$(programa "$1")
+    case $1 in
+        hyprland) con_plazo "$p" --verify-config -c "$2" ;;
+        niri) con_plazo "$p" validate -c "$2" ;;
+        sway) con_plazo "$p" -C -c "$2" ;;
+        mango) con_plazo "$p" -c "$2" -p ;;
+    esac
+}
+
+# El programa de cada compositor.
+programa() {
+    case $1 in
+        hyprland) echo Hyprland ;;
+        niri) echo niri ;;
+        sway) echo sway ;;
+        mango) echo mango ;;
+    esac
+}
+
+# El núcleo: el que se instaló al lado de este guion o, si no, el del PATH.
+core=$(dirname "$0")/smooty-core
+[ -x "$core" ] || core=smooty-core
+
+command -v qs >/dev/null 2>&1 || respaldo "falta qs (Quickshell)"
+[ -f "$qml" ] || respaldo "falta $qml"
+command -v "$core" >/dev/null 2>&1 || respaldo "falta smooty-core"
+
+# El compositor de la sesión predeterminada (lo deja el núcleo en `host`) y, después,
+# los demás en orden.
+preferido=$(head -n 1 "$data/host" 2>/dev/null | tr -cd '[:lower:]')
+compositor=
+for c in $preferido hyprland niri sway mango; do
+    p=$(programa "$c")
+    if [ -n "$p" ] && command -v "$p" >/dev/null 2>&1; then
+        compositor=$c
+        break
+    fi
+done
+[ -n "$compositor" ] || respaldo "no hay ningún compositor instalado"
+
+# El teclado: el de Ajustes (`layout` en greeter.json) o el del sistema.
+layout=$(sed -n 's/.*"layout"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$data/greeter.json" 2>/dev/null | head -n 1)
+if [ -z "$layout" ]; then
+    layout=$(localectl status 2>/dev/null | sed -n 's/^[[:space:]]*X11 Layout:[[:space:]]*//p' | head -n 1)
+fi
+
+# La configuración, en una carpeta que solo ve `greeter`. Mango y Hyprland eligen el
+# formato por la extensión: Lua si empieza con un comentario de Lua.
+carpeta=${XDG_RUNTIME_DIR:-}
+if [ -z "$carpeta" ] || [ ! -d "$carpeta" ]; then
+    carpeta=$(mktemp -d) || respaldo "no hay dónde dejar la configuración del compositor"
+fi
+borrador=$carpeta/smooty-greeter.tmp
+rm -f "$borrador"
+if ! "$core" greeter-config "$compositor" --layout "$layout" --qml "$qml" >"$borrador"; then
+    rm -f "$borrador"
+    respaldo "no se pudo armar la configuración de $compositor"
+fi
+case $(head -n 1 "$borrador") in
+    --*) ext=lua ;;
+    *) case $compositor in niri) ext=kdl ;; *) ext=conf ;; esac ;;
+esac
+config=$carpeta/smooty-greeter.$ext
+mv -f "$borrador" "$config" || respaldo "no se pudo guardar la configuración de $compositor"
+
+revisar "$compositor" "$config" >&2 || respaldo "$compositor rechaza la configuración de la pantalla de inicio"
+
+# Lo que quedó de la vez anterior no cuenta.
+for marca in launched ready; do
+    rm -f "$cache/$marca"
+    [ -e "$cache/$marca" ] && respaldo "no se pudo borrar $cache/$marca"
+done
+
+inicio=$(date +%s)
+# En segundo plano, con la misma entrada (sin esto, `sh` le daría /dev/null), para mirar
+# si la pantalla aparece. Si a este guion lo cierran, el compositor se cierra con él.
+exec 3<&0
+"$(programa "$compositor")" -c "$config" <&3 3<&- &
+pid=$!
+exec 3<&-
+trap 'kill "$pid" 2>/dev/null; exit 1' HUP INT TERM
+pasaron=0
+while kill -0 "$pid" 2>/dev/null; do
+    if [ -e "$cache/ready" ] || [ -e "$cache/launched" ]; then
+        break
+    fi
+    if [ "$pasaron" -ge "$espera" ]; then
+        kill "$pid" 2>/dev/null
+        sleep 1
+        kill -9 "$pid" 2>/dev/null
+        wait "$pid"
+        respaldo "$compositor arrancó pero la pantalla de inicio no apareció en $espera s"
+    fi
+    sleep 1
+    pasaron=$((pasaron + 1))
+done
+wait "$pid"
+codigo=$?
+fin=$(date +%s)
+
+if [ -e "$cache/launched" ]; then
+    rm -f "$cache/fallos"
+    exit 0
+fi
+[ -e "$cache/ready" ] || respaldo "$compositor salió sin mostrar la pantalla de inicio (código $codigo)"
+if [ $((fin - inicio)) -lt "$rapido" ]; then
+    respaldo "$compositor salió enseguida (código $codigo)"
+fi
+# La pantalla se mostró y se cerró sin iniciar una sesión: una falla más.
+fallos=$(head -n 1 "$cache/fallos" 2>/dev/null | tr -cd '0-9')
+fallos=$((${fallos:-0} + 1))
+if [ "$fallos" -ge "$maximo" ]; then
+    # La próxima vez que greetd abra este guion se vuelve a probar desde cero.
+    rm -f "$cache/fallos"
+    respaldo "la pantalla de inicio se cerró $fallos veces seguidas (código $codigo)"
+fi
+echo "$fallos" >"$cache/fallos" 2>/dev/null || respaldo "no se pudo anotar la falla en $cache/fallos (código $codigo)"
+# greetd vuelve a abrir la pantalla de inicio.
+exit "$codigo"

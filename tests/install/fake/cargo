@@ -1,0 +1,10 @@
+#!/bin/sh
+# cargo de mentira: "compila" el smooty-core de mentira en $CARGO_TARGET_DIR, o falla con
+# $FAKE_CARGO_FAIL.
+echo "cargo $*" >>"$FAKE_LOG"
+if [ -n "${FAKE_CARGO_FAIL:-}" ]; then
+    echo "error: no compila" >&2
+    exit 101
+fi
+mkdir -p "$CARGO_TARGET_DIR/release"
+cp "$(dirname "$(readlink -f "$0")")/smooty-core" "$CARGO_TARGET_DIR/release/smooty-core"

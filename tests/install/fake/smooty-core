@@ -1,0 +1,23 @@
+#!/bin/sh
+# smooty-core de mentira.
+echo "smooty-core $*" >>"$FAKE_LOG"
+case $1 in
+    greeter-config)
+        if [ -n "${FAKE_GREETER_CONFIG_FAIL:-}" ]; then
+            echo "La ruta del QML tiene que ser absoluta" >&2
+            exit 1
+        fi
+        if [ -n "${FAKE_HOST_LUA:-}" ]; then
+            echo "-- Generado por Smooty."
+        else
+            echo "# Generado por Smooty."
+        fi
+        echo "host $2"
+        ;;
+    greetd-config)
+        # Como el de verdad: cambia solo [default_session] (acá, la reescribe al final).
+        texto=$(sed '/^\[default_session\]/,/^\[/{/^\[default_session\]/d;/^command/d;/^user/d}')
+        printf '%s\n[default_session]\ncommand = "%s"\nuser = "%s"\n' "$texto" "$3" "$5"
+        ;;
+esac
+exit 0

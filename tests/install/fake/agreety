@@ -1,0 +1,3 @@
+#!/bin/sh
+# agreety de mentira: solo anota.
+echo "agreety $*" >>"$FAKE_LOG"

@@ -1,0 +1,3 @@
+#!/bin/sh
+# paru de mentira: solo anota.
+echo "paru $*" >>"$FAKE_LOG"
