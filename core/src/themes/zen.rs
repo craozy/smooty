@@ -1,13 +1,14 @@
 //! Zen con los colores de Smooty en vivo.
 //!
-//! Se prepara el perfil que Zen usa al arrancar (la opción que deja leer CSS propio, el
-//! import de los colores de Smooty en `userChrome.css` y `userContent.css`, y la mitad
-//! de fx-autoconfig que va en el perfil con el script que recarga los colores) y, con
-//! `sudo`, la otra mitad de fx-autoconfig en la carpeta de instalación de Zen. Lo que se
-//! reemplaza se copia antes con fecha. La contraseña va solo por la entrada de `sudo`:
-//! no se guarda y nunca sale en un mensaje. En flatpak no hay `sudo` ni recarga: Zen no
-//! ve `~/.config`, así que los colores van en `chrome/smooty/` del perfil (los escriben
-//! los temas, ver [`flatpak_colors`]) y se ven al reabrirlo.
+//! Se prepara el perfil que Zen usa al arrancar (la opción que deja leer CSS propio y las
+//! del primer arranque, el import de los colores de Smooty en `userChrome.css` y
+//! `userContent.css`, y la mitad de fx-autoconfig que va en el perfil con el script que
+//! recarga los colores) y, con `sudo`, la otra mitad de fx-autoconfig en la carpeta de
+//! instalación de Zen. Lo que se reemplaza se copia antes con fecha. La contraseña va
+//! solo por la entrada de `sudo`: no se guarda y nunca sale en un mensaje. En flatpak no
+//! hay `sudo` ni recarga: Zen no ve `~/.config`, así que los colores van en
+//! `chrome/smooty/` del perfil (los escriben los temas, ver [`flatpak_colors`]) y se ven
+//! al reabrirlo.
 
 use std::fs;
 use std::io;
@@ -21,6 +22,15 @@ use crate::sys::files::{self, backup, backup_name, write_atomic};
 
 /// La opción que deja a Zen leer `userChrome.css` y `userContent.css`.
 const PREF: &str = r#"user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);"#;
+
+/// Las opciones de `user.js` para el primer arranque (nombre, valor): sin la bienvenida
+/// de Zen, sin sus botones de ventana (cerrar, minimizar…) y sin la página de novedades.
+/// Si la persona ya eligió alguna en `user.js`, queda la suya.
+const FIRST_RUN: [(&str, &str); 3] = [
+    ("zen.welcome-screen.seen", "true"),
+    ("zen.view.experimental-no-window-controls", "true"),
+    ("browser.startup.homepage_override.mstone", "\"ignore\""),
+];
 
 /// Dónde guarda sus datos Zen instalado como flatpak, dentro de la carpeta personal.
 const FLATPAK: &str = ".var/app/app.zen_browser.zen";
@@ -289,17 +299,49 @@ fn add_line(
     join: fn(&str, &str) -> String,
     date: &str,
 ) -> Result<(), String> {
+    let missing = |old: &str| match old.lines().any(|l| l.trim() == line) {
+        true => Vec::new(),
+        false => vec![line.to_string()],
+    };
+    add_lines(path, missing, join, date)
+}
+
+/// Agrega a `path` con `join` las líneas que `missing` dice que faltan en el texto de
+/// ahora, juntas y con una sola copia fechada antes si el archivo ya existía.
+fn add_lines(
+    path: &Path,
+    missing: impl FnOnce(&str) -> Vec<String>,
+    join: fn(&str, &str) -> String,
+    date: &str,
+) -> Result<(), String> {
     let path = resolved(path);
-    if has_line(&path, line) {
-        return Ok(());
-    }
     let old = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(failed(&path, e)),
     };
+    let lines = missing(&old);
+    if lines.is_empty() {
+        return Ok(());
+    }
     backup(&path, date).map_err(|e| failed(&path, e))?;
-    write_atomic(&path, join(&old, line).as_bytes()).map_err(|e| failed(&path, e))
+    write_atomic(&path, join(&old, &lines.join("\n")).as_bytes()).map_err(|e| failed(&path, e))
+}
+
+/// Lo que le falta a `user.js` (su texto es `old`): la opción del CSS si no está tal
+/// cual, y las del primer arranque que la persona no eligió.
+fn missing_prefs(old: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !old.lines().any(|l| l.trim() == PREF) {
+        lines.push(PREF.to_string());
+    }
+    for (name, value) in FIRST_RUN {
+        let start = format!("user_pref(\"{name}\"");
+        if !old.lines().any(|l| l.trim_start().starts_with(&start)) {
+            lines.push(format!("{start}, {value});"));
+        }
+    }
+    lines
 }
 
 fn append(old: &str, line: &str) -> String {
@@ -347,7 +389,8 @@ fn script(zen: &Path) -> String {
     SCRIPT.replace(SCRIPT_DIR, &dir)
 }
 
-/// Prepara el perfil para los colores de Smooty: la opción en `user.js`, el import de
+/// Prepara el perfil para los colores de Smooty: las opciones en `user.js` (ver
+/// [`FIRST_RUN`]), el import de
 /// `<themes>/zen/userChrome.css` y `userContent.css` al principio de los del perfil, la
 /// parte de fx-autoconfig en `chrome/utils/` y el script de recarga en `chrome/JS/`.
 /// Se puede repetir: lo que ya está no se toca ni se vuelve a copiar.
@@ -356,7 +399,7 @@ pub fn prepare_profile(profile: &Path, themes: &Path, date: &str) -> Result<(), 
 }
 
 fn prepare(profile: &Path, colors: &Colors, date: &str) -> Result<(), String> {
-    add_line(&profile.join("user.js"), PREF, append, date)?;
+    add_lines(&profile.join("user.js"), missing_prefs, append, date)?;
     let chrome = profile.join("chrome");
     for name in CSS {
         add_line(&chrome.join(name), &colors.import(name), prepend, date)?;
@@ -764,7 +807,10 @@ mod tests {
         prepare_profile(&profile, &themes, DATE).unwrap();
 
         let user = read(&profile.join("user.js"));
-        assert_eq!(user, format!("user_pref(\"a\", 1);\n{PREF}\n"));
+        assert_eq!(
+            user,
+            format!("user_pref(\"a\", 1);\n{PREF}\n{FIRST_RUN_LINES}")
+        );
         let chrome = read(&profile.join("chrome/userChrome.css"));
         let line = format!(
             "@import url(\"file://{}/mis%20temas/zen/userChrome.css\");",
@@ -816,6 +862,46 @@ mod tests {
             "{script}"
         );
         assert!(prepared(&profile, &Colors::Themes(themes.join("zen"))));
+    }
+
+    /// Lo que se agrega a `user.js` además de la opción del CSS.
+    const FIRST_RUN_LINES: &str = "user_pref(\"zen.welcome-screen.seen\", true);\n\
+        user_pref(\"zen.view.experimental-no-window-controls\", true);\n\
+        user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\n";
+
+    /// Zen arranca sin la bienvenida ni la página de novedades, y sin sus botones de
+    /// ventana. Lo que la persona ya eligió para esas opciones queda como está.
+    #[test]
+    fn prepare_profile_sets_first_run_prefs() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("perfil");
+        let mine = "user_pref(\"zen.view.experimental-no-window-controls\", false);\n\
+                    // user_pref(\"zen.welcome-screen.seen\", false);\n";
+        write(&profile.join("user.js"), mine);
+
+        prepare_profile(&profile, &dir.path().join("t"), DATE).unwrap();
+        prepare_profile(&profile, &dir.path().join("t"), DATE).unwrap();
+
+        assert_eq!(
+            read(&profile.join("user.js")),
+            format!(
+                "{mine}{PREF}\n\
+                 user_pref(\"zen.welcome-screen.seen\", true);\n\
+                 user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\n"
+            )
+        );
+        // Una sola copia, con lo de antes.
+        let copies = backups(&profile.join("user.js"));
+        assert_eq!(copies, [profile.join("user.js.bak-2026-12-23")]);
+        assert_eq!(read(&copies[0]), mine);
+
+        // En un perfil nuevo van todas.
+        let fresh = dir.path().join("nuevo");
+        prepare_profile(&fresh, &dir.path().join("t"), DATE).unwrap();
+        assert_eq!(
+            read(&fresh.join("user.js")),
+            format!("{PREF}\n{FIRST_RUN_LINES}")
+        );
     }
 
     #[test]
