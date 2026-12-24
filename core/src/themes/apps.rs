@@ -28,6 +28,15 @@ const GTK_VERSIONS: [&str; 2] = ["3.0", "4.0"];
 /// La sección de `qt6ct.conf` donde va la paleta.
 const APPEARANCE: &str = "[Appearance]";
 
+/// La letra de kitty, que instala `install.sh`. Si no está, kitty usa otra.
+const KITTY_FONT: &str = "
+# La letra. Para usar otra, poné `font_family` en tu kitty.conf: Smooty saca esta.
+font_family JetBrains Mono
+";
+
+/// Cuántos `include` de kitty se siguen, uno dentro de otro.
+const KITTY_INCLUDES: usize = 5;
+
 /// La línea del prompt en bash y zsh, y en fish. Con `$HOME`, no hay nada que escapar; sin
 /// el archivo (el prompt apagado), no hace nada.
 const LINE_SH: &str = r#"[ -r "$HOME/.config/smooty/themes/prompt.sh" ] && . "$HOME/.config/smooty/themes/prompt.sh""#;
@@ -139,6 +148,40 @@ impl Paths {
         format!("include {}", self.themes.join("kitty.conf").display())
     }
 
+    /// Si la persona ya eligió la letra de kitty, en su `kitty.conf` o en lo que incluye.
+    /// La línea de Smooty suele ir al final y le ganaría.
+    fn kitty_has_font(&self) -> bool {
+        let conf = self.home.join(".config/kitty/kitty.conf");
+        self.sets_font(&conf, KITTY_INCLUDES)
+    }
+
+    fn sets_font(&self, conf: &Path, depth: usize) -> bool {
+        // El tema de Smooty no cuenta: es donde va la letra.
+        if depth == 0 || conf == self.themes.join("kitty.conf") {
+            return false;
+        }
+        let Ok(text) = fs::read_to_string(conf) else {
+            return false;
+        };
+        text.lines().any(|line| {
+            let (key, value) = line
+                .trim()
+                .split_once(char::is_whitespace)
+                .unwrap_or((line.trim(), ""));
+            match key {
+                "font_family" => true,
+                // No se sabe qué traen: por las dudas, no se toca la letra.
+                "globinclude" | "envinclude" | "geninclude" => true,
+                "include" => {
+                    let file = self.expand(value.trim());
+                    let dir = conf.parent().unwrap_or(&self.home);
+                    self.sets_font(&dir.join(file), depth - 1)
+                }
+                _ => false,
+            }
+        })
+    }
+
     fn qt_keys(&self) -> [(&'static str, String); 2] {
         let scheme = self.themes.join("qt6ct.conf");
         [
@@ -176,8 +219,11 @@ pub(super) fn render_changed(
             msgs.push("el prompt anda en bash, zsh y fish, y tu shell es otra".into());
         }
         for (tpl, out) in p.outputs(id) {
-            let (text, unknown) = template::render(tpl, pal);
+            let (mut text, unknown) = template::render(tpl, pal);
             note_unknown(&mut msgs, unknown);
+            if id == "kitty" && !p.kitty_has_font() {
+                text.push_str(KITTY_FONT);
+            }
             match write_if_changed(&out, text.as_bytes()) {
                 Ok(true) if !changed.contains(&id) => changed.push(id),
                 Ok(_) => {}
@@ -769,6 +815,55 @@ mod tests {
         let script = format!(". '{rc}'; {show}");
         assert_eq!(shell("xterm-kitty", &bin, &["-c", &script]), "|");
         assert!(shell("xterm-kitty", &p.home, &inter).ends_with('|'));
+    }
+
+    #[test]
+    fn kitty_font_unless_the_person_chose_one() {
+        const FONT: &str = "\nfont_family JetBrains Mono\n";
+        let theme = |conf: Option<&str>, other: &str| {
+            let (_dir, p) = setup();
+            if let Some(conf) = conf {
+                put(&p.home.join(".config/kitty/kitty.conf"), conf);
+            }
+            put(&p.home.join(".config/kitty/letras.conf"), other);
+            link("kitty", &p, DATE).unwrap();
+            // Dos veces: la segunda ya hay un tema con la letra, que no cuenta como elegida.
+            render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+            render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+            read(&p.themes.join("kitty.conf"))
+        };
+        for conf in [
+            None,
+            Some("font_size 12\n"),
+            Some("# font_family Hack\n"),
+            Some("include letras.conf\n"),
+            Some("include no-esta.conf\n"),
+        ] {
+            assert!(theme(conf, "font_size 12\n").contains(FONT), "{conf:?}");
+        }
+        for conf in [
+            "font_family Hack\n",
+            "  font_family\tfamily=\"Fira Code\"\n",
+            "include letras.conf\n",
+            "include ~/.config/kitty/letras.conf\n",
+            // No se sabe qué traen: por las dudas, no se toca.
+            "globinclude kitty.d/*.conf\n",
+            "envinclude KITTY_*\n",
+            "geninclude letra.py\n",
+        ] {
+            let text = theme(Some(conf), "font_family Hack\n");
+            assert!(!text.contains("font_family"), "{conf:?}");
+            assert!(text.contains("\nforeground "), "{conf:?}");
+        }
+    }
+
+    #[test]
+    fn kitty_includes_in_a_loop_do_not_hang() {
+        let (_dir, p) = setup();
+        let conf = p.home.join(".config/kitty/kitty.conf");
+        put(&conf, "include kitty.conf\n");
+        render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+        assert!(read(&p.themes.join("kitty.conf")).contains("font_family"));
     }
 
     #[test]

@@ -353,6 +353,7 @@ En Ajustes → Apps → "Usar los colores de la shell en". Smooty llena plantill
 | GTK | `themes/gtk-3.0.css` y `themes/gtk-4.0.css` | `@import url("file://…");` al principio de `~/.config/gtk-3.0/gtk.css` y `~/.config/gtk-4.0/gtk.css` | al reabrir la app; el modo claro u oscuro, con `gsettings` |
 | Qt | `themes/qt6ct.conf` | `color_scheme_path` y `custom_palette=true` en `[Appearance]` de `~/.config/qt6ct/qt6ct.conf` | al reabrir la app |
 
+- **La letra de kitty** es JetBrains Mono, salvo que ya hayas elegido una con `font_family` en tu `kitty.conf` o en un archivo que incluya. Se ve en las terminales nuevas.
 - La línea se agrega solo si decís que sí ("¿Agregar la línea en <archivo>?"). Antes del primer cambio se guarda una copia fechada del archivo.
 - **Bordes de ventanas** usa los colores en el archivo del compositor (ver "Configuración del compositor").
 - **Plantilla propia** (hasta 20): elegís un archivo con la sintaxis de matugen y dónde va el resultado. Si el archivo de salida no es de Smooty, se copia antes de reemplazarlo.
