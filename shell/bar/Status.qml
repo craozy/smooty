@@ -37,6 +37,11 @@ Island {
     // Si esta isla está pidiendo la red al núcleo.
     property bool _mirando: false
 
+    // Lo que juntó la rueda sin llegar a un 1 %, y el volumen que pidió (-1: ninguno). PipeWire
+    // tarda un momento en contestar: mientras tanto se sigue desde el pedido.
+    property real _rueda: 0
+    property int _pedido: -1
+
     pad: anillo ? .4 * em : .85 * em
     gap: anillo ? .3 * em : style === "texto" ? .75 * em : .5 * em
     full: natural([net !== "" ? red.whole : null, volumen.whole, withBattery ? bateria.whole : null])
@@ -52,12 +57,59 @@ Island {
             Core.unwatch("net");
     }
 
+    // Si `x`, en la isla, cae sobre el volumen o en la mitad de lo que lo separa de sus vecinos.
+    function _enVolumen(x) {
+        const p = volumen.mapFromItem(isla, x, 0).x;
+        return p >= -gap / 2 && p <= volumen.width + gap / 2;
+    }
+
+    function _girar(delta) {
+        const r = B.volWheel(_pedido >= 0 ? _pedido : percent, _rueda + delta);
+        const antes = _rueda;
+        _rueda = r.rest;
+        quieta.restart();
+        // Todavía no juntó un 1 %.
+        if (r.rest === antes + delta)
+            return;
+        // Subirlo quita el silencio; bajarlo, no.
+        if (delta > 0)
+            sink.audio.muted = false;
+        sink.audio.volume = r.percent / 100;
+        _pedido = r.percent;
+        // Al cambiar ya se muestra (VolumeWatch); así también se ve en las puntas. Como ahí, no
+        // aparece encima de un panel abierto.
+        if (Panels.current === "")
+            Panels.flash("osd");
+    }
+
     onMirarChanged: _mirar(mirar)
     Component.onCompleted: _mirar(mirar)
     Component.onDestruction: _mirar(false)
 
     PwObjectTracker {
         objects: isla.sink ? [isla.sink] : []
+    }
+
+    WheelHandler {
+        // En todo el alto de la isla, no solo sobre el ícono.
+        parent: isla
+        enabled: isla.sample === null && isla.ready
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: ev => {
+            if (ev.angleDelta.y === 0 || !isla._enVolumen(ev.x))
+                return;
+            // Con el desplazamiento natural también sube hacia arriba.
+            isla._girar(ev.inverted ? -ev.angleDelta.y : ev.angleDelta.y);
+        }
+    }
+
+    Timer {
+        id: quieta
+        interval: 400
+        onTriggered: {
+            isla._rueda = 0;
+            isla._pedido = -1;
+        }
     }
 
     // Lo de cada valor según el estilo.

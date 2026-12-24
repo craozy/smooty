@@ -383,7 +383,7 @@ En Ajustes → Módulos se elige cómo se ve cada módulo de la barra. Cada tarj
 - **Espacios:** Formas, Píldoras (el activo se estira), Números y Rastro (una línea que va al activo).
 - **Reloj:** Clásico, Píldora e Insignia (la hora y una burbuja con el día). Debajo, la fecha, los segundos y 24 o 12 h.
 - **Música:** Clásico, Mini (la portada en un anillo con el avance) y Ambiente (un tinte con los colores de la portada). "Mostrar el nombre de la canción", salvo en Mini.
-- **Estado (red, volumen y batería):** Íconos, Texto (cada ícono con su porcentaje) y Anillo. El número del volumen, solo en Íconos, y "Mostrar la batería": el ícono con el porcentaje según el estilo, solo si hay una batería (la da UPower). En una PC de escritorio no aparece nada.
+- **Estado (red, volumen y batería):** la rueda del mouse sobre el volumen lo sube o lo baja de a 5 % y muestra el OSD (subirlo quita el silencio). Íconos, Texto (cada ícono con su porcentaje) y Anillo. El número del volumen, solo en Íconos, y "Mostrar la batería": el ícono con el porcentaje según el estilo, solo si hay una batería (la da UPower). En una PC de escritorio no aparece nada.
 - **Sistema (CPU y GPU):** Texto, Anillo y Onda (un gráfico chico de lo último).
 - **Bandeja:** los íconos de las apps van con el color de los demás de la barra. Los de varios tonos conservan el dibujo: el tono que más ocupa va pleno y los otros, más transparentes.
 - **Los demás:** Launcher (Ícono, Texto, Puntos), Título de ventana (Texto, Con ícono, Píldora), Clima (Clásico, Píldora, Detalle), Notificaciones (Insignia, Punto, Contador), Apagar (Ícono, Acento, Texto), Bandeja (Íconos, Recuadros, Plegada), Idioma del teclado (Texto, Con ícono, Píldora) y Ajustes (Ícono, Giro, Texto). En Notificaciones, "Animar la campanita": se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto.
@@ -511,7 +511,7 @@ Los tests corren sin Wayland ni Quickshell, así que esto queda para probar a ma
 - **Recorte redondeado:** el contenido de cada panel (tapas de discos, imágenes de los avisos, el contenido que se desplaza) no se sale de las esquinas redondeadas.
 - **Máscara de entrada:** sin un panel abierto, los clics fuera de la barra llegan a las ventanas de abajo, también mientras se ve el OSD o un aviso. Con un panel abierto, un clic en cualquier parte de cualquier monitor lo cierra.
 - **Foco del teclado:** con un panel abierto con un clic o con un atajo, Esc lo cierra sin hacer clic antes (mientras está abierto, la barra de ese monitor se queda con todo el teclado), y se puede escribir en el campo para responder un aviso. Al cerrar el panel, el foco vuelve a la ventana que lo tenía. Con el OSD o un aviso en pantalla, el teclado sigue en la ventana donde estabas escribiendo.
-- **OSD de volumen:** las teclas de volumen del teclado muestran el OSD en el monitor con el foco, y se va solo.
+- **OSD de volumen:** las teclas de volumen del teclado y la rueda sobre el volumen de la barra muestran el OSD en el monitor con el foco, y se va solo. También con un panel táctil.
 - **Centro de control:** los deslizadores de volumen, brillo y micrófono cambian el valor de verdad (y siguen los cambios hechos desde afuera); el botón de Bluetooth prende y apaga el adaptador.
 - **Sin suspender:** con el botón prendido, la pantalla no se apaga ni la sesión se suspende por inactividad.
 - **Varios monitores:** cada monitor tiene su barra; un panel abierto por atajo sale en el monitor con el foco, y abrir y volver a tocar la misma isla lo cierra.

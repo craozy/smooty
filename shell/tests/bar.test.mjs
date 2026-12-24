@@ -108,6 +108,22 @@ test('volume_icon_and_text', () => {
     assert.equal(B.volText(46), '46 %');
 });
 
+test('volume_wheel', () => {
+    const w = (p, d) => plain(B.volWheel(p, d));
+    // Un paso de un mouse común es un 5 %.
+    assert.deepEqual(w(40, 120), { percent: 45, rest: 0 });
+    assert.deepEqual(w(40, -120), { percent: 35, rest: 0 });
+    // Un panel táctil manda de a poco: se junta.
+    assert.deepEqual(w(40, 15), { percent: 40, rest: 15 });
+    assert.deepEqual(w(40, 30), { percent: 41, rest: 6 });
+    assert.deepEqual(w(40, -30), { percent: 39, rest: -6 });
+    assert.equal(w(98, 120).percent, 100);
+    assert.equal(w(3, -120).percent, 0);
+    // Más de 100, puesto desde afuera: subir no lo baja.
+    assert.equal(w(130, 120).percent, 130);
+    assert.equal(w(130, -120).percent, 125);
+});
+
 test('tag_dots_opacity_and_color', () => {
     assert.deepEqual(plain(B.dot(false, false, 'formas')), { opacity: 0.45, color: 'dim' });
     assert.deepEqual(plain(B.dot(true, false, 'formas')), { opacity: 1, color: 'on' });

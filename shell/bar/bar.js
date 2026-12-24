@@ -129,6 +129,14 @@ function volIcon(percent, muted) {
     return muted || percent === 0 ? 'volume_off' : percent < 40 ? 'volume_down' : 'volume_up';
 }
 
+// La rueda sobre el volumen: `delta` son los grados que ya se juntaron (120 por paso de un mouse
+// común) y cada 24 es un 1 %. Devuelve el volumen nuevo y lo que sobró. Llega hasta 100; uno
+// puesto más alto desde afuera no baja al querer subirlo.
+function volWheel(percent, delta) {
+    const n = Math.trunc(delta / 24);
+    return { percent: clamp(percent + n, 0, Math.max(100, percent)), rest: delta - 24 * n };
+}
+
 function volText(percent) {
     return percent + ' %';
 }
