@@ -301,7 +301,7 @@ fn connect_with(run: Ask, ssid: &str, password: Option<&Secret>) -> Result<(), S
     done.map(drop).map_err(fail)
 }
 
-/// Si alguna red a la vista con ese nombre usa 802.1X. Si no se pueden leer las redes, no
+/// Si alguna red a la vista con ese nombre usa 802.1X (o EAP, como WPA3 EAP-SUITE-B-192). Si no se pueden leer las redes, no
 /// (que `nmcli` diga lo que pase).
 fn is_enterprise(run: Ask, ssid: &str) -> bool {
     let Ok(aps) = run(
@@ -323,7 +323,7 @@ fn is_enterprise(run: Ask, ssid: &str) -> bool {
         fields.first().is_some_and(|name| name == ssid)
             && fields
                 .get(1)
-                .is_some_and(|security| security.contains("802.1X"))
+                .is_some_and(|security| security.contains("802.1X") || security.contains("EAP"))
     })
 }
 
@@ -354,13 +354,15 @@ fn forget_saved_key(run: Ask, ssid: &str) {
         ) else {
             continue;
         };
+        // El detalle de un perfil sale en varias líneas, `<campo>:<valor>`, y ahí `nmcli`
+        // no escapa nada (`src/nmcli/utils.c`): el valor es todo lo que sigue al campo.
         let value = |name: &str| {
+            let prefix = format!("{name}:");
             detail
                 .lines()
-                .map(split_terse)
-                .find(|f| f.first().is_some_and(|f| f == name))
-                .and_then(|f| f.get(1).cloned())
+                .find_map(|line| line.strip_prefix(&prefix))
                 .unwrap_or_default()
+                .to_string()
         };
         let own_key = matches!(
             value("802-11-wireless-security.key-mgmt").as_str(),
@@ -632,9 +634,9 @@ mod tests {
                     uuid,
                 ] => {
                     let (_, ssid, mgmt, _) = profiles.iter().find(|p| p.0 == *uuid).unwrap();
+                    // Salida de varias líneas: `nmcli` no escapa nada (`src/nmcli/utils.c`).
                     Ok(format!(
-                        "802-11-wireless.ssid:{}\n802-11-wireless-security.key-mgmt:{mgmt}\n",
-                        ssid.replace(':', "\\:")
+                        "802-11-wireless.ssid:{ssid}\n802-11-wireless-security.key-mgmt:{mgmt}\n"
                     ))
                 }
                 [
@@ -655,12 +657,9 @@ mod tests {
                 }
                 ["--ask", "device", "wifi", "connect", ssid] => {
                     if !profiles.iter().any(|p| p.1 == *ssid) {
-                        profiles.push((
-                            format!("u-{ssid}"),
-                            ssid.to_string(),
-                            "wpa-psk".into(),
-                            String::new(),
-                        ));
+                        // Como los de verdad, sin `:` ni nada del nombre.
+                        let uuid = format!("u-{}", profiles.len());
+                        profiles.push((uuid, ssid.to_string(), "wpa-psk".into(), String::new()));
                     }
                     let profile = profiles.iter_mut().find(|p| p.1 == *ssid).unwrap();
                     self.stored.borrow_mut().push(profile.3.clone());
@@ -698,7 +697,7 @@ mod tests {
             "connection",
             "modify",
             "uuid",
-            "u-Casa",
+            "u-1",
             "802-11-wireless-security.psk",
             "",
         ];
@@ -716,6 +715,35 @@ mod tests {
         for (args, _) in calls.iter() {
             assert!(!args.iter().any(|a| a.contains("la-bu")), "{args:?}");
         }
+    }
+
+    #[test]
+    fn connect_forgets_the_saved_key_of_names_with_colon_or_backslash() {
+        // En la lista (tabla) `nmcli` escapa `:` y `\\`; en el detalle del perfil, no.
+        for (ssid, listed) in [("Casa:5G", r"Casa\:5G"), (r"Mi\red", r"Mi\\red")] {
+            let aps: &'static str = Box::leak(format!("{listed}:WPA2\n").into_boxed_str());
+            let nm = FakeNm::new(aps, "la-buena");
+            let run = |args: &[&str], input: &[u8], _| nm.run(args, input);
+            assert!(connect_with(&run, ssid, Some(&Secret("la-bueno".into()))).is_err());
+            connect_with(&run, ssid, Some(&Secret("la-buena".into()))).unwrap();
+            assert_eq!(*nm.stored.borrow(), ["", ""], "{ssid}");
+        }
+    }
+
+    #[test]
+    fn connect_refuses_eap_suite_b() {
+        let nm = FakeNm::new("Lab:WPA3 EAP-SUITE-B-192\n", "x");
+        let run = |args: &[&str], input: &[u8], _| nm.run(args, input);
+        assert_eq!(
+            connect_with(&run, "Lab", Some(&Secret("clave".into()))),
+            Err(ENTERPRISE.into())
+        );
+        assert!(
+            !nm.calls
+                .borrow()
+                .iter()
+                .any(|(args, _)| args.iter().any(|a| a == "connect"))
+        );
     }
 
     #[test]
