@@ -20,15 +20,26 @@ use crate::sys::{Emit, cmd, panic_text, wallpapers};
 
 pub const WALLHAVEN: &str = "wallhaven";
 
-/// `--max-time` de curl al buscar y al bajar, en segundos.
+/// `--max-time` de curl al buscar y al bajar, en segundos. Una bajada puede tardar: lo que
+/// la corta antes es que se trabe (`DOWNLOAD_LIMITS`).
 const SEARCH_SECS: u64 = 15;
-const DOWNLOAD_SECS: u64 = 120;
+const DOWNLOAD_SECS: u64 = 600;
+
+/// Al bajar: como mucho 64 MB, y se corta si va a menos de 10 kB/s durante 30 s.
+const DOWNLOAD_LIMITS: [&str; 6] = [
+    "--max-filesize",
+    "67108864",
+    "--speed-limit",
+    "10000",
+    "--speed-time",
+    "30",
+];
 
 /// Margen sobre el `--max-time` antes de matar a curl.
 const MARGIN: Duration = Duration::from_secs(5);
 
-/// Un temporal más viejo que esto ya no es de ninguna bajada (duran 2 min como mucho).
-const STALE: Duration = Duration::from_secs(10 * 60);
+/// Un temporal más viejo que esto ya no es de ninguna bajada (duran 10 min como mucho).
+const STALE: Duration = Duration::from_secs(15 * 60);
 
 const OFFLINE: &str = "Sin conexión. Revisá el Wi-Fi y probá de nuevo.";
 const SLOW: &str = "El sitio no respondió.";
@@ -38,6 +49,7 @@ const NO_CURL: &str = "Falta curl para buscar y bajar fondos.";
 const UNREADABLE: &str = "No se entendió la respuesta del sitio.";
 const BUSY: &str = "Wallhaven pidió esperar: probá de nuevo en un minuto.";
 const UNKNOWN: &str = "Fuente desconocida.";
+const TOO_BIG: &str = "El fondo pesa más de 64 MB.";
 
 /// Una búsqueda, como la pide la shell.
 #[derive(Clone, Debug, PartialEq)]
@@ -372,6 +384,8 @@ fn explain(e: io::Error) -> String {
         SLOW.into()
     } else if says(&["5", "6", "7"]) {
         OFFLINE.into()
+    } else if says(&["63"]) {
+        TOO_BIG.into()
     } else if says(&["35", "60"]) {
         INSECURE.into()
     } else if says(&["18", "52", "56"]) {
@@ -412,13 +426,9 @@ fn curl_save(prog: &Path, url: &str, file: &Path) -> Result<(), String> {
     let file = file
         .to_str()
         .ok_or("La carpeta de fondos tiene un nombre que curl no acepta.")?;
-    match curl(
-        prog,
-        DOWNLOAD_SECS,
-        &["-o", file, "-w", "%{http_code}", url],
-    )?
-    .trim()
-    {
+    let mut args = DOWNLOAD_LIMITS.to_vec();
+    args.extend_from_slice(&["-o", file, "-w", "%{http_code}", url]);
+    match curl(prog, DOWNLOAD_SECS, &args)?.trim() {
         "200" => Ok(()),
         code => Err(format!("El sitio contestó con un error ({code}).")),
     }
@@ -460,6 +470,7 @@ mod tests {
             OFFLINE
         );
         assert_eq!(say("curl: (28) Operation timed out"), SLOW);
+        assert_eq!(say("curl: (63) Maximum file size exceeded"), TOO_BIG);
         assert_eq!(explain(io::Error::new(ErrorKind::TimedOut, "tardó")), SLOW);
         assert_eq!(explain(io::Error::new(ErrorKind::NotFound, "no")), NO_CURL);
         for code in ["35", "60"] {
@@ -781,7 +792,7 @@ mod tests {
         };
         put(".smooty-11.part", 0); // su núcleo ya no está
         put(".smooty-22.part", 0); // vivo y reciente: se está bajando
-        put(".smooty-33.part", 11 * 60); // vivo pero viejo
+        put(".smooty-33.part", 16 * 60); // vivo pero viejo
         put(".smooty-x.part", 3600); // no es de Smooty
         put("wallhaven-a.jpg", 3600);
         put(".smooty-11.jpg", 3600);

@@ -165,7 +165,13 @@ fn download_lands_in_the_wallpaper_folder() {
     assert_eq!(log(dir.path()), [full]);
     let calls = calls(dir.path());
     assert_eq!(calls.len(), 1);
-    assert_safe(&calls[0], "120");
+    // Bajar puede tardar: se corta si pesa más de 64 MB o si se traba (menos de 10 kB/s
+    // durante 30 s), y como mucho a los 10 minutos.
+    assert_safe(&calls[0], "600");
+    let has = |pair: &[&str]| calls[0].windows(pair.len()).any(|w| w == pair);
+    assert!(has(&["--max-filesize", "67108864"]), "{:?}", calls[0]);
+    assert!(has(&["--speed-limit", "10000"]), "{:?}", calls[0]);
+    assert!(has(&["--speed-time", "30"]), "{:?}", calls[0]);
     serve.close();
 }
 
