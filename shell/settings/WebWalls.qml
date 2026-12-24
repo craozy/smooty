@@ -21,6 +21,11 @@ Column {
     readonly property var sources: WW.SOURCES.map(s => s[0])
 
     readonly property bool shown: visible
+    // El monitor donde se elige: el de Ajustes, o el del selector.
+    property string screen: Settings.screen
+    // El resultado marcado con el teclado (el selector lo mueve con las flechas); -1, ninguno.
+    property int cursor: -1
+    readonly property int columns: grilla.cols
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
     readonly property var mon: WW.monitor(Core.display.outputs, Settings.screen)
@@ -74,7 +79,21 @@ Column {
     // Lo pone Core: el ya bajado enseguida, si no al terminar de bajar (si sigue siendo el último
     // que se tocó). El fondo nuevo crece desde `punto`.
     function elegir(item, path, punto) {
-        Core.webPick(item, path, Settings.screen, punto);
+        Core.webPick(item, path, screen, punto, web);
+    }
+
+    // Mueve la marca `d` lugares, sin pasarse de las puntas.
+    function mover(d) {
+        if (list.length === 0)
+            return;
+        cursor = Math.max(0, Math.min(list.length - 1, cursor < 0 ? 0 : cursor + d));
+    }
+
+    // Toca el marcado.
+    function tocarCursor() {
+        const tile = cursor >= 0 ? resultadosRep.itemAt(cursor) : null;
+        if (tile)
+            tile.tocar();
     }
 
     // La primera página de lo que se ve ahora, como se le pide al núcleo. Se calcula cada vez:
@@ -100,8 +119,10 @@ Column {
         let igual = modelo.count <= claves.length;
         for (let i = 0; igual && i < modelo.count; i++)
             igual = modelo.get(i).key === claves[i];
-        if (!igual)
+        if (!igual) {
             modelo.clear();
+            cursor = -1;
+        }
         for (let i = modelo.count; i < claves.length; i++)
             modelo.append({ key: claves[i] });
     }
@@ -114,7 +135,7 @@ Column {
         _alVerse();
     }
     // Sin la miniatura, lo que falta bajar crece desde el centro del monitor.
-    Component.onDestruction: Core.webForgetPoint()
+    Component.onDestruction: Core.webForgetPoint(web)
 
     ListModel {
         id: modelo
@@ -132,6 +153,7 @@ Column {
         id: tile
 
         required property string key
+        required property int index
         // Mientras se rehace la lista puede quedar una clave que ya no está.
         readonly property var item: web._porClave[key] || { source: "", id: "", thumb: "", w: 0, h: 0 }
         readonly property var dl: Core.webDl[WW.key(item)] || null
@@ -139,6 +161,11 @@ Column {
         readonly property bool busy: dl !== null && dl.state === "bajando"
         readonly property real progress: dl ? dl.progress : 0
         readonly property bool chosen: path !== "" && web.actual === path
+        readonly property bool focused: web.cursor === index
+
+        function tocar() {
+            web.elegir(item, path, mapToItem(null, width / 2, height / 2));
+        }
 
         objectName: "resultado-" + item.source + "-" + item.id
 
@@ -159,6 +186,17 @@ Column {
                     NumberAnimation { duration: Motion.still ? 0 : 200 }
                 }
             }
+        }
+
+        // El marcado con el teclado: un borde de `on` por fuera.
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            visible: tile.focused && !tile.chosen
+            radius: radio.value + 3
+            color: "transparent"
+            border.width: 3
+            border.color: Theme.on
         }
 
         ClippingRectangle {
@@ -281,7 +319,7 @@ Column {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: web.elegir(tile.item, tile.path, tile.mapToItem(null, tile.width / 2, tile.height / 2))
+            onClicked: tile.tocar()
         }
 
         W.Ease {
@@ -534,11 +572,10 @@ Column {
                     height: Math.ceil(total / cols) * (tileH + gap) - gap
 
                     Repeater {
+                        id: resultadosRep
                         model: modelo
 
                         Resultado {
-                            required property int index
-
                             x: grilla.place(index).x
                             y: grilla.place(index).y
                             width: grilla.tileW

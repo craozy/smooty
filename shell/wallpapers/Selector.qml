@@ -18,6 +18,10 @@ Column {
 
     // Lo asigna PanelItem.
     property var panel: null
+    // La pestaña Web: busca fondos en la web (lo mismo que Ajustes → Apariencia → Web).
+    property bool web: false
+    // Icon.qml pide Qt ≥ 6.7: sin él, la búsqueda web va sin íconos.
+    readonly property bool iconos: Qt.createComponent("../bar/Icon.qml").status === Component.Ready
 
     readonly property real em: Config.em
     readonly property bool delFondo: Config.c.fuente === "wallpaper"
@@ -93,13 +97,24 @@ Column {
         _mirar();
     }
 
+    // Una opción de "origen": de dónde salen, o la pestaña Web. En la Web no hay vista previa.
+    function pick(v) {
+        web = v === "web";
+        if (web) {
+            Core.endPreview();
+            return;
+        }
+        from = v;
+        _mirar();
+    }
+
     function move(d) {
         choose(F.step(shown, sel, d));
     }
 
     // Muestra los colores del elegido, sin ponerlo. Con un tema fijo no cambian.
     function _mirar() {
-        if (!_vivo || !delFondo)
+        if (!_vivo || !delFondo || web)
             return;
         if (!entry || inUse || broken)
             Core.endPreview();
@@ -181,7 +196,23 @@ Column {
         }
     }
 
+    // En la Web, las flechas marcan un resultado y Enter lo toca.
+    function _teclaWeb(ev) {
+        const d = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -buscador.columns, [Qt.Key_Down]: buscador.columns })[ev.key];
+        if (d !== undefined)
+            buscador.mover(d);
+        else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter)
+            buscador.tocarCursor();
+        else
+            return;
+        ev.accepted = true;
+    }
+
     Keys.onPressed: ev => {
+        if (web) {
+            _teclaWeb(ev);
+            return;
+        }
         const fila = grid && vista.item ? vista.item.columns : 1;
         const d = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -fila, [Qt.Key_Down]: fila, [Qt.Key_Home]: -shown.length, [Qt.Key_End]: shown.length })[ev.key];
         if (d !== undefined)
@@ -199,7 +230,7 @@ Column {
         spacing: .6 * view.em
 
         Label {
-            readonly property real resto: origen.width + colores.width + botones.width + (colores.visible ? 3 : 2) * parent.spacing
+            readonly property real resto: origen.width + (colores.visible ? colores.width + parent.spacing : 0) + (botones.visible ? botones.width + parent.spacing : 0) + parent.spacing
 
             width: Math.max(implicitWidth, view.width - resto - 1)
             height: origen.rowHeight
@@ -213,15 +244,15 @@ Column {
             id: origen
             objectName: "origen"
             width: Math.min(implicitWidth, view.width)
-            options: I18n.opts(F.FROM)
-            current: view.from
-            onPicked: v => view.from = v
+            options: I18n.opts(F.FROM).concat([["web", I18n.t("Web")]])
+            current: view.web ? "web" : view.from
+            onPicked: v => view.pick(v)
         }
 
         Row {
             id: colores
             objectName: "colores"
-            visible: view.hues.length > 0
+            visible: !view.web && view.hues.length > 0
             spacing: .1 * view.em
 
             Repeater {
@@ -279,12 +310,13 @@ Column {
 
         Row {
             id: botones
+            visible: !view.web
             spacing: .4 * view.em
 
             Btn {
                 objectName: "cuadricula"
                 Accessible.name: I18n.t("Ver en cuadrícula")
-                icon: "grid_view"
+                icon: view.iconos ? "grid_view" : ""
                 square: true
                 on: view.grid
                 onClicked: view.grid = !view.grid
@@ -293,7 +325,7 @@ Column {
             Btn {
                 objectName: "azar"
                 Accessible.name: I18n.t("Uno al azar")
-                icon: "casino"
+                icon: view.iconos ? "casino" : ""
                 square: true
                 onClicked: view.choose(F.other(view.shown, view.sel, Math.random()))
             }
@@ -301,7 +333,7 @@ Column {
             Btn {
                 objectName: "agregar"
                 Accessible.name: I18n.t("Agregar una imagen")
-                icon: "add_photo_alternate"
+                icon: view.iconos ? "add_photo_alternate" : ""
                 square: true
                 onClicked: Wallpapers.add()
             }
@@ -311,7 +343,7 @@ Column {
     Loader {
         id: vista
         width: view.width
-        visible: view.shown.length > 0
+        visible: !view.web && view.shown.length > 0
         sourceComponent: view.grid ? cuadricula : tira
     }
 
@@ -343,14 +375,23 @@ Column {
     Empty {
         objectName: "vacio"
         width: view.width
-        visible: view.shown.length === 0
+        visible: !view.web && view.shown.length === 0
         text: view.hue >= 0 ? I18n.t("Ningún fondo con ese color.") : I18n.t("Todavía no hay imágenes en tu carpeta.")
+    }
+
+    WebWalls {
+        id: buscador
+        objectName: "web"
+        width: view.width
+        visible: view.web
+        iconos: view.iconos
+        screen: Panels.shown ? Panels.shown.screen : ""
     }
 
     Item {
         width: view.width
         height: Math.max(datos.height, pie.height)
-        visible: view.entry !== null
+        visible: !view.web && view.entry !== null
 
         Column {
             id: datos
@@ -402,7 +443,7 @@ Column {
             Btn {
                 objectName: "usar"
                 kind: "p"
-                icon: view.inUse ? "check" : ""
+                icon: view.iconos && view.inUse ? "check" : ""
                 text: view.inUse ? I18n.t("En uso") : I18n.t("Usar este fondo")
                 keys: view.inUse ? "" : "Enter"
                 enabled: !view.broken
