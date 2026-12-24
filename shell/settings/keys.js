@@ -99,8 +99,9 @@ var DIGIT_CODES = (function () {
     return c;
 })();
 
-// La posición QWERTY de letras, coma y punto: solo cuando Qt da una tecla que no se conoce
-// (una distribución no latina, Mayús + , que llega como `Key_Less`…).
+// La posición QWERTY de letras, coma y punto: solo cuando Qt da una tecla de una distribución
+// no latina (más allá de Latin-1) o Mayús + , (que llega como `Key_Less`). Una tecla latina que
+// no se conoce (el ; o el ? de AZERTY, el ' de Dvorak) no: su posición QWERTY es otra tecla.
 var CODES = (function () {
     const c = {};
     const rows = [[16, 'QWERTYUIOP'], [30, 'ASDFGHJKL'], [44, 'ZXCVBNM,.']];
@@ -139,7 +140,7 @@ function keyName(modifiers, key, code) {
         return NAMES[key];
     if ((key >= QT.Key_A && key <= QT.Key_Z) || (key >= QT.Key_0 && key <= QT.Key_9))
         return String.fromCharCode(key);
-    if (_has(CODES, code))
+    if ((key > 0xff || key === QT.Key_Less) && _has(CODES, code))
         return CODES[code];
     return null;
 }
@@ -217,7 +218,7 @@ function shown(row) {
 }
 
 // Si `text` es una lista de distribuciones de XKB (`latam`, `us,es`, `de(nodeadkeys)`) o está
-// vacío (la del sistema).
+// vacío (la del sistema). Las variantes pueden llevar mayúsculas (`de(T3)`).
 function validLayout(text) {
-    return text === '' || /^[a-z]+(\([a-z0-9_-]+\))?(,[a-z]+(\([a-z0-9_-]+\))?)*$/.test(text);
+    return text === '' || /^[a-z]+(\([A-Za-z0-9_-]+\))?(,[a-z]+(\([A-Za-z0-9_-]+\))?)*$/.test(text);
 }

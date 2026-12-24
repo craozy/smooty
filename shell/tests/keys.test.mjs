@@ -82,6 +82,15 @@ test('letters_follow_the_layout', () => {
     assert.equal(K.combo(SUPER | SHIFT, Q.Key_Less, 59), 'Super + Mayús + ,');
 });
 
+test('latin_punctuation_is_not_bound_by_position', () => {
+    // Una tecla latina que no se conoce no se ata por su posición QWERTY: sería otra tecla.
+    // AZERTY: el ; está donde la , de QWERTY, y Mayús + , (?) donde la M.
+    assert.equal(K.combo(SUPER, 0x3b, 59), null);
+    assert.equal(K.combo(SUPER | SHIFT, 0x3f, 58), null);
+    // Dvorak: el ' está donde la Q de QWERTY.
+    assert.equal(K.combo(SUPER, 0x27, 24), null);
+});
+
 test('scan_code_tables', () => {
     assert.deepEqual(plain(Object.keys(K.DIGIT_CODES).map(c => K.DIGIT_CODES[c])), '1234567890'.split(''));
     // evdev + 8: KEY_1 = 2, KEY_0 = 11.
@@ -182,7 +191,8 @@ test('groups', () => {
 });
 
 test('valid_layout', () => {
-    for (const ok of ['', 'latam', 'us,es', 'de(nodeadkeys)', 'us,us(intl)'])
+    // Las variantes de XKB pueden llevar mayúsculas: de(T3), jp(OADG109A).
+    for (const ok of ['', 'latam', 'us,es', 'de(nodeadkeys)', 'us,us(intl)', 'de(T3)', 'jp(OADG109A)', 'us,de(T3)'])
         assert.equal(K.validLayout(ok), true, ok);
     for (const bad of ['US', 'us, es', 'us;rm', 'us,', '(intl)', 'es(Ñ)'])
         assert.equal(K.validLayout(bad), false, bad);
