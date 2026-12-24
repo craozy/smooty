@@ -39,3 +39,33 @@ function sysParts(sys) {
 function weatherShown(c, w) {
     return c.city !== '' && !!w && w.city === c.city;
 }
+
+function clamp(v, a, b) {
+    return Math.min(b, Math.max(a, v));
+}
+
+// Ícono de la batería en seis rayas, como `battery_${…}_bar` del prototipo; `p` de 0 a 100.
+function batIcon(p) {
+    return 'battery_' + Math.round(clamp(p, 0, 100) / 100 * 6) + '_bar';
+}
+
+// Cuánto se llena el anillo de la red (0 a 100): la señal del wifi; el cable, lleno.
+function netLevel(icon, signal) {
+    return icon === 'wifi' ? signal : icon === 'lan' ? 100 : 0;
+}
+
+// El porcentaje de la red en el estilo Texto: la señal del wifi; sin wifi, una raya.
+function netText(icon, signal) {
+    return icon === 'wifi' ? signal + ' %' : '–';
+}
+
+// El gráfico chico del estilo Onda, como `skp()` del prototipo, en un cuadro de `w` × `h`:
+// el relleno (`area`) y la línea (`line`) como paths SVG. Con menos de dos valores, nada.
+function spark(values, w, h) {
+    const n = values.length;
+    if (n < 2)
+        return { area: '', line: '' };
+    const p = values.map((v, i) => +(i * w / (n - 1)).toFixed(1) + ' ' + +(h * (15 - clamp(v, 0, 100) / 100 * 14) / 16).toFixed(1));
+    const line = 'M' + p.join('L');
+    return { area: line + 'L' + w + ' ' + h + 'L0 ' + h + 'Z', line: line };
+}
