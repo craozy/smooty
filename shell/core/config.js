@@ -238,5 +238,8 @@ function leer(text, cambios) {
     }
     if (!isObject(raw))
         return { roto: true, error: 'no es un objeto JSON' };
+    // Los temas que eligió la persona antes de leer ganan: la migración de Zen no los toca.
+    if (isObject(cambios) && 'temas' in cambios)
+        raw.zenDef = 1;
     return { roto: false, c: sanitize(Object.assign(raw, cambios)) };
 }

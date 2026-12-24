@@ -220,3 +220,15 @@ test('zen_turns_on_once_for_older_configs', () => {
     const leido = C.leer('{"temas": {"zen": 0}}', {});
     assert.equal(leido.c.temas.zen, 1);
 });
+
+// Si la persona apagó Zen antes de que se leyera el archivo (un cambio sin guardar), el
+// cambio gana: la marca no lo vuelve a prender.
+test('zen_turned_off_before_reading_stays_off', () => {
+    const viejo = '{"temas": {"kitty": 1, "zen": 0}}';
+    const temas = { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 };
+    const leido = C.leer(viejo, { temas: temas });
+    assert.equal(leido.c.temas.zen, 0);
+    assert.equal(leido.c.zenDef, 1);
+    // Otro cambio sin guardar no impide la migración.
+    assert.equal(C.leer(viejo, { warm: 30 }).c.temas.zen, 1);
+});
