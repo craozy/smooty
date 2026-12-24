@@ -1,0 +1,170 @@
+//! Fondos de la web de punta a punta: `serve` con un `curl` de mentira.
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use common::Serve;
+use serde_json::Value;
+use smooty_core::compositor::Env;
+
+/// `curl` de mentira: anota cada dirección en `curl.log` y contesta según cuál sea.
+/// Wallhaven, con la fixture; Wallhalla, sin conexión; una imagen de Wallhaven, con el
+/// comienzo de un PNG; una que se llama `corta`, con un pedazo y una falla.
+const FAKE_CURL: &str = r#"#!/bin/sh
+out=""
+url=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) out="$2"; shift 2 ;;
+        -w|--max-time|--proto) shift 2 ;;
+        https://*) url="$1"; shift ;;
+        *) shift ;;
+    esac
+done
+echo "$url" >> "@DIR@/curl.log"
+case "$url" in
+    https://wallhaven.cc/api/*)
+        cat "@FIXTURES@/wallhaven-sunset.json"
+        printf '\n200'
+        ;;
+    https://wallhalla.com/*)
+        echo "curl: (7) Failed to connect to wallhalla.com port 443" >&2
+        exit 7
+        ;;
+    https://w.wallhaven.cc/full/co/*)
+        printf '\211PNG' > "$out"
+        echo "curl: (18) transfer closed with outstanding read data remaining" >&2
+        exit 18
+        ;;
+    https://w.wallhaven.cc/*)
+        printf '\211PNG\r\n\032\n' > "$out"
+        printf 200
+        ;;
+    *) exit 3 ;;
+esac
+"#;
+
+/// Una carpeta con el `curl` de mentira y el `HOME` de la prueba.
+fn session() -> (tempfile::TempDir, Env) {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/webwall");
+    let script = FAKE_CURL
+        .replace("@DIR@", dir.path().to_str().unwrap())
+        .replace("@FIXTURES@", fixtures.to_str().unwrap());
+    let curl = bin.join("curl");
+    fs::write(&curl, script).unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let env = Env::from([
+        ("HOME".to_string(), dir.path().to_str().unwrap().to_string()),
+        (
+            "PATH".to_string(),
+            format!("{}:/usr/bin:/bin", bin.display()),
+        ),
+    ]);
+    (dir, env)
+}
+
+fn log(dir: &Path) -> Vec<String> {
+    fs::read_to_string(dir.join("curl.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+fn walls(dir: &Path) -> PathBuf {
+    dir.join("Pictures/Wallpapers")
+}
+
+#[test]
+fn search_answers_once_per_source_even_without_wallhalla() {
+    let (dir, env) = session();
+    let mut serve = Serve::start(env);
+    serve.send(
+        r#"{"cmd":"web_search","id":7,"query":"sunset","sources":["wallhaven","wallhalla"],"min_w":3840,"min_h":2160,"page":1}"#,
+    );
+    let mut got: Vec<Value> = (0..2).map(|_| serve.until("web_results").0).collect();
+    got.sort_by_key(|e| e["source"].as_str().unwrap().to_string());
+    let [wallhalla, wallhaven] = &got[..] else {
+        panic!("{got:?}")
+    };
+    assert_eq!(wallhaven["id"], 7);
+    assert_eq!(wallhaven["items"].as_array().unwrap().len(), 24);
+    assert_eq!(wallhaven["items"][0]["id"], "3ll3wd");
+    assert_eq!(wallhaven["more"], true);
+    assert_eq!(wallhaven["error"], "");
+    assert_eq!(wallhalla["id"], 7);
+    assert_eq!(wallhalla["items"], Value::Array(vec![]));
+    assert_eq!(
+        wallhalla["error"],
+        "Sin conexión. Revisá el Wi-Fi y probá de nuevo."
+    );
+    let mut asked = log(dir.path());
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            "https://wallhalla.com/sunset",
+            "https://wallhaven.cc/api/v1/search?q=sunset&purity=100&categories=111&atleast=3840x2160&sorting=relevance&page=1",
+        ]
+    );
+    serve.close();
+}
+
+#[test]
+fn download_lands_in_the_wallpaper_folder() {
+    let (dir, env) = session();
+    let mut serve = Serve::start(env);
+    let full = "https://w.wallhaven.cc/full/3l/wallhaven-3ll3wd.jpg";
+    let ask = format!(
+        r#"{{"cmd":"web_download","source":"wallhaven","id":"3ll3wd","full":"{full}","ext":"jpg"}}"#
+    );
+    serve.send(&ask);
+    let (first, _) = serve.until("web_download");
+    assert_eq!(first["state"], "bajando");
+    assert_eq!(first["progress"], 0.0);
+    let (done, _) = serve.until("web_download");
+    let path = walls(dir.path()).join("wallhaven-3ll3wd.jpg");
+    assert_eq!(done["state"], "listo", "{done}");
+    assert_eq!(done["progress"], 1.0);
+    assert_eq!(done["path"], path.to_str().unwrap());
+    assert_eq!(done["source"], "wallhaven");
+    assert_eq!(done["id"], "3ll3wd");
+    assert_eq!(&fs::read(&path).unwrap()[..4], b"\x89PNG");
+
+    // Otra vez: ya está, no se baja.
+    serve.send(&ask);
+    let (again, _) = serve.until("web_download");
+    assert_eq!(again["state"], "listo");
+    assert_eq!(log(dir.path()), [full]);
+    serve.close();
+}
+
+#[test]
+fn a_cut_download_leaves_nothing_behind() {
+    let (dir, env) = session();
+    let mut serve = Serve::start(env);
+    serve.send(
+        r#"{"cmd":"web_download","source":"wallhaven","id":"co1234","full":"https://w.wallhaven.cc/full/co/wallhaven-co1234.png","ext":"png"}"#,
+    );
+    assert_eq!(serve.until("web_download").0["state"], "bajando");
+    let (failed, _) = serve.until("web_download");
+    assert_eq!(failed["state"], "error");
+    assert_ne!(failed["msg"], "");
+    assert_eq!(failed["path"], "");
+    let left: Vec<_> = fs::read_dir(walls(dir.path())).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    // Una dirección de otro sitio ni se pide.
+    serve.send(
+        r#"{"cmd":"web_download","source":"wallhaven","id":"x1","full":"https://malo.example/x1.jpg","ext":"jpg"}"#,
+    );
+    assert_eq!(serve.until("web_download").0["state"], "error");
+    assert_eq!(log(dir.path()).len(), 1);
+    serve.close();
+}

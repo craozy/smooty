@@ -26,6 +26,7 @@ use crate::sys::rec::{self, RecMsg};
 use crate::sys::ruido::{self, RuidoMsg};
 use crate::sys::sun::Locator;
 use crate::sys::wallpapers::{self, WallMsg};
+use crate::sys::webwall::{self, Download, Search, WebMsg};
 use crate::sys::{Emit, brightness, caps, cmd, feeds::Feeds, net, panic_text, weather};
 use crate::themes::{self, Pal, ThemeMsg, matugen};
 
@@ -580,6 +581,15 @@ fn spawn_worker<W: Write + Send + 'static, M: Send + 'static>(
     (tx, worker)
 }
 
+/// Busca y baja fondos de la web en un hilo propio. No se lo espera al cerrar: una
+/// bajada puede tardar dos minutos, y lo que emita después se descarta.
+fn spawn_web<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<WebMsg> {
+    let (tx, rx) = mpsc::channel::<WebMsg>();
+    let env = shared.env.clone();
+    thread::spawn(move || webwall::worker(env, rx, Arc::new(move |e| shared.emit(&e))));
+    tx
+}
+
 /// Atiende al compositor y a los pedidos que llegan por `input`, uno por línea, y
 /// escribe los eventos en `out`. Termina cuando se cierra `input`.
 pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + Send + 'static) {
@@ -628,6 +638,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let (logind, logind_worker) = spawn_worker(shared.clone(), logind::worker);
     let (ruido, ruido_worker) = spawn_worker(shared.clone(), ruido::worker);
     let (walls, wall_worker) = spawn_worker(shared.clone(), wallpapers::worker);
+    let webs = spawn_web(shared.clone());
     // No se espera al cerrar: a lo sumo deja una imagen a medio leer.
     let (previews, _) = spawn_worker(shared.clone(), preview::worker);
     let mut feeds = Feeds::new(emit.clone());
@@ -799,7 +810,38 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 let _ = ruido.send(RuidoMsg::Set(on));
             }
             Command::WallpaperDir { path } => {
+                let _ = webs.send(WebMsg::Dir(path.clone()));
                 let _ = walls.send(WallMsg::Dir(path));
+            }
+            Command::WebSearch {
+                id,
+                query,
+                sources,
+                min_w,
+                min_h,
+                page,
+            } => {
+                let _ = webs.send(WebMsg::Search(Search {
+                    id,
+                    query,
+                    sources,
+                    min_w,
+                    min_h,
+                    page,
+                }));
+            }
+            Command::WebDownload {
+                source,
+                id,
+                full,
+                ext,
+            } => {
+                let _ = webs.send(WebMsg::Download(Download {
+                    source,
+                    id,
+                    full,
+                    ext,
+                }));
             }
             Command::GreeterSync { look } => {
                 let _ = greeters.send(GreeterMsg::Sync(look));
@@ -823,7 +865,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     feeds.stop_all();
     drop((
         palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
-        logind, ruido, walls, previews,
+        logind, ruido, walls, previews, webs,
     ));
     // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién

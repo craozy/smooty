@@ -1,6 +1,6 @@
 //! Lecturas y acciones sobre el sistema: uso, red, brillo, luz cálida, clima,
 //! portapapeles, grabación, fechas y archivos, logind, reducción de ruido, horario del
-//! sol, programas instalados y carpeta de fondos.
+//! sol, programas instalados, carpeta de fondos y fondos de la web.
 
 use std::any::Any;
 use std::io;
@@ -26,6 +26,7 @@ pub mod stats;
 pub mod sun;
 pub mod wallpapers;
 pub mod weather;
+pub mod webwall;
 
 /// Corre `sudo` con estos argumentos y esta entrada (la contraseña va solo por ahí) y
 /// devuelve su salida. En las pruebas, uno de mentira.

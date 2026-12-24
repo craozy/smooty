@@ -141,6 +141,20 @@ pub struct WeatherDay {
     pub sunset: String,
 }
 
+/// Un fondo encontrado en la web. `thumb` y `full` son direcciones https de su fuente;
+/// `ext` es `"jpg"`, `"png"` o `"webp"`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct WebItem {
+    pub source: String,
+    pub id: String,
+    pub title: String,
+    pub thumb: String,
+    pub full: String,
+    pub w: u32,
+    pub h: u32,
+    pub ext: String,
+}
+
 /// Lo que el núcleo le manda a la shell.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "ev", rename_all = "snake_case")]
@@ -324,6 +338,26 @@ pub enum Event {
         msg: String,
         sessions: Vec<String>,
     },
+    /// Los fondos de una fuente para la búsqueda `id`. Con `error`, esa fuente falló y
+    /// `items` va vacío.
+    WebResults {
+        id: u64,
+        source: String,
+        page: u32,
+        items: Vec<WebItem>,
+        more: bool,
+        error: String,
+    },
+    /// Cómo va la bajada de un fondo de la web. `state` es `"bajando"`, `"listo"` o
+    /// `"error"`; `progress` va de 0 a 1 y `path` es el archivo, en `"listo"`.
+    WebDownload {
+        source: String,
+        id: String,
+        state: String,
+        progress: f64,
+        path: String,
+        msg: String,
+    },
 }
 
 impl Event {
@@ -491,6 +525,22 @@ pub enum Command {
         user: String,
         session: String,
         password: Secret,
+    },
+    /// Busca fondos en la web, en cada una de `sources`, que lleguen a `min_w × min_h`.
+    WebSearch {
+        id: u64,
+        query: String,
+        sources: Vec<String>,
+        min_w: u32,
+        min_h: u32,
+        page: u32,
+    },
+    /// Baja un fondo de la web a la carpeta de fondos.
+    WebDownload {
+        source: String,
+        id: String,
+        full: String,
+        ext: String,
     },
 }
 
@@ -821,6 +871,68 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&event).unwrap(),
             r#"{"ev":"sys","cpu":18,"gpu":null,"ram":41,"temp":52}"#
+        );
+    }
+
+    #[test]
+    fn web_commands_parse_and_events_serialize() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"web_search","id":3,"query":"sunset","sources":["wallhaven","wallhalla"],"min_w":3840,"min_h":2160,"page":1}"#
+            ),
+            Command::WebSearch {
+                id: 3,
+                query: "sunset".into(),
+                sources: vec!["wallhaven".into(), "wallhalla".into()],
+                min_w: 3840,
+                min_h: 2160,
+                page: 1,
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"web_download","source":"wallhaven","id":"3ll3wd","full":"https://w.wallhaven.cc/full/3l/wallhaven-3ll3wd.jpg","ext":"jpg"}"#
+            ),
+            Command::WebDownload {
+                source: "wallhaven".into(),
+                id: "3ll3wd".into(),
+                full: "https://w.wallhaven.cc/full/3l/wallhaven-3ll3wd.jpg".into(),
+                ext: "jpg".into(),
+            }
+        );
+        let item = WebItem {
+            source: "wallhalla".into(),
+            id: "u-1".into(),
+            title: "Ember".into(),
+            thumb: "https://wallhalla.com/t.webp".into(),
+            full: "https://wallhalla.com/f".into(),
+            w: 3840,
+            h: 2160,
+            ext: "png".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&Event::WebResults {
+                id: 3,
+                source: "wallhalla".into(),
+                page: 1,
+                items: vec![item],
+                more: false,
+                error: String::new(),
+            })
+            .unwrap(),
+            r#"{"ev":"web_results","id":3,"source":"wallhalla","page":1,"items":[{"source":"wallhalla","id":"u-1","title":"Ember","thumb":"https://wallhalla.com/t.webp","full":"https://wallhalla.com/f","w":3840,"h":2160,"ext":"png"}],"more":false,"error":""}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::WebDownload {
+                source: "wallhaven".into(),
+                id: "3ll3wd".into(),
+                state: "listo".into(),
+                progress: 1.0,
+                path: "/h/wallhaven-3ll3wd.jpg".into(),
+                msg: String::new(),
+            })
+            .unwrap(),
+            r#"{"ev":"web_download","source":"wallhaven","id":"3ll3wd","state":"listo","progress":1.0,"path":"/h/wallhaven-3ll3wd.jpg","msg":""}"#
         );
     }
 }
