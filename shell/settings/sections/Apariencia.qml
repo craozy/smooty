@@ -41,6 +41,11 @@ Column {
         onChosen: path => Config.set("carpeta", path)
     }
 
+    // Si no se pudo leer o crear la carpeta de fondos.
+    Fallo {
+        fuente: "wallpapers"
+    }
+
     W.Group {
         objectName: "fondo"
         width: parent.width
@@ -85,6 +90,11 @@ Column {
             label: "Hay otro programa de fondo corriendo: " + seccion.otros.join(", ")
             desc: "Smooty pinta su propio fondo. Sacalo del arranque en tu archivo personal."
         }
+    }
+
+    // Si no se pudieron calcular los colores (también los avisos de matugen).
+    Fallo {
+        fuente: "palette"
     }
 
     W.Group {

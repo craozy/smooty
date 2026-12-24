@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import "../../core"
+import ".."
 import "../../core/config.js" as C
 import "../../core/core.js" as K
 import "../../widgets" as W
@@ -50,6 +51,11 @@ Column {
         _prender = !sinClave;
         _pidiendo = true;
         campo.forceActiveFocus();
+    }
+
+    // Si no se pudo escuchar a logind o tomar el inhibidor: se suspende sin esperar al bloqueo.
+    Fallo {
+        fuente: "logind"
     }
 
     W.Group {
@@ -117,6 +123,11 @@ Column {
                 onClicked: Ctl.lock()
             }
         }
+    }
+
+    // Si falló algo de la pantalla de inicio en el núcleo.
+    Fallo {
+        fuente: "greeter"
     }
 
     W.Group {

@@ -373,3 +373,38 @@ for (const shell of ['sh', 'bash']) {
         rmSync(dir, { recursive: true, force: true });
     });
 }
+
+test('error_source_names_what_each_request_can_fail', () => {
+    // El pedido nuevo de un tipo borra el error anterior de su fuente.
+    assert.equal(K.errorSource('capture_binds'), 'config');
+    assert.equal(K.errorSource('switch_layout'), 'config');
+    for (const cmd of ['set_display', 'confirm_display', 'revert_display', 'screen_power'])
+        assert.equal(K.errorSource(cmd), 'display', cmd);
+    assert.equal(K.errorSource('palette'), 'palette');
+    assert.equal(K.errorSource('wallpaper_dir'), 'wallpapers');
+    assert.equal(K.errorSource('ruido'), 'ruido');
+    assert.equal(K.errorSource('greeter_auto'), 'greeter');
+    assert.equal(K.errorSource('greeter_sync'), 'greeter');
+    // Consultar no borra: Pantalla pide la pantalla al abrirse y tiene que mostrar el error.
+    assert.equal(K.errorSource('display_query'), '');
+    // La escritura automática de la configuración no borra un error de la captura.
+    assert.equal(K.errorSource('write_config'), '');
+    // logind no tiene pedidos que lo arreglen: se borra al cerrar el aviso.
+    assert.equal(K.errorSource('sleep_ready'), '');
+    assert.equal(K.errorSource('watch'), '');
+});
+
+test('errors_map_keeps_the_last_one_per_source', () => {
+    const a = K.withError({}, 'display', 'no se pudo aplicar');
+    assert.deepEqual(plain(a), { display: 'no se pudo aplicar' });
+    const b = K.withError(a, 'logind', 'sin inhibidor');
+    const c = K.withError(b, 'display', 'otro');
+    assert.deepEqual(plain(c), { display: 'otro', logind: 'sin inhibidor' });
+    // Sin fuente no hay dónde mostrarlo.
+    assert.equal(K.withError(c, '', 'x'), c);
+    assert.deepEqual(plain(a), { display: 'no se pudo aplicar' }, 'no cambia el de antes');
+    const d = K.withoutError(c, 'display');
+    assert.deepEqual(plain(d), { logind: 'sin inhibidor' });
+    // Sin ese error, el mismo objeto (no se redibuja de más).
+    assert.equal(K.withoutError(d, 'display'), d);
+});

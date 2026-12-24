@@ -124,6 +124,11 @@ Column {
 
     Consent {}
 
+    // Si no se pudo empezar o terminar la captura de teclas, o cambiar el teclado.
+    Fallo {
+        fuente: "config"
+    }
+
     // Lo que avisa el núcleo al escribir la configuración: un error, Hyprland en Lua o una fila
     // salteada porque su combinación ya la usa otra.
     Group {

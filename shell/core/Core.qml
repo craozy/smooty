@@ -44,6 +44,10 @@ Singleton {
     signal started
     // Cada `error` del núcleo; `source` vacío si no es de ninguna fuente.
     signal failed(string source, string msg)
+    // El último error de cada fuente ({source: msg}), para que la sección lo muestre al abrirse
+    // aunque haya llegado con ella cerrada (S4-R10). Se borra con el próximo pedido de ese tipo
+    // (K.errorSource) o al cerrar el aviso (clearError).
+    property var errores: ({})
 
     // Carpeta de los fondos incluidos, terminada en `/`.
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
@@ -69,7 +73,12 @@ Singleton {
         if (!nucleo.running)
             return false;
         nucleo.write(JSON.stringify(obj) + "\n");
+        clearError(K.errorSource(obj.cmd));
         return true;
+    }
+
+    function clearError(source) {
+        errores = K.withoutError(errores, source);
     }
 
     function focusWorkspace(id) {
@@ -240,6 +249,7 @@ Singleton {
             return;
         if (ev.ev === "error") {
             console.warn("smooty-core:", ev.msg);
+            errores = K.withError(errores, ev.source || "", ev.msg);
             failed(ev.source || "", ev.msg);
             // Los de la luz cálida nombran su programa o a ella (sys/night.rs y serve.rs).
             if (/wlsunset|hyprsunset|la luz cálida/.test(ev.msg))

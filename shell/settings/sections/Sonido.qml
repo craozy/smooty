@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.Pipewire
 import "../../core"
+import ".."
 import "../../widgets" as W
 import "../../panels/ctl.js" as K
 import "../sound.js" as S
@@ -164,6 +165,11 @@ Column {
             visible: seccion.flujos.length === 0
             text: "Ninguna app está sonando."
         }
+    }
+
+    // Si la reducción de ruido no se pudo prender o apagar.
+    Fallo {
+        fuente: "ruido"
     }
 
     W.Group {

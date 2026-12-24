@@ -328,6 +328,7 @@ Algunas cosas que conviene saber:
 - **Luz cálida "Del atardecer al amanecer":** calcula la salida y la puesta del sol con la ciudad del clima (Sistema). Sin ciudad, queda desactivada.
 - **Sonido → Reducción de ruido:** un `pipewire` propio (`$XDG_RUNTIME_DIR/smooty/ruido.conf`) con el filtro de `noise-suppression-for-voice`. Crea la entrada "Micrófono sin ruido" y la pone como predeterminada.
 - **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila.
+- **Errores del núcleo:** cada sección muestra el último error de lo suyo, aunque haya llegado con la sección cerrada: Atajos (la captura de teclas y el cambio de teclado), Pantalla, Apariencia (la carpeta de fondos y los colores), Sonido (la reducción de ruido) y Energía (logind y la pantalla de inicio). Se va con "Cerrar" o cuando se vuelve a pedir lo mismo.
 - **Bluetooth:** vincula antes de conectar. Los aparatos que piden un PIN pueden no vincularse (ver "Qué falta").
 - **Apariencia:**
   - la carpeta de fondos es `Wallpapers` dentro de tu carpeta de imágenes (`XDG_PICTURES_DIR`, o `~/Pictures`), y se cambia con "Cambiar";

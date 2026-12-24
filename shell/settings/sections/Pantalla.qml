@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Widgets
 import "../../core"
+import ".."
 import "../../core/core.js" as K
 import "../../core/gen.js" as G
 import "../../widgets" as W
@@ -94,6 +95,11 @@ Column {
         function onStarted() {
             Core.queryDisplay();
         }
+    }
+
+    // Si el compositor rechazó un modo (la fila ya volvió atrás) o no se pudo volver atrás.
+    Fallo {
+        fuente: "display"
     }
 
     W.Group {

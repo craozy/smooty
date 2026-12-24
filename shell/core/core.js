@@ -242,3 +242,44 @@ function outputFor(outputs, screenName) {
 function localPath(url) {
     return decodeURIComponent(String(url).replace(/^file:\/\//, ''));
 }
+
+// La fuente de los errores que puede traer cada pedido (`source` del evento `error`): un
+// pedido nuevo de ese tipo borra el error anterior. Las consultas no están (Pantalla pide la
+// pantalla al abrirse y tiene que mostrar el error), ni la escritura automática de la
+// configuración (no arregla una captura que falló), ni logind (nada lo arregla: se borra al
+// cerrar el aviso).
+var ERROR_SOURCES = {
+    capture_binds: 'config',
+    switch_layout: 'config',
+    set_display: 'display',
+    confirm_display: 'display',
+    revert_display: 'display',
+    screen_power: 'display',
+    palette: 'palette',
+    wallpaper_dir: 'wallpapers',
+    ruido: 'ruido',
+    greeter_sync: 'greeter',
+    greeter_auto: 'greeter'
+};
+
+function errorSource(cmd) {
+    return Object.prototype.hasOwnProperty.call(ERROR_SOURCES, cmd) ? ERROR_SOURCES[cmd] : '';
+}
+
+// El último error de cada fuente, en un objeto nuevo. Sin fuente no hay dónde mostrarlo.
+function withError(errors, source, msg) {
+    if (!source)
+        return errors;
+    const next = Object.assign({}, errors);
+    next[source] = msg;
+    return next;
+}
+
+// Sin el error de `source`; si no había, el mismo objeto.
+function withoutError(errors, source) {
+    if (!Object.prototype.hasOwnProperty.call(errors, source))
+        return errors;
+    const next = Object.assign({}, errors);
+    delete next[source];
+    return next;
+}
