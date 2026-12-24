@@ -161,7 +161,7 @@ impl Cursor {
                 if !dir.join("index.theme").is_file() {
                     // Mientras se dibuja sigue el de antes.
                     let old = self.applied.as_ref().map_or("", |(name, _)| name);
-                    tell(old, &icons.join(old).join("muestra"), true, "");
+                    tell(old, none, true, "");
                     if let Err(e) = self.build(&icons, &name, &colors, choice.shadow, size) {
                         return tell(old, none, false, &e);
                     }
