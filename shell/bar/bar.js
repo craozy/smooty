@@ -30,7 +30,7 @@ var LABEL = {
     wea: ['Clima', 'partly_cloudy_day'],
     tray: ['Bandeja', 'widgets'],
     lang: ['Idioma del teclado', 'keyboard'],
-    ctl: ['Red y volumen', 'wifi'],
+    ctl: ['Red, volumen y batería', 'wifi'],
     bell: ['Notificaciones', 'notifications'],
     set: ['Ajustes', 'tune'],
     pow: ['Apagar', 'power_settings_new']
@@ -78,7 +78,8 @@ function mmss(s) {
     return Math.floor(t / 60) + ':' + two(Math.floor(t % 60));
 }
 
-// Fecha y hora como las escribe `es-AR`. `date` queda vacía si `fecha` está apagada.
+// Fecha y hora como las escribe `es-AR`. `date` y `day` (sin el mes, para Insignia) quedan
+// vacías si `fecha` está apagada.
 function clock(d, c) {
     let h = d.getHours(), suf = '';
     if (c.formato === '12') {
@@ -86,8 +87,9 @@ function clock(d, c) {
         h = h % 12 || 12;
     }
     const time = two(h) + ':' + two(d.getMinutes()) + (c.segundos === 'si' ? ':' + two(d.getSeconds()) : '') + suf;
-    const date = c.fecha === 'si' ? DD[d.getDay()].slice(0, 3) + ' ' + d.getDate() + ' ' + M3[d.getMonth()].slice(0, 3) : '';
-    return { date: date, time: time };
+    const day = c.fecha === 'si' ? DD[d.getDay()].slice(0, 3) + ' ' + d.getDate() : '';
+    const date = day && day + ' ' + M3[d.getMonth()].slice(0, 3);
+    return { date: date, day: day, time: time };
 }
 
 // Milisegundos hasta el próximo segundo, o minuto si no se ven los segundos.
@@ -124,26 +126,68 @@ function volText(percent) {
     return percent + ' %';
 }
 
-// Punto de un espacio: opacidad y clave de color de Theme.
-function dot(occupied, active, numbers) {
-    if (numbers)
+// Estilo de un módulo: `v` si está en `list`; si no, el de fábrica (el primero).
+function styleOf(list, v) {
+    return list.indexOf(v) >= 0 ? v : list[0];
+}
+
+// Punto de un espacio según el estilo: opacidad y clave de color de Theme.
+function dot(occupied, active, look) {
+    if (look === 'numeros')
         return active ? { opacity: 1, color: 'onpri' } : { opacity: occupied ? 1 : .45, color: 'on' };
+    // En Rastro no hay forma: el activo es un punto del color primario.
+    if (look === 'rastro' && active)
+        return { opacity: 1, color: 'pri' };
     return { opacity: active ? 0 : occupied ? 1 : .45, color: occupied ? 'on' : 'dim' };
 }
 
+// Cuánto se estira el espacio `i` con la marca en `x` (en espacios): 1 justo debajo, 0 a un espacio o más.
+function stretch(i, x) {
+    return clamp(1 - Math.abs(i - x), 0, 1);
+}
+
+// Píldora de un espacio estirado `a`, como `.tg[data-s=pildoras]` del prototipo: ancho del
+// espacio y de la píldora en em, y opacidad.
+function tagPill(a, occupied) {
+    const o = occupied ? 1 : .4;
+    return { box: 1.15 + 1.6 * a, w: .5 + 1.6 * a, opacity: o + (1 - o) * a };
+}
+
+// Línea de Rastro con la marca en `x` (espacios) a `v` espacios por segundo, con espacios de
+// `bw` px: medio espacio quieta, se estira con la velocidad. Devuelve {x, w} en px.
+function trail(x, v, bw) {
+    const w = bw * .5 + Math.min(bw * 1.3, Math.abs(v) * bw * .16);
+    return { x: x * bw + (bw - w) / 2, w: w };
+}
+
+// Márgenes del reloj [izquierda, derecha] en em según el estilo y si se ve la fecha.
+function clockPads(look, date) {
+    if (look === 'pildora')
+        return [date ? .85 : .3, .3];
+    if (look === 'insignia')
+        return [.85, date ? .45 : .85];
+    return [.85, .85];
+}
+
 // Ubica las islas como la grilla `1fr auto 1fr` del prototipo.
-// `zones`: {izq, cen, der}, cada una con [{sel, w, min}]; `min` < `w` si la isla se achica.
+// `zones`: {izq, cen, der}, cada una con [{sel, w, min, cede}]; `min` < `w` si la isla se achica.
+// Las que `cede` (la bandeja plegada abierta, que crece de paso) se achican antes que las demás.
 // `gz`: separación entre zonas; `gi`: entre islas. Devuelve [{sel, x, w}] en orden.
 function place(zones, W, gz, gi) {
     const total = a => a.reduce((s, e) => s + e.w, 0) + gi * Math.max(0, a.length - 1);
     const C = total(zones.cen), side = Math.max(0, (W - 2 * gz - C) / 2), out = [];
     function lay(items, start, avail, end) {
         let excess = total(items) - avail;
-        const ws = items.map(e => {
-            const cut = Math.max(0, Math.min(excess, e.w - e.min));
-            excess -= cut;
-            return e.w - cut;
-        });
+        const ws = items.map(e => e.w);
+        for (const first of [true, false]) {
+            items.forEach((e, i) => {
+                if (!!e.cede !== first)
+                    return;
+                const cut = Math.max(0, Math.min(excess, e.w - e.min));
+                excess -= cut;
+                ws[i] -= cut;
+            });
+        }
         const used = ws.reduce((s, w) => s + w, 0) + gi * Math.max(0, items.length - 1);
         let x = end ? start + avail - used : start;
         items.forEach((e, i) => {
@@ -179,9 +223,16 @@ function fit(zones, W, gz, gi) {
                     if (hidden.indexOf(p) >= 0)
                         cut += e.parts[p];
                 }
-                return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut) };
+                return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut), cede: !!e.cede };
             });
         }
+        const placed = place(z, W, gz, gi);
+        if (!bad(placed, W))
+            return placed;
+        // Lo que cede se cierra antes de esconder algo: en el centro, así le devuelve el lugar a
+        // los costados.
+        for (const k of ZONES)
+            z[k] = z[k].map(e => e.cede ? Object.assign({}, e, { w: e.min }) : e);
         return place(z, W, gz, gi);
     }
     let placed = current();
@@ -207,4 +258,46 @@ function trayAction(right, onlyMenu, hasMenu) {
     if (right || onlyMenu)
         return hasMenu ? 'menu' : '';
     return 'activar';
+}
+
+// Lo que define cómo se ve cada módulo: [estilo, opciones que cambian su ancho].
+var LOOKS = {
+    run: ['lanzador'],
+    tags: ['tags', 'espacios'],
+    title: ['titulo'],
+    clock: ['reloj', 'fecha', 'segundos', 'formato'],
+    mus: ['musica', 'cancion'],
+    sys: ['sistema'],
+    wea: ['clima'],
+    tray: ['bandeja'],
+    lang: ['idioma'],
+    ctl: ['estado', 'volnum', 'bateria'],
+    bell: ['avisos'],
+    set: ['ajustes'],
+    pow: ['apagar']
+};
+
+// Los valores de `LOOKS` en la config `c`, por módulo.
+function looks(c) {
+    const out = {};
+    for (const k in MO)
+        out[k] = LOOKS[k].map(key => c[key]);
+    return out;
+}
+
+// Los módulos que cambiaron entre dos `looks()`, en el orden de `MO`: con `pop` si cambió el
+// estilo (como `bar(true, pop)` del prototipo); si fue una opción, solo se acomoda.
+function restyled(a, b) {
+    const out = [];
+    for (const k in MO) {
+        if (JSON.stringify(a[k]) !== JSON.stringify(b[k]))
+            out.push({ key: k, pop: a[k][0] !== b[k][0] });
+    }
+    return out;
+}
+
+// El pop de la isla que cambió de estilo con el avance `a` del resorte: de .72 y .35 de
+// opacidad a entera.
+function pop(a) {
+    return { scale: .72 + .28 * a, opacity: clamp(.35 + .65 * a, 0, 1) };
 }

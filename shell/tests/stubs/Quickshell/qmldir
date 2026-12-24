@@ -5,3 +5,4 @@ Singleton 1.0 Singleton.qml
 Scope 1.0 Scope.qml
 PersistentProperties 1.0 PersistentProperties.qml
 ScriptModel 1.0 ScriptModel.qml
+ColorQuantizer 1.0 ColorQuantizer.qml

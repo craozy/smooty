@@ -232,3 +232,41 @@ test('zen_turned_off_before_reading_stays_off', () => {
     // Otro cambio sin guardar no impide la migración.
     assert.equal(C.leer(viejo, { warm: 30 }).c.temas.zen, 1);
 });
+
+test('module_styles_keys', () => {
+    const fabrica = { tags: 'formas', reloj: 'clasico', musica: 'clasico', estado: 'iconos', sistema: 'texto', bateria: 'si' };
+    const enums = {
+        tags: ['formas', 'pildoras', 'numeros', 'rastro'], reloj: ['clasico', 'pildora', 'insignia'],
+        musica: ['clasico', 'mini', 'ambiente'], estado: ['iconos', 'texto', 'anillo'],
+        sistema: ['texto', 'anillo', 'onda'], bateria: ['si', 'no']
+    };
+    for (const [k, v] of Object.entries(enums)) assert.deepEqual(plain(C.ENUMS[k]), v, k);
+    // Un config.json sin las claves nuevas, o con valores desconocidos, da los de fábrica.
+    for (const raw of [{}, { tags: 'raro', reloj: 'x', musica: 3, estado: null, sistema: '', bateria: true }]) {
+        const c = clean(raw);
+        for (const [k, v] of Object.entries(fabrica)) assert.equal(c[k], v, k);
+    }
+    assert.equal(clean({ tags: 'numeros' }).tags, 'numeros');
+});
+
+test('other_module_styles_keys', () => {
+    const enums = {
+        lanzador: ['icono', 'texto', 'puntos'], titulo: ['texto', 'icono', 'pildora'],
+        clima: ['clasico', 'pildora', 'detalle'], avisos: ['insignia', 'punto', 'contador'],
+        apagar: ['icono', 'acento', 'texto'], bandeja: ['iconos', 'recuadros', 'plegada'],
+        idioma: ['texto', 'icono', 'pildora'], ajustes: ['icono', 'giro', 'texto'], campana: ['si', 'no']
+    };
+    for (const [k, v] of Object.entries(enums)) {
+        assert.deepEqual(plain(C.ENUMS[k]), v, k);
+        // De fábrica, el primero: el aspecto de antes (y la campanita animada).
+        assert.equal(C.DEF[k], v[0], k);
+    }
+    // Un config.json viejo, o con valores desconocidos, da los de fábrica.
+    const raro = { lanzador: 'x', titulo: 2, clima: null, avisos: '', apagar: true, bandeja: 'raro', idioma: [], ajustes: {}, campana: 1 };
+    for (const raw of [{}, raro]) {
+        const c = clean(raw);
+        for (const [k, v] of Object.entries(enums)) assert.equal(c[k], v[0], k);
+    }
+    assert.equal(clean({ bandeja: 'plegada', campana: 'no' }).bandeja, 'plegada');
+    assert.equal(clean({ campana: 'no' }).campana, 'no');
+});

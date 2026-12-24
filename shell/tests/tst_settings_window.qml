@@ -4,6 +4,7 @@ import Quickshell.Io
 import "../core"
 import "../bar"
 import "../settings"
+import "../settings/settings.js" as S
 
 // La ventana de Ajustes: lugar y tamaño, arrastre, maximizar, búsqueda, animación y la barra de
 // "¿Se ve bien?".
@@ -174,7 +175,7 @@ TestCase {
 
     function test_nav_and_search() {
         Settings.open("", "DP-1");
-        compare(filas().length, 14);
+        compare(filas().length, 15);
         compare(hijo("titulo").text, "Barra superior");
         const campo = hijo("buscar");
         campo.text = "resolucion";
@@ -189,8 +190,30 @@ TestCase {
         compare(filas().length, 0);
         verify(hijo("nav-nada").visible);
         campo.text = "";
-        compare(filas().length, 14);
+        compare(filas().length, 15);
         verify(!hijo("nav-nada").visible);
+    }
+
+    function test_search_goes_down_to_the_card() {
+        const original = S.FILES.modulos;
+        S.FILES.modulos = "../tests/fixtures/SeccionTarjetas.qml";
+        Settings.open("", "DP-1");
+        hijo("buscar").text = "estilo del reloj";
+        compare(filas().length, 1);
+        compare(filas()[0].modelData.jump, "mc-clock");
+        mouseClick(filas()[0]);
+        compare(Settings.tab, "modulos");
+        tryCompare(Settings, "jump", "");
+        const tarjeta = hijo("mc-clock");
+        verify(tarjeta.y > 2000);
+        compare(hijo("cuerpo").contentY, tarjeta.y + 0.2 * 16);
+        // Sin tarjeta, la sección queda arriba.
+        hijo("buscar").text = "módulos y estilos";
+        mouseClick(filas()[0]);
+        compare(Settings.jump, "");
+        compare(hijo("cuerpo").contentY, 0);
+        Settings.close();
+        S.FILES.modulos = original;
     }
 
     function test_loads_section_only_while_visible_and_jumps() {

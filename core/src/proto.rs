@@ -171,6 +171,7 @@ pub enum Event {
         city: String,
         temp: i32,
         max: i32,
+        min: i32,
         icon: String,
         desc: String,
     },

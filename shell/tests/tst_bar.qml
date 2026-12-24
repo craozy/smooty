@@ -59,6 +59,10 @@ TestCase {
         y: 100
     }
 
+    Slide {
+        id: desliza
+    }
+
     SignalSpy {
         id: clics
         target: isla
@@ -72,6 +76,51 @@ TestCase {
 
     function cleanup() {
         Motion.still = false;
+    }
+
+    // Cuando cambia la barra (el orden o un estilo), cada isla va de donde estaba a su lugar
+    // nuevo, las nuevas crecen y la que cambió de estilo hace pop, como `bar(true, pop)`.
+    function test_slide_moves_neighbours_and_pops_the_restyled_island() {
+        Motion.still = false;
+        desliza.start({ "#a": 0, "#b": 100 }, ["#a"]);
+        verify(desliza.running);
+        // Al empezar, todo donde estaba.
+        compare(desliza.x("#b", 200), 100);
+        compare(desliza.scale("#a"), .72);
+        compare(desliza.opacity("#a"), .35);
+        // La nueva crece desde chica.
+        compare(desliza.scale("#c"), .3);
+        compare(desliza.opacity("#c"), 0);
+        compare(desliza.scale("#b"), 1);
+        // A mitad de camino, entre el lugar viejo y el nuevo.
+        tryVerify(() => desliza.x("#b", 200) > 120 && desliza.x("#b", 200) < 190, 2000);
+        verify(desliza.scale("#a") > .72);
+        tryVerify(() => !desliza.running, 3000);
+        compare(desliza.x("#b", 200), 200);
+        compare(desliza.scale("#a"), 1);
+        compare(desliza.opacity("#a"), 1);
+        compare(desliza.scale("#c"), 1);
+    }
+
+    // Cambios seguidos: sale de donde está y termina en el último lugar.
+    function test_slide_rapid_changes_end_on_the_last() {
+        Motion.still = false;
+        desliza.start({ "#b": 0 }, []);
+        tryVerify(() => desliza.x("#b", 100) > 20, 2000);
+        const medio = desliza.x("#b", 100);
+        desliza.start({ "#b": medio }, ["#b"]);
+        compare(desliza.x("#b", 300), medio);
+        tryVerify(() => !desliza.running, 3000);
+        compare(desliza.x("#b", 300), 300);
+        compare(desliza.scale("#b"), 1);
+    }
+
+    function test_slide_still_jumps() {
+        desliza.start({ "#a": 0 }, ["#a"]);
+        verify(!desliza.running);
+        compare(desliza.x("#a", 200), 200);
+        compare(desliza.scale("#a"), 1);
+        compare(desliza.scale("#c"), 1);
     }
 
     function test_tag_shape_draws_the_blend() {

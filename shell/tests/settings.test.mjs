@@ -15,10 +15,10 @@ test('sec_and_files_match_prototype', () => {
     // Mouse y Terminal no están en el prototipo.
     assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), SEC);
     assert.deepEqual(plain(S.SEC).map(s => s[0]), [
-        'pantalla', 'sonido', 'barra', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'mouse', 'energia', 'apps', 'terminal', 'sistema'
+        'pantalla', 'sonido', 'barra', 'modulos', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'mouse', 'energia', 'apps', 'terminal', 'sistema'
     ]);
     const files = {
-        pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
+        pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', modulos: 'Modulos', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
         bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
     };
     assert.deepEqual(Object.keys(plain(S.FILES)), Object.keys(files));
@@ -40,9 +40,51 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
         ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
         ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
     ];
+    // El tercer dato del prototipo es la tarjeta de Módulos a la que salta.
     assert.deepEqual(plain(S.IDX), [...IDX, ...extra]);
     const keys = plain(S.SEC).map(s => s[0]);
-    for (const [label, tab] of plain(S.IDX)) assert.ok(keys.includes(tab), label);
+    for (const [label, tab, card] of plain(S.IDX)) {
+        assert.ok(keys.includes(tab), label);
+        if (card !== undefined) {
+            assert.equal(tab, 'modulos', label);
+            assert.ok(card in S.ST, label);
+        }
+    }
+});
+
+test('st_is_the_prototype_one', () => {
+    const ST = proto(html.match(/^const ST=(\{[\s\S]*?\]\});/m)[1]);
+    assert.deepEqual(plain(S.ST), ST);
+    // Cada módulo de la barra tiene su tarjeta.
+    assert.deepEqual(Object.keys(S.ST).sort(), plain(C.MO_KEYS).sort());
+    // Los estilos son los de la config, con el de fábrica primero.
+    for (const [m, [key, styles]] of Object.entries(plain(S.ST))) {
+        if (C.ENUMS[key] === undefined)
+            continue;
+        assert.deepEqual(styles.map(s => s[0]), plain(C.ENUMS[key]), m);
+        assert.equal(C.DEF[key], styles[0][0], m);
+    }
+});
+
+test('card_options_are_the_prototype_ones', () => {
+    const rows = (m, style) => (S.OPTS[m] || []).filter(o => S.optShown(o.key, style)).map(o => [o.key, o.label, S.optDesc(o, style)]);
+    assert.deepEqual(plain(rows('clock', 'clasico')), [['fecha', 'Mostrar la fecha', ''], ['segundos', 'Mostrar los segundos', ''], ['formato', 'Formato', '']]);
+    assert.equal(S.optDesc(S.OPTS.clock[0], 'insignia'), 'Va en la etiqueta');
+    assert.deepEqual(plain(S.OPTS.clock[2].options), [['24', '24 h'], ['12', '12 h']]);
+    assert.deepEqual(plain(rows('mus', 'clasico')), [['cancion', 'Mostrar el nombre de la canción', '']]);
+    assert.deepEqual(plain(rows('mus', 'mini')), []);
+    assert.deepEqual(plain(rows('ctl', 'iconos')), [['volnum', 'Mostrar el volumen en número', ''], ['bateria', 'Mostrar la batería', '']]);
+    assert.deepEqual(plain(rows('ctl', 'texto')), [['bateria', 'Mostrar la batería', '']]);
+    assert.deepEqual(plain(rows('bell', 'punto')), [['campana', 'Animar la campanita', 'Se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto']]);
+    for (const m of ['tags', 'sys', 'run', 'title', 'wea', 'pow', 'tray', 'lang', 'set'])
+        assert.deepEqual(plain(rows(m, '')), [], m);
+});
+
+test('cards_follow_the_bar_then_the_rest', () => {
+    const mods = { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] };
+    assert.deepEqual(plain(S.cards(mods)), ['run', 'tags', 'title', 'clock', 'mus', 'tray', 'ctl', 'bell', 'set', 'sys', 'wea', 'lang', 'pow']);
+    assert.deepEqual(plain(S.cards({ izq: [], cen: ['pow'], der: ['sys'] })),
+        ['pow', 'sys', 'run', 'tags', 'title', 'clock', 'mus', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set']);
 });
 
 test('resolve_aliases', () => {
@@ -51,15 +93,26 @@ test('resolve_aliases', () => {
     for (const bad of ['', 'Pantalla', 'otra', 'toString', undefined]) assert.equal(S.resolve(bad), null, String(bad));
 });
 
-test('search_finds_accents_and_caps_ten', () => {
-    assert.deepEqual(plain(S.search('resolucion')), [{ label: 'Resolución', tab: 'pantalla', icon: 'desktop_windows', short: 'Pantalla' }]);
-    assert.deepEqual(plain(S.search('  ZEN ')), [{ label: 'Zen Browser', tab: 'apps', icon: 'apps', short: 'Apps' }]);
+test('search_finds_accents_and_caps_twelve', () => {
+    assert.deepEqual(plain(S.search('resolucion')), [{ label: 'Resolución', tab: 'pantalla', icon: 'desktop_windows', short: 'Pantalla', jump: '' }]);
+    assert.deepEqual(plain(S.search('  ZEN ')), [{ label: 'Zen Browser', tab: 'apps', icon: 'apps', short: 'Apps', jump: '' }]);
     // La primera palabra del título de la sección.
     assert.equal(S.search('bloqueo automático')[0].short, 'Energía');
     assert.equal(S.search('alto de la barra')[0].short, 'Barra');
-    assert.equal(S.search('a').length, 10);
-    assert.deepEqual(plain(S.search('a')).map(r => r.label), plain(S.IDX).filter(x => x[0].toLowerCase().normalize('NFD').includes('a')).slice(0, 10).map(x => x[0]));
+    assert.equal(S.search('a').length, 12);
+    assert.deepEqual(plain(S.search('a')).map(r => r.label), plain(S.IDX).filter(x => x[0].toLowerCase().normalize('NFD').includes('a')).slice(0, 12).map(x => x[0]));
     assert.deepEqual(plain(S.search('xyz')), []);
+});
+
+test('search_takes_the_module_styles_to_modulos', () => {
+    for (const q of ['reloj', 'espacios, números', 'módulos y estilos'])
+        assert.equal(S.search(q)[0].tab, 'modulos', q);
+    assert.equal(S.search('reloj')[0].short, 'Módulos');
+    // Las que nombran un módulo bajan hasta su tarjeta.
+    assert.equal(S.search('estilo del reloj')[0].jump, 'mc-clock');
+    assert.equal(S.search('campanita')[0].jump, 'mc-bell');
+    assert.equal(S.search('estilo de la bandeja')[0].jump, 'mc-tray');
+    assert.equal(S.search('módulos y estilos')[0].jump, '');
 });
 
 test('size_max_clamp_center', () => {

@@ -41,6 +41,8 @@ TestCase {
 
     function cleanup() {
         Config.set("calma", "no");
+        Settings.tab = "barra";
+        Settings.jump = "";
     }
 
     function pieza(nombre) {
@@ -71,8 +73,17 @@ TestCase {
 
     // Las filas propias de la isla elegida que se ven.
     function extras() {
-        const nombres = ["fecha", "segundos", "formato", "tags", "espacios", "cancion", "volnum"];
+        const nombres = ["estilo", "espacios"];
         return nombres.filter(n => pieza("extra-" + n).visible);
+    }
+
+    function test_cabecera_lleva_a_modulos() {
+        compare(pieza("modulos-texto").text, "Módulos: arrastralos para ordenarlos; su estilo está en Módulos");
+        const abrir = pieza("abrir-modulos");
+        compare(abrir.text, "Abrir Módulos");
+        mouseClick(abrir);
+        compare(Settings.tab, "modulos");
+        compare(Settings.jump, "");
     }
 
     function test_drag_chip_to_other_zone() {
@@ -127,29 +138,42 @@ TestCase {
     function test_mopt_for_clock() {
         compare(pieza("editor").sel, "clock");
         compare(pieza("mopt").title, "Fecha y hora");
-        compare(extras(), ["fecha", "segundos", "formato"]);
-        const sw = pieza("sw-fecha");
-        verify(sw.checked);
-        sw.toggled();
-        compare(Config.c.fecha, "no");
-        verify(!sw.checked);
-        sw.toggled();
-        compare(Config.c.fecha, "si");
+        compare(extras(), ["estilo"]);
+        const fila = pieza("extra-estilo");
+        compare(fila.label, "Estilo y opciones");
+        compare(fila.desc, "Clásico");
+        Config.set("reloj", "insignia");
+        compare(fila.desc, "Insignia");
+        Config.set("reloj", "clasico");
+        // Las opciones del reloj se mudaron a Módulos.
+        for (const n of ["extra-fecha", "extra-segundos", "extra-formato", "extra-tags", "extra-cancion", "extra-volnum", "sw-fecha"])
+            verify(!findChild(barra, n), n);
+        const ver = pieza("ver-en-modulos");
+        compare(ver.text, "Ver en Módulos");
+        mouseClick(ver);
+        compare(Settings.tab, "modulos");
+        compare(Settings.jump, "mc-clock");
     }
 
     function test_mopt_of_each_island() {
         const editor = pieza("editor");
         editor.sel = "tags";
-        compare(extras(), ["tags", "espacios"]);
+        compare(extras(), ["estilo", "espacios"]);
+        compare(pieza("extra-estilo").desc, "Formas");
         Stub.proceso.stdout.read(JSON.stringify({ ev: "compositor", name: "niri" }));
-        compare(extras(), ["tags"]);
+        compare(extras(), ["estilo"]);
         Stub.proceso.stdout.read(JSON.stringify({ ev: "compositor", name: "sway" }));
         editor.sel = "mus";
-        compare(extras(), ["cancion"]);
+        compare(extras(), ["estilo"]);
         editor.sel = "ctl";
-        compare(extras(), ["volnum"]);
+        compare(extras(), ["estilo"]);
+        compare(pieza("extra-estilo").desc, "Íconos");
+        // También los que todavía no tienen la clave en la config: el de fábrica.
         editor.sel = "run";
-        compare(extras(), []);
+        compare(extras(), ["estilo"]);
+        compare(pieza("extra-estilo").desc, "Ícono");
+        mouseClick(pieza("ver-en-modulos"));
+        compare(Settings.jump, "mc-run");
     }
 
     function test_orden() {

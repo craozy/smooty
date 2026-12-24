@@ -74,6 +74,9 @@ test('clock_date_uses_three_letters_and_can_be_off', () => {
     assert.equal(B.clock(new Date(2026, 0, 3, 10, 0), c).date, 'sáb 3 ene');
     assert.equal(B.clock(new Date(2026, 8, 6, 10, 0), c).date, 'dom 6 sep');
     assert.equal(B.clock(new Date(2026, 8, 6, 10, 0), C.sanitize({ fecha: 'no' })).date, '');
+    // El día solo, para la etiqueta de Insignia.
+    assert.equal(B.clock(new Date(2026, 11, 24, 10, 0), c).day, 'jue 24');
+    assert.equal(B.clock(new Date(2026, 8, 6, 10, 0), C.sanitize({ fecha: 'no' })).day, '');
 });
 
 test('next_tick_waits_for_the_next_second_or_minute', () => {
@@ -84,7 +87,7 @@ test('next_tick_waits_for_the_next_second_or_minute', () => {
 });
 
 test('equalizer_level_is_the_prototype_formula', () => {
-    const src = html.match(/const lvl=(\(i,n,t\)=>\{.*?\});/)[1];
+    const src = html.match(/const lvl=(\(i,n,t(?:,p=R\.play)?\)=>\{.*?\});/)[1];
     const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
     for (const play of [true, false]) {
         const lvl = new Function('R', 'cl', `return ${src}`)({ play }, cl);
@@ -106,14 +109,59 @@ test('volume_icon_and_text', () => {
 });
 
 test('tag_dots_opacity_and_color', () => {
-    assert.deepEqual(plain(B.dot(false, false, false)), { opacity: 0.45, color: 'dim' });
-    assert.deepEqual(plain(B.dot(true, false, false)), { opacity: 1, color: 'on' });
-    assert.deepEqual(plain(B.dot(true, true, false)), { opacity: 0, color: 'on' });
-    assert.deepEqual(plain(B.dot(false, true, false)), { opacity: 0, color: 'dim' });
+    assert.deepEqual(plain(B.dot(false, false, 'formas')), { opacity: 0.45, color: 'dim' });
+    assert.deepEqual(plain(B.dot(true, false, 'formas')), { opacity: 1, color: 'on' });
+    assert.deepEqual(plain(B.dot(true, true, 'formas')), { opacity: 0, color: 'on' });
+    assert.deepEqual(plain(B.dot(false, true, 'formas')), { opacity: 0, color: 'dim' });
     // Con números: el activo se ve sobre la forma.
-    assert.deepEqual(plain(B.dot(false, false, true)), { opacity: 0.45, color: 'on' });
-    assert.deepEqual(plain(B.dot(true, false, true)), { opacity: 1, color: 'on' });
-    assert.deepEqual(plain(B.dot(false, true, true)), { opacity: 1, color: 'onpri' });
+    assert.deepEqual(plain(B.dot(false, false, 'numeros')), { opacity: 0.45, color: 'on' });
+    assert.deepEqual(plain(B.dot(true, false, 'numeros')), { opacity: 1, color: 'on' });
+    assert.deepEqual(plain(B.dot(false, true, 'numeros')), { opacity: 1, color: 'onpri' });
+    // Rastro: sin forma, el activo es un punto del color primario.
+    assert.deepEqual(plain(B.dot(false, false, 'rastro')), { opacity: 0.45, color: 'dim' });
+    assert.deepEqual(plain(B.dot(true, false, 'rastro')), { opacity: 1, color: 'on' });
+    assert.deepEqual(plain(B.dot(false, true, 'rastro')), { opacity: 1, color: 'pri' });
+});
+
+test('tag_pills_stretch_under_the_mark', () => {
+    assert.equal(B.stretch(2, 2), 1);
+    assert.equal(B.stretch(1, 2), 0);
+    assert.equal(B.stretch(4, 2), 0);
+    assert.equal(B.stretch(1, 1.25), 0.75);
+    assert.equal(B.stretch(2, 1.25), 0.25);
+    // Como `.tg[data-s=pildoras]` del prototipo, en em.
+    assert.deepEqual(plain(B.tagPill(0, false)), { box: 1.15, w: 0.5, opacity: 0.4 });
+    assert.deepEqual(plain(B.tagPill(0, true)), { box: 1.15, w: 0.5, opacity: 1 });
+    assert.deepEqual(plain(B.tagPill(1, false)), { box: 2.75, w: 2.1, opacity: 1 });
+    const m = B.tagPill(0.5, false);
+    assert.ok(Math.abs(m.opacity - 0.7) < 1e-9);
+    assert.ok(Math.abs(m.box - 1.95) < 1e-9);
+});
+
+test('tag_trail_stretches_with_speed', () => {
+    // Quieta: medio espacio, centrada bajo la marca.
+    assert.deepEqual(plain(B.trail(2, 0, 28)), { x: 2 * 28 + 7, w: 14 });
+    // Se estira con la velocidad, hasta 1,3 espacios más.
+    assert.deepEqual(plain(B.trail(0, 5, 20)), { x: (20 - 26) / 2, w: 26 });
+    assert.equal(B.trail(0, 100, 20).w, 10 + 26);
+    assert.equal(B.trail(0, -100, 20).w, 10 + 26);
+});
+
+test('module_styles_fall_back_to_the_factory_one', () => {
+    assert.equal(B.styleOf(C.ENUMS.tags, 'rastro'), 'rastro');
+    assert.equal(B.styleOf(C.ENUMS.tags, 'otro'), 'formas');
+    assert.equal(B.styleOf(C.ENUMS.reloj, undefined), 'clasico');
+    assert.equal(B.styleOf(C.ENUMS.reloj, 'insignia'), 'insignia');
+});
+
+test('clock_paddings_follow_the_style', () => {
+    // [izquierda, derecha] en em, como `.ck[data-s=...]` del prototipo.
+    assert.deepEqual(plain(B.clockPads('clasico', true)), [0.85, 0.85]);
+    assert.deepEqual(plain(B.clockPads('clasico', false)), [0.85, 0.85]);
+    assert.deepEqual(plain(B.clockPads('pildora', true)), [0.85, 0.3]);
+    assert.deepEqual(plain(B.clockPads('pildora', false)), [0.3, 0.3]);
+    assert.deepEqual(plain(B.clockPads('insignia', true)), [0.85, 0.45]);
+    assert.deepEqual(plain(B.clockPads('insignia', false)), [0.85, 0.85]);
 });
 
 // Barra de 1000 px, 8 px entre zonas y 6 px entre islas.
@@ -244,4 +292,77 @@ test('mmss_like_the_prototype', () => {
     assert.equal(B.mmss(65), '1:05');
     // Un reloj que se adelanta un poco no da tiempos negativos.
     assert.equal(B.mmss(-0.01), '0:00');
+});
+
+test('fit_shrinks_the_island_that_gives_way_first', () => {
+    // La bandeja plegada abierta (`cede`) se achica primero, hasta cerrada: el título queda
+    // igual que con la bandeja cerrada y no se esconde nada.
+    const titulo = () => pill('#title', 200, { min: 27 });
+    const cerrada = zones([], [pill('#p-clock', 120)], [titulo(), pill('#p-tray', 40)]);
+    const abierta = zones([], [pill('#p-clock', 120)], [titulo(), pill('#p-tray', 120, { min: 40, cede: true })]);
+    const antes = plain(B.fit(cerrada, 476, GZ, GI));
+    const r = plain(B.fit(abierta, 476, GZ, GI));
+    assert.deepEqual(r.hidden, []);
+    assert.deepEqual(r.hidden, antes.hidden);
+    assert.equal(r.w['#title'], antes.w['#title']);
+    assert.equal(r.w['#p-tray'], 40);
+    // Con lugar, entera.
+    assert.equal(plain(B.fit(abierta, 1000, GZ, GI)).w['#p-tray'], 120);
+    // Sin `cede`, el título se achica primero y se esconde.
+    const sinCeder = zones([], [pill('#p-clock', 120)], [titulo(), pill('#p-tray', 120, { min: 40 })]);
+    assert.deepEqual(plain(B.fit(sinCeder, 476, GZ, GI)).hidden, ['#title']);
+});
+
+test('fit_the_tray_that_gives_way_in_the_center_does_not_hide_the_sides', () => {
+    // Plegada en el centro: al abrirse le saca lugar a los costados. Antes de esconder algo de
+    // otra zona, se cierra.
+    const barra = tray => zones(
+        [pill('#p-run', 40), pill('#tags', 100), pill('#title', 200, { min: 27 })],
+        [pill('#p-clock', 160, { parts: { '#cdate': 70 } }), tray],
+        [pill('#mus', 150, { parts: { '#song': 80 } }), pill('#p-ctl', 110), pill('#p-bell', 60)]);
+    const cerrada = barra(pill('#p-tray', 40)), abierta = barra(pill('#p-tray', 120, { min: 40, cede: true }));
+    for (const W of [760, 800, 850, 880, 900]) {
+        const a = plain(B.fit(abierta, W, GZ, GI)), c = plain(B.fit(cerrada, W, GZ, GI));
+        assert.deepEqual(a.hidden, c.hidden, String(W));
+        assert.equal(a.w['#title'], c.w['#title'], String(W));
+    }
+    assert.deepEqual(plain(B.fit(abierta, 900, GZ, GI)).hidden, []);
+    assert.equal(plain(B.fit(abierta, 900, GZ, GI)).w['#p-tray'], 40);
+    // Con lugar, entera.
+    assert.equal(plain(B.fit(abierta, 1200, GZ, GI)).w['#p-tray'], 120);
+});
+
+test('looks_are_each_module_style_and_the_options_that_change_its_width', () => {
+    const c = plain(C.sanitize(null));
+    const l = plain(B.looks(c));
+    assert.deepEqual(Object.keys(l).sort(), plain(C.MO_KEYS).sort());
+    // El estilo va primero; después, las opciones que cambian el ancho.
+    assert.deepEqual(l.clock, ['clasico', 'si', 'no', '24']);
+    assert.deepEqual(l.mus, ['clasico', 'si']);
+    assert.deepEqual(l.ctl, ['iconos', 'si', 'si']);
+    assert.deepEqual(l.tags, ['formas', 5]);
+    for (const k of ['sys', 'run', 'title', 'wea', 'bell', 'pow', 'tray', 'lang', 'set'])
+        assert.equal(l[k].length, 1, k);
+    assert.equal(l.tray[0], 'iconos');
+});
+
+test('restyled_says_which_modules_changed_and_which_pop', () => {
+    const c = plain(C.sanitize(null));
+    const a = plain(B.looks(c));
+    assert.deepEqual(plain(B.restyled(a, a)), []);
+    // Un estilo nuevo: el módulo hace pop.
+    assert.deepEqual(plain(B.restyled(a, plain(B.looks({ ...c, reloj: 'insignia' })))), [{ key: 'clock', pop: true }]);
+    // Una opción: se acomoda, sin pop.
+    assert.deepEqual(plain(B.restyled(a, plain(B.looks({ ...c, fecha: 'no' })))), [{ key: 'clock', pop: false }]);
+    assert.deepEqual(plain(B.restyled(a, plain(B.looks({ ...c, bandeja: 'plegada', volnum: 'no' })))),
+        [{ key: 'tray', pop: true }, { key: 'ctl', pop: false }]);
+});
+
+test('pop_grows_from_small_and_transparent', () => {
+    assert.deepEqual(plain(B.pop(0)), { scale: .72, opacity: .35 });
+    assert.deepEqual(plain(B.pop(1)), { scale: 1, opacity: 1 });
+    // El resorte se pasa un poco: la escala también, la opacidad no.
+    const p = plain(B.pop(1.1));
+    assert.ok(p.scale > 1);
+    assert.equal(p.opacity, 1);
 });
