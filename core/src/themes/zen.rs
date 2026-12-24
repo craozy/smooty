@@ -13,7 +13,7 @@
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 use crate::proto::{Event, Secret};
@@ -208,7 +208,8 @@ pub fn profile_name() -> String {
 /// `~/.zen/profiles.ini` ni `~/.config/zen/profiles.ini`): `profiles.ini` con un solo
 /// perfil, `<name>.default`, y en su carpeta un `compatibility.ini` sin `LastPlatformDir`,
 /// así Zen lo toma como suyo en vez de crear otro. Va en `~/.zen` si esa carpeta existe
-/// (Zen la usa antes que la de XDG) y si no en `~/.config/zen`. Devuelve el perfil
+/// (Zen la usa antes que la de XDG) y si no en `~/.config/zen`; las carpetas que crea
+/// son `0700`, como las de Firefox. Devuelve el perfil
 /// creado, o `None` si ya había uno.
 pub fn create_profile(home: &Path, name: &str) -> Result<Option<PathBuf>, String> {
     let (xdg, old) = (home.join(".config/zen"), home.join(".zen"));
@@ -222,7 +223,12 @@ pub fn create_profile(home: &Path, name: &str) -> Result<Option<PathBuf>, String
     let dir = format!("{name}.default");
     let profile = root.join(&dir);
     let fail = |path: &Path, e: io::Error| failed(path, e);
-    fs::create_dir_all(&profile).map_err(|e| fail(&profile, e))?;
+    // Como Firefox: las carpetas que se crean, solo de la persona (0700).
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&profile)
+        .map_err(|e| fail(&profile, e))?;
     let compat = profile.join("compatibility.ini");
     write_atomic(&compat, b"[Compatibility]\n").map_err(|e| fail(&compat, e))?;
     let ini = format!(
@@ -1142,6 +1148,25 @@ mod tests {
         assert_eq!(create_profile(home, "otro0000"), Ok(None));
         assert!(!root.join("otro0000.default").exists());
         assert_eq!(read(&root.join("profiles.ini")), PROFILES_INI);
+    }
+
+    /// Como los que crea Firefox: solo la persona puede entrar.
+    #[test]
+    fn created_profile_is_private() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let profile = create_profile(home, "abc123xy").unwrap().unwrap();
+        for dir in [home.join(".config/zen"), profile] {
+            let mode = fs::metadata(&dir).unwrap().mode();
+            assert_eq!(mode & 0o077, 0, "{}: {mode:o}", dir.display());
+        }
+        // `~/.config` ya existía o es de otros programas: no se toca.
+        let other = tempfile::tempdir().unwrap();
+        let config = other.path().join(".config");
+        fs::create_dir_all(&config).unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o755)).unwrap();
+        create_profile(other.path(), "abc123xy").unwrap();
+        assert_eq!(fs::metadata(&config).unwrap().mode() & 0o777, 0o755);
     }
 
     #[test]
