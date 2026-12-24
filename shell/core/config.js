@@ -11,6 +11,10 @@ var DEF = {
     espacios: 5,
     // Estilo de cada módulo de la barra (Ajustes → Módulos).
     reloj: 'clasico', musica: 'clasico', estado: 'iconos', sistema: 'texto', bateria: 'si',
+    lanzador: 'icono', titulo: 'texto', clima: 'clasico', avisos: 'insignia', apagar: 'icono',
+    bandeja: 'iconos', idioma: 'texto', ajustes: 'icono',
+    // La campanita de las notificaciones se mece cuando llega un aviso.
+    campana: 'si',
     // Etapa 2: clima, notificaciones y luz cálida.
     city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60,
     // Etapa 4: Ajustes.
@@ -82,6 +86,15 @@ var ENUMS = {
     estado: ['iconos', 'texto', 'anillo'],
     sistema: ['texto', 'anillo', 'onda'],
     bateria: ['si', 'no'],
+    lanzador: ['icono', 'texto', 'puntos'],
+    titulo: ['texto', 'icono', 'pildora'],
+    clima: ['clasico', 'pildora', 'detalle'],
+    avisos: ['insignia', 'punto', 'contador'],
+    apagar: ['icono', 'acento', 'texto'],
+    bandeja: ['iconos', 'recuadros', 'plegada'],
+    idioma: ['texto', 'icono', 'pildora'],
+    ajustes: ['icono', 'giro', 'texto'],
+    campana: ['si', 'no'],
     cancion: ['si', 'no'],
     volnum: ['si', 'no'],
     tapas: [0, 1],

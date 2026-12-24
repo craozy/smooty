@@ -248,3 +248,25 @@ test('module_styles_keys', () => {
     }
     assert.equal(clean({ tags: 'numeros' }).tags, 'numeros');
 });
+
+test('other_module_styles_keys', () => {
+    const enums = {
+        lanzador: ['icono', 'texto', 'puntos'], titulo: ['texto', 'icono', 'pildora'],
+        clima: ['clasico', 'pildora', 'detalle'], avisos: ['insignia', 'punto', 'contador'],
+        apagar: ['icono', 'acento', 'texto'], bandeja: ['iconos', 'recuadros', 'plegada'],
+        idioma: ['texto', 'icono', 'pildora'], ajustes: ['icono', 'giro', 'texto'], campana: ['si', 'no']
+    };
+    for (const [k, v] of Object.entries(enums)) {
+        assert.deepEqual(plain(C.ENUMS[k]), v, k);
+        // De fábrica, el primero: el aspecto de antes (y la campanita animada).
+        assert.equal(C.DEF[k], v[0], k);
+    }
+    // Un config.json viejo, o con valores desconocidos, da los de fábrica.
+    const raro = { lanzador: 'x', titulo: 2, clima: null, avisos: '', apagar: true, bandeja: 'raro', idioma: [], ajustes: {}, campana: 1 };
+    for (const raw of [{}, raro]) {
+        const c = clean(raw);
+        for (const [k, v] of Object.entries(enums)) assert.equal(c[k], v[0], k);
+    }
+    assert.equal(clean({ bandeja: 'plegada', campana: 'no' }).bandeja, 'plegada');
+    assert.equal(clean({ campana: 'no' }).campana, 'no');
+});
