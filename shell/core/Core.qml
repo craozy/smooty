@@ -188,8 +188,8 @@ Singleton {
     }
 
     // Temas para otras apps.
-    function setThemes(apps, custom) {
-        send({ cmd: "themes", apps: apps, custom: custom });
+    function setThemes(apps, custom, terminal) {
+        send({ cmd: "themes", apps: apps, custom: custom, terminal: terminal });
     }
 
     function themeLink(id) {

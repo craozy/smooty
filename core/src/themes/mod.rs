@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use crate::color::{self, Style};
 use crate::compositor::Env;
-use crate::proto::{Custom, Event, Secret};
+use crate::proto::{Custom, Event, Secret, Terminal};
 use crate::sys::{cmd, date, panic_text};
 use apps::Paths;
 
@@ -66,6 +66,7 @@ pub enum ThemeMsg {
     Config {
         apps: Vec<String>,
         custom: Vec<Custom>,
+        terminal: Terminal,
     },
     Link(String),
     Zen(Secret),
@@ -95,8 +96,8 @@ struct Themes {
     /// `None` sin `HOME`: no hay dónde escribir.
     paths: Option<Paths>,
     pal: Option<Pal>,
-    /// Las apps prendidas y las plantillas propias.
-    config: Option<(Vec<String>, Vec<Custom>)>,
+    /// Las apps prendidas, las plantillas propias y lo de la terminal.
+    config: Option<(Vec<String>, Vec<Custom>, Terminal)>,
     /// El último estado de Zen emitido (`Event::Zen`).
     zen: Option<Event>,
 }
@@ -119,12 +120,16 @@ impl Themes {
                 self.pal = Some(pal);
                 self.apply(emit);
             }
-            ThemeMsg::Config { apps, custom } => {
+            ThemeMsg::Config {
+                apps,
+                custom,
+                terminal,
+            } => {
                 // Al prender Zen se vuelve a mirar: su perfil puede haber aparecido.
                 if apps.iter().any(|app| app == "zen") {
                     self.zen_status(emit);
                 }
-                self.config = Some((apps, custom));
+                self.config = Some((apps, custom, terminal));
                 self.apply(emit);
             }
             ThemeMsg::Link(id) => self.link(&id, emit),
@@ -178,11 +183,12 @@ impl Themes {
     /// Escribe los temas, avisa a las apps que cambiaron y emite las filas. Sin paleta
     /// o sin configuración no hace nada y devuelve `false`.
     fn apply(&self, emit: &dyn Fn(Event)) -> bool {
-        let (Some(paths), Some(pal), Some((on, custom))) = (&self.paths, &self.pal, &self.config)
+        let (Some(paths), Some(pal), Some((on, custom, terminal))) =
+            (&self.paths, &self.pal, &self.config)
         else {
             return false;
         };
-        let (apps, changed) = apps::render_changed(paths, pal, on, custom);
+        let (apps, changed) = apps::render_changed(paths, pal, on, custom, terminal);
         for id in changed {
             self.reload(id);
         }
@@ -199,7 +205,7 @@ impl Themes {
             Err(msg) => emit(Event::error_from(SOURCE, msg)),
         }
         if !self.apply(emit) {
-            let on = self.config.as_ref().map_or(&[][..], |(on, _)| on);
+            let on = self.config.as_ref().map_or(&[][..], |(on, _, _)| on);
             emit(Event::Themes {
                 apps: apps::status(paths, on),
             });
@@ -331,6 +337,7 @@ mod worker_tests {
         ThemeMsg::Config {
             apps: apps.iter().map(|a| a.to_string()).collect(),
             custom: Vec::new(),
+            terminal: Terminal::default(),
         }
     }
 

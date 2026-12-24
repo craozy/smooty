@@ -1,5 +1,5 @@
 # El prompt de Smooty: una píldora por dato, como las islas de la barra. Smooty lo vuelve
-# a escribir: para cambiarlo, apagalo en Ajustes → Apps y usá tu propio starship.toml.
+# a escribir: para cambiarlo, apagalo en Ajustes → Terminal y usá tu propio starship.toml.
 #
 # Los colores son los de la terminal (en kitty, los de Smooty): siguen al fondo.
 # \ue0b6 y \ue0b4 son los bordes redondeados.

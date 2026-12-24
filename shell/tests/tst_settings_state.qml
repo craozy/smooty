@@ -167,7 +167,7 @@ TestCase {
         Core.queryDisplay();
         Core.revertDisplay();
         Core.screenPower(false);
-        Core.setThemes(["kitty"], [{ input: "/t", output: "/o" }]);
+        Core.setThemes(["kitty"], [{ input: "/t", output: "/o" }], { prompt: "simple", font: "", size: 9 });
         Core.themeLink("gtk");
         Core.nvimInstall(false);
         Core.sleepReady();
@@ -181,7 +181,7 @@ TestCase {
             { cmd: "display_query" },
             { cmd: "revert_display" },
             { cmd: "screen_power", on: false },
-            { cmd: "themes", apps: ["kitty"], custom: [{ input: "/t", output: "/o" }] },
+            { cmd: "themes", apps: ["kitty"], custom: [{ input: "/t", output: "/o" }], terminal: { prompt: "simple", font: "", size: 9 } },
             { cmd: "theme_link", id: "gtk" },
             { cmd: "nvim_install", force: false },
             { cmd: "sleep_ready" },

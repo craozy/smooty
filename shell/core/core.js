@@ -83,12 +83,13 @@ function nightRequest(c) {
 }
 
 // Temas para otras apps: las prendidas (los bordes los escribe la configuración del
-// compositor) y las plantillas propias.
+// compositor), las plantillas propias y lo de Ajustes → Terminal.
 function themesRequest(c) {
     return {
         cmd: 'themes',
         apps: Object.keys(c.temas).filter(k => c.temas[k] === 1 && k !== 'bordes'),
-        custom: c.plantillas.map(p => ({ input: p.entrada, output: p.salida }))
+        custom: c.plantillas.map(p => ({ input: p.entrada, output: p.salida })),
+        terminal: { prompt: c.promptEstilo, font: c.terLetra, size: c.terTam }
     };
 }
 

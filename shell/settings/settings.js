@@ -5,7 +5,7 @@
 
 var VERSION = '0.4';
 
-// [clave, título, ícono], como `SEC` del prototipo.
+// [clave, título, ícono], como `SEC` del prototipo, y Terminal.
 var SEC = [
     ['pantalla', 'Pantalla', 'desktop_windows'],
     ['sonido', 'Sonido', 'volume_up'],
@@ -18,6 +18,7 @@ var SEC = [
     ['atajos', 'Atajos', 'keyboard'],
     ['energia', 'Energía y bloqueo', 'lock_clock'],
     ['apps', 'Apps', 'apps'],
+    ['terminal', 'Terminal', 'terminal'],
     ['sistema', 'Sistema', 'info']
 ];
 
@@ -34,6 +35,7 @@ var FILES = {
     atajos: 'sections/Atajos.qml',
     energia: 'sections/Energia.qml',
     apps: 'sections/Apps.qml',
+    terminal: 'sections/Terminal.qml',
     sistema: 'sections/Sistema.qml'
 };
 
@@ -56,9 +58,10 @@ var IDX = [
     ['Ciudad del clima', 'sistema'], ['Restablecer', 'sistema'],
     ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
     ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
-    ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Prompt de la terminal', 'apps'], ['Plantilla propia', 'apps'],
+    ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],
     ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
-    ['Copiar la configuración', 'sistema']
+    ['Copiar la configuración', 'sistema'],
+    ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal']
 ];
 
 function section(key) {

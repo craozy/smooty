@@ -133,7 +133,7 @@ test('sanitize_rounds_warm', () => {
 test('stage_four_defaults', () => {
     const want = {
         motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [], lk: '10', so: '12', su: 'nunca',
-        nav: '', ter: '', arc: '', ed: '', temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 },
+        nav: '', ter: '', arc: '', ed: '', temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 }, promptEstilo: 'pildoras', terLetra: '', terTam: 0,
         sinLinea: [], plantillas: [], atajos: {}, teclado: '', generar: '', pantallas: {}, ses: '', dmw: 1, dmu: 1
     };
     for (const [k, v] of Object.entries(want)) assert.deepEqual(def[k], v, k);

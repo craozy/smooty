@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Pal, template, zen};
 use crate::compositor::Env;
-use crate::proto::{Custom, ThemeApp};
+use crate::proto::{Custom, Terminal, ThemeApp};
 use crate::sys::{date, files};
 
 const KITTY: &str = include_str!("../../templates/kitty.conf");
@@ -16,7 +16,23 @@ const QT: &str = include_str!("../../templates/qt6ct.conf");
 const NVIM: &str = include_str!("../../templates/nvim-theme.lua");
 const ZEN_CHROME: &str = include_str!("../../templates/zen-chrome.css");
 const ZEN_CONTENT: &str = include_str!("../../templates/zen-content.css");
-const STARSHIP: &str = include_str!("../../templates/prompt/starship.toml");
+/// Los estilos del prompt: el de fábrica va primero.
+const PROMPTS: [(&str, &str); 5] = [
+    (
+        "pildoras",
+        include_str!("../../templates/prompt/pildoras.toml"),
+    ),
+    ("simple", include_str!("../../templates/prompt/simple.toml")),
+    (
+        "bloques",
+        include_str!("../../templates/prompt/bloques.toml"),
+    ),
+    (
+        "corchetes",
+        include_str!("../../templates/prompt/corchetes.toml"),
+    ),
+    ("minimo", include_str!("../../templates/prompt/minimo.toml")),
+];
 const PROMPT_SH: &str = include_str!("../../templates/prompt/prompt.sh");
 const PROMPT_FISH: &str = include_str!("../../templates/prompt/prompt.fish");
 
@@ -28,11 +44,9 @@ const GTK_VERSIONS: [&str; 2] = ["3.0", "4.0"];
 /// La sección de `qt6ct.conf` donde va la paleta.
 const APPEARANCE: &str = "[Appearance]";
 
-/// La letra de kitty, que instala `install.sh`. Si no está, kitty usa otra.
-const KITTY_FONT: &str = "
-# La letra. Para usar otra, poné `font_family` en tu kitty.conf: Smooty saca esta.
-font_family JetBrains Mono
-";
+/// La letra de kitty si no se eligió ninguna, que instala `install.sh`. Si no está, kitty
+/// usa otra.
+const KITTY_FONT: &str = "JetBrains Mono";
 
 /// Cuántos `include` de kitty se siguen, uno dentro de otro.
 const KITTY_INCLUDES: usize = 5;
@@ -44,6 +58,12 @@ const LINE_FISH: &str = r#"test -r "$HOME/.config/smooty/themes/prompt.fish"; an
 
 /// Las rutas de plantillas propias que ya escribió Smooty, dentro de `themes`.
 const OWNED: &str = "propias";
+
+/// La configuración de Starship de `style`; si no se conoce, la de fábrica.
+fn prompt_style(style: &str) -> &'static str {
+    let found = PROMPTS.iter().find(|(id, _)| *id == style);
+    found.unwrap_or(&PROMPTS[0]).1
+}
 
 /// Las rutas de los temas.
 pub struct Paths {
@@ -99,7 +119,7 @@ impl Paths {
     }
 
     /// Adónde va cada plantilla de `id`.
-    fn outputs(&self, id: &str) -> Vec<(&'static str, PathBuf)> {
+    fn outputs(&self, id: &str, terminal: &Terminal) -> Vec<(&'static str, PathBuf)> {
         let theme = |name: &str| self.themes.join(name);
         match id {
             "kitty" => vec![(KITTY, theme("kitty.conf"))],
@@ -125,7 +145,7 @@ impl Paths {
                 out
             }
             "prompt" => vec![
-                (STARSHIP, theme("starship.toml")),
+                (prompt_style(&terminal.prompt), theme("starship.toml")),
                 (PROMPT_SH, theme("prompt.sh")),
                 (PROMPT_FISH, theme("prompt.fish")),
             ],
@@ -182,6 +202,26 @@ impl Paths {
         })
     }
 
+    /// La letra y el tamaño que van en el tema de kitty. Lo elegido en Ajustes siempre; sin
+    /// elegir, la de fábrica si la persona no tiene otra, y el tamaño que ya hubiera.
+    fn kitty_font(&self, terminal: &Terminal) -> String {
+        // En una sola línea: el resto sería otra opción de kitty.
+        let chosen: String = terminal.font.chars().filter(|c| !c.is_control()).collect();
+        let font = match chosen.trim() {
+            "" if self.kitty_has_font() => None,
+            "" => Some(KITTY_FONT),
+            font => Some(font),
+        };
+        let mut text = String::new();
+        if let Some(font) = font {
+            text += &format!("\n# Se elige en Ajustes → Terminal.\nfont_family {font}\n");
+        }
+        if terminal.size > 0 {
+            text += &format!("font_size {}\n", terminal.size);
+        }
+        text
+    }
+
     fn qt_keys(&self) -> [(&'static str, String); 2] {
         let scheme = self.themes.join("qt6ct.conf");
         [
@@ -194,7 +234,7 @@ impl Paths {
 /// Escribe los temas prendidos (solo los que cambiaron) y las plantillas propias, y
 /// devuelve una fila por destino conocido y una por plantilla propia (`propia:<salida>`).
 pub fn render_all(p: &Paths, pal: &Pal, on: &[String], custom: &[Custom]) -> Vec<ThemeApp> {
-    render_changed(p, pal, on, custom).0
+    render_changed(p, pal, on, custom, &Terminal::default()).0
 }
 
 /// Como [`render_all`], diciendo además cuáles de los destinos conocidos cambiaron.
@@ -203,6 +243,7 @@ pub(super) fn render_changed(
     pal: &Pal,
     on: &[String],
     custom: &[Custom],
+    terminal: &Terminal,
 ) -> (Vec<ThemeApp>, Vec<&'static str>) {
     let mut rows = status(p, on);
     let mut changed = Vec::new();
@@ -210,7 +251,7 @@ pub(super) fn render_changed(
         if !row.on {
             // Apagado, el prompt de Smooty se va: la línea de la shell queda sin efecto.
             if id == "prompt" {
-                row.msg = remove(p.outputs(id));
+                row.msg = remove(p.outputs(id, terminal));
             }
             continue;
         }
@@ -218,11 +259,11 @@ pub(super) fn render_changed(
         if id == "prompt" && p.rc.is_none() {
             msgs.push("el prompt anda en bash, zsh y fish, y tu shell es otra".into());
         }
-        for (tpl, out) in p.outputs(id) {
+        for (tpl, out) in p.outputs(id, terminal) {
             let (mut text, unknown) = template::render(tpl, pal);
             note_unknown(&mut msgs, unknown);
-            if id == "kitty" && !p.kitty_has_font() {
-                text.push_str(KITTY_FONT);
+            if id == "kitty" {
+                text += &p.kitty_font(terminal);
             }
             match write_if_changed(&out, text.as_bytes()) {
                 Ok(true) if !changed.contains(&id) => changed.push(id),
@@ -707,8 +748,10 @@ mod tests {
 
     #[test]
     fn prompt_fits_in_one_line() {
-        assert!(!STARSHIP.contains("line_break"));
-        assert!(STARSHIP.contains("\nadd_newline = false\n"));
+        for (id, text) in PROMPTS {
+            assert!(!text.contains("line_break"), "{id}");
+            assert!(text.contains("\nadd_newline = false\n"), "{id}");
+        }
     }
 
     #[test]
@@ -855,6 +898,39 @@ mod tests {
             assert!(!text.contains("font_family"), "{conf:?}");
             assert!(text.contains("\nforeground "), "{conf:?}");
         }
+    }
+
+    /// El tema de kitty y el prompt con lo elegido en Ajustes → Terminal.
+    fn chosen(p: &Paths, prompt: &str, font: &str, size: u32) -> (String, String) {
+        let terminal = Terminal {
+            prompt: prompt.into(),
+            font: font.into(),
+            size,
+        };
+        render_changed(p, &pal(), &ids(&["kitty", "prompt"]), &[], &terminal);
+        let file = |name: &str| read(&p.themes.join(name));
+        (file("kitty.conf"), file("starship.toml"))
+    }
+
+    #[test]
+    fn terminal_choices_reach_the_files() {
+        let (_dir, p) = setup();
+        let conf = p.home.join(".config/kitty/kitty.conf");
+        put(&conf, "font_family Hack\nfont_size 14\n");
+        let (kitty, prompt) = chosen(&p, "", "", 0);
+        assert!(!kitty.contains("font_family") && !kitty.contains("font_size"));
+        assert_eq!(prompt, PROMPTS[0].1);
+        // Lo elegido le gana a lo que diga kitty.conf.
+        let (kitty, _) = chosen(&p, "", "Fira Code", 9);
+        assert!(kitty.contains("\nfont_family Fira Code\nfont_size 9\n"));
+        for (id, text) in PROMPTS {
+            assert_eq!(chosen(&p, id, "", 0).1, text, "{id}");
+        }
+        assert_eq!(chosen(&p, "no-existe", "", 0).1, PROMPTS[0].1);
+        // Un nombre con un salto de línea no agrega otra opción.
+        let (kitty, _) = chosen(&p, "", "Hack\nshell /bin/malo", 0);
+        assert!(kitty.contains("\nfont_family Hackshell /bin/malo\n"));
+        assert!(!kitty.contains("\nshell"));
     }
 
     #[test]

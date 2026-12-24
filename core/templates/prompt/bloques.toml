@@ -1,0 +1,57 @@
+# El prompt de Smooty: bloques pegados, con punta. Smooty lo vuelve a escribir: para cambiarlo, apagalo en
+# Ajustes → Terminal y usá tu propio starship.toml.
+# Los colores son los de la terminal (en kitty, los de Smooty): siguen al fondo.
+"$schema" = "https://starship.rs/config-schema.json"
+
+add_newline = false
+# \ue0b0 es la punta; prev_bg, el fondo del bloque anterior.
+format = "$username$hostname$directory$git_branch$git_status$cmd_duration[\ue0b0](fg:prev_bg) $character"
+
+# Solo por SSH (y el usuario, también si es root).
+[username]
+format = "[ $user ]($style)"
+style_user = "fg:black bg:purple"
+style_root = "bold fg:black bg:red"
+
+[hostname]
+ssh_only = true
+format = "[$hostname ]($style)"
+style = "fg:black bg:purple"
+
+[directory]
+format = "[ $path]($style)[$read_only ]($read_only_style)"
+style = "bold fg:black bg:green"
+read_only = " (solo lectura)"
+read_only_style = "fg:black bg:green"
+truncation_length = 3
+truncate_to_repo = false
+truncation_symbol = "…/"
+
+[git_branch]
+format = "[\ue0b0](fg:prev_bg bg:bright-black)[ $branch]($style)"
+style = "fg:white bg:bright-black"
+
+[git_status]
+format = "[$all_status$ahead_behind ]($style)"
+style = "fg:yellow bg:bright-black"
+conflicted = " =${count}"
+stashed = ""
+deleted = " -${count}"
+renamed = " »${count}"
+modified = " ✱${count}"
+typechanged = " ✱${count}"
+staged = " +${count}"
+untracked = " ?${count}"
+ahead = " ⇡${count}"
+behind = " ⇣${count}"
+diverged = " ⇡${ahead_count} ⇣${behind_count}"
+
+[cmd_duration]
+min_time = 2_000
+format = "[\ue0b0](fg:prev_bg bg:blue)[ $duration ]($style)"
+style = "fg:black bg:blue"
+
+[character]
+success_symbol = "[❯](bold fg:green)"
+error_symbol = "[❯](bold fg:red)"
+vimcmd_symbol = "[❮](bold fg:green)"

@@ -33,3 +33,7 @@
 - `core/src/themes/apps.rs`: la app `prompt` (salidas, línea, borrado al apagar). `core/src/sys/caps.rs`: `starship`.
 - `shell/core/config.js` (`temas.prompt`), `shell/settings/sections/Apps.qml`, `shell/settings/settings.js` (búsqueda).
 - `install.sh`: `starship` entre los opcionales. `README.md`.
+
+## Después: la sección Terminal (2026-12-24)
+
+El prompt pasa de Apps a una sección propia, con cinco estilos (`promptEstilo`), la letra (`terLetra`) y el tamaño (`terTam`) de kitty. Cada estilo es un `core/templates/prompt/<estilo>.toml`. La letra y el tamaño van al final del tema de kitty: lo elegido siempre; sin elegir, JetBrains Mono solo si `kitty.conf` no tiene otra, y ningún tamaño.

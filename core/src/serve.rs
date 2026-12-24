@@ -766,8 +766,16 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::ScreenPower { on } => {
                 let _ = displays.send(DisplayMsg::Power(on));
             }
-            Command::Themes { apps, custom } => {
-                let _ = themes.send(ThemeMsg::Config { apps, custom });
+            Command::Themes {
+                apps,
+                custom,
+                terminal,
+            } => {
+                let _ = themes.send(ThemeMsg::Config {
+                    apps,
+                    custom,
+                    terminal,
+                });
             }
             Command::ThemeLink { id } => {
                 let _ = themes.send(ThemeMsg::Link(id));

@@ -100,20 +100,6 @@ Column {
         }
 
         ThemeRow {
-            id: prompt
-            app: "prompt"
-            name: "Prompt de la terminal"
-            shown: !!(Core.caps && Core.caps.starship)
-            note: on ? "Se ve en las terminales que abras desde ahora." : ""
-        }
-
-        ThemeRow {
-            app: "prompt"
-            question: true
-            shown: prompt.shown
-        }
-
-        ThemeRow {
             app: "gtk"
             name: "Apps GTK"
         }

@@ -283,13 +283,15 @@ test('night_request_city', () => {
 });
 
 test('themes_request', () => {
-    assert.deepEqual(plain(K.themesRequest(C.sanitize({}))), { cmd: 'themes', apps: ['kitty', 'gtk'], custom: [] });
+    assert.deepEqual(plain(K.themesRequest(C.sanitize({}))), { cmd: 'themes', apps: ['kitty', 'gtk'], custom: [], terminal: { prompt: 'pildoras', font: '', size: 0 } });
+    const t = C.sanitize({ promptEstilo: 'simple', terLetra: 'Hack', terTam: 9 });
+    assert.deepEqual(plain(K.themesRequest(t)).terminal, { prompt: 'simple', font: 'Hack', size: 9 });
     const c = C.sanitize({
         temas: { kitty: 0, gtk: 1, qt: 1, bordes: 1, nvim: 1, zen: 1 },
         plantillas: [{ entrada: '/t/a.txt', salida: '/o/a.txt' }]
     });
     assert.deepEqual(plain(K.themesRequest(c)), {
-        cmd: 'themes', apps: ['gtk', 'qt', 'nvim', 'zen'], custom: [{ input: '/t/a.txt', output: '/o/a.txt' }]
+        cmd: 'themes', apps: ['gtk', 'qt', 'nvim', 'zen'], custom: [{ input: '/t/a.txt', output: '/o/a.txt' }], terminal: { prompt: 'pildoras', font: '', size: 0 }
     });
 });
 

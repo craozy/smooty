@@ -79,6 +79,18 @@ pub struct ThemeApp {
     pub msg: String,
 }
 
+/// Lo elegido en Ajustes → Terminal. Vacío o 0: lo decide Smooty.
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Terminal {
+    /// El estilo del prompt.
+    pub prompt: String,
+    /// La letra de kitty.
+    pub font: String,
+    /// El tamaño de la letra de kitty, en puntos.
+    pub size: u32,
+}
+
 /// Una plantilla propia: el archivo elegido y dónde va el resultado.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct Custom {
@@ -174,7 +186,8 @@ pub enum Event {
         tool: String,
     },
     /// Lo que hay instalado. `zen` es `""`, `"nativo"` o `"flatpak"`; `chooser`, `""`,
-    /// `"zenity"` o `"kdialog"`; `others`, los programas de fondo ajenos que corren.
+    /// `"zenity"` o `"kdialog"`; `others`, los programas de fondo ajenos que corren;
+    /// `fonts`, las letras de ancho fijo.
     Caps {
         os: String,
         matugen: bool,
@@ -184,6 +197,7 @@ pub enum Event {
         zen: String,
         others: Vec<String>,
         chooser: String,
+        fonts: Vec<String>,
     },
     /// Los monitores; `pending` es el que espera confirmación, o `""`. `confirmed` son los
     /// monitores que acaba de conservar un `confirm_display` (con su estado en `outputs`);
@@ -368,6 +382,8 @@ pub enum Command {
         apps: Vec<String>,
         #[serde(default)]
         custom: Vec<Custom>,
+        #[serde(default)]
+        terminal: Terminal,
     },
     /// Agrega la línea de importación en el archivo de la app `id`.
     ThemeLink {
@@ -620,7 +636,22 @@ mod tests {
             parse(r#"{"cmd":"themes","apps":["kitty"]}"#),
             Command::Themes {
                 apps: vec!["kitty".into()],
-                custom: vec![]
+                custom: vec![],
+                terminal: Terminal::default()
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"themes","apps":[],"terminal":{"prompt":"simple","font":"Hack","size":9}}"#
+            ),
+            Command::Themes {
+                apps: vec![],
+                custom: vec![],
+                terminal: Terminal {
+                    prompt: "simple".into(),
+                    font: "Hack".into(),
+                    size: 9
+                }
             }
         );
     }

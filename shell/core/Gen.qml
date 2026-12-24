@@ -95,7 +95,7 @@ Singleton {
         interval: 500
         onTriggered: {
             const r = JSON.parse(root._temas);
-            Core.setThemes(r.apps, r.custom);
+            Core.setThemes(r.apps, r.custom, r.terminal);
         }
     }
 }

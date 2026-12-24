@@ -1,5 +1,5 @@
 # El prompt de Smooty para bash y zsh. Smooty lo vuelve a escribir; al apagarlo en
-# Ajustes → Apps, lo borra.
+# Ajustes → Terminal, lo borra.
 case $- in *i*) ;; *) return 0 ;; esac
 # La consola (Ctrl + Alt + F2) no tiene las letras de los bordes.
 case ${TERM:-dumb} in linux | dumb) return 0 ;; esac
