@@ -507,9 +507,10 @@ Column {
                 Column {
                     id: vacio
 
+                    // El núcleo ya filtra por resolución: no se sabe si en otra hay, así que no
+                    // se dice nada de eso; solo se ofrece probar con la que sigue.
                     readonly property string title: web.lowerRes === "" ? I18n.t("No se encontró nada")
-                        : web.query.trim() !== "" ? I18n.t("No hay fondos de {0} para «{1}»", WW.label(web.res), web.query.trim())
-                        : I18n.t("No hay fondos de {0} por ahora", WW.label(web.res))
+                        : I18n.t("No se encontró nada en {0}", WW.label(web.res))
 
                     objectName: "vacio"
                     visible: web.empty
@@ -524,7 +525,7 @@ Column {
                         anchors.horizontalCenter: parent.horizontalCenter
                         source: "../bar/Icon.qml"
                         onLoaded: {
-                            item.text = Qt.binding(() => web.lowerRes !== "" ? "photo_size_select_large" : "image_search");
+                            item.text = "image_search";
                             item.color = Qt.binding(() => Theme.pri);
                             item.size = Qt.binding(() => 2.2 * web.em);
                         }
@@ -539,8 +540,8 @@ Column {
                     }
 
                     W.Label {
+                        objectName: "vacio-texto"
                         width: parent.width
-                        visible: web.lowerRes === ""
                         horizontalAlignment: Text.AlignHCenter
                         text: I18n.t("Probá con otra palabra, como montañas, mar o ciudad.")
                         dim: true

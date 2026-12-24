@@ -258,30 +258,37 @@ TestCase {
         compare(tiles(s).length, 1);
     }
 
+    // Sin resultados no se sabe si en otra resolución hay: el texto no supone nada.
     function test_empty_states() {
         const s = abrir();
         const w = web(s);
         resultados(ultima(), "wallhaven", []);
         const vacio = hijo(s, "vacio");
         verify(vacio.visible);
-        compare(vacio.title, "No hay fondos de 4K por ahora");
+        compare(vacio.title, "No se encontró nada en 4K");
+        compare(hijo(s, "vacio-texto").text, "Probá con otra palabra, como montañas, mar o ciudad.");
         const ver = hijo(s, "ver-mas-baja");
+        verify(ver.visible);
         compare(ver.text, "Ver en 1440p");
         mouseClick(ver);
         compare(w.res, "1440p");
         compare(ultima().min_w, 2560);
+        resultados(ultima(), "wallhaven", []);
+        compare(vacio.title, "No se encontró nada en 1440p");
+        compare(ver.text, "Ver en 1080p");
         mouseClick(hijo(s, "opcion-1080p"));
         resultados(ultima(), "wallhaven", []);
         compare(vacio.title, "No se encontró nada");
-        verify(!hijo(s, "ver-mas-baja").visible);
-        // Con texto.
+        verify(hijo(s, "vacio-texto").visible);
+        verify(!ver.visible);
+        // Con texto, igual.
         mouseClick(hijo(s, "opcion-4k"));
         const campo = hijo(s, "buscar-fondos");
         campo.text = "selva";
         campo.forceActiveFocus();
         keyClick(Qt.Key_Return);
         resultados(ultima(), "wallhaven", []);
-        compare(vacio.title, "No hay fondos de 4K para «selva»");
+        compare(vacio.title, "No se encontró nada en 4K");
     }
 
     function test_download_ring_and_new_wallpaper() {
