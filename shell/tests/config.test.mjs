@@ -232,3 +232,19 @@ test('zen_turned_off_before_reading_stays_off', () => {
     // Otro cambio sin guardar no impide la migración.
     assert.equal(C.leer(viejo, { warm: 30 }).c.temas.zen, 1);
 });
+
+test('module_styles_keys', () => {
+    const fabrica = { tags: 'formas', reloj: 'clasico', musica: 'clasico', estado: 'iconos', sistema: 'texto', bateria: 'si' };
+    const enums = {
+        tags: ['formas', 'pildoras', 'numeros', 'rastro'], reloj: ['clasico', 'pildora', 'insignia'],
+        musica: ['clasico', 'mini', 'ambiente'], estado: ['iconos', 'texto', 'anillo'],
+        sistema: ['texto', 'anillo', 'onda'], bateria: ['si', 'no']
+    };
+    for (const [k, v] of Object.entries(enums)) assert.deepEqual(plain(C.ENUMS[k]), v, k);
+    // Un config.json sin las claves nuevas, o con valores desconocidos, da los de fábrica.
+    for (const raw of [{}, { tags: 'raro', reloj: 'x', musica: 3, estado: null, sistema: '', bateria: true }]) {
+        const c = clean(raw);
+        for (const [k, v] of Object.entries(fabrica)) assert.equal(c[k], v, k);
+    }
+    assert.equal(clean({ tags: 'numeros' }).tags, 'numeros');
+});

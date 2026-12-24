@@ -15,10 +15,10 @@ test('sec_and_files_match_prototype', () => {
     // Mouse y Terminal no están en el prototipo.
     assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), SEC);
     assert.deepEqual(plain(S.SEC).map(s => s[0]), [
-        'pantalla', 'sonido', 'barra', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'mouse', 'energia', 'apps', 'terminal', 'sistema'
+        'pantalla', 'sonido', 'barra', 'modulos', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'mouse', 'energia', 'apps', 'terminal', 'sistema'
     ]);
     const files = {
-        pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
+        pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', modulos: 'Modulos', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
         bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
     };
     assert.deepEqual(Object.keys(plain(S.FILES)), Object.keys(files));
@@ -40,7 +40,8 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
         ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
         ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
     ];
-    assert.deepEqual(plain(S.IDX), [...IDX, ...extra]);
+    // El tercer dato del prototipo (la tarjeta a la que salta) no es parte de la búsqueda.
+    assert.deepEqual(plain(S.IDX), [...IDX.map(x => x.slice(0, 2)), ...extra]);
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab] of plain(S.IDX)) assert.ok(keys.includes(tab), label);
 });
@@ -60,6 +61,12 @@ test('search_finds_accents_and_caps_ten', () => {
     assert.equal(S.search('a').length, 10);
     assert.deepEqual(plain(S.search('a')).map(r => r.label), plain(S.IDX).filter(x => x[0].toLowerCase().normalize('NFD').includes('a')).slice(0, 10).map(x => x[0]));
     assert.deepEqual(plain(S.search('xyz')), []);
+});
+
+test('search_takes_the_module_styles_to_modulos', () => {
+    for (const q of ['reloj', 'espacios, números', 'módulos y estilos'])
+        assert.equal(S.search(q)[0].tab, 'modulos', q);
+    assert.equal(S.search('reloj')[0].short, 'Módulos');
 });
 
 test('size_max_clamp_center', () => {

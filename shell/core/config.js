@@ -9,6 +9,8 @@ var DEF = {
     mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
     espacios: 5,
+    // Estilo de cada módulo de la barra (Ajustes → Módulos).
+    reloj: 'clasico', musica: 'clasico', estado: 'iconos', sistema: 'texto', bateria: 'si',
     // Etapa 2: clima, notificaciones y luz cálida.
     city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60,
     // Etapa 4: Ajustes.
@@ -74,7 +76,12 @@ var ENUMS = {
     fecha: ['si', 'no'],
     segundos: ['si', 'no'],
     formato: ['24', '12'],
-    tags: ['formas', 'numeros'],
+    tags: ['formas', 'pildoras', 'numeros', 'rastro'],
+    reloj: ['clasico', 'pildora', 'insignia'],
+    musica: ['clasico', 'mini', 'ambiente'],
+    estado: ['iconos', 'texto', 'anillo'],
+    sistema: ['texto', 'anillo', 'onda'],
+    bateria: ['si', 'no'],
     cancion: ['si', 'no'],
     volnum: ['si', 'no'],
     tapas: [0, 1],
