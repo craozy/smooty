@@ -91,6 +91,17 @@ test('latin_punctuation_is_not_bound_by_position', () => {
     assert.equal(K.combo(SUPER, 0x27, 24), null);
 });
 
+test('shift_comma_and_period_keep_the_key', () => {
+    // Con Mayús, la , y el . dan otro símbolo; la tecla es la de la , o el .
+    // US: Mayús + . da Key_Greater.
+    assert.equal(K.combo(SUPER | SHIFT, Q.Key_Greater, 60), 'Super + Mayús + .');
+    // Latinoamericano, español, alemán: Mayús + , da ; (Key_Semicolon) y Mayús + . da :.
+    assert.equal(K.combo(SUPER | SHIFT, Q.Key_Semicolon, 59), 'Super + Mayús + ,');
+    assert.equal(K.combo(SUPER | SHIFT, Q.Key_Colon, 60), 'Super + Mayús + .');
+    // Sin Mayús, el ; suelto (AZERTY) sigue sin atarse por posición.
+    assert.equal(K.combo(SUPER, Q.Key_Semicolon, 59), null);
+});
+
 test('scan_code_tables', () => {
     assert.deepEqual(plain(Object.keys(K.DIGIT_CODES).map(c => K.DIGIT_CODES[c])), '1234567890'.split(''));
     // evdev + 8: KEY_1 = 2, KEY_0 = 11.

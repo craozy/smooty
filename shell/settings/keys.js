@@ -46,7 +46,10 @@ var QT = {
     Key_0: 0x30,
     Key_1: 0x31,
     Key_9: 0x39,
+    Key_Colon: 0x3a,
+    Key_Semicolon: 0x3b,
     Key_Less: 0x3c,
+    Key_Greater: 0x3e,
     Key_At: 0x40,
     Key_A: 0x41,
     Key_B: 0x42,
@@ -100,8 +103,10 @@ var DIGIT_CODES = (function () {
 })();
 
 // La posición QWERTY de letras, coma y punto: solo cuando Qt da una tecla de una distribución
-// no latina (más allá de Latin-1) o Mayús + , (que llega como `Key_Less`). Una tecla latina que
-// no se conoce (el ; o el ? de AZERTY, el ' de Dvorak) no: su posición QWERTY es otra tecla.
+// no latina (más allá de Latin-1), Mayús + , o . en US (`Key_Less`, `Key_Greater`), o, con
+// Mayús, las teclas de la , y el . (en latinoamericano, español o alemán dan ; y :). Una tecla
+// latina que no se conoce (el ; o el ? de AZERTY, el ' de Dvorak) no: su posición QWERTY es otra
+// tecla.
 var CODES = (function () {
     const c = {};
     const rows = [[16, 'QWERTYUIOP'], [30, 'ASDFGHJKL'], [44, 'ZXCVBNM,.']];
@@ -140,7 +145,9 @@ function keyName(modifiers, key, code) {
         return NAMES[key];
     if ((key >= QT.Key_A && key <= QT.Key_Z) || (key >= QT.Key_0 && key <= QT.Key_9))
         return String.fromCharCode(key);
-    if ((key > 0xff || key === QT.Key_Less) && _has(CODES, code))
+    if ((key > 0xff || key === QT.Key_Less || key === QT.Key_Greater) && _has(CODES, code))
+        return CODES[code];
+    if ((modifiers & QT.ShiftModifier) !== 0 && (code === 59 || code === 60))
         return CODES[code];
     return null;
 }
