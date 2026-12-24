@@ -115,8 +115,13 @@ exec_once=sh -c {}",
 /// `exec-once`). En Lua, `dispatch` lleva el dispatcher de `hl.dsp`. `smooty-greeter`
 /// lo lanza sin `start-hyprland` (que reabre el compositor si se cae y taparía la
 /// falla): `misc:disable_watchdog_warning` (Hyprland 0.57.2,
-/// `src/config/values/ConfigValues.cpp:602`) saca el aviso por eso. En `hyprland.conf`
-/// no va: las versiones viejas no conocen la clave y la marcarían como error.
+/// `src/config/values/ConfigValues.cpp:602`) saca el aviso por eso. Los otros dos avisos
+/// de `CCompositor::performUserChecks` (`src/Compositor.cpp:897-912`) también saldrían
+/// encima de la pantalla de inicio en cada arranque: greetd no pone
+/// `XDG_CURRENT_DESKTOP` (`misc:disable_xdg_env_checks`) y el instalador no trae
+/// `hyprland-dialog` (`misc:disable_hyprland_guiutils_check`); las dos claves están en
+/// `ConfigValues.cpp:600-601`. En `hyprland.conf` no van: las versiones viejas no conocen
+/// las claves y las marcarían como error.
 fn hyprland_lua(layout: &str, qml: &str) -> String {
     let start = format!(
         "sh -c 'qs -p {}; hyprctl dispatch \"hl.dsp.exit()\"'",
@@ -140,6 +145,8 @@ fn hyprland_lua(layout: &str, qml: &str) -> String {
         disable_hyprland_logo = true,
         disable_splash_rendering = true,
         disable_watchdog_warning = true,
+        disable_xdg_env_checks = true,
+        disable_hyprland_guiutils_check = true,
     }},
     ecosystem = {{
         no_update_news = true,
