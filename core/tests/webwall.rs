@@ -5,16 +5,15 @@ mod common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use common::Serve;
-use serde_json::Value;
 use smooty_core::compositor::Env;
 
 /// `curl` de mentira: anota cada dirección en `curl.log` y los argumentos de cada llamada
 /// en `args.log` (separados por 0x1f, cada llamada cerrada por 0x1e), y contesta según
-/// cuál sea.
-/// Wallhaven, con la fixture; Wallhalla, sin conexión; una imagen de Wallhaven, con el
-/// comienzo de un JPEG; una que se llama `corta`, con un pedazo y una falla.
+/// cuál sea: la búsqueda de Wallhaven, con la fixture; una imagen, con el comienzo de un
+/// JPEG; una que se llama `co…`, con un pedazo y una falla.
 const FAKE_CURL: &str = r#"#!/bin/sh
 line=$(printf '%s\037' "$@")
 printf '%s\036' "$line" >> "@DIR@/args.log"
@@ -33,10 +32,6 @@ case "$url" in
     https://wallhaven.cc/api/*)
         cat "@FIXTURES@/wallhaven-sunset.json"
         printf '\n200'
-        ;;
-    https://wallhalla.com/*)
-        echo "curl: (7) Failed to connect to wallhalla.com port 443" >&2
-        exit 7
         ;;
     https://w.wallhaven.cc/full/co/*)
         printf '\211PNG' > "$out"
@@ -115,42 +110,30 @@ fn walls(dir: &Path) -> PathBuf {
 }
 
 #[test]
-fn search_answers_once_per_source_even_without_wallhalla() {
+fn search_answers_only_for_wallhaven() {
     let (dir, env) = session();
     let mut serve = Serve::start(env);
     serve.send(
         r#"{"cmd":"web_search","id":7,"query":"sunset","sources":["wallhaven","wallhalla"],"min_w":3840,"min_h":2160,"page":1}"#,
     );
-    let mut got: Vec<Value> = (0..2).map(|_| serve.until("web_results").0).collect();
-    got.sort_by_key(|e| e["source"].as_str().unwrap().to_string());
-    let [wallhalla, wallhaven] = &got[..] else {
-        panic!("{got:?}")
-    };
+    let (wallhaven, _) = serve.until("web_results");
+    assert_eq!(wallhaven["source"], "wallhaven");
     assert_eq!(wallhaven["id"], 7);
     assert_eq!(wallhaven["items"].as_array().unwrap().len(), 24);
     assert_eq!(wallhaven["items"][0]["id"], "3ll3wd");
     assert_eq!(wallhaven["more"], true);
     assert_eq!(wallhaven["error"], "");
-    assert_eq!(wallhalla["id"], 7);
-    assert_eq!(wallhalla["items"], Value::Array(vec![]));
+    // Wallhalla no es una fuente: no contesta nada.
+    assert_eq!(serve.idle(Duration::from_millis(500)), None);
     assert_eq!(
-        wallhalla["error"],
-        "Sin conexión. Revisá el Wi-Fi y probá de nuevo."
-    );
-    let mut asked = log(dir.path());
-    asked.sort();
-    assert_eq!(
-        asked,
+        log(dir.path()),
         [
-            "https://wallhalla.com/sunset",
-            "https://wallhaven.cc/api/v1/search?q=sunset&purity=100&categories=111&atleast=3840x2160&sorting=relevance&page=1",
+            "https://wallhaven.cc/api/v1/search?q=sunset&purity=100&categories=111&atleast=3840x2160&sorting=relevance&page=1"
         ]
     );
     let calls = calls(dir.path());
-    assert_eq!(calls.len(), 2);
-    for args in &calls {
-        assert_safe(args, "15");
-    }
+    assert_eq!(calls.len(), 1);
+    assert_safe(&calls[0], "15");
     serve.close();
 }
 

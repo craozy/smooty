@@ -901,26 +901,26 @@ mod tests {
             }
         );
         let item = WebItem {
-            source: "wallhalla".into(),
-            id: "u-1".into(),
-            title: "Ember".into(),
-            thumb: "https://wallhalla.com/t.webp".into(),
-            full: "https://wallhalla.com/f".into(),
+            source: "wallhaven".into(),
+            id: "3ll3wd".into(),
+            title: String::new(),
+            thumb: "https://th.wallhaven.cc/lg/3l/3ll3wd.jpg".into(),
+            full: "https://w.wallhaven.cc/full/3l/wallhaven-3ll3wd.jpg".into(),
             w: 3840,
             h: 2160,
-            ext: "png".into(),
+            ext: "jpg".into(),
         };
         assert_eq!(
             serde_json::to_string(&Event::WebResults {
                 id: 3,
-                source: "wallhalla".into(),
+                source: "wallhaven".into(),
                 page: 1,
                 items: vec![item],
                 more: false,
                 error: String::new(),
             })
             .unwrap(),
-            r#"{"ev":"web_results","id":3,"source":"wallhalla","page":1,"items":[{"source":"wallhalla","id":"u-1","title":"Ember","thumb":"https://wallhalla.com/t.webp","full":"https://wallhalla.com/f","w":3840,"h":2160,"ext":"png"}],"more":false,"error":""}"#
+            r#"{"ev":"web_results","id":3,"source":"wallhaven","page":1,"items":[{"source":"wallhaven","id":"3ll3wd","title":"","thumb":"https://th.wallhaven.cc/lg/3l/3ll3wd.jpg","full":"https://w.wallhaven.cc/full/3l/wallhaven-3ll3wd.jpg","w":3840,"h":2160,"ext":"jpg"}],"more":false,"error":""}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::WebDownload {
