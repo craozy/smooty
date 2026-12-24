@@ -10,16 +10,20 @@ use common::Serve;
 use serde_json::Value;
 use smooty_core::compositor::Env;
 
-/// `curl` de mentira: anota cada dirección en `curl.log` y contesta según cuál sea.
+/// `curl` de mentira: anota cada dirección en `curl.log` y los argumentos de cada llamada
+/// en `args.log` (separados por 0x1f, cada llamada cerrada por 0x1e), y contesta según
+/// cuál sea.
 /// Wallhaven, con la fixture; Wallhalla, sin conexión; una imagen de Wallhaven, con el
 /// comienzo de un PNG; una que se llama `corta`, con un pedazo y una falla.
 const FAKE_CURL: &str = r#"#!/bin/sh
+line=$(printf '%s\037' "$@")
+printf '%s\036' "$line" >> "@DIR@/args.log"
 out=""
 url=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) out="$2"; shift 2 ;;
-        -w|--max-time|--proto) shift 2 ;;
+        -w|--max-time|--proto|--connect-timeout) shift 2 ;;
         https://*) url="$1"; shift ;;
         *) shift ;;
     esac
@@ -77,6 +81,35 @@ fn log(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Los argumentos de cada llamada a curl, en orden.
+fn calls(dir: &Path) -> Vec<Vec<String>> {
+    fs::read_to_string(dir.join("args.log"))
+        .unwrap_or_default()
+        .split('\x1e')
+        .filter(|call| !call.is_empty())
+        .map(|call| {
+            call.split('\x1f')
+                .filter(|a| !a.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .collect()
+}
+
+/// Que curl no lea `~/.curlrc` (`-q`, primero), vaya solo por https, no interprete
+/// corchetes en la dirección, no siga redirecciones y tenga su tiempo máximo.
+fn assert_safe(args: &[String], max_time: &str) {
+    assert_eq!(args[0], "-q", "{args:?}");
+    let has = |pair: &[&str]| args.windows(pair.len()).any(|w| w == pair);
+    assert!(has(&["--proto", "=https"]), "{args:?}");
+    assert!(has(&["--max-time", max_time]), "{args:?}");
+    assert!(has(&["--connect-timeout", "5"]), "{args:?}");
+    assert!(has(&["-g"]), "{args:?}");
+    for follow in ["-L", "--location", "--location-trusted"] {
+        assert!(!has(&[follow]), "{args:?}");
+    }
+}
+
 fn walls(dir: &Path) -> PathBuf {
     dir.join("Pictures/Wallpapers")
 }
@@ -113,6 +146,11 @@ fn search_answers_once_per_source_even_without_wallhalla() {
             "https://wallhaven.cc/api/v1/search?q=sunset&purity=100&categories=111&atleast=3840x2160&sorting=relevance&page=1",
         ]
     );
+    let calls = calls(dir.path());
+    assert_eq!(calls.len(), 2);
+    for args in &calls {
+        assert_safe(args, "15");
+    }
     serve.close();
 }
 
@@ -142,6 +180,9 @@ fn download_lands_in_the_wallpaper_folder() {
     let (again, _) = serve.until("web_download");
     assert_eq!(again["state"], "listo");
     assert_eq!(log(dir.path()), [full]);
+    let calls = calls(dir.path());
+    assert_eq!(calls.len(), 1);
+    assert_safe(&calls[0], "120");
     serve.close();
 }
 

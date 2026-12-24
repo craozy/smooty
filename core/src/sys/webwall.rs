@@ -41,6 +41,8 @@ const THUMB_WIDTH: u64 = 480;
 
 const OFFLINE: &str = "Sin conexión. Revisá el Wi-Fi y probá de nuevo.";
 const SLOW: &str = "El sitio no respondió.";
+const INSECURE: &str = "No se pudo hacer una conexión segura con el sitio.";
+const CUT: &str = "Se cortó la conexión con el sitio.";
 const NO_CURL: &str = "Falta curl para buscar y bajar fondos.";
 const UNREADABLE: &str = "No se entendió la respuesta del sitio.";
 const CHANGED: &str = "La página de Wallhalla cambió y no se entiende.";
@@ -443,15 +445,31 @@ fn explain(e: io::Error) -> String {
         SLOW.into()
     } else if says(&["5", "6", "7"]) {
         OFFLINE.into()
+    } else if says(&["35", "60"]) {
+        INSECURE.into()
+    } else if says(&["18", "52", "56"]) {
+        CUT.into()
     } else {
         format!("No se pudo conectar: {text}")
     }
 }
 
-/// curl, solo por https y sin seguir redirecciones (que podrían ir a otro host).
+/// curl sin leer `~/.curlrc` (`-q` tiene que ir primero: ahí podría haber un `location`
+/// que siga redirecciones a otro host, o algo que cambie la salida), solo por https, sin
+/// seguir redirecciones, sin interpretar corchetes en la dirección y con tiempo máximo.
 fn curl(prog: &Path, secs: u64, args: &[&str]) -> Result<String, String> {
     let max = secs.to_string();
-    let mut all = vec!["-sS", "--proto", "=https", "--max-time", &max];
+    let mut all = vec![
+        "-q",
+        "-sS",
+        "-g",
+        "--proto",
+        "=https",
+        "--connect-timeout",
+        "5",
+        "--max-time",
+        &max,
+    ];
     all.extend_from_slice(args);
     cmd::run(prog, &all, Duration::from_secs(secs) + MARGIN).map_err(explain)
 }
@@ -509,6 +527,26 @@ mod tests {
 
     /// El comienzo de un PNG: lo que se baja tiene que ser una imagen.
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+    #[test]
+    fn curl_errors_in_words() {
+        let say = |text: &str| explain(io::Error::other(text.to_string()));
+        assert_eq!(
+            say("curl: (6) Could not resolve host: wallhalla.com"),
+            OFFLINE
+        );
+        assert_eq!(say("curl: (28) Operation timed out"), SLOW);
+        assert_eq!(explain(io::Error::new(ErrorKind::TimedOut, "tardó")), SLOW);
+        assert_eq!(explain(io::Error::new(ErrorKind::NotFound, "no")), NO_CURL);
+        for code in ["35", "60"] {
+            assert_eq!(say(&format!("curl: ({code}) SSL")), INSECURE, "{code}");
+        }
+        for code in ["18", "52", "56"] {
+            assert_eq!(say(&format!("curl: ({code}) cortado")), CUT, "{code}");
+        }
+        // "(5)" no es "(56)".
+        assert_ne!(say("curl: (56) Recv failure"), OFFLINE);
+    }
 
     #[test]
     fn wallhaven_url_is_exact() {
