@@ -378,8 +378,11 @@ TestCase {
         resultados(b, "wallhaven", [item("wallhaven", "a")], true);
         const mas = hijo(s, "cargar-mas");
         verify(mas.visible);
+        // La miniatura de antes sigue siendo la misma: no se vuelve a crear ni a cargar.
+        const primera = hijo(s, "resultado-wallhaven-a");
         Stub.proceso.escrito = [];
         mouseClick(mas);
+        verify(hijo(s, "resultado-wallhaven-a") === primera);
         compare(busquedas().length, 1);
         const p2 = ultima();
         compare(p2, { cmd: "web_search", id: p2.id, query: "", sources: ["wallhaven"], min_w: 3840, min_h: 2160, page: 2 });
@@ -387,6 +390,7 @@ TestCase {
         compare(esqueletos(s), 6);
         resultados(p2, "wallhaven", [item("wallhaven", "b")], false);
         compare(tiles(s).map(t => t.item.id), ["a", "b"]);
+        verify(hijo(s, "resultado-wallhaven-a") === primera);
         verify(!mas.visible);
         compare(esqueletos(s), 0);
     }

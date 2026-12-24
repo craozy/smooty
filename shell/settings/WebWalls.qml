@@ -28,6 +28,13 @@ Column {
     readonly property string res: _res || (mon ? WW.forMonitor(mon.w, mon.h) : WW.RES[WW.RES.length - 1][0])
     readonly property var status: WW.status(Core.web, sources)
     readonly property var list: WW.items(Core.web, sources, res)
+    // Cada resultado por su clave, para las miniaturas.
+    readonly property var _porClave: {
+        const m = {};
+        for (const it of list)
+            m[WW.key(it)] = it;
+        return m;
+    }
     // Esqueletos: una grilla entera mientras no hay nada, unos pocos al final mientras llega más.
     readonly property int skeletons: status.loading && list.length === 0 ? 12 : status.loading || status.loadingMore ? 6 : 0
     readonly property string lowerRes: WW.lower(res)
@@ -91,12 +98,33 @@ Column {
             Core.queryDisplay();
     }
 
+    // Las miniaturas van por clave: cuando llega otra página se agregan al final y las de antes
+    // quedan como están (no se vuelven a crear ni a cargar). Si cambia el principio, se rehacen.
+    function _sincronizar() {
+        const claves = list.map(WW.key);
+        let igual = modelo.count <= claves.length;
+        for (let i = 0; igual && i < modelo.count; i++)
+            igual = modelo.get(i).key === claves[i];
+        if (!igual)
+            modelo.clear();
+        for (let i = modelo.count; i < claves.length; i++)
+            modelo.append({ key: claves[i] });
+    }
+
+    onListChanged: _sincronizar()
     onShownChanged: _alVerse()
     onResChanged: {
         if (_buscado)
             buscar();
     }
-    Component.onCompleted: _alVerse()
+    Component.onCompleted: {
+        _sincronizar();
+        _alVerse();
+    }
+
+    ListModel {
+        id: modelo
+    }
 
     Connections {
         target: Core
@@ -131,8 +159,9 @@ Column {
     component Resultado: Item {
         id: tile
 
-        required property var modelData
-        readonly property var item: modelData
+        required property string key
+        // Mientras se rehace la lista puede quedar una clave que ya no está.
+        readonly property var item: web._porClave[key] || { source: "", id: "", thumb: "", w: 0, h: 0 }
         readonly property var dl: Core.webDl[WW.key(item)] || null
         readonly property string path: WW.downloaded(Core.wallpapers.files, item) || (dl && dl.state === "listo" ? dl.path : "")
         readonly property bool busy: dl !== null && dl.state === "bajando"
@@ -487,7 +516,7 @@ Column {
                     height: Math.ceil(total / cols) * (tileH + gap) - gap
 
                     Repeater {
-                        model: web.list
+                        model: modelo
 
                         Resultado {
                             required property int index
