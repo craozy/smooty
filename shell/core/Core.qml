@@ -298,8 +298,9 @@ Singleton {
 
     // Pone de fondo un resultado de `webSearch` que se tocó en el monitor `screen`, en `punto`: si
     // ya está en la carpeta (`path`), enseguida; si no, cuando termina de bajar, y solo si sigue
-    // siendo el último que se tocó.
-    function webPick(item, path, screen, punto) {
+    // siendo el último que se tocó. `owner` es lo que muestra la miniatura (Ajustes o el
+    // selector): si se cierra, el fondo crece desde el centro del monitor.
+    function webPick(item, path, screen, punto, owner) {
         const key = item.source + ":" + item.id;
         webLast = key;
         if (path !== "") {
@@ -307,16 +308,21 @@ Singleton {
             webChosen(screen, punto, path);
             return;
         }
-        _eleccion = { key: key, screen: screen, punto: punto ? { x: punto.x, y: punto.y } : null };
+        _eleccion = { key: key, screen: screen, punto: punto ? { x: punto.x, y: punto.y } : null, owner: owner || null };
         const d = webDl[key];
         if (!d || d.state !== "bajando")
             webDownload(item);
     }
 
-    // Se cerró lo que mostraba la miniatura.
-    function webForgetPoint() {
-        if (_eleccion)
-            _eleccion = Object.assign({}, _eleccion, { punto: null });
+    // Se eligió otro fondo por otro camino: la bajada pendiente ya no se pone al terminar.
+    function webDropPick() {
+        _eleccion = null;
+    }
+
+    // Se cerró `owner`, lo que mostraba la miniatura.
+    function webForgetPoint(owner) {
+        if (_eleccion && _eleccion.owner === owner)
+            _eleccion = Object.assign({}, _eleccion, { punto: null, owner: null });
     }
 
     function _webBajada(ev) {

@@ -337,4 +337,100 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(espia.signalArguments[0][2], 1080);
     }
+
+    // La pestaña Web: la misma búsqueda de Ajustes → Apariencia, con el mismo estado de Core.
+    function abrirWeb() {
+        evento({ ev: "display", outputs: [{ name: "DP-1", desc: "", modes: [], mode: { width: 3840, height: 2160, hz: 60 }, scale: 1, transform: 0, vrr: "no", x: 0, y: 0 }], pending: "" });
+        Settings.webQuery = "";
+        Settings.webRes = "";
+        Settings.webDone = "";
+        const s = abrir();
+        keyClick(Qt.Key_Right);
+        verify(pedidos("preview").length > 0);
+        mouseClick(hijo(s, "opcion-web"));
+        verify(s.web);
+        return s;
+    }
+
+    function busqueda() {
+        const b = pedidos("web_search");
+        verify(b.length > 0);
+        return b[b.length - 1];
+    }
+
+    function resultados(b, ids) {
+        evento({ ev: "web_results", id: b.id, source: "wallhaven", page: b.page, more: false, error: "",
+            items: ids.map(id => ({ source: "wallhaven", id: id, title: "", thumb: Qt.resolvedUrl("fixtures/cian.png").toString(), full: "https://w.wallhaven.cc/full/" + id + ".png", w: 3840, h: 2160, ext: "png" })) });
+    }
+
+    function test_web_tab_searches_inside_the_selector() {
+        const s = abrirWeb();
+        const w = hijo(s, "web");
+        verify(w.visible);
+        // Lo de la carpeta no se ve, y los colores vuelven a los de ahora.
+        for (const n of ["colores", "cuadricula", "azar", "agregar", "nombre"])
+            verify(!hijo(s, n).visible, n);
+        verify(!hijo(s, "carrusel").visible);
+        verify(!Core._mirando);
+        compare(busqueda(), { cmd: "web_search", id: busqueda().id, query: "", sources: ["wallhaven"], min_w: 3840, min_h: 2160, page: 1 });
+        resultados(busqueda(), ["s1", "s2"]);
+        const tile = hijo(s, "resultado-wallhaven-s1");
+        compare(String(hijo(tile, "imagen").source), Qt.resolvedUrl("fixtures/cian.png").toString());
+        // Tocar uno lo baja y, al terminar, lo pone desde ahí, en el monitor del selector.
+        mouseClick(tile);
+        compare(pedidos("web_download").map(p => p.id), ["s1"]);
+        verify(hijo(tile, "aro").visible);
+        // Una imagen que existe: el carrusel la muestra al volver.
+        const bajado = Qt.resolvedUrl("fixtures/wallhaven-k7.png").toString().replace("file://", "");
+        evento({ ev: "web_download", source: "wallhaven", id: "s1", state: "listo", progress: 1, path: bajado, msg: "" });
+        compare(Config.c.fondoPropio, bajado);
+        compare(espia.count, 1);
+        compare(espia.signalArguments[0][0], "DP-1");
+        const p = tile.mapToItem(null, tile.width / 2, tile.height / 2);
+        fuzzyCompare(espia.signalArguments[0][1], p.x, 1);
+        // Volver a la carpeta: las miniaturas de la web dejan de cargarse.
+        mouseClick(hijo(s, "opcion-todos"));
+        verify(!s.web);
+        verify(!w.visible);
+        verify(hijo(s, "carrusel").visible);
+        compare(String(hijo(tile, "imagen").source), "");
+    }
+
+    function test_web_tab_keyboard() {
+        const s = abrirWeb();
+        const w = hijo(s, "web");
+        resultados(busqueda(), ["k1", "k2", "k3", "k4", "k5", "k6", "k7"]);
+        const sel = s.sel;
+        compare(w.cursor, -1);
+        keyClick(Qt.Key_Right);
+        compare(w.cursor, 0);
+        keyClick(Qt.Key_Right);
+        compare(w.cursor, 1);
+        verify(hijo(s, "resultado-wallhaven-k2").focused);
+        keyClick(Qt.Key_Down);
+        compare(w.cursor, Math.min(6, 1 + w.columns));
+        keyClick(Qt.Key_Up);
+        compare(w.cursor, 1);
+        keyClick(Qt.Key_Left);
+        keyClick(Qt.Key_Left);
+        compare(w.cursor, 0);
+        // Las flechas no mueven lo de la carpeta.
+        compare(s.sel, sel);
+        keyClick(Qt.Key_Return);
+        compare(pedidos("web_download").map(p => p.id), ["k1"]);
+        compare(cierres, 0);
+        verify(w.columns >= 3);
+    }
+
+    // Cerrar el selector mientras baja: se pone igual, desde el centro del monitor.
+    function test_web_tab_closed_while_downloading() {
+        const s = abrirWeb();
+        resultados(busqueda(), ["c9"]);
+        mouseClick(hijo(s, "resultado-wallhaven-c9"));
+        s.destroy();
+        wait(30);
+        evento({ ev: "web_download", source: "wallhaven", id: "c9", state: "listo", progress: 1, path: "/f/wallhaven-c9.png", msg: "" });
+        compare(Config.c.fondoPropio, "/f/wallhaven-c9.png");
+        compare([espia.signalArguments[0][0], espia.signalArguments[0][1], espia.signalArguments[0][2]], ["DP-1", 960, 540]);
+    }
 }

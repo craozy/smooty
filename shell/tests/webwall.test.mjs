@@ -46,18 +46,18 @@ test('search_request', () => {
     assert.deepEqual(plain(W.request('', WH, '1080p', 3)),
         { query: '', sources: WH, min_w: 1920, min_h: 1080, page: 3 });
     // Una fuente que no está no se pide.
-    assert.deepEqual(plain(W.request('', ['wallhalla', 'wallhaven'], '1080p', 1)).sources, WH);
+    assert.deepEqual(plain(W.request('', ['otra', 'wallhaven'], '1080p', 1)).sources, WH);
 });
 
 test('items_of_the_resolution_without_repeats', () => {
     const web = {
         wallhaven: src([item('wallhaven', 'a'), item('wallhaven', 'b'), item('wallhaven', 'chico', 2560, 1440), item('wallhaven', 'a')]),
-        wallhalla: src([item('wallhalla', '1')])
+        otra: src([item('otra', '1')])
     };
     assert.deepEqual(plain(W.items(web, WH, '4k')).map(x => x.id), ['a', 'b']);
     assert.deepEqual(plain(W.items(web, WH, '1440p')).map(x => x.id), ['a', 'b', 'chico']);
     // Lo de una fuente que no está no se muestra.
-    assert.deepEqual(plain(W.items(web, ['wallhaven', 'wallhalla'], '4k')).map(x => x.id), ['a', 'b']);
+    assert.deepEqual(plain(W.items(web, ['wallhaven', 'otra'], '4k')).map(x => x.id), ['a', 'b']);
     assert.deepEqual(plain(W.items({}, WH, '4k')), []);
 });
 
@@ -96,11 +96,14 @@ test('lower_resolution_for_the_empty_state', () => {
 });
 
 test('already_downloaded_is_in_the_folder', () => {
-    const files = ['/f/salar.jpg', '/f/wallhaven-a.png', '/f/wallhalla-77.webp', '/f/wallhaven-ab.jpg'];
+    const files = ['/f/salar.jpg', '/f/wallhaven-a.png', '/f/otra-77.webp', '/f/wallhaven-ab.jpg'];
     assert.equal(W.downloaded(files, item('wallhaven', 'a')), '/f/wallhaven-a.png');
-    assert.equal(W.downloaded(files, item('wallhalla', '77')), '/f/wallhalla-77.webp');
-    assert.equal(W.downloaded(files, item('wallhalla', '7')), '');
+    assert.equal(W.downloaded(files, item('otra', '77')), '/f/otra-77.webp');
+    assert.equal(W.downloaded(files, item('otra', '7')), '');
     assert.equal(W.downloaded([], item('wallhaven', 'a')), '');
+    // El núcleo marca lo que ya está, aunque no esté entre los más nuevos de la lista.
+    assert.equal(W.downloaded([], Object.assign(item('wallhaven', 'viejo'), { have: '/f/wallhaven-viejo.jpg' })), '/f/wallhaven-viejo.jpg');
+    assert.equal(W.downloaded(files, Object.assign(item('wallhaven', 'a'), { have: '' })), '/f/wallhaven-a.png');
     assert.equal(W.key(item('wallhaven', 'a')), 'wallhaven:a');
     assert.equal(W.size(item('wallhaven', 'a')), '3840×2160');
 });

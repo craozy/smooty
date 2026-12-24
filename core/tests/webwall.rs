@@ -114,7 +114,7 @@ fn search_answers_only_for_wallhaven() {
     let (dir, env) = session();
     let mut serve = Serve::start(env);
     serve.send(
-        r#"{"cmd":"web_search","id":7,"query":"sunset","sources":["wallhaven","wallhalla"],"min_w":3840,"min_h":2160,"page":1}"#,
+        r#"{"cmd":"web_search","id":7,"query":"sunset","sources":["wallhaven","otra"],"min_w":3840,"min_h":2160,"page":1}"#,
     );
     let (wallhaven, _) = serve.until("web_results");
     assert_eq!(wallhaven["source"], "wallhaven");
@@ -123,7 +123,7 @@ fn search_answers_only_for_wallhaven() {
     assert_eq!(wallhaven["items"][0]["id"], "3ll3wd");
     assert_eq!(wallhaven["more"], true);
     assert_eq!(wallhaven["error"], "");
-    // Wallhalla no es una fuente: no contesta nada.
+    // "otra" no es una fuente: no contesta nada.
     assert_eq!(serve.idle(Duration::from_millis(500)), None);
     assert_eq!(
         log(dir.path()),
@@ -134,6 +134,27 @@ fn search_answers_only_for_wallhaven() {
     let calls = calls(dir.path());
     assert_eq!(calls.len(), 1);
     assert_safe(&calls[0], "15");
+    serve.close();
+}
+
+/// Lo que ya está en la carpeta de fondos viene marcado con su ruta, aunque sea de hace
+/// mucho (la lista de fondos de la shell solo tiene los más nuevos).
+#[test]
+fn search_marks_what_is_already_in_the_folder() {
+    let (dir, env) = session();
+    let walls = walls(dir.path());
+    fs::create_dir_all(&walls).unwrap();
+    let have = walls.join("wallhaven-3ll3wd.png");
+    fs::write(&have, b"\x89PNG").unwrap();
+    let mut serve = Serve::start(env);
+    serve.send(
+        r#"{"cmd":"web_search","id":1,"query":"","sources":["wallhaven"],"min_w":3840,"min_h":2160,"page":1}"#,
+    );
+    let (results, _) = serve.until("web_results");
+    let items = results["items"].as_array().unwrap();
+    assert_eq!(items[0]["id"], "3ll3wd");
+    assert_eq!(items[0]["have"], have.to_str().unwrap());
+    assert!(items[1..].iter().all(|i| i["have"] == ""), "{items:?}");
     serve.close();
 }
 
@@ -165,7 +186,13 @@ fn download_lands_in_the_wallpaper_folder() {
     assert_eq!(log(dir.path()), [full]);
     let calls = calls(dir.path());
     assert_eq!(calls.len(), 1);
-    assert_safe(&calls[0], "120");
+    // Bajar puede tardar: se corta si pesa más de 64 MB o si se traba (menos de 10 kB/s
+    // durante 30 s), y como mucho a los 10 minutos.
+    assert_safe(&calls[0], "600");
+    let has = |pair: &[&str]| calls[0].windows(pair.len()).any(|w| w == pair);
+    assert!(has(&["--max-filesize", "67108864"]), "{:?}", calls[0]);
+    assert!(has(&["--speed-limit", "10000"]), "{:?}", calls[0]);
+    assert!(has(&["--speed-time", "30"]), "{:?}", calls[0]);
     serve.close();
 }
 

@@ -230,6 +230,41 @@ TestCase {
         compare(pedidos().filter(p => p.cmd === "display_query").length, 1);
     }
 
+    // Sin saber el monitor, la primera búsqueda espera a saberlo (no busca en 1080p para
+    // después buscar de nuevo en 4K).
+    function test_first_search_waits_for_the_monitor() {
+        evento({ ev: "display", outputs: [], pending: "" });
+        const s = abrir();
+        const w = web(s);
+        compare(pedidos().filter(p => p.cmd === "display_query").length, 1);
+        compare(busquedas().length, 0);
+        monitor(3840, 2160);
+        compare(busquedas().length, 1);
+        compare(ultima().min_w, 3840);
+        wait(50);
+        compare(busquedas().length, 1);
+        // Si no llega nunca, busca igual con la de fábrica.
+        evento({ ev: "display", outputs: [], pending: "" });
+        Settings.webDone = "";
+        Stub.proceso.escrito = [];
+        const otra = abrir();
+        web(otra);
+        compare(busquedas().length, 0);
+        tryVerify(() => busquedas().length === 1, 3000);
+        compare(ultima().min_w, 1920);
+    }
+
+    // El encabezado nombra lo que se buscó, no lo que se está escribiendo.
+    function test_header_names_what_was_searched() {
+        const s = abrir();
+        web(s);
+        const campo = hijo(s, "buscar-fondos");
+        campo.text = "glaciar";
+        compare(hijo(s, "encabezado").label, "Populares");
+        tryVerify(() => busquedas().length === 2, 1000);
+        compare(hijo(s, "encabezado").label, "Resultados para «glaciar»");
+    }
+
     function test_only_wallhaven_for_now() {
         const s = abrir();
         const w = web(s);
@@ -418,6 +453,32 @@ TestCase {
         listo("u3", "/f/wallhaven-u3.png");
         compare(Config.c.fondoPropio, caso.bajado);
         compare(espia.count, 1);
+    }
+
+    // Uno elegido después por otro camino (Mis fondos, el selector, Restablecer) gana a una
+    // bajada que todavía no terminó.
+    function test_another_wallpaper_cancels_the_pending_one() {
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "d1")]);
+        mouseClick(hijo(s, "resultado-wallhaven-d1"));
+        mouseClick(hijo(s, "pestana-mis"));
+        mouseClick(hijo(s, "miniatura-2"));
+        compare(Config.c.fondo, 2);
+        compare(espia.count, 1);
+        listo("d1", "/f/wallhaven-d1.png");
+        compare(Config.c.fondoPropio, "");
+        compare(Config.c.fondo, 2);
+        compare(espia.count, 1);
+        // También desde cualquier lado que avise con `wallFrom`.
+        web(s);
+        mouseClick(hijo(s, "resultado-wallhaven-d1"));
+        compare(Config.c.fondoPropio, "/f/wallhaven-d1.png");
+        resultados(ultima(), "wallhaven", [item("wallhaven", "d2")]);
+        mouseClick(hijo(s, "resultado-wallhaven-d2"));
+        Ctl.wallFrom("DP-1", 0, 0);
+        listo("d2", "/f/wallhaven-d2.png");
+        compare(Config.c.fondoPropio, "/f/wallhaven-d1.png");
     }
 
     // Con Apariencia cerrada se pone igual, desde el centro del monitor.

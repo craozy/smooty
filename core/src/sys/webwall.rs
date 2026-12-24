@@ -20,15 +20,26 @@ use crate::sys::{Emit, cmd, panic_text, wallpapers};
 
 pub const WALLHAVEN: &str = "wallhaven";
 
-/// `--max-time` de curl al buscar y al bajar, en segundos.
+/// `--max-time` de curl al buscar y al bajar, en segundos. Una bajada puede tardar: lo que
+/// la corta antes es que se trabe (`DOWNLOAD_LIMITS`).
 const SEARCH_SECS: u64 = 15;
-const DOWNLOAD_SECS: u64 = 120;
+const DOWNLOAD_SECS: u64 = 600;
+
+/// Al bajar: como mucho 64 MB, y se corta si va a menos de 10 kB/s durante 30 s.
+const DOWNLOAD_LIMITS: [&str; 6] = [
+    "--max-filesize",
+    "67108864",
+    "--speed-limit",
+    "10000",
+    "--speed-time",
+    "30",
+];
 
 /// Margen sobre el `--max-time` antes de matar a curl.
 const MARGIN: Duration = Duration::from_secs(5);
 
-/// Un temporal más viejo que esto ya no es de ninguna bajada (duran 2 min como mucho).
-const STALE: Duration = Duration::from_secs(10 * 60);
+/// Un temporal más viejo que esto ya no es de ninguna bajada (duran 10 min como mucho).
+const STALE: Duration = Duration::from_secs(15 * 60);
 
 const OFFLINE: &str = "Sin conexión. Revisá el Wi-Fi y probá de nuevo.";
 const SLOW: &str = "El sitio no respondió.";
@@ -38,6 +49,7 @@ const NO_CURL: &str = "Falta curl para buscar y bajar fondos.";
 const UNREADABLE: &str = "No se entendió la respuesta del sitio.";
 const BUSY: &str = "Wallhaven pidió esperar: probá de nuevo en un minuto.";
 const UNKNOWN: &str = "Fuente desconocida.";
+const TOO_BIG: &str = "El fondo pesa más de 64 MB.";
 
 /// Una búsqueda, como la pide la shell.
 #[derive(Clone, Debug, PartialEq)]
@@ -157,6 +169,7 @@ fn wallhaven_item(v: &Value) -> Option<WebItem> {
         w: dim(v, "dimension_x")?,
         h: dim(v, "dimension_y")?,
         ext: ext_of(full.rsplit_once('.')?.1)?.into(),
+        have: String::new(),
     })
 }
 
@@ -189,16 +202,34 @@ fn search_wallhaven(s: &Search, get: &Get) -> Result<(Vec<WebItem>, bool), Strin
     }
 }
 
-/// Si `s` pide Wallhaven, lo busca y emite su `web_results`: con los fondos, o con el
-/// error (también si entra en pánico). Las otras fuentes no se contestan.
-pub fn search(s: &Search, get: &Get, emit: &dyn Fn(Event)) {
+/// El fondo `<source>-<id>` si ya está en `dir`, con la extensión `ext` o con cualquiera de
+/// las que se guardan.
+fn existing(dir: &Path, source: &str, id: &str, ext: &str) -> Option<PathBuf> {
+    let stem = dir.join(format!("{source}-{id}"));
+    [ext, "jpg", "png", "webp"]
+        .iter()
+        .map(|ext| stem.with_extension(ext))
+        .find(|path| path.is_file())
+}
+
+/// Si `s` pide Wallhaven, lo busca y emite su `web_results`: con los fondos (los que ya
+/// están en `dir`, con su ruta en `have`), o con el error (también si entra en pánico). Las
+/// otras fuentes no se contestan.
+pub fn search(s: &Search, dir: &Path, get: &Get, emit: &dyn Fn(Event)) {
     if !s.sources.iter().any(|source| source == WALLHAVEN) {
         return;
     }
     let result = panic::catch_unwind(AssertUnwindSafe(|| search_wallhaven(s, get)))
         .unwrap_or_else(|payload| Err(format!("Falló la búsqueda: {}", panic_text(&*payload))));
     let (items, more, error) = match result {
-        Ok((items, more)) => (items, more, String::new()),
+        Ok((mut items, more)) => {
+            for item in &mut items {
+                if let Some(path) = existing(dir, &item.source, &item.id, &item.ext) {
+                    item.have = path.to_string_lossy().into_owned();
+                }
+            }
+            (items, more, String::new())
+        }
         Err(error) => (Vec::new(), false, error),
     };
     emit(Event::WebResults {
@@ -301,11 +332,7 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
     // Se guarda con la extensión de lo que llegó, que puede no ser la anunciada: ya
     // está si existe con cualquiera, empezando por la anunciada.
     let stem = dir.join(format!("{}-{id}", d.source));
-    let have = [ext, "jpg", "png", "webp"]
-        .iter()
-        .map(|ext| stem.with_extension(ext))
-        .find(|path| path.is_file());
-    if let Some(path) = have {
+    if let Some(path) = existing(dir, &d.source, id, ext) {
         return send("listo", 1.0, &path.to_string_lossy(), "");
     }
     if let Err(e) = fs::create_dir_all(dir) {
@@ -329,15 +356,16 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
 /// en hilos propios: una bajada larga no frena una búsqueda. De las búsquedas que se
 /// juntan mientras se contesta una, solo importa la última.
 pub fn run(home: &Path, rx: Receiver<WebMsg>, emit: Emit, get: Get, save: Save) {
-    let (searches, pending) = mpsc::channel::<Search>();
+    let (searches, pending) = mpsc::channel::<(Search, PathBuf)>();
     {
         let emit = emit.clone();
         thread::spawn(move || {
-            while let Ok(mut s) = pending.recv() {
+            while let Ok(mut next) = pending.recv() {
                 while let Ok(newer) = pending.try_recv() {
-                    s = newer;
+                    next = newer;
                 }
-                search(&s, &get, &*emit);
+                let (s, dir) = next;
+                search(&s, &dir, &get, &*emit);
             }
         });
     }
@@ -353,7 +381,7 @@ pub fn run(home: &Path, rx: Receiver<WebMsg>, emit: Emit, get: Get, save: Save) 
         match msg {
             WebMsg::Dir(chosen) => dir = wallpapers::resolve(home, &chosen),
             WebMsg::Search(s) => {
-                let _ = searches.send(s);
+                let _ = searches.send((s, dir.clone()));
             }
             WebMsg::Download(d) => {
                 let _ = downloads.send((d, dir.clone()));
@@ -372,6 +400,8 @@ fn explain(e: io::Error) -> String {
         SLOW.into()
     } else if says(&["5", "6", "7"]) {
         OFFLINE.into()
+    } else if says(&["63"]) {
+        TOO_BIG.into()
     } else if says(&["35", "60"]) {
         INSECURE.into()
     } else if says(&["18", "52", "56"]) {
@@ -412,13 +442,9 @@ fn curl_save(prog: &Path, url: &str, file: &Path) -> Result<(), String> {
     let file = file
         .to_str()
         .ok_or("La carpeta de fondos tiene un nombre que curl no acepta.")?;
-    match curl(
-        prog,
-        DOWNLOAD_SECS,
-        &["-o", file, "-w", "%{http_code}", url],
-    )?
-    .trim()
-    {
+    let mut args = DOWNLOAD_LIMITS.to_vec();
+    args.extend_from_slice(&["-o", file, "-w", "%{http_code}", url]);
+    match curl(prog, DOWNLOAD_SECS, &args)?.trim() {
         "200" => Ok(()),
         code => Err(format!("El sitio contestó con un error ({code}).")),
     }
@@ -456,10 +482,11 @@ mod tests {
     fn curl_errors_in_words() {
         let say = |text: &str| explain(io::Error::other(text.to_string()));
         assert_eq!(
-            say("curl: (6) Could not resolve host: wallhalla.com"),
+            say("curl: (6) Could not resolve host: wallhaven.cc"),
             OFFLINE
         );
         assert_eq!(say("curl: (28) Operation timed out"), SLOW);
+        assert_eq!(say("curl: (63) Maximum file size exceeded"), TOO_BIG);
         assert_eq!(explain(io::Error::new(ErrorKind::TimedOut, "tardó")), SLOW);
         assert_eq!(explain(io::Error::new(ErrorKind::NotFound, "no")), NO_CURL);
         for code in ["35", "60"] {
@@ -501,6 +528,7 @@ mod tests {
                 w: 3840,
                 h: 2160,
                 ext: "jpg".into(),
+                have: String::new(),
             }
         );
         assert!(items.iter().any(|i| i.ext == "png"), "{items:?}");
@@ -550,14 +578,14 @@ mod tests {
         }
         let no = [
             (WALLHAVEN, "http://w.wallhaven.cc/full/a.jpg"),
-            (WALLHAVEN, "https://wallhalla.com/a.png"),
+            (WALLHAVEN, "https://otro.example/a.png"),
             (WALLHAVEN, "https://w.wallhaven.cc.malo.example/a.jpg"),
             (WALLHAVEN, "https://w.wallhaven.cc@malo.example/a.jpg"),
             (WALLHAVEN, "https://w.wallhaven.cc:8443/a.jpg"),
             (WALLHAVEN, "https://w.wallhaven.cc/a b.jpg"),
             (WALLHAVEN, "file:///etc/passwd"),
-            // Wallhalla ya no es una fuente.
-            ("wallhalla", "https://wallhalla.com/a.png"),
+            // Una fuente que no está.
+            ("otra", "https://otro.example/a.png"),
             ("otra", "https://w.wallhaven.cc/a.jpg"),
         ];
         for (source, url) in no {
@@ -752,7 +780,7 @@ mod tests {
                 "jpg",
             ),
             wanted(WALLHAVEN, "3ll3wd", "https://malo.example/a.jpg", "jpg"),
-            wanted("wallhalla", "3ll3wd", FULL, "jpg"),
+            wanted("otra", "3ll3wd", FULL, "jpg"),
             wanted(WALLHAVEN, "../3ll3wd", FULL, "jpg"),
             wanted(WALLHAVEN, "3ll3wd", FULL, "exe"),
             wanted("otra", "3ll3wd", FULL, "jpg"),
@@ -781,7 +809,7 @@ mod tests {
         };
         put(".smooty-11.part", 0); // su núcleo ya no está
         put(".smooty-22.part", 0); // vivo y reciente: se está bajando
-        put(".smooty-33.part", 11 * 60); // vivo pero viejo
+        put(".smooty-33.part", 16 * 60); // vivo pero viejo
         put(".smooty-x.part", 3600); // no es de Smooty
         put("wallhaven-a.jpg", 3600);
         put(".smooty-11.jpg", 3600);
@@ -843,12 +871,12 @@ mod tests {
         Ok((200, WALLHAVEN_JSON.to_string()))
     }
 
-    /// Populares en las dos fuentes de antes y en una inventada: solo cuenta Wallhaven.
+    /// Populares en Wallhaven y en dos fuentes que no están: solo cuenta Wallhaven.
     fn popular(id: u64) -> Search {
         Search {
             id,
             query: String::new(),
-            sources: vec!["wallhalla".into(), WALLHAVEN.into(), "otra".into()],
+            sources: vec!["otra".into(), WALLHAVEN.into(), "inventada".into()],
             min_w: 3840,
             min_h: 2160,
             page: 1,
@@ -880,7 +908,7 @@ mod tests {
     #[test]
     fn search_answers_only_for_wallhaven() {
         let (seen, emit) = recorder();
-        search(&popular(7), &getter(fixture), &emit);
+        search(&popular(7), Path::new("/nada"), &getter(fixture), &emit);
         assert_eq!(
             results(&seen),
             [("wallhaven".into(), 7, 24, true, String::new())]
@@ -888,11 +916,31 @@ mod tests {
         // Sin Wallhaven entre las fuentes no se busca ni se contesta nada.
         let (seen, emit) = recorder();
         let none = Search {
-            sources: vec!["wallhalla".into()],
+            sources: vec!["otra".into()],
             ..popular(8)
         };
-        search(&none, &getter(|| panic!("no tenía que buscar")), &emit);
+        search(
+            &none,
+            Path::new("/nada"),
+            &getter(|| panic!("no tenía que buscar")),
+            &emit,
+        );
         assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn search_marks_what_is_already_in_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let have = tmp.path().join("wallhaven-3ll3wd.webp");
+        fs::write(&have, b"RIFF").unwrap();
+        let (seen, emit) = recorder();
+        search(&popular(7), tmp.path(), &getter(fixture), &emit);
+        let Event::WebResults { items, .. } = &seen.lock().unwrap()[0] else {
+            panic!("esperaba resultados");
+        };
+        assert_eq!(items[0].id, "3ll3wd");
+        assert_eq!(items[0].have, have.to_str().unwrap());
+        assert!(items[1..].iter().all(|i| i.have.is_empty()));
     }
 
     #[test]
@@ -908,7 +956,7 @@ mod tests {
         ];
         for (answer, error) in cases {
             let (seen, emit) = recorder();
-            search(&popular(1), &getter(answer), &emit);
+            search(&popular(1), Path::new("/nada"), &getter(answer), &emit);
             assert_eq!(results(&seen), [("wallhaven".into(), 1, 0, false, error)]);
         }
     }
@@ -916,7 +964,12 @@ mod tests {
     #[test]
     fn search_survives_a_panic() {
         let (seen, emit) = recorder();
-        search(&popular(1), &getter(|| panic!("se rompió")), &emit);
+        search(
+            &popular(1),
+            Path::new("/nada"),
+            &getter(|| panic!("se rompió")),
+            &emit,
+        );
         let got = results(&seen);
         assert_eq!(got.len(), 1);
         assert!(got[0].4.contains("se rompió"), "{got:?}");
@@ -965,12 +1018,12 @@ mod tests {
         };
         tx.send(WebMsg::Search(popular(1))).unwrap();
         assert_eq!(answer(next(&got)), (1, 0, false));
-        // Una búsqueda solo en Wallhalla no contesta nada: lo próximo es la 3.
-        let only_wallhalla = Search {
-            sources: vec!["wallhalla".into()],
+        // Una búsqueda sin Wallhaven no contesta nada: lo próximo es la 3.
+        let without_wallhaven = Search {
+            sources: vec!["otra".into()],
             ..popular(2)
         };
-        tx.send(WebMsg::Search(only_wallhalla)).unwrap();
+        tx.send(WebMsg::Search(without_wallhaven)).unwrap();
         tx.send(WebMsg::Search(popular(3))).unwrap();
         assert_eq!(answer(next(&got)), (3, 24, true));
 

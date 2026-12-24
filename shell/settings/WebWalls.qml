@@ -21,10 +21,25 @@ Column {
     readonly property var sources: WW.SOURCES.map(s => s[0])
 
     readonly property bool shown: visible
+    // El monitor donde se elige: el de Ajustes, o el del selector.
+    property string screen: Settings.screen
+    // El resultado marcado con el teclado (el selector lo mueve con las flechas); -1, ninguno.
+    property int cursor: -1
+    readonly property int columns: grilla.cols
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
-    readonly property var mon: WW.monitor(Core.display.outputs, Settings.screen)
-    readonly property string res: Settings.webRes || (mon ? WW.forMonitor(mon.w, mon.h) : WW.RES[WW.RES.length - 1][0])
+    readonly property var mon: WW.monitor(Core.display.outputs, screen)
+    readonly property string res: _resolucion(mon)
+    // Lo que se buscó por última vez (no lo que se está escribiendo), para el encabezado.
+    readonly property string buscada: {
+        try {
+            return JSON.parse(Settings.webDone).query;
+        } catch (e) {
+            return "";
+        }
+    }
+    // Ya se esperó a saber el monitor y no llegó: se busca con la de fábrica.
+    property bool _sinMonitor: false
     readonly property var status: WW.status(Core.web, sources)
     readonly property var list: WW.items(Core.web, sources, res)
     // Cada resultado por su clave, para las miniaturas.
@@ -51,7 +66,7 @@ Column {
     function buscar() {
         espera.stop();
         Settings.webDone = _pedido();
-        Core.webSearch(WW.request(Settings.webQuery, sources, res, 1));
+        Core.webSearch(WW.request(Settings.webQuery, sources, _resolucion(), 1));
     }
 
     function borrar() {
@@ -63,34 +78,61 @@ Column {
     // La página que falló, con lo de antes a la vista.
     function reintentar(source) {
         const w = Core.web[source];
-        Core.webSearch(WW.request(Settings.webQuery, [source], res, w ? w.page : 1));
+        Core.webSearch(WW.request(Settings.webQuery, [source], _resolucion(), w ? w.page : 1));
     }
 
     function cargarMas() {
         for (const g of WW.morePages(Core.web, sources))
-            Core.webSearch(WW.request(Settings.webQuery, g.sources, res, g.page));
+            Core.webSearch(WW.request(Settings.webQuery, g.sources, _resolucion(), g.page));
     }
 
     // Lo pone Core: el ya bajado enseguida, si no al terminar de bajar (si sigue siendo el último
     // que se tocó). El fondo nuevo crece desde `punto`.
     function elegir(item, path, punto) {
-        Core.webPick(item, path, Settings.screen, punto);
+        Core.webPick(item, path, screen, punto, web);
     }
 
-    // La primera página de lo que se ve ahora, como se le pide al núcleo. Se calcula cada vez:
-    // en `onResChanged` una propiedad con esta cuenta podría no estar al día.
+    // Mueve la marca `d` lugares, sin pasarse de las puntas.
+    function mover(d) {
+        if (list.length === 0)
+            return;
+        cursor = Math.max(0, Math.min(list.length - 1, cursor < 0 ? 0 : cursor + d));
+    }
+
+    // Toca el marcado.
+    function tocarCursor() {
+        const tile = cursor >= 0 ? resultadosRep.itemAt(cursor) : null;
+        if (tile)
+            tile.tocar();
+    }
+
+    // La resolución elegida o, si no, la del monitor (`m`; sin darlo, se calcula ahora). Las
+    // funciones la calculan cada vez: en `onMonChanged` o `onResChanged`, `res` y `mon` podrían
+    // no estar al día.
+    function _resolucion(m) {
+        const monitor = m === undefined ? WW.monitor(Core.display.outputs, screen) : m;
+        return Settings.webRes || (monitor ? WW.forMonitor(monitor.w, monitor.h) : WW.RES[WW.RES.length - 1][0]);
+    }
+
+    // La primera página de lo que se ve ahora, como se le pide al núcleo.
     function _pedido() {
-        return JSON.stringify(WW.request(Settings.webQuery, sources, res, 1));
+        return JSON.stringify(WW.request(Settings.webQuery, sources, _resolucion(), 1));
     }
 
-    // Al verse, busca si lo que se ve no es lo último que se buscó.
+    // Al verse, busca si lo que se ve no es lo último que se buscó. Sin saber el monitor (y sin
+    // resolución elegida), primero lo pregunta y espera un poco a saberlo.
     function _alVerse() {
         if (!shown)
             return;
-        if (Settings.webDone !== _pedido())
-            buscar();
         if (Core.display.outputs.length === 0)
             Core.queryDisplay();
+        if (Settings.webRes === "" && !WW.monitor(Core.display.outputs, screen) && !_sinMonitor) {
+            if (!esperaMonitor.running)
+                esperaMonitor.start();
+            return;
+        }
+        if (Settings.webDone !== _pedido())
+            buscar();
     }
 
     // Las miniaturas van por clave: cuando llega otra página se agregan al final y las de antes
@@ -100,8 +142,10 @@ Column {
         let igual = modelo.count <= claves.length;
         for (let i = 0; igual && i < modelo.count; i++)
             igual = modelo.get(i).key === claves[i];
-        if (!igual)
+        if (!igual) {
             modelo.clear();
+            cursor = -1;
+        }
         for (let i = modelo.count; i < claves.length; i++)
             modelo.append({ key: claves[i] });
     }
@@ -109,12 +153,13 @@ Column {
     onListChanged: _sincronizar()
     onShownChanged: _alVerse()
     onResChanged: _alVerse()
+    onMonChanged: _alVerse()
     Component.onCompleted: {
         _sincronizar();
         _alVerse();
     }
     // Sin la miniatura, lo que falta bajar crece desde el centro del monitor.
-    Component.onDestruction: Core.webForgetPoint()
+    Component.onDestruction: Core.webForgetPoint(web)
 
     ListModel {
         id: modelo
@@ -126,12 +171,22 @@ Column {
         onTriggered: web.buscar()
     }
 
+    Timer {
+        id: esperaMonitor
+        interval: 1500
+        onTriggered: {
+            web._sinMonitor = true;
+            web._alVerse();
+        }
+    }
+
     // Un resultado, como `.wr`: 16:9, la resolución abajo a la izquierda, la marca de la fuente
     // arriba a la derecha, la tilde si ya está en la carpeta y el aro mientras baja.
     component Resultado: Item {
         id: tile
 
         required property string key
+        required property int index
         // Mientras se rehace la lista puede quedar una clave que ya no está.
         readonly property var item: web._porClave[key] || { source: "", id: "", thumb: "", w: 0, h: 0 }
         readonly property var dl: Core.webDl[WW.key(item)] || null
@@ -139,6 +194,11 @@ Column {
         readonly property bool busy: dl !== null && dl.state === "bajando"
         readonly property real progress: dl ? dl.progress : 0
         readonly property bool chosen: path !== "" && web.actual === path
+        readonly property bool focused: web.cursor === index
+
+        function tocar() {
+            web.elegir(item, path, mapToItem(null, width / 2, height / 2));
+        }
 
         objectName: "resultado-" + item.source + "-" + item.id
 
@@ -159,6 +219,17 @@ Column {
                     NumberAnimation { duration: Motion.still ? 0 : 200 }
                 }
             }
+        }
+
+        // El marcado con el teclado: un borde de `on` por fuera.
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            visible: tile.focused && !tile.chosen
+            radius: radio.value + 3
+            color: "transparent"
+            border.width: 3
+            border.color: Theme.on
         }
 
         ClippingRectangle {
@@ -281,7 +352,7 @@ Column {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: web.elegir(tile.item, tile.path, tile.mapToItem(null, tile.width / 2, tile.height / 2))
+            onClicked: tile.tocar()
         }
 
         W.Ease {
@@ -466,7 +537,7 @@ Column {
         W.SetRow {
             objectName: "encabezado"
             textFormat: Text.PlainText
-            label: web.query.trim() !== "" ? I18n.t("Resultados para «{0}»", web.query.trim()) : I18n.t("Populares")
+            label: web.buscada !== "" ? I18n.t("Resultados para «{0}»", web.buscada) : I18n.t("Populares")
             desc: web.status.loading ? I18n.t("Buscando…")
                 : web.status.failed || web.list.length === 0 ? ""
                 : web.list.length === 1 ? I18n.t("1 fondo de {0} o más", WW.label(web.res))
@@ -534,11 +605,10 @@ Column {
                     height: Math.ceil(total / cols) * (tileH + gap) - gap
 
                     Repeater {
+                        id: resultadosRep
                         model: modelo
 
                         Resultado {
-                            required property int index
-
                             x: grilla.place(index).x
                             y: grilla.place(index).y
                             width: grilla.tileW

@@ -440,31 +440,31 @@ const item = (source, id, w = 3840, h = 2160) => ({ source, id, title: id, thumb
 const results = (id, source, page, items, more = false, error = '') => ({ ev: 'web_results', id, source, page, items, more, error });
 
 test('web_searching_marks_each_source', () => {
-    const web = plain(K.webSearching({}, 4, ['wallhaven', 'wallhalla'], 1));
+    const web = plain(K.webSearching({}, 4, ['wallhaven', 'otra'], 1));
     assert.deepEqual(web, {
         wallhaven: { id: 4, page: 1, items: [], more: false, error: '', loading: true },
-        wallhalla: { id: 4, page: 1, items: [], more: false, error: '', loading: true }
+        otra: { id: 4, page: 1, items: [], more: false, error: '', loading: true }
     });
     // Una página más conserva lo que ya estaba; las otras fuentes no se tocan.
-    const antes = { wallhaven: { id: 4, page: 1, items: [item('wallhaven', 'a')], more: true, error: '', loading: false }, wallhalla: web.wallhalla };
+    const antes = { wallhaven: { id: 4, page: 1, items: [item('wallhaven', 'a')], more: true, error: '', loading: false }, otra: web.otra };
     const despues = plain(K.webSearching(antes, 5, ['wallhaven'], 2));
     assert.deepEqual(despues.wallhaven, { id: 5, page: 2, items: [item('wallhaven', 'a')], more: false, error: '', loading: true });
-    assert.deepEqual(despues.wallhalla, web.wallhalla);
+    assert.deepEqual(despues.otra, web.otra);
 });
 
 test('reduce_web_results_only_of_the_last_search', () => {
-    let s = Object.assign(K.initial(), { web: K.webSearching({}, 2, ['wallhaven', 'wallhalla'], 1) });
+    let s = Object.assign(K.initial(), { web: K.webSearching({}, 2, ['wallhaven', 'otra'], 1) });
     // Una búsqueda vieja no pisa la nueva.
     const viejo = K.reduce(s, results(1, 'wallhaven', 1, [item('wallhaven', 'v')]));
     assert.equal(viejo, s);
     // Ni una fuente que no se pidió.
-    assert.equal(K.reduce(s, results(2, 'otra', 1, [item('otra', 'o')])), s);
+    assert.equal(K.reduce(s, results(2, 'inventada', 1, [item('inventada', 'o')])), s);
     s = K.reduce(s, results(2, 'wallhaven', 1, [item('wallhaven', 'a')], true));
     assert.deepEqual(plain(s.web.wallhaven), { id: 2, page: 1, items: [item('wallhaven', 'a')], more: true, error: '', loading: false });
-    assert.equal(s.web.wallhalla.loading, true);
+    assert.equal(s.web.otra.loading, true);
     // El error de una fuente no borra la otra.
-    s = K.reduce(s, results(2, 'wallhalla', 1, [], true, 'El sitio no respondió.'));
-    assert.deepEqual(plain(s.web.wallhalla), { id: 2, page: 1, items: [], more: false, error: 'El sitio no respondió.', loading: false });
+    s = K.reduce(s, results(2, 'otra', 1, [], true, 'El sitio no respondió.'));
+    assert.deepEqual(plain(s.web.otra), { id: 2, page: 1, items: [], more: false, error: 'El sitio no respondió.', loading: false });
     assert.equal(s.web.wallhaven.items.length, 1);
     // La página 2 se suma a la 1.
     s = Object.assign({}, s, { web: K.webSearching(s.web, 3, ['wallhaven'], 2) });
@@ -484,19 +484,19 @@ test('reduce_web_download_marks_the_new_ones', () => {
     // El mismo dos veces, una sola vez.
     s = K.reduce(s, { ev: 'web_download', source: 'wallhaven', id: 'a', state: 'listo', progress: 1, path: '/f/wallhaven-a.png', msg: '' });
     assert.deepEqual(plain(s.webNew), ['/f/wallhaven-a.png']);
-    s = K.reduce(s, { ev: 'web_download', source: 'wallhalla', id: '7', state: 'error', progress: 0, path: '', msg: 'se cortó' });
-    assert.deepEqual(plain(s.webDl['wallhalla:7']), { state: 'error', progress: 0, path: '', msg: 'se cortó' });
+    s = K.reduce(s, { ev: 'web_download', source: 'otra', id: '7', state: 'error', progress: 0, path: '', msg: 'se cortó' });
+    assert.deepEqual(plain(s.webDl['otra:7']), { state: 'error', progress: 0, path: '', msg: 'se cortó' });
     assert.deepEqual(plain(s.webNew), ['/f/wallhaven-a.png']);
 });
 
 test('web_abort_turns_pending_into_errors', () => {
     const listo = { id: 1, page: 1, items: [item('wallhaven', 'a')], more: true, error: '', loading: false };
     let s = Object.assign(K.initial(), {
-        web: Object.assign(K.webSearching({}, 2, ['wallhalla'], 1), { wallhaven: listo }),
+        web: Object.assign(K.webSearching({}, 2, ['otra'], 1), { wallhaven: listo }),
         webDl: Object.assign(K.webDownloading({}, item('wallhaven', 'b')), { 'wallhaven:c': { state: 'listo', progress: 1, path: '/f/c.png', msg: '' } })
     });
     s = K.webAbort(s, 'se cortó');
-    assert.deepEqual(plain(s.web.wallhalla), { id: 2, page: 1, items: [], more: false, error: 'se cortó', loading: false });
+    assert.deepEqual(plain(s.web.otra), { id: 2, page: 1, items: [], more: false, error: 'se cortó', loading: false });
     assert.deepEqual(plain(s.web.wallhaven), listo);
     assert.deepEqual(plain(s.webDl['wallhaven:b']), { state: 'error', progress: 0, path: '', msg: 'se cortó' });
     assert.deepEqual(plain(s.webDl['wallhaven:c']), { state: 'listo', progress: 1, path: '/f/c.png', msg: '' });
