@@ -104,6 +104,9 @@ test('already_downloaded_is_in_the_folder', () => {
     // El núcleo marca lo que ya está, aunque no esté entre los más nuevos de la lista.
     assert.equal(W.downloaded([], Object.assign(item('wallhaven', 'viejo'), { have: '/f/wallhaven-viejo.jpg' })), '/f/wallhaven-viejo.jpg');
     assert.equal(W.downloaded(files, Object.assign(item('wallhaven', 'a'), { have: '' })), '/f/wallhaven-a.png');
+    // Para ponerlo sin pedirlo, tiene que estar en la lista de fondos: `have` puede ser viejo.
+    assert.equal(W.inFolder([], Object.assign(item('wallhaven', 'viejo'), { have: '/f/wallhaven-viejo.jpg' })), '');
+    assert.equal(W.inFolder(files, Object.assign(item('wallhaven', 'a'), { have: '/f/wallhaven-a.png' })), '/f/wallhaven-a.png');
     assert.equal(W.key(item('wallhaven', 'a')), 'wallhaven:a');
     assert.equal(W.size(item('wallhaven', 'a')), '3840×2160');
 });

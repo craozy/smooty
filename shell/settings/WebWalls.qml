@@ -150,7 +150,27 @@ Column {
             modelo.append({ key: claves[i] });
     }
 
-    onListChanged: _sincronizar()
+    // Deja a la vista el marcado con el teclado: desplaza lo que contiene a la búsqueda (el
+    // panel del selector o el cuerpo de Ajustes).
+    function _verMarcado() {
+        const tile = cursor >= 0 ? resultadosRep.itemAt(cursor) : null;
+        let f = web.parent;
+        while (f && !(f.contentItem && typeof f.contentY === "number" && typeof f.contentHeight === "number"))
+            f = f.parent;
+        if (!tile || !f)
+            return;
+        const y = tile.mapToItem(f.contentItem, 0, 0).y, m = .5 * em;
+        if (y - m < f.contentY)
+            f.contentY = Math.max(0, y - m);
+        else if (y + tile.height + m > f.contentY + f.height)
+            f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, y + tile.height + m - f.height));
+    }
+
+    onCursorChanged: Qt.callLater(_verMarcado)
+    onListChanged: {
+        _sincronizar();
+        Qt.callLater(_verMarcado);
+    }
     onShownChanged: _alVerse()
     onResChanged: _alVerse()
     onMonChanged: _alVerse()
@@ -196,8 +216,9 @@ Column {
         readonly property bool chosen: path !== "" && web.actual === path
         readonly property bool focused: web.cursor === index
 
+        // Si no está en la lista de fondos se pide: el núcleo contesta enseguida si ya está.
         function tocar() {
-            web.elegir(item, path, mapToItem(null, width / 2, height / 2));
+            web.elegir(item, WW.inFolder(Core.wallpapers.files, item), mapToItem(null, width / 2, height / 2));
         }
 
         objectName: "resultado-" + item.source + "-" + item.id
@@ -446,7 +467,13 @@ Column {
                         Settings.webQuery = text;
                         espera.restart();
                     }
-                    onAccepted: web.buscar()
+                    // Sin cambiar lo escrito y con uno marcado, Enter lo toca; si no, busca.
+                    onAccepted: {
+                        if (web.cursor >= 0 && Settings.webDone === web._pedido())
+                            web.tocarCursor();
+                        else
+                            web.buscar();
+                    }
 
                     // `[data-wclr]`
                     Rectangle {

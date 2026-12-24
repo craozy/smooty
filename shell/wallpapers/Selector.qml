@@ -100,6 +100,8 @@ Column {
     // Una opción de "origen": de dónde salen, o la pestaña Web. En la Web no hay vista previa.
     function pick(v) {
         web = v === "web";
+        // El teclado vuelve al selector, aunque lo tuviera el campo de búsqueda.
+        view.forceActiveFocus();
         if (web) {
             Core.endPreview();
             return;
@@ -130,6 +132,8 @@ Column {
     function use() {
         if (!entry || broken)
             return;
+        // Elegir acá, aunque sea el de ahora o solo su color, gana a una bajada de la web.
+        Core.webDropPick();
         _vivo = false;
         if (!inUse) {
             const cambios = F.choice(entry, seed);
@@ -199,9 +203,11 @@ Column {
     // En la Web, las flechas marcan un resultado y Enter lo toca.
     function _teclaWeb(ev) {
         const d = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -buscador.columns, [Qt.Key_Down]: buscador.columns })[ev.key];
-        if (d !== undefined)
+        if (d !== undefined) {
             buscador.mover(d);
-        else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter)
+            // Si las flechas llegaron desde el campo de búsqueda, Enter ya no busca: toca.
+            view.forceActiveFocus();
+        } else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter)
             buscador.tocarCursor();
         else
             return;

@@ -115,8 +115,12 @@ function lower(resKey) {
 // núcleo lo dice en `have` al buscar; la lista de fondos (solo los más nuevos) lo ve si se bajó
 // después.
 function downloaded(files, item) {
-    if (item.have)
-        return item.have;
+    return item.have || inFolder(files, item);
+}
+
+// Su ruta si está en la lista de fondos (`files`); si no, vacío. Solo así se pone sin pedirlo:
+// `have` es de cuando se buscó, y el archivo puede ya no estar.
+function inFolder(files, item) {
     const name = item.source + '-' + item.id + '.';
     return files.find(f => f.slice(f.lastIndexOf('/') + 1).indexOf(name) === 0) || '';
 }

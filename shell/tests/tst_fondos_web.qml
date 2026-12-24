@@ -440,8 +440,10 @@ TestCase {
         listo("u1", "/f/wallhaven-u1.png");
         compare(Config.c.fondoPropio, "/f/wallhaven-u2.png");
         compare(espia.count, 1);
-        // Uno ya bajado también cuenta como el último.
+        // Uno ya bajado también cuenta como el último (no está en la lista de fondos: se pide y
+        // el núcleo contesta enseguida).
         mouseClick(hijo(s, "resultado-wallhaven-u1"));
+        listo("u1", "/f/wallhaven-u1.png");
         compare(Config.c.fondoPropio, "/f/wallhaven-u1.png");
         Config.set("fondoPropio", "");
         espia.clear();
@@ -473,6 +475,7 @@ TestCase {
         // También desde cualquier lado que avise con `wallFrom`.
         web(s);
         mouseClick(hijo(s, "resultado-wallhaven-d1"));
+        listo("d1", "/f/wallhaven-d1.png");
         compare(Config.c.fondoPropio, "/f/wallhaven-d1.png");
         resultados(ultima(), "wallhaven", [item("wallhaven", "d2")]);
         mouseClick(hijo(s, "resultado-wallhaven-d2"));
@@ -498,6 +501,23 @@ TestCase {
         compare(espia.count, 1);
         compare([espia.signalArguments[0][0], espia.signalArguments[0][1], espia.signalArguments[0][2]], ["DP-1", 960, 540]);
         Quickshell.screens = pantallas;
+    }
+
+    // Lo que el núcleo marcó como ya bajado pero no está en la lista de fondos (se borró, o
+    // es viejo) se pide de nuevo: el núcleo contesta enseguida si sigue estando.
+    function test_marked_but_not_in_the_list_is_asked_again() {
+        const s = abrir();
+        web(s);
+        const it = item("wallhaven", "h1");
+        it.have = "/f/wallhaven-h1.png";
+        resultados(ultima(), "wallhaven", [it]);
+        const tile = hijo(s, "resultado-wallhaven-h1");
+        verify(hijo(tile, "tilde").visible);
+        mouseClick(tile);
+        compare(pedidos().filter(p => p.cmd === "web_download").map(p => p.id), ["h1"]);
+        compare(Config.c.fondoPropio, "");
+        listo("h1", "/f/wallhaven-h1.png");
+        compare(Config.c.fondoPropio, "/f/wallhaven-h1.png");
     }
 
     function test_already_downloaded_is_put_without_downloading() {
