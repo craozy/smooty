@@ -5,6 +5,12 @@
 // Cuántas formas se ven, como máximo. La contraseña no se corta ahí: una frase larga tiene que entrar.
 var MAX = 24;
 
+// El ancho del renglón de `n` formas de lado `size`, hasta `max`. Con medio píxel de más: el
+// `Flow` las suma de a una, y por el redondeo la última podía no entrar.
+function rowWidth(n, size, spacing, max) {
+    return n > 0 ? Math.min(max, Math.ceil(n * size + (n - 1) * spacing + .5)) : 0;
+}
+
 // Largo máximo de la contraseña: PAM_MAX_RESP_SIZE.
 var PW_MAX = 512;
 

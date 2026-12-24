@@ -66,3 +66,30 @@ test('edit_never_cuts_a_character_in_half', () => {
     const pw = L.edit('a'.repeat(511), 'text', '\u{1F600}');
     assert.equal(pw, 'a'.repeat(511));
 });
+
+// Cuántos renglones hace un `Flow` de Qt: suma de a uno y baja lo que se pasa del ancho.
+function lines(n, size, spacing, width) {
+    let x = 0, count = n > 0 ? 1 : 0;
+    for (let i = 0; i < n; i++) {
+        if (x > 0 && x + size > width) {
+            x = 0;
+            count++;
+        }
+        x += size + spacing;
+    }
+    return count;
+}
+
+test('shapes_that_fit_stay_in_one_row', () => {
+    // Todos los tamaños de la shell (80 a 130 %): 3 × 44,8 + 2 × 7,2 da un pelo menos que
+    // sumarlos de a uno, y la tercera forma bajaba de renglón.
+    for (let escala = 80; escala <= 130; escala++) {
+        const em = 16 * escala / 100, size = 2.8 * em, spacing = .45 * em;
+        for (let n = 1; n <= L.MAX; n++)
+            assert.equal(lines(n, size, spacing, L.rowWidth(n, size, spacing, 1e6)), 1, `${n} formas al ${escala} %`);
+    }
+    assert.equal(L.rowWidth(0, 44.8, 7.2, 1000), 0);
+    // Las que no entran siguen bajando.
+    assert.equal(L.rowWidth(24, 44.8, 7.2, 500), 500);
+    assert.ok(lines(24, 44.8, 7.2, 500) > 1);
+});
