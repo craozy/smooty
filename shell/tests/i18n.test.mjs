@@ -121,6 +121,19 @@ test('every_text_is_in_the_dictionaries', () => {
     assert.deepEqual([...missing], []);
 });
 
+// Los mensajes de los fondos de la web que manda el núcleo también se traducen.
+test('web_wallpaper_messages_from_the_core', () => {
+    const src = read('../core/src/sys/webwall.rs').split('#[cfg(test)]')[0];
+    const msgs = [...src.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1])
+        .filter(t => /^[A-ZÁÉÍÓÚ]/.test(t) && t.includes(' ') && !t.includes('://'))
+        .map(t => t.replace(/\{[^}]*\}/g, '{0}'));
+    assert.ok(msgs.length > 15, String(msgs.length));
+    const missing = msgs.filter(t => !(t in I.DICT.en));
+    assert.deepEqual(missing, []);
+    assert.equal(I.message('en', 'El sitio contestó con un error (503).'), 'The site answered with an error (503).');
+    assert.equal(I.message('en', 'El sitio no respondió.'), 'The site did not respond.');
+});
+
 // Los textos de las propiedades que se ven pasan por I18n.
 test('no_visible_text_left_out', () => {
     const NAMES = ['Smooty', 'Matugen', 'Linux', 'latam', 'const suma'];
