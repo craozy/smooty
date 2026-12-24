@@ -44,10 +44,9 @@ Column {
     readonly property string actual: K.wallpaperPath(Config.c, Core.fondosDir, Config.home)
 
     property bool _buscado: false
-    // Las bajadas pedidas desde acá (`fuente:id` → dónde se tocó): al terminar se ponen de fondo.
-    property var _puntos: ({})
-    // El error de la última bajada.
-    property string _falla: ""
+    // Cómo va la bajada del último que se tocó; su error se muestra.
+    readonly property var _ultima: Core.webDl[Core.webLast] || null
+    readonly property string _falla: _ultima && _ultima.state === "error" ? _ultima.msg : ""
 
     spacing: .6 * em
 
@@ -66,27 +65,10 @@ Column {
             Core.webSearch(WW.request(query, g.sources, res, g.page));
     }
 
-    // Uno ya bajado se pone enseguida; si no, se baja y se pone al terminar.
+    // Lo pone Core: el ya bajado enseguida, si no al terminar de bajar (si sigue siendo el último
+    // que se tocó). El fondo nuevo crece desde `punto`.
     function elegir(item, path, punto) {
-        if (path !== "") {
-            _poner(punto, path);
-            return;
-        }
-        const key = WW.key(item), d = Core.webDl[key];
-        if (d && d.state === "bajando")
-            return;
-        _falla = "";
-        const puntos = Object.assign({}, _puntos);
-        puntos[key] = punto;
-        _puntos = puntos;
-        Core.webDownload(item);
-    }
-
-    // El fondo nuevo crece desde `punto`: se avisa antes de cambiarlo.
-    function _poner(punto, path) {
-        Ctl.wallFrom(Settings.screen, punto.x, punto.y);
-        Config.set("fondoPropio", path);
-        Config.set("semilla", 0);
+        Core.webPick(item, path, Settings.screen, punto);
     }
 
     function _alVerse() {
@@ -121,31 +103,11 @@ Column {
         _sincronizar();
         _alVerse();
     }
+    // Sin la miniatura, lo que falta bajar crece desde el centro del monitor.
+    Component.onDestruction: Core.webForgetPoint()
 
     ListModel {
         id: modelo
-    }
-
-    Connections {
-        target: Core
-
-        function onWebDlChanged() {
-            const puntos = Object.assign({}, web._puntos);
-            let cambio = false;
-            for (const key in puntos) {
-                const d = Core.webDl[key];
-                if (!d || d.state === "bajando")
-                    continue;
-                if (d.state === "listo")
-                    web._poner(puntos[key], d.path);
-                else
-                    web._falla = d.msg;
-                delete puntos[key];
-                cambio = true;
-            }
-            if (cambio)
-                web._puntos = puntos;
-        }
     }
 
     Timer {

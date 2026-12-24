@@ -343,6 +343,58 @@ TestCase {
         compare(espia.count, 0);
     }
 
+    function listo(id, path) {
+        evento({ ev: "web_download", source: "wallhaven", id: id, state: "listo", progress: 1, path: path, msg: "" });
+    }
+
+    // Tocar uno y después otro: vale el último, aunque el primero termine después.
+    function test_the_latest_choice_wins() {
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "u1"), item("wallhaven", "u2")]);
+        mouseClick(hijo(s, "resultado-wallhaven-u1"));
+        mouseClick(hijo(s, "resultado-wallhaven-u2"));
+        compare(pedidos().filter(p => p.cmd === "web_download").map(p => p.id), ["u1", "u2"]);
+        listo("u2", "/f/wallhaven-u2.png");
+        compare(Config.c.fondoPropio, "/f/wallhaven-u2.png");
+        compare(espia.count, 1);
+        listo("u1", "/f/wallhaven-u1.png");
+        compare(Config.c.fondoPropio, "/f/wallhaven-u2.png");
+        compare(espia.count, 1);
+        // Uno ya bajado también cuenta como el último.
+        mouseClick(hijo(s, "resultado-wallhaven-u1"));
+        compare(Config.c.fondoPropio, "/f/wallhaven-u1.png");
+        Config.set("fondoPropio", "");
+        espia.clear();
+        resultados(ultima(), "wallhaven", [item("wallhaven", "u3"), item("wallhaven", "k7")]);
+        evento({ ev: "wallpapers", dir: "/home/prueba/Pictures/Wallpapers", files: archivos.concat([caso.bajado]) });
+        mouseClick(hijo(s, "resultado-wallhaven-u3"));
+        mouseClick(hijo(s, "resultado-wallhaven-k7"));
+        compare(Config.c.fondoPropio, caso.bajado);
+        listo("u3", "/f/wallhaven-u3.png");
+        compare(Config.c.fondoPropio, caso.bajado);
+        compare(espia.count, 1);
+    }
+
+    // Con Apariencia cerrada se pone igual, desde el centro del monitor.
+    function test_choice_applies_after_closing() {
+        const pantallas = Quickshell.screens;
+        Quickshell.screens = [{ name: "DP-1", width: 1920, height: 1080 }];
+        const carga = createTemporaryObject(seccion, caso);
+        carga.setSource(Qt.resolvedUrl("../settings/sections/Apariencia.qml"));
+        wait(30);
+        web(carga.item);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "c1")]);
+        mouseClick(hijo(carga.item, "resultado-wallhaven-c1"));
+        carga.source = "";
+        wait(30);
+        listo("c1", "/f/wallhaven-c1.png");
+        compare(Config.c.fondoPropio, "/f/wallhaven-c1.png");
+        compare(espia.count, 1);
+        compare([espia.signalArguments[0][0], espia.signalArguments[0][1], espia.signalArguments[0][2]], ["DP-1", 960, 540]);
+        Quickshell.screens = pantallas;
+    }
+
     function test_already_downloaded_is_put_without_downloading() {
         evento({ ev: "wallpapers", dir: "/home/prueba/Pictures/Wallpapers", files: archivos.concat([caso.bajado]) });
         const s = abrir();

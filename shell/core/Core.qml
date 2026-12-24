@@ -56,6 +56,8 @@ Singleton {
     property var web: K.initial().web
     property var webDl: K.initial().webDl
     property var webNew: K.initial().webNew
+    // `fuente:id` del último resultado que se tocó.
+    property string webLast: ""
 
     // El núcleo avisa que se bloqueó la sesión, que se va a suspender o que se despertó:
     // `lock`, `sleep` o `wake`.
@@ -75,6 +77,9 @@ Singleton {
     property var _estado: K.initial()
     // El `id` de la última búsqueda de fondos en la web.
     property int _webId: 0
+    // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
+    // no está su miniatura. Al terminar se pone de fondo; uno anterior, no.
+    property var _eleccion: null
     // Espera hasta el próximo intento de lanzar el núcleo. Vuelve a la primera cuando el
     // núcleo dice algo: `sh` arranca siempre, aunque no esté smooty-core.
     property int _espera: K.FIRST_RETRY
@@ -287,6 +292,46 @@ Singleton {
             _recibir(JSON.stringify({ ev: "web_download", source: item.source, id: item.id, state: "error", progress: 0, path: "", msg: I18n.t("El núcleo de Smooty no está corriendo.") }));
     }
 
+    // Pone de fondo un resultado de `webSearch` que se tocó en el monitor `screen`, en `punto`: si
+    // ya está en la carpeta (`path`), enseguida; si no, cuando termina de bajar, y solo si sigue
+    // siendo el último que se tocó.
+    function webPick(item, path, screen, punto) {
+        const key = item.source + ":" + item.id;
+        webLast = key;
+        if (path !== "") {
+            _eleccion = null;
+            _ponerWeb(screen, punto, path);
+            return;
+        }
+        _eleccion = { key: key, screen: screen, punto: punto ? { x: punto.x, y: punto.y } : null };
+        const d = webDl[key];
+        if (!d || d.state !== "bajando")
+            webDownload(item);
+    }
+
+    // Se cerró lo que mostraba la miniatura.
+    function webForgetPoint() {
+        if (_eleccion)
+            _eleccion = Object.assign({}, _eleccion, { punto: null });
+    }
+
+    function _ponerWeb(screen, punto, path) {
+        const s = Quickshell.screens.find(x => x.name === screen);
+        const p = punto || { x: s ? s.width / 2 : 0, y: s ? s.height / 2 : 0 };
+        Ctl.wallFrom(screen, p.x, p.y);
+        Config.set("fondoPropio", path);
+        Config.set("semilla", 0);
+    }
+
+    function _webBajada(ev) {
+        const e = _eleccion;
+        if (!e || e.key !== ev.source + ":" + ev.id || ev.state === "bajando")
+            return;
+        _eleccion = null;
+        if (ev.state === "listo" && ev.path)
+            _ponerWeb(e.screen, e.punto, ev.path);
+    }
+
     function _setWeb(cambios) {
         _estado = Object.assign({}, _estado, cambios);
         for (const k in cambios)
@@ -358,6 +403,8 @@ Singleton {
         }
         if (ev.ev === "palette" && _esperando)
             endPreview();
+        if (ev.ev === "web_download")
+            _webBajada(ev);
     }
 
     on_PaletaChanged: {
