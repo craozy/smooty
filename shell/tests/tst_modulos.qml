@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell.Io
 import "../core"
+import "../settings"
 import "../settings/sections"
 import "../settings/settings.js" as S
 import "../bar/bar.js" as B
@@ -21,6 +22,26 @@ TestCase {
 
         Modulos {
             width: 900
+        }
+    }
+
+    // Una barra de mentira para la ventana de Ajustes.
+    Item {
+        id: barra
+        property var screen: ({ name: "DP-1" })
+
+        function islands() {
+            return [];
+        }
+    }
+
+    Component {
+        id: cVentana
+
+        SettingsHost {
+            width: 1600
+            height: 1000
+            bar: barra
         }
     }
 
@@ -47,64 +68,41 @@ TestCase {
     }
 
     function cleanup() {
+        Settings.close();
         Motion.still = false;
         Settings.jump = "";
         Settings.tab = "barra";
     }
 
-    // Íconos que carga cada vista previa de `m`. Icon.qml pide Qt ≥ 6.7: con un Qt más viejo
-    // cada uno es un aviso esperado.
-    function iconosDe(m) {
-        if (m === "ctl")
-            return Config.c.bateria === "si" ? 3 : 2;
-        if (m === "sys")
-            return 2;
-        return 0;
+    // Los Loader de Icon.qml que no cargaron debajo de `item`: con Qt < 6.7 cada uno dio un aviso.
+    function fallidos(item, lista) {
+        if (item.status === Loader.Error && /Icon\.qml$/.test(String(item.source)))
+            lista.push(item);
+        for (let i = 0; i < item.children.length; i++)
+            fallidos(item.children[i], lista);
+        return lista;
     }
 
-    function iconos(n) {
-        if (sinIconos)
-            for (let i = 0; i < n; i++)
-                ignoreWarning(new RegExp("variableAxes"));
-    }
-
-    // Si el módulo `m` acepta `look` y `sample` (los de Ajustes → Módulos).
-    property var _conMuestra: ({})
-    function conMuestra(m) {
-        if (["tags", "clock", "mus", "ctl", "sys"].indexOf(m) >= 0)
-            return true;
-        if (!(m in _conMuestra)) {
-            const o = Qt.createComponent("../bar/" + B.file(m)).createObject(caso);
-            _conMuestra[m] = "look" in o && "sample" in o;
-            o.destroy();
-        }
-        return _conMuestra[m];
-    }
-
-    // Los avisos esperados al crear la sección: los íconos sin Icon.qml, los módulos que no
-    // cargan en los tests (salvo por Icon.qml, que no se avisa) y los que todavía no aceptan
-    // `look` y `sample` (dos avisos por tile).
-    function esperar() {
-        let n = 0;
-        for (const m in S.ST) {
-            const tiles = S.ST[m][1].length;
-            const c = Qt.createComponent("../bar/" + B.file(m));
-            if (c.status !== Component.Ready) {
-                if (!/variableAxes/.test(c.errorString()))
-                    ignoreWarning(new RegExp(B.file(m) + ":"));
-                continue;
-            }
-            n += tiles * iconosDe(m);
-            if (!conMuestra(m))
-                for (let i = 0; i < 2 * tiles; i++)
-                    ignoreWarning(new RegExp("Setting initial properties failed"));
-        }
-        iconos(n);
+    // Corre `accion` esperando un aviso por cada ícono que no carga (Icon.qml pide Qt ≥ 6.7). Cuántos
+    // son depende de cada módulo y estilo: se esperan `tope`, se cuentan los Loader que fallaron
+    // durante `accion` y los avisos que sobran se gastan acá. Así el test no depende de cuántos
+    // íconos dibuja cada vista previa.
+    function conIconos(accion) {
+        if (!sinIconos)
+            return accion();
+        const tope = 400, antes = fallidos(caso, []);
+        for (let i = 0; i < tope; i++)
+            ignoreWarning(new RegExp("variableAxes"));
+        const r = accion();
+        const nuevos = fallidos(caso, []).filter(l => antes.indexOf(l) < 0).length;
+        verify(nuevos <= tope, "íconos: " + nuevos);
+        for (let i = nuevos; i < tope; i++)
+            console.warn("variableAxes: aviso esperado que no hizo falta");
+        return r;
     }
 
     function crear() {
-        esperar();
-        const s = createTemporaryObject(cModulos, caso);
+        const s = conIconos(() => createTemporaryObject(cModulos, caso));
         verify(s);
         return s;
     }
@@ -173,18 +171,24 @@ TestCase {
         }
     }
 
-    // Los cinco primeros: la vista previa es el módulo de la barra con ese estilo y datos de muestra.
+    // En las 13 tarjetas: la vista previa es el módulo de la barra con ese estilo y datos de
+    // muestra, y tocar un tile cambia la config y el estilo del módulo de la barra de verdad.
     function test_tocar_un_tile_cambia_el_estilo() {
         const s = crear();
-        for (const m of ["tags", "clock", "mus", "ctl", "sys"]) {
+        for (const m in S.ST) {
             const clave = S.ST[m][0];
+            // Sin la clave elegida, el de fábrica.
+            verify(tile(s, m, S.ST[m][1][0][0]).selected, m);
+            const real = conIconos(() => Qt.createComponent("../bar/" + B.file(m)).createObject(caso));
+            verify(real, m);
             for (const [v] of S.ST[m][1]) {
                 const t = tile(s, m, v);
                 verify(t.preview, m + " " + v);
                 compare(t.preview.style, v, m);
                 verify(t.preview.sample !== null, m);
-                tocar(s, t);
+                conIconos(() => tocar(s, t));
                 compare(Config.c[clave], v, m);
+                compare(real.style, v, m);
                 verify(t.selected, m + " " + v);
                 for (const [w] of S.ST[m][1])
                     compare(tile(s, m, w).selected, w === v, m + " " + w);
@@ -192,22 +196,8 @@ TestCase {
             // La vista previa no sigue a la config: cada tile queda en su estilo.
             for (const [v] of S.ST[m][1])
                 compare(tile(s, m, v).preview.style, v, m);
-            Config.set(clave, S.ST[m][1][0][0]);
-        }
-    }
-
-    // Los otros ocho: tocar un tile guarda su estilo y lo marca.
-    function test_tocar_un_tile_de_los_demas() {
-        const s = crear();
-        for (const m of ["run", "title", "wea", "bell", "pow", "tray", "lang", "set"]) {
-            const clave = S.ST[m][0];
-            // Sin la clave en la config, el de fábrica.
-            verify(tile(s, m, S.ST[m][1][0][0]).selected, m);
-            const [v] = S.ST[m][1][1];
-            tocar(s, tile(s, m, v));
-            compare(Config.c[clave], v, m);
-            verify(tile(s, m, v).selected, m);
-            verify(!tile(s, m, S.ST[m][1][0][0]).selected, m);
+            conIconos(() => real.destroy());
+            conIconos(() => Config.set(clave, S.ST[m][1][0][0]));
         }
     }
 
@@ -253,8 +243,7 @@ TestCase {
         pieza(pieza(c, "fila-bateria"), "control").toggled();
         compare(Config.c.bateria, "no");
         verify(!pieza(tile(s, "ctl", "texto").preview, "bateria").visible);
-        iconos(3);
-        pieza(pieza(c, "fila-bateria"), "control").toggled();
+        conIconos(() => pieza(pieza(c, "fila-bateria"), "control").toggled());
         compare(Config.c.bateria, "si");
         verify(pieza(tile(s, "ctl", "texto").preview, "bateria").visible);
     }
@@ -330,8 +319,7 @@ TestCase {
     function test_sin_timers_ni_vigilancias_al_cerrar() {
         Motion.still = false;
         const antes = JSON.stringify(Core._vistas);
-        esperar();
-        const s = cModulos.createObject(caso);
+        const s = conIconos(() => cModulos.createObject(caso));
         const tic = pieza(s, "pv-tic");
         verify(tic.running);
         // Las vistas previas no vigilan nada del núcleo.
@@ -340,6 +328,22 @@ TestCase {
         wait(50);
         verify(!tic || !tic.running);
         compare(JSON.stringify(Core._vistas), antes);
+    }
+
+    // La sección vive solo mientras se ve la ventana: al esconderla se va, y con ella el reloj de
+    // las muestras.
+    function test_al_esconder_la_ventana_se_va_la_seccion() {
+        const host = createTemporaryObject(cVentana, caso);
+        conIconos(() => Settings.open("modulos", "DP-1"));
+        const carga = pieza(host, "seccion");
+        verify(String(carga.source).endsWith("sections/Modulos.qml"));
+        const tic = pieza(host, "pv-tic");
+        verify(tic.running);
+        Settings.close();
+        compare(carga.item, null);
+        wait(50);
+        verify(!tic || !tic.running);
+        verify(!findChild(host, "pv-tic"));
     }
 
     function test_la_tarjeta_salta_al_llegar() {

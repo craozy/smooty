@@ -39,13 +39,13 @@ Column {
     property var ahora: new Date()
 
     // Las muestras, como `pvTick`: el espacio activo recorre SEQ cada 1,7 s, la canción cambia
-    // cada 5,1 s, llega un aviso cada 3 s y la bandeja se abre y se cierra cada 2,2 s.
+    // cada 5,1 s y llega un aviso cada 3 s. Lo que se mueve solo (la bandeja Plegada, el giro de
+    // Ajustes, los puntos del launcher) lo anima cada módulo con su muestra.
     readonly property var _seq: [0, 1, 3, 1, 4, 2]
     readonly property var _temas: [["Niebla en el sur", 300], ["Cable a tierra", 30], ["Domingo eléctrico", 190], ["Última estación", 110]]
     readonly property int _paso: Math.floor(t / 1700) % _seq.length
     readonly property int _tema: Math.floor(t / 5100) % _temas.length
     readonly property int _aviso: Math.floor(t / 3000)
-    readonly property bool _abierta: Math.floor(t / 2200) % 2 === 1
 
     readonly property var _tags: ({ active: _seq[_paso], occupied: [0, 1, 3] })
     readonly property var _reloj: ({ date: ahora })
@@ -67,7 +67,7 @@ Column {
             history: Array.from({ length: 14 }, (_, j) => _cpu(t - (13 - j) * 240))
         })
     readonly property var _avisos: ({ count: 2 + _aviso % 3, arrive: _aviso })
-    readonly property var _bandeja: ({ items: ["forum", "sports_esports", "cloud_done"], open: _abierta })
+    readonly property var _bandeja: ({ items: ["forum", "sports_esports", "cloud_done"] })
     readonly property var _titulo: ({ title: "Ajustes", icon: "tune" })
     readonly property var _clima: ({ icon: "partly_cloudy_day", temp: 26, max: 31, min: 19 })
     readonly property var _idioma: ({ text: "ES" })
