@@ -648,49 +648,84 @@ fn bad_policies(why: impl std::fmt::Display) -> String {
     format!("No se tocaron las políticas de Zen (policies.json): {why}")
 }
 
-/// `policies.json` (su texto es `old`) con las políticas de Smooty: Bitwarden instalado
-/// (la persona lo puede desactivar) y sin las páginas de bienvenida y de novedades. Lo
-/// que ya decía se conserva, también si ya nombraba a Bitwarden o esas páginas. `None` si
-/// no hay nada que cambiar; `Err` si no se entiende (no se toca).
-fn merged_policies(old: Option<&str>) -> Result<Option<String>, String> {
-    use serde_json::{Map, Value, json};
-    let text = old.unwrap_or("").trim();
-    let before: Value = match text {
-        "" => Value::Object(Map::new()),
-        _ => serde_json::from_str(text).map_err(bad_policies)?,
-    };
-    let mut after = before.clone();
-    let object = |value: &mut Value, what: &str| -> Result<(), String> {
-        match value {
-            Value::Object(_) => Ok(()),
-            Value::Null => {
-                *value = Value::Object(Map::new());
-                Ok(())
-            }
-            _ => Err(bad_policies(format!("{what} no es un objeto"))),
-        }
-    };
-    object(&mut after, "el archivo")?;
-    let policies = &mut after["policies"];
-    object(policies, "policies")?;
-    let extensions = &mut policies["ExtensionSettings"];
-    object(extensions, "ExtensionSettings")?;
-    if extensions.get(BITWARDEN_ID).is_none() {
-        extensions[BITWARDEN_ID] = json!({
-            "installation_mode": "normal_installed",
-            "install_url": BITWARDEN_URL,
-        });
+/// El JSON de un `policies.json`; vacío, un objeto vacío. `Err` si no se entiende.
+fn parse_policies(text: &str) -> Result<serde_json::Value, String> {
+    match text.trim() {
+        "" => Ok(serde_json::Value::Object(serde_json::Map::new())),
+        text => serde_json::from_str(text).map_err(bad_policies),
     }
+}
+
+/// `value[key]` como objeto: si no está, uno vacío; si es otra cosa, `Err`.
+fn object_at<'a>(
+    value: &'a mut serde_json::Value,
+    key: &str,
+) -> Result<&'a mut serde_json::Map<String, serde_json::Value>, String> {
+    use serde_json::Value;
+    let entry = &mut value[key];
+    if entry.is_null() {
+        *entry = Value::Object(serde_json::Map::new());
+    }
+    entry
+        .as_object_mut()
+        .ok_or_else(|| bad_policies(format!("{key} no es un objeto")))
+}
+
+/// Las políticas de `value` (un `policies.json`) con las de Smooty: Bitwarden instalado (la
+/// persona lo puede desactivar) y sin las páginas de bienvenida y de novedades. Lo que ya
+/// decía se conserva, también si ya nombraba a Bitwarden o esas páginas.
+fn add_smooty(value: &mut serde_json::Value) -> Result<(), String> {
+    use serde_json::json;
+    if !value.is_object() {
+        return Err(bad_policies("el archivo no es un objeto"));
+    }
+    let policies = object_at(value, "policies")?;
     for page in ["OverrideFirstRunPage", "OverridePostUpdatePage"] {
-        if policies.get(page).is_none() {
-            policies[page] = json!("");
+        policies.entry(page).or_insert(json!(""));
+    }
+    let mut policies = serde_json::Value::Object(std::mem::take(policies));
+    let extensions = object_at(&mut policies, "ExtensionSettings")?;
+    extensions.entry(BITWARDEN_ID).or_insert(json!({
+        "installation_mode": "normal_installed",
+        "install_url": BITWARDEN_URL,
+    }));
+    value["policies"] = policies;
+    Ok(())
+}
+
+/// Suma a `value` las políticas del paquete (`package`) que no tiene: lo que ya dice
+/// `value` gana, y en `ExtensionSettings` se suma cada extensión que falte.
+fn add_package(value: &mut serde_json::Value, package: &serde_json::Value) -> Result<(), String> {
+    let Some(theirs) = package.get("policies") else {
+        return Ok(());
+    };
+    let theirs = theirs
+        .as_object()
+        .ok_or_else(|| bad_policies("policies del paquete no es un objeto"))?;
+    if !value.is_object() {
+        return Err(bad_policies("el archivo no es un objeto"));
+    }
+    let mut ours = serde_json::Value::Object(std::mem::take(object_at(value, "policies")?));
+    for (key, policy) in theirs {
+        if key == "ExtensionSettings" {
+            let extensions = policy
+                .as_object()
+                .ok_or_else(|| bad_policies("ExtensionSettings del paquete no es un objeto"))?;
+            let mine = object_at(&mut ours, key)?;
+            for (id, settings) in extensions {
+                mine.entry(id).or_insert_with(|| settings.clone());
+            }
+        } else if ours.get(key).is_none() {
+            ours[key] = policy.clone();
         }
     }
-    if after == before && !text.is_empty() {
-        return Ok(None);
-    }
-    let pretty = serde_json::to_string_pretty(&after).map_err(bad_policies)?;
-    Ok(Some(pretty + "\n"))
+    value["policies"] = ours;
+    Ok(())
+}
+
+fn pretty_policies(value: &serde_json::Value) -> Result<String, String> {
+    let pretty = serde_json::to_string_pretty(value).map_err(bad_policies)?;
+    Ok(pretty + "\n")
 }
 
 /// El texto de `path`, o `None` si no existe.
@@ -705,21 +740,27 @@ fn read_optional(path: &Path) -> Result<Option<String>, String> {
 /// Para el instalador: lo que hay que copiar con `sudo` (el cargador de fx-autoconfig a
 /// la carpeta de instalación de Zen `dir`, y las políticas a `<etc>/policies/policies.json`,
 /// ver [`SYSTEM_CONFIG`]), solo lo que falta o es otro. Las políticas se mezclan con las que
-/// ya haya en `etc` o, si todavía no hay, con las del paquete (que Zen deja de leer). Deja
-/// cada archivo en `tmp` (una carpeta solo de la persona) y devuelve (temporal, destino).
+/// ya haya en `etc`, más las del paquete que falten (Zen deja de leerlas; ver
+/// [`add_package`]). Deja cada archivo en `tmp` (una carpeta solo de la persona) y
+/// devuelve (temporal, destino).
 pub fn system_files(dir: &Path, etc: &Path, tmp: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     let target = etc.join(SYSTEM_POLICIES);
-    let policies = match read_optional(&target)? {
-        Some(text) => merged_policies(Some(&text))?,
-        None => {
-            let package = read_optional(&dir.join(POLICIES))?;
-            // Aunque el del paquete ya tenga las de Smooty, va en `etc`: ahí no lo pisa
-            // una actualización.
-            match merged_policies(package.as_deref())? {
-                Some(text) => Some(text),
-                None => package,
-            }
-        }
+    // Lo que ya hay en `etc` (`None` si todavía no existe: se escribe igual, ahí no lo
+    // pisa una actualización).
+    let before = read_optional(&target)?
+        .map(|text| parse_policies(&text))
+        .transpose()?;
+    let mut after = before
+        .clone()
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+    // Zen ya no lee las del paquete: las que falten van también en `etc`.
+    if let Some(package) = read_optional(&dir.join(POLICIES))? {
+        add_package(&mut after, &parse_policies(&package)?)?;
+    }
+    add_smooty(&mut after)?;
+    let policies = match before.as_ref() == Some(&after) {
+        true => None,
+        false => Some(pretty_policies(&after)?),
     };
     let mut files: Vec<(PathBuf, String)> = pending_loader(dir)
         .into_iter()
@@ -1694,6 +1735,19 @@ mod tests {
         );
     }
 
+    /// `policies.json` (su texto es `old`) con las políticas de Smooty (ver [`add_smooty`]).
+    /// `None` si no hay nada que cambiar; `Err` si no se entiende.
+    fn merged_policies(old: Option<&str>) -> Result<Option<String>, String> {
+        let text = old.unwrap_or("").trim();
+        let before = parse_policies(text)?;
+        let mut after = before.clone();
+        add_smooty(&mut after)?;
+        if after == before && !text.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(pretty_policies(&after)?))
+    }
+
     const BITWARDEN: &str = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
 
     fn json(text: &str) -> serde_json::Value {
@@ -1828,8 +1882,9 @@ mod tests {
         assert_eq!(system_files(&dir, &etc, &tmp), Ok(Vec::new()));
     }
 
-    /// Si ya hay políticas en `/etc/zen`, se mezcla con esas (las del paquete no cuentan,
-    /// Zen no las lee).
+    /// Si ya hay políticas en `/etc/zen`, se mezcla con esas y se suman las del paquete
+    /// que falten (Zen ya no lee las del paquete): lo de `/etc` gana, y en
+    /// `ExtensionSettings` se suma cada extensión que falte.
     #[test]
     fn system_policies_merge_with_etc() {
         let root = tempfile::tempdir().unwrap();
@@ -1837,13 +1892,14 @@ mod tests {
         let etc = root.path().join("etc/zen");
         let tmp = root.path().join("tmp");
         fs::create_dir(&tmp).unwrap();
-        write(
-            &dir.join("distribution/policies.json"),
-            r#"{"policies": {"DisableAppUpdate": true}}"#,
-        );
+        let package = r#"{"policies": {"DisableAppUpdate": true, "DontCheckDefaultBrowser": true,
+            "ExtensionSettings": {"a@x": {"installation_mode": "normal_installed"},
+                                  "b@x": {"installation_mode": "force_installed"}}}}"#;
+        write(&dir.join("distribution/policies.json"), package);
         write(
             &etc.join("policies/policies.json"),
-            r#"{"policies": {"DisableTelemetry": true}}"#,
+            r#"{"policies": {"DisableTelemetry": true, "DisableAppUpdate": false,
+                "ExtensionSettings": {"a@x": {"installation_mode": "blocked"}}}}"#,
         );
         let pairs = system_files(&dir, &etc, &tmp).unwrap();
         assert_eq!(
@@ -1854,8 +1910,39 @@ mod tests {
             )]
         );
         let policies = json(&read(&tmp.join("policies.json")));
-        assert_eq!(policies["policies"]["DisableTelemetry"], true);
-        assert!(policies["policies"].get("DisableAppUpdate").is_none());
+        let p = &policies["policies"];
+        assert_eq!(p["DisableTelemetry"], true);
+        // Lo de `/etc` gana; lo que falta del paquete se suma.
+        assert_eq!(p["DisableAppUpdate"], false);
+        assert_eq!(p["DontCheckDefaultBrowser"], true);
+        assert_eq!(
+            p["ExtensionSettings"]["a@x"]["installation_mode"],
+            "blocked"
+        );
+        assert_eq!(
+            p["ExtensionSettings"]["b@x"]["installation_mode"],
+            "force_installed"
+        );
+        assert!(p["ExtensionSettings"][BITWARDEN].is_object());
+        // La del paquete no se toca.
+        assert_eq!(read(&dir.join("distribution/policies.json")), package);
+
+        // Con eso en `/etc`, no hay nada que hacer; si el paquete suma algo, se agrega.
+        fs::copy(
+            tmp.join("policies.json"),
+            etc.join("policies/policies.json"),
+        )
+        .unwrap();
+        assert_eq!(system_files(&dir, &etc, &tmp), Ok(Vec::new()));
+        write(
+            &dir.join("distribution/policies.json"),
+            r#"{"policies": {"NoDefaultBookmarks": true}}"#,
+        );
+        let pairs = system_files(&dir, &etc, &tmp).unwrap();
+        assert_eq!(pairs.len(), 1);
+        let policies = json(&read(&tmp.join("policies.json")));
+        assert_eq!(policies["policies"]["NoDefaultBookmarks"], true);
+        assert_eq!(policies["policies"]["DisableAppUpdate"], false);
 
         // Sin políticas en ningún lado, las de Smooty solas.
         let other = tempfile::tempdir().unwrap();
