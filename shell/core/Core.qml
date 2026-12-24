@@ -64,6 +64,10 @@ Singleton {
     signal logind(string event)
     // Arrancó el proceso del núcleo (también al volver a lanzarlo).
     signal started
+    // Hay que poner de fondo `path`, un fondo de la web que se tocó en el monitor `screen`, en
+    // `point` ({x, y}; null si ya no está la miniatura). Lo pone Ctl: Core no lo usa, porque Ctl
+    // usa a Core y los dos quedarían en un ciclo.
+    signal webChosen(string screen, var point, string path)
     // Cada `error` del núcleo; `source` vacío si no es de ninguna fuente.
     signal failed(string source, string msg)
     // El último error de cada fuente ({source: msg}), para que la sección lo muestre al abrirse
@@ -300,7 +304,7 @@ Singleton {
         webLast = key;
         if (path !== "") {
             _eleccion = null;
-            _ponerWeb(screen, punto, path);
+            webChosen(screen, punto, path);
             return;
         }
         _eleccion = { key: key, screen: screen, punto: punto ? { x: punto.x, y: punto.y } : null };
@@ -315,21 +319,13 @@ Singleton {
             _eleccion = Object.assign({}, _eleccion, { punto: null });
     }
 
-    function _ponerWeb(screen, punto, path) {
-        const s = Quickshell.screens.find(x => x.name === screen);
-        const p = punto || { x: s ? s.width / 2 : 0, y: s ? s.height / 2 : 0 };
-        Ctl.wallFrom(screen, p.x, p.y);
-        Config.set("fondoPropio", path);
-        Config.set("semilla", 0);
-    }
-
     function _webBajada(ev) {
         const e = _eleccion;
         if (!e || e.key !== ev.source + ":" + ev.id || ev.state === "bajando")
             return;
         _eleccion = null;
         if (ev.state === "listo" && ev.path)
-            _ponerWeb(e.screen, e.punto, ev.path);
+            webChosen(e.screen, e.punto, ev.path);
     }
 
     function _webCortado() {

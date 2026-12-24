@@ -503,3 +503,13 @@ test('web_abort_turns_pending_into_errors', () => {
     // Sin nada pendiente, el mismo estado.
     assert.equal(K.webAbort(s, 'x'), s);
 });
+
+// Ctl usa a Core: si Core usara a Ctl, los dos singletons quedarían en un ciclo. El fondo de la
+// web lo pone Ctl cuando Core avisa con `webChosen`.
+test('core_does_not_use_ctl', () => {
+    const src = readFileSync(new URL('../core/Core.qml', import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /\bCtl\./);
+    assert.match(src, /signal webChosen\(string screen, var point, string path\)/);
+    const ctl = readFileSync(new URL('../core/Ctl.qml', import.meta.url), 'utf8');
+    assert.match(ctl, /function onWebChosen\(screen, point, path\)/);
+});
