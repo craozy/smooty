@@ -42,7 +42,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `nvidia-smi` (opcional) | uso de una GPU NVIDIA en el Dashboard (las AMD se leen de `/sys`) | la GPU muestra "–" |
 | systemd y logind (`loginctl`, `systemctl`, `busctl`, `systemd-inhibit`, `localectl`) | cerrar sesión, suspender, reiniciar y apagar; brillo de notebook sin permisos especiales; bloquear antes de suspender; la distribución del teclado del sistema | esos botones de Apagar no hacen nada y el brillo se escribe directo en `/sys` (puede pedir permisos); sin `localectl`, el teclado es `us` |
 | `gdbus` (de `glib2`) | escuchar a logind: `loginctl lock-session` bloquea, y se bloquea antes de suspender | el núcleo avisa "no está instalado gdbus" y esos dos bloqueos no pasan |
-| `gsettings` (de `glib2`) | modo claro u oscuro de GTK (`color-scheme`) | las apps GTK no cambian de modo solas |
+| `gsettings` (de `glib2`) | modo claro u oscuro de GTK (`color-scheme`) y las apps GTK sin botones de ventana (`button-layout`) | las apps GTK no cambian de modo solas; los botones de ventana se sacan solo en `settings.ini` |
 | `grim` | captura de área y de pantalla | aparece el aviso "No se pudo hacer la captura" |
 | `wl-clipboard` (`wl-copy`, `wl-paste`) | copiar la captura, lo elegido en el portapapeles y las cuentas del lanzador; `wl-paste` llena el historial | la captura se guarda igual, con el aviso "Captura guardada"; no se copia nada más y el historial no se llena |
 | `cliphist` | historial del portapapeles | el panel dice "Para tener historial hace falta cliphist." (los fijados se siguen viendo) |
