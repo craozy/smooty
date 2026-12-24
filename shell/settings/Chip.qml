@@ -30,7 +30,7 @@ Item {
     readonly property real radiusTop: joinTop ? .45 * rk * em : radius
     readonly property real radiusBottom: joinBottom ? .45 * rk * em : radius
     readonly property var _info: B.LABEL[mod] || ["", ""]
-    property color fg: selected ? Theme.onpri : Theme.on
+    property color fg: selected && !target ? Theme.onpri : Theme.on
 
     implicitHeight: 2.9 * em
     opacity: hold ? .3 : 1
@@ -101,7 +101,7 @@ Item {
         onLoaded: {
             item.text = Qt.binding(() => chip._info[1]);
             item.size = Qt.binding(() => 1.35 * chip.em);
-            item.color = Qt.binding(() => chip.selected ? chip.fg : Theme.pri);
+            item.color = Qt.binding(() => chip.selected && !chip.target ? chip.fg : Theme.pri);
         }
     }
 
