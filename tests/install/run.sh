@@ -590,6 +590,52 @@ t_greeter_waits_once_ready() {
     no_anotado '^tuigreet'
 }
 
+t_greeter_falls_back_when_host_exits_late_without_ready() {
+    pantalla_instalada
+    # qs tarda en fallar (más que el plazo de "salió enseguida") y la pantalla nunca
+    # apareció: no se vuelve a abrir lo mismo, se abre tuigreet.
+    saludar SMOOTY_GREETER_RAPIDO=1 SMOOTY_GREETER_ESPERA=10 FAKE_NO_READY=1 FAKE_SLEEP=2 FAKE_EXIT=0
+    anotado "niri -c $T/run/smooty-greeter.kdl"
+    anotado "tuigreet --time --remember --remember-session"
+    dice "niri salió sin mostrar la pantalla de inicio (código 0)"
+}
+
+t_greeter_falls_back_after_repeated_failures() {
+    pantalla_instalada
+    local fallos=$T/root/var/cache/smooty-greeter/fallos
+    # La pantalla aparece pero se cae: la primera vez greetd la vuelve a abrir.
+    saludar SMOOTY_GREETER_RAPIDO=0 FAKE_EXIT=0
+    codigo 0
+    no_anotado '^tuigreet'
+    [[ $(cat "$fallos" 2>/dev/null) == 1 ]] || falla "no anotó la primera falla"
+    # La segunda seguida: tuigreet, y la cuenta vuelve a empezar.
+    saludar SMOOTY_GREETER_RAPIDO=0 FAKE_EXIT=0
+    anotado "tuigreet --time --remember --remember-session"
+    dice "la pantalla de inicio se cerró 2 veces seguidas"
+    no_existe "$fallos"
+}
+
+t_greeter_launch_resets_the_failures() {
+    pantalla_instalada
+    local fallos=$T/root/var/cache/smooty-greeter/fallos
+    saludar SMOOTY_GREETER_RAPIDO=0 FAKE_EXIT=0
+    saludar SMOOTY_GREETER_RAPIDO=0 FAKE_LAUNCH=1 FAKE_EXIT=0
+    codigo 0
+    no_existe "$fallos"
+    # Una falla después de una sesión iniciada es la primera, no la segunda.
+    saludar SMOOTY_GREETER_RAPIDO=0 FAKE_EXIT=0
+    codigo 0
+    no_anotado '^tuigreet'
+}
+
+t_greeter_falls_back_when_failures_cannot_be_counted() {
+    pantalla_instalada
+    # Sin poder anotar la falla, no hay cómo cortar un bucle: tuigreet.
+    mkdir "$T/root/var/cache/smooty-greeter/fallos"
+    saludar SMOOTY_GREETER_RAPIDO=0 FAKE_EXIT=0
+    anotado "tuigreet --time --remember --remember-session"
+}
+
 t_greeter_falls_back_when_config_fails() {
     pantalla_instalada
     saludar FAKE_GREETER_CONFIG_FAIL=1

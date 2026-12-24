@@ -148,8 +148,10 @@ Nunca queda el equipo sin forma de entrar. `smooty-greeter` abre `tuigreet` (o `
 
 - falta `qs`, `smooty-core`, el QML de la pantalla o un compositor;
 - la configuración del compositor no se puede armar o no pasa su revisión;
+- el compositor sale sin que la pantalla de Smooty se haya llegado a ver, cuando sea;
 - el compositor sale antes de 10 s sin haber iniciado una sesión;
-- la pantalla de Smooty no aparece en 20 s.
+- la pantalla de Smooty no aparece en 20 s;
+- la pantalla de Smooty se cierra sin iniciar una sesión dos veces seguidas (la cuenta queda en `/var/cache/smooty-greeter/fallos` y se borra con cada sesión iniciada).
 
 ### Cómo volver atrás
 

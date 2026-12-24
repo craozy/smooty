@@ -11,10 +11,15 @@
 # Antes de abrirlo, el compositor revisa esa configuración (Hyprland `--verify-config`,
 # `niri validate`, `sway -C`, `mango -p`): si la rechaza, `tuigreet`.
 #
-# La pantalla de inicio anota `ready` en su carpeta cuando abre su ventana y, al iniciar
-# una sesión, `launched` y se cierra; el compositor sale con ella y greetd arranca la
-# sesión. Si el compositor sale antes de 10 s sin `launched`, o sigue abierto 20 s sin
-# que la pantalla anote `ready` (arrancó, pero no la muestra), falló: `tuigreet`.
+# La pantalla de inicio anota `ready` en su carpeta cuando su ventana ya se ve y, al
+# iniciar una sesión, `launched` y se cierra; el compositor sale con ella y greetd arranca
+# la sesión. Falló, y se abre `tuigreet`, si el compositor:
+# - sale sin que la pantalla haya anotado `ready` (nunca se mostró), cuando sea;
+# - sigue abierto 20 s sin `ready` (arrancó, pero no la muestra);
+# - sale antes de 10 s sin `launched`;
+# - sale sin `launched` por segunda vez seguida (la pantalla se cae siempre): las salidas
+#   sin `launched` se cuentan en `fallos`, que se borra con cada sesión iniciada.
+# Si no, greetd vuelve a abrir la pantalla de inicio.
 
 # Solo para las pruebas: las rutas del sistema cuelgan de esta carpeta.
 root=${SMOOTY_ROOT:-}
@@ -22,8 +27,11 @@ data=$root/var/lib/smooty/greeter
 cache=$root/var/cache/smooty-greeter
 qml=$root/usr/local/share/smooty/shell/greeter/shell.qml
 
-# Cuántos segundos tiene que durar el compositor para que su salida no sea una falla.
-rapido=10
+# Cuántos segundos tiene que durar el compositor para que su salida no sea una falla
+# (otro valor, solo para las pruebas).
+rapido=${SMOOTY_GREETER_RAPIDO:-10}
+# A cuántas salidas seguidas sin `launched` se deja de insistir.
+maximo=2
 # Cuántos segundos se espera a que la pantalla de inicio anote `ready` (otro valor, solo
 # para las pruebas).
 espera=${SMOOTY_GREETER_ESPERA:-20}
@@ -152,9 +160,22 @@ wait "$pid"
 codigo=$?
 fin=$(date +%s)
 
-[ -e "$cache/launched" ] && exit 0
+if [ -e "$cache/launched" ]; then
+    rm -f "$cache/fallos"
+    exit 0
+fi
+[ -e "$cache/ready" ] || respaldo "$compositor salió sin mostrar la pantalla de inicio (código $codigo)"
 if [ $((fin - inicio)) -lt "$rapido" ]; then
     respaldo "$compositor salió enseguida (código $codigo)"
 fi
-# Duró y salió sin iniciar una sesión: greetd vuelve a abrir la pantalla de inicio.
+# La pantalla se mostró y se cerró sin iniciar una sesión: una falla más.
+fallos=$(head -n 1 "$cache/fallos" 2>/dev/null | tr -cd '0-9')
+fallos=$((${fallos:-0} + 1))
+if [ "$fallos" -ge "$maximo" ]; then
+    # La próxima vez que greetd abra este guion se vuelve a probar desde cero.
+    rm -f "$cache/fallos"
+    respaldo "la pantalla de inicio se cerró $fallos veces seguidas (código $codigo)"
+fi
+echo "$fallos" >"$cache/fallos" 2>/dev/null || respaldo "no se pudo anotar la falla en $cache/fallos (código $codigo)"
+# greetd vuelve a abrir la pantalla de inicio.
 exit "$codigo"
