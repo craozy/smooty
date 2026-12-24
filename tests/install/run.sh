@@ -135,6 +135,7 @@ t_dry_run_changes_nothing() {
     dice "+ sudo systemctl disable sddm"
     dice "+ sudo systemctl enable greetd"
     dice "+ systemctl reboot"
+    dice "+ $T/root/usr/local/bin/smooty-core zen-system"
 }
 
 t_installs_and_switches_greetd() {
@@ -185,6 +186,56 @@ t_installs_and_switches_greetd() {
     grep -qxF "sudo cp '$copia' '$r/etc/greetd/config.toml'" "$r/var/lib/smooty/greeter/restore.txt" ||
         falla "restore.txt no dice cómo volver"
     [[ $(stat -c %a "$r/var/lib/smooty/greeter/restore.txt") == 644 ]] || falla "restore.txt no se puede leer"
+}
+
+t_zen_gets_loader_and_policies() {
+    local zen=$T/root/opt/zen-browser-bin hoy
+    hoy=$(date +%F)
+    mkdir -p "$zen/distribution"
+    echo viejo >"$zen/distribution/policies.json"
+    instalar FAKE_ZEN_DIR="$zen" -- --yes
+    codigo 0
+    anotado "smooty-core zen-system"
+    # Lo que había se copia antes, con sudo (la carpeta es de root).
+    anotado "sudo cp -p $zen/distribution/policies.json $zen/distribution/policies.json.bak-$hoy"
+    [[ $(cat "$zen/distribution/policies.json.bak-$hoy") == viejo ]] || falla "la copia no tiene lo de antes"
+    local tmp=$T/run/smooty/zen
+    anotado "sudo install -Dm644 $tmp/config.js $zen/config.js"
+    anotado "sudo install -Dm644 $tmp/config-prefs.js $zen/defaults/pref/config-prefs.js"
+    anotado "sudo install -Dm644 $tmp/policies.json $zen/distribution/policies.json"
+    [[ $(cat "$zen/distribution/policies.json") == "nuevo policies.json" ]] || falla "no quedó policies.json"
+    [[ $(cat "$zen/defaults/pref/config-prefs.js") == "nuevo config-prefs.js" ]] || falla "no quedó config-prefs.js"
+    # Sin copia de lo que no existía, y sin temporales.
+    no_anotado "^sudo cp -p $zen/config.js "
+    no_existe "$tmp/policies.json"
+    no_anotado "^sudo .*$T/home"
+    dice "Zen Browser: cargador de los colores y políticas (Bitwarden, sin bienvenida) en $zen"
+}
+
+t_zen_nothing_without_zen() {
+    instalar -- --yes
+    codigo 0
+    anotado "smooty-core zen-system"
+    no_anotado '^sudo (install|cp) .*(config\.js|policies\.json)'
+}
+
+t_zen_failure_is_a_warning() {
+    instalar FAKE_ZEN_FAIL=1 -- --yes
+    codigo 0
+    dice "Aviso: No se pudo preparar Zen Browser: No se tocó distribution/policies.json de Zen: no se entiende"
+    anotado "sudo systemctl enable greetd"
+}
+
+t_zen_never_copies_into_home() {
+    local zen=$T/root/opt/zen-browser-bin
+    mkdir -p "$zen"
+    instalar FAKE_ZEN_DIR="$zen" FAKE_ZEN_DEST="$T/home/.zen" -- --yes
+    codigo 0
+    no_anotado "^sudo .*$T/home"
+    no_existe "$T/home/.zen/config.js"
+    dice "Aviso: Zen Browser: no se copió $T/home/.zen/config.js"
+    # Lo demás sí.
+    anotado "sudo install -Dm644 $T/run/smooty/zen/policies.json $zen/distribution/policies.json"
 }
 
 t_mango_brings_its_packages() {

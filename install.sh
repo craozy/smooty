@@ -297,6 +297,47 @@ else
     aviso "Algún compositor no se pudo configurar (mirá arriba). Lo demás sigue."
 fi
 
+# 5b. Zen Browser nativo: el cargador de los colores en vivo y las políticas (Bitwarden
+# instalado, sin páginas de bienvenida) en su carpeta, que es de root. smooty-core deja
+# los archivos en una carpeta solo de la persona y dice adónde va cada uno.
+paso "Zen Browser"
+zen_sistema() {
+    local lista errores origen destino copia carpeta=""
+    if ((DRY)); then
+        muestra "$BIN/smooty-core" zen-system
+        return 0
+    fi
+    errores=$(mktemp)
+    if ! lista=$("$BIN/smooty-core" zen-system 2>"$errores"); then
+        aviso "No se pudo preparar Zen Browser: $(cat "$errores")"
+        rm -f "$errores"
+        return 0
+    fi
+    rm -f "$errores"
+    while IFS=$'\t' read -r origen destino; do
+        [[ -n $origen ]] || continue
+        # Solo de la carpeta privada a una ruta del sistema: sudo nunca escribe en $HOME.
+        if [[ $origen != "${XDG_RUNTIME_DIR:-}/smooty/zen/"* || $destino != /* || $destino == "$HOME"/* || $destino == *..* ]]; then
+            aviso "Zen Browser: no se copió $destino"
+            continue
+        fi
+        if [[ -e $destino || -L $destino ]]; then
+            copia=$(nombre_copia "$destino")
+            run sudo cp -p "$destino" "$copia"
+            COPIAS+=("$copia")
+        fi
+        run sudo install -Dm644 "$origen" "$destino"
+        rm -f "$origen"
+        carpeta=${destino%/config.js}
+        carpeta=${carpeta%/defaults/pref/config-prefs.js}
+        carpeta=${carpeta%/distribution/policies.json}
+    done <<<"$lista"
+    if [[ -n $carpeta ]]; then
+        HECHO+=("Zen Browser: cargador de los colores y políticas (Bitwarden, sin bienvenida) en $carpeta")
+    fi
+}
+zen_sistema
+
 if ((!GREETER)); then
     paso "Listo"
     printf -- '- %s\n' "${HECHO[@]}"
