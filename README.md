@@ -56,6 +56,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `zenity` o `kdialog` (opcional) | elegir una imagen, la carpeta de fondos o una plantilla propia | el "+" de los fondos abre la carpeta con el gestor de archivos; "Cambiar" la carpeta y "Sumar una plantilla propia" dicen "Hace falta zenity o kdialog" |
 | `wlr-randr` (Mango) | cambiar la pantalla en vivo en Mango | el núcleo avisa "no está instalado wlr-randr" |
 | `wlopm` (Mango) | apagar la pantalla por inactividad en Mango | el núcleo avisa "no está instalado wlopm" |
+| `upower` (opcional) | la batería en la barra ("Mostrar la batería", en Ajustes → Módulos) | la batería no aparece; Quickshell avisa una vez que no pudo arrancar UPower |
 | `starship` (opcional) | el prompt de Smooty en la terminal | Ajustes → Terminal no ofrece los estilos de prompt |
 | `sudo` | instalar el cargador de Zen y "Entrar sin contraseña" | esas dos opciones no se pueden aplicar |
 | `nvim` (0.11.2 o más nuevo) y `git` (opcional) | Neovim con los colores de Smooty | sin `nvim`, la fila de Neovim no aparece; sin `git` o sin red, Neovim no puede bajar sus plugins |
