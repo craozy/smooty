@@ -46,7 +46,7 @@ TestCase {
     }
 
     function win() {
-        return host.region;
+        return findChild(host, "ventana");
     }
 
     function hijo(nombre) {
@@ -309,5 +309,18 @@ TestCase {
         compare(texto(), "Ajustes");
         Settings.open("", "HDMI-A-1");
         compare(texto(), "Escritorio vacío");
+    }
+
+    // Quickshell calcula la máscara de clics al agregar `region` y solo la rehace si cambia su
+    // x, y, ancho o alto: no mira `scale` ni `transform`. Tiene que estar en su lugar final
+    // desde el primer momento, o la ventana queda abierta sin recibir clics.
+    function test_z_la_mascara_no_sigue_la_animacion() {
+        Motion.still = false;
+        Settings.open("", "DP-1");
+        verify(host.visibleHere);
+        verify(win().scale < 1, "la ventana recién nace del botón");
+        const a = host.region.mapToItem(null, 0, 0), b = host.region.mapToItem(null, host.region.width, host.region.height);
+        compare([a.x, a.y, b.x, b.y], [win().x, win().y, win().x + win().width, win().y + win().height]);
+        Motion.still = true;
     }
 }
