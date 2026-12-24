@@ -48,7 +48,7 @@ TestCase {
         compare(w.settings.blur, false);
         compare(w.settings.borders.active, Core.colors.pri);
         tryVerify(() => pedidos("themes").length === 1, 1000);
-        compare(pedidos("themes")[0].apps, ["kitty", "gtk"]);
+        compare(pedidos("themes")[0].apps, ["kitty", "gtk", "zen"]);
         compare(pedidos("themes")[0].custom, []);
     }
 
@@ -122,7 +122,7 @@ TestCase {
         Stub.proceso.escrito = [];
         Config.set("temas", Object.assign({}, Config.c.temas, { qt: 1 }));
         tryVerify(() => pedidos("themes").length === 1, 1000);
-        compare(pedidos("themes")[0].apps, ["kitty", "gtk", "qt"]);
+        compare(pedidos("themes")[0].apps, ["kitty", "gtk", "qt", "zen"]);
         Config.set("plantillas", [{ entrada: "/a", salida: "/b" }]);
         tryVerify(() => pedidos("themes").length === 2, 1000);
         compare(pedidos("themes")[1].custom, [{ input: "/a", output: "/b" }]);
