@@ -230,6 +230,41 @@ TestCase {
         compare(pedidos().filter(p => p.cmd === "display_query").length, 1);
     }
 
+    // Sin saber el monitor, la primera búsqueda espera a saberlo (no busca en 1080p para
+    // después buscar de nuevo en 4K).
+    function test_first_search_waits_for_the_monitor() {
+        evento({ ev: "display", outputs: [], pending: "" });
+        const s = abrir();
+        const w = web(s);
+        compare(pedidos().filter(p => p.cmd === "display_query").length, 1);
+        compare(busquedas().length, 0);
+        monitor(3840, 2160);
+        compare(busquedas().length, 1);
+        compare(ultima().min_w, 3840);
+        wait(50);
+        compare(busquedas().length, 1);
+        // Si no llega nunca, busca igual con la de fábrica.
+        evento({ ev: "display", outputs: [], pending: "" });
+        Settings.webDone = "";
+        Stub.proceso.escrito = [];
+        const otra = abrir();
+        web(otra);
+        compare(busquedas().length, 0);
+        tryVerify(() => busquedas().length === 1, 3000);
+        compare(ultima().min_w, 1920);
+    }
+
+    // El encabezado nombra lo que se buscó, no lo que se está escribiendo.
+    function test_header_names_what_was_searched() {
+        const s = abrir();
+        web(s);
+        const campo = hijo(s, "buscar-fondos");
+        campo.text = "glaciar";
+        compare(hijo(s, "encabezado").label, "Populares");
+        tryVerify(() => busquedas().length === 2, 1000);
+        compare(hijo(s, "encabezado").label, "Resultados para «glaciar»");
+    }
+
     function test_only_wallhaven_for_now() {
         const s = abrir();
         const w = web(s);
