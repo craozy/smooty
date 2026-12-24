@@ -198,6 +198,7 @@ var T = {
     'Nuevo': 'Novo',
     'Buscar fondos': 'Buscar papéis de parede',
     'montañas, ciudad de noche…': 'montanhas, cidade à noite…',
+    'Borrar la búsqueda': 'Apagar a busca',
     'Tu monitor es de {0}': 'Seu monitor é de {0}',
     'Fondos de Wallhaven, solo aptos para todo público. Se guardan en tu carpeta de fondos.': 'Papéis de parede do Wallhaven, só para todos os públicos. Ficam salvos na sua pasta de papéis de parede.',
     'Resultados para «{0}»': 'Resultados para «{0}»',

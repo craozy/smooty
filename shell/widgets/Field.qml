@@ -17,8 +17,20 @@ FocusScope {
     property alias text: input.text
     // Supr no edita el texto: avisa con `deletePressed`, para borrar lo elegido en una lista.
     property bool passDelete: false
+    // Algo al final, adentro del campo (un botón): el texto no pasa por debajo.
+    default property alias trailing: cola.data
 
     readonly property real em: Config.em
+    // Lo que ocupa lo de `trailing` que se ve.
+    readonly property real _cola: {
+        let w = 0;
+        for (let i = 0; i < cola.children.length; i++) {
+            const c = cola.children[i];
+            if (c.visible)
+                w = Math.max(w, c.width);
+        }
+        return w;
+    }
 
     signal accepted(string text)
     signal deletePressed
@@ -65,8 +77,9 @@ FocusScope {
 
     TextInput {
         id: input
+        objectName: "entrada"
         x: glyph.active ? glyph.x + glyph.width + .7 * field.em : field.pad * field.em
-        width: field.width - x - field.pad * field.em
+        width: field.width - x - (field._cola > 0 ? field._cola + .7 * field.em : field.pad * field.em)
         anchors.verticalCenter: parent.verticalCenter
         focus: true
         clip: true
@@ -87,6 +100,15 @@ FocusScope {
             font: input.font
             elide: Text.ElideRight
         }
+    }
+
+    Item {
+        id: cola
+        anchors.right: parent.right
+        anchors.rightMargin: .35 * field.em
+        anchors.verticalCenter: parent.verticalCenter
+        width: field._cola
+        height: parent.height
     }
 
     // Un clic en cualquier parte del campo le da el foco.

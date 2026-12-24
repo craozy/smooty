@@ -56,6 +56,12 @@ Column {
         Core.webSearch(WW.request(query, sources, res, 1));
     }
 
+    function borrar() {
+        campo.text = "";
+        buscar();
+        campo.forceActiveFocus();
+    }
+
     function reintentar(source) {
         Core.webSearch(WW.request(query, [source], res, 1));
     }
@@ -350,6 +356,7 @@ Column {
                 }
 
                 W.Field {
+                    id: campo
                     objectName: "buscar-fondos"
                     width: parent.width
                     h: 2.9
@@ -362,6 +369,45 @@ Column {
                         espera.restart();
                     }
                     onAccepted: web.buscar()
+
+                    // `[data-wclr]`
+                    Rectangle {
+                        objectName: "borrar-busqueda"
+                        visible: campo.text !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2.4 * web.em
+                        height: width
+                        radius: width / 2
+                        color: borrarArea.containsMouse ? Theme.s3 : "transparent"
+                        Accessible.name: I18n.t("Borrar la búsqueda")
+
+                        Loader {
+                            anchors.centerIn: parent
+                            active: web.iconos
+                            source: "../bar/Icon.qml"
+                            onLoaded: {
+                                item.text = "close";
+                                item.color = Qt.binding(() => Theme.dim);
+                                item.size = Qt.binding(() => 1.3 * web.em);
+                            }
+                        }
+
+                        W.Label {
+                            anchors.centerIn: parent
+                            visible: !web.iconos
+                            text: "×"
+                            dim: true
+                            size: 1.3
+                        }
+
+                        MouseArea {
+                            id: borrarArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: web.borrar()
+                        }
+                    }
                 }
             }
         }
@@ -412,6 +458,7 @@ Column {
 
         W.SetRow {
             objectName: "encabezado"
+            textFormat: Text.PlainText
             label: web.query.trim() !== "" ? I18n.t("Resultados para «{0}»", web.query.trim()) : I18n.t("Populares")
             desc: web.status.loading ? I18n.t("Buscando…")
                 : web.status.failed || web.list.length === 0 ? ""
@@ -429,6 +476,7 @@ Column {
                 readonly property var error: web.status.errors.find(e => e[0] === modelData[0]) || null
 
                 objectName: "error-" + modelData[0]
+                textFormat: Text.PlainText
                 visible: error !== null && !web.status.loading
                 icon: web.iconos ? "cloud_off" : ""
                 label: I18n.t("No se pudo buscar en {0}", modelData[1])
@@ -445,6 +493,7 @@ Column {
 
         W.SetRow {
             objectName: "error-bajada"
+            textFormat: Text.PlainText
             visible: web._falla !== ""
             icon: web.iconos ? "cloud_off" : ""
             label: I18n.t("No se pudo bajar el fondo")

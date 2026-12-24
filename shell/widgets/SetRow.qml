@@ -11,6 +11,8 @@ Item {
     property string label: ""
     property string desc: ""
     property color descColor: row.th.dim
+    // `Text.PlainText` para lo que escribió la persona o llega de afuera.
+    property int textFormat: Text.AutoText
     // Ícono a la izquierda; vacío, sin ícono.
     property string icon: ""
     // Como `rx`: solo el contenido, de ancho entero.
@@ -102,6 +104,7 @@ Item {
             visible: row.label !== ""
             width: parent.width
             text: row.label
+            textFormat: row.textFormat
             weight: 700
             wrapMode: Text.Wrap
         }
@@ -110,6 +113,7 @@ Item {
             visible: row.desc !== ""
             width: parent.width
             text: row.desc
+            textFormat: row.textFormat
             size: .86
             color: row.descColor
             wrapMode: Text.Wrap

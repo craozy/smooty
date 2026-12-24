@@ -173,6 +173,40 @@ TestCase {
         compare(busquedas().length, 2);
     }
 
+    function test_clear_button() {
+        const s = abrir();
+        web(s);
+        const campo = hijo(s, "buscar-fondos"), borrar = hijo(s, "borrar-busqueda");
+        verify(!borrar.visible);
+        campo.text = "lago";
+        verify(borrar.visible);
+        // El texto no pasa por debajo del botón.
+        const entrada = hijo(campo, "entrada");
+        verify(entrada.x + entrada.width <= borrar.mapToItem(campo, 0, 0).x);
+        Stub.proceso.escrito = [];
+        mouseClick(borrar);
+        compare(campo.text, "");
+        compare(busquedas().length, 1);
+        compare(ultima().query, "");
+        verify(!borrar.visible);
+        wait(450);
+        compare(busquedas().length, 1);
+    }
+
+    // Lo que escribe la persona y los mensajes del núcleo se muestran tal cual, sin formato.
+    function test_plain_text() {
+        const s = abrir();
+        web(s);
+        const campo = hijo(s, "buscar-fondos");
+        campo.text = "<b>x</b>";
+        campo.forceActiveFocus();
+        keyClick(Qt.Key_Return);
+        resultados(ultima(), "wallhaven", [], false, "<i>falló</i>");
+        compare(hijo(s, "encabezado").label, "Resultados para «<b>x</b>»");
+        for (const n of ["encabezado", "error-wallhaven", "error-bajada"])
+            compare(hijo(s, n).textFormat, Text.PlainText, n);
+    }
+
     function test_resolution_from_the_monitor() {
         monitor(2560, 1440);
         const s = abrir();
