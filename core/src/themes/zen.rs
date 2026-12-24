@@ -487,6 +487,17 @@ fn prepared(profile: &Path, colors: &Colors) -> bool {
         && chrome.join("JS").join(SCRIPT_NAME).is_file()
 }
 
+/// Si hay un perfil de Zen (nativo o flatpak) todavía sin preparar.
+pub fn needs_prepare(home: &Path) -> bool {
+    match find_profile(home) {
+        Some((profile, Install::Native(_))) => {
+            !prepared(&profile, &Colors::Themes(colors_dir(home)))
+        }
+        Some((profile, Install::Flatpak)) => !prepared(&profile, &Colors::Profile),
+        None => false,
+    }
+}
+
 /// En flatpak, la carpeta del perfil donde van los colores de Zen, si el perfil ya está
 /// preparado: los temas escriben ahí una copia de `<themes>/zen/` en cada cambio. Zen
 /// la lee al abrirse (sin el cargador, el flatpak no recarga en vivo).

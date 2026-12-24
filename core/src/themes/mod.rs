@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use crate::color::{self, Style};
@@ -73,10 +73,19 @@ pub enum ThemeMsg {
     Nvim(bool),
 }
 
+/// Cada cuánto se vuelve a mirar si apareció el perfil de Zen (con Zen prendido y sin
+/// perfil). Es barato: leer hasta cuatro `profiles.ini`.
+const ZEN_RETRY: Duration = Duration::from_secs(10);
+
 /// Atiende los pedidos hasta que se suelta el `Sender`. Con la última paleta y la
 /// última configuración escribe los temas; al arrancar, y cuando la configuración trae
-/// Zen prendido, cuenta cómo está Zen.
+/// Zen prendido, cuenta cómo está Zen y, si su perfil está sin preparar, lo prepara solo.
+/// Mientras Zen está prendido y sin perfil, lo vuelve a mirar cada [`ZEN_RETRY`].
 pub fn worker(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event)) {
+    watch(env, rx, emit, ZEN_RETRY)
+}
+
+fn watch(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event), every: Duration) {
     let mut themes = Themes {
         paths: Paths::from_env(&env),
         env,
@@ -84,9 +93,31 @@ pub fn worker(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event)) {
         config: None,
         zen: None,
     };
-    themes.shielded(emit, |themes| themes.zen_status(emit));
-    for msg in rx {
-        themes.shielded(emit, |themes| themes.handle(msg, emit));
+    themes.shielded(emit, |themes| {
+        themes.zen_status(emit);
+    });
+    loop {
+        let msg = if themes.waiting_for_zen() {
+            match rx.recv_timeout(every) {
+                Ok(msg) => Some(msg),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match rx.recv() {
+                Ok(msg) => Some(msg),
+                Err(_) => break,
+            }
+        };
+        themes.shielded(emit, |themes| match msg {
+            Some(msg) => themes.handle(msg, emit),
+            // Pasó el rato sin pedidos: se vuelve a mirar Zen.
+            None => {
+                if themes.zen_status(emit) {
+                    themes.apply(emit);
+                }
+            }
+        });
     }
 }
 
@@ -125,11 +156,11 @@ impl Themes {
                 custom,
                 terminal,
             } => {
+                self.config = Some((apps, custom, terminal));
                 // Al prender Zen se vuelve a mirar: su perfil puede haber aparecido.
-                if apps.iter().any(|app| app == "zen") {
+                if self.zen_on() {
                     self.zen_status(emit);
                 }
-                self.config = Some((apps, custom, terminal));
                 self.apply(emit);
             }
             ThemeMsg::Link(id) => self.link(&id, emit),
@@ -163,21 +194,47 @@ impl Themes {
         }
     }
 
-    /// Emite cómo está Zen solo si cambió el estado desde el último aviso: repetirlo
-    /// borraría el error de la instalación.
-    fn zen_status(&mut self, emit: &dyn Fn(Event)) {
+    /// Si los colores de Zen están prendidos.
+    fn zen_on(&self) -> bool {
+        let on = self.config.as_ref().map_or(&[][..], |(on, _, _)| on);
+        on.iter().any(|app| app == "zen")
+    }
+
+    /// Si hay que seguir mirando hasta que aparezca el perfil de Zen.
+    fn waiting_for_zen(&self) -> bool {
+        self.zen_on() && matches!(&self.zen, Some(Event::Zen { state, .. }) if state == "sin_zen")
+    }
+
+    /// Cuenta cómo está Zen; con Zen prendido y su perfil sin preparar, antes lo prepara
+    /// (sin `sudo`: si falta el cargador, queda `falta_cargador`). Emite solo si cambió el
+    /// estado desde el último aviso (repetirlo borraría el error de la instalación) o si
+    /// prepararlo falló. Devuelve si preparó el perfil.
+    fn zen_status(&mut self, emit: &dyn Fn(Event)) -> bool {
         let Some(paths) = &self.paths else {
-            return;
+            return false;
         };
-        let event = zen::status(&paths.home, &|prog| self.which(prog));
+        let home = paths.home.clone();
+        let prepared = match self.zen_on() && zen::needs_prepare(&home) {
+            true => Some(zen::prepare_found(&home, &date::today())),
+            false => None,
+        };
+        let mut event = zen::status(&home, &|prog| self.which(prog));
         let state = |event: &Event| match event {
             Event::Zen { state, .. } => Some(state.clone()),
             _ => None,
         };
-        if self.zen.as_ref().and_then(state) != state(&event) {
+        let failed = match (&prepared, &mut event) {
+            (Some(Err(err)), Event::Zen { msg, .. }) => {
+                *msg = err.clone();
+                true
+            }
+            _ => false,
+        };
+        if failed || self.zen.as_ref().and_then(state) != state(&event) {
             self.zen = Some(event.clone());
             emit(event);
         }
+        matches!(prepared, Some(Ok(_)))
     }
 
     /// Escribe los temas, avisa a las apps que cambiaron y emite las filas. Sin paleta
@@ -385,6 +442,80 @@ mod worker_tests {
             events.borrow_mut().push(event);
         });
         assert_eq!(states(&events.borrow()), ["sin_zen", "flatpak"]);
+    }
+
+    fn zen_states(events: &[Event]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Zen { state, .. } => Some(state.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Un perfil nativo de Zen sin preparar, en `~/.zen`.
+    fn zen_profile(home: &Path) -> std::path::PathBuf {
+        let profile = home.join(".zen/x.default");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(
+            home.join(".zen/profiles.ini"),
+            "[Profile0]\nName=x\nIsRelative=1\nPath=x.default\nDefault=1\n",
+        )
+        .unwrap();
+        profile
+    }
+
+    /// Con Zen prendido, un perfil sin preparar se prepara solo (sin `sudo`).
+    #[test]
+    fn zen_profile_prepared_by_itself_when_on() {
+        let (dir, env) = session();
+        let profile = zen_profile(dir.path());
+        let events = run(env.clone(), vec![config(&["kitty"])]);
+        assert_eq!(zen_states(&events), ["nada"]);
+        assert!(!profile.join("user.js").exists());
+
+        let events = run(env, vec![palette(true), config(&["zen"])]);
+        assert_eq!(zen_states(&events), ["nada", "falta_cargador"]);
+        let user = fs::read_to_string(profile.join("user.js")).unwrap();
+        assert!(user.contains("zen.welcome-screen.seen"), "{user}");
+    }
+
+    /// Mientras Zen está prendido y sin perfil, se vuelve a mirar cada tanto: cuando
+    /// aparece, se prepara solo.
+    #[test]
+    fn zen_checked_again_until_its_profile_appears() {
+        let (dir, env) = session();
+        let home = dir.path().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        tx.send(config(&["zen"])).unwrap();
+        let tx = RefCell::new(Some(tx));
+        let events = RefCell::new(Vec::new());
+        let start = std::time::Instant::now();
+        let creator = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            zen_profile(&home)
+        });
+        watch(
+            env,
+            rx,
+            &|event| {
+                let found = matches!(&event, Event::Zen { state, .. } if state != "sin_zen");
+                events.borrow_mut().push(event);
+                // Al aparecer (o si no aparece nunca), se suelta el `Sender` y termina.
+                if found || start.elapsed() > Duration::from_secs(10) {
+                    tx.borrow_mut().take();
+                }
+            },
+            Duration::from_millis(20),
+        );
+        let profile = creator.join().unwrap();
+        assert_eq!(zen_states(&events.borrow()), ["sin_zen", "falta_cargador"]);
+        let user = fs::read_to_string(profile.join("user.js")).unwrap();
+        assert!(
+            user.contains("toolkit.legacyUserProfileCustomizations"),
+            "{user}"
+        );
     }
 
     #[test]
