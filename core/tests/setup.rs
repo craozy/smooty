@@ -228,7 +228,9 @@ echo "$@" >> '{}'
     );
     assert!(!b.home.join(".config/niri/config.kdl").exists());
     // El archivo de prueba no queda.
-    let left: Vec<_> = fs::read_dir(b.runtime.join("smooty")).unwrap().collect();
+    let left: Vec<_> = fs::read_dir(b.runtime.join("smooty/niri"))
+        .unwrap()
+        .collect();
     assert!(left.is_empty(), "{left:?}");
 }
 

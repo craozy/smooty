@@ -7,6 +7,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -420,33 +421,52 @@ pub(crate) fn repeated_warning(sections: &[String]) -> String {
 
 /// Le pide a `niri validate` (si está instalado) que revise `text` antes de escribirlo:
 /// sin `include`, el personal va pegado al final y un error ahí haría que Niri rechace
-/// todo. El archivo de prueba va en `$XDG_RUNTIME_DIR/smooty/` y se borra.
+/// todo. El archivo de prueba va en una carpeta que solo ve la persona y se borra.
 pub(crate) fn check_niri(env: &Env, text: &str) -> Result<(), String> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let Some(niri) = find(env, "niri") else {
         return Ok(());
     };
-    let dir = env
-        .get("XDG_RUNTIME_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map_or_else(std::env::temp_dir, PathBuf::from)
-        .join("smooty");
-    let file = dir.join(format!(
-        "niri-check-{}-{}.kdl",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    files::write_atomic(&file, text.as_bytes())
-        .map_err(|e| format!("No se pudo revisar la configuración de Niri: {e}"))?;
-    let checked = cmd::run(
-        niri,
-        &["validate", "-c", &file.to_string_lossy()],
-        PROGRAM_TIMEOUT,
-    );
+    let fail = |e: io::Error| format!("No se pudo revisar la configuración de Niri: {e}");
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let (dir, fresh) = check_dir(env, n).map_err(fail)?;
+    let file = dir.join(format!("niri-check-{}-{n}.kdl", std::process::id()));
+    let checked = files::write_atomic(&file, text.as_bytes())
+        .map_err(fail)
+        .and_then(|()| {
+            cmd::run(
+                niri,
+                &["validate", "-c", &file.to_string_lossy()],
+                PROGRAM_TIMEOUT,
+            )
+            .map(drop)
+            .map_err(|e| format!("Niri rechaza la configuración con tu archivo personal: {e}"))
+        });
     let _ = fs::remove_file(&file);
+    if fresh {
+        let _ = fs::remove_dir(&dir);
+    }
     checked
-        .map(drop)
-        .map_err(|e| format!("Niri rechaza la configuración con tu archivo personal: {e}"))
+}
+
+/// Dónde va el archivo de `niri validate`: `$XDG_RUNTIME_DIR/smooty/niri` (validada como
+/// `files::private_dir_in`; si otros pueden tocarla, "la carpeta temporal no es
+/// segura"). Sin `XDG_RUNTIME_DIR` (`smooty-core setup` desde `su`), una carpeta nueva
+/// `0700` en la temporal del sistema, creada acá (si ya existe, de otro, falla), nunca una
+/// con nombre fijo como `/tmp/smooty` que otro usuario pudo crear antes con enlaces.
+/// Devuelve la carpeta y si es nueva (se borra al terminar).
+fn check_dir(env: &Env, n: u32) -> io::Result<(PathBuf, bool)> {
+    if let Some(runtime) = env.get("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
+        let dir = files::private_dir_in(Path::new(runtime), "niri", files::my_uid()?)?;
+        return Ok((dir, false));
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let dir =
+        std::env::temp_dir().join(format!("smooty-niri-{}-{n}-{nanos:09}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    Ok((dir, true))
 }
 
 /// El contenido de `path`, o `None` si no existe.
@@ -797,6 +817,7 @@ fn run_with(env: Env, rx: Receiver<ConfigMsg>, emit: &dyn Fn(Event), deadline: D
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Read, Write as _};
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
@@ -1587,6 +1608,8 @@ mod tests {
     /// validó en `validated` y rechaza un archivo con `ROMPE`.
     fn fake_niri(running: Option<&'static str>) -> (tempfile::TempDir, Env) {
         let dir = tempfile::tempdir().unwrap();
+        // Es también el `XDG_RUNTIME_DIR`: solo nuestro, como el de verdad.
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
         let bin = dir.path().join("bin");
         fs::create_dir(&bin).unwrap();
         let validated = dir.path().join("validated");
@@ -1624,6 +1647,82 @@ mod tests {
             env.insert("NIRI_SOCKET".into(), path.to_string_lossy().into_owned());
         }
         (dir, env)
+    }
+
+    /// Un `niri` que en `validate` anota en `seen` la carpeta del archivo, sus permisos y
+    /// si es un enlace.
+    fn niri_that_tells_where(dir: &Path) -> (Env, PathBuf) {
+        let bin = dir.join("bin");
+        fs::create_dir(&bin).unwrap();
+        let seen = dir.join("seen");
+        script(
+            &bin,
+            "niri",
+            &format!(
+                "d=$(dirname \"$3\"); [ -L \"$d\" ] && echo enlace >> '{0}'; echo \"$d $(stat -c %a \"$d\")\" >> '{0}'; exit 0",
+                seen.display()
+            ),
+        );
+        let env = Env::from([("PATH".into(), bin.to_string_lossy().into_owned())]);
+        (env, seen)
+    }
+
+    #[test]
+    fn niri_check_file_goes_in_the_private_runtime_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("run");
+        fs::create_dir(&runtime).unwrap();
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+        let (mut env, seen) = niri_that_tells_where(dir.path());
+        env.insert(
+            "XDG_RUNTIME_DIR".into(),
+            runtime.to_string_lossy().into_owned(),
+        );
+        check_niri(&env, "input {}\n").unwrap();
+        assert_eq!(
+            read(&seen),
+            format!("{} 700\n", runtime.join("smooty/niri").display())
+        );
+        assert_eq!(
+            fs::read_dir(runtime.join("smooty/niri")).unwrap().count(),
+            0
+        );
+    }
+
+    #[test]
+    fn niri_check_refuses_a_shared_runtime_dir() {
+        // Un `XDG_RUNTIME_DIR` que otros pueden tocar: no se escribe nada ahí.
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("run");
+        fs::create_dir(&runtime).unwrap();
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o777)).unwrap();
+        let (mut env, seen) = niri_that_tells_where(dir.path());
+        env.insert(
+            "XDG_RUNTIME_DIR".into(),
+            runtime.to_string_lossy().into_owned(),
+        );
+        let err = check_niri(&env, "input {}\n").unwrap_err();
+        assert!(err.contains("la carpeta temporal no es segura"), "{err}");
+        assert!(!seen.exists());
+        assert_eq!(fs::read_dir(&runtime).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn niri_check_without_runtime_dir_uses_a_new_private_dir() {
+        // Sin `XDG_RUNTIME_DIR` (`smooty-core setup` desde `su`): nunca `/tmp/smooty`, que
+        // otro usuario puede haber creado antes, sino una carpeta nueva solo nuestra.
+        let dir = tempfile::tempdir().unwrap();
+        let (env, seen) = niri_that_tells_where(dir.path());
+        check_niri(&env, "input {}\n").unwrap();
+        let seen = read(&seen);
+        let (path, mode) = seen.trim_end().rsplit_once(' ').unwrap();
+        assert_eq!(mode, "700", "{seen}");
+        assert!(
+            !path.contains("/smooty/") && !path.ends_with("/smooty"),
+            "{seen}"
+        );
+        assert!(Path::new(path).starts_with(std::env::temp_dir()), "{seen}");
+        assert!(!Path::new(path).exists(), "la carpeta se borra: {seen}");
     }
 
     #[test]
@@ -1691,7 +1790,12 @@ mod tests {
         let validated = read(&dir.path().join("validated"));
         assert!(validated.starts_with(&marker(Kind::Niri)), "{validated}");
         assert!(validated.contains("ROMPE"), "{validated}");
-        assert_eq!(fs::read_dir(dir.path().join("smooty")).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_dir(dir.path().join("smooty/niri"))
+                .unwrap()
+                .count(),
+            0
+        );
     }
 
     #[test]
@@ -1699,7 +1803,7 @@ mod tests {
         let (home, main) = niri_home("input {\n    touchpad { tap; }\n}\n");
         let (_dir, mut env) = fake_niri(Some("25.08"));
         let (state, _, msg) = write_niri(&mut env, home.path());
-        assert_eq!(state, "escrito");
+        assert_eq!(state, "escrito", "{msg}");
         // Después de los avisos de los atajos (sin apps elegidas).
         assert!(
             msg.ends_with("; Tu archivo personal de Niri repite input, que Smooty ya escribe: Niri puede rechazar el archivo entero. Desde Niri 25.11 no pasa."),
