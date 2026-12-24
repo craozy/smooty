@@ -102,7 +102,7 @@ Qué hace, en orden:
    - la shell (sin `tests/`) en `/usr/local/share/smooty/shell/`. Cada vez la reemplaza entera;
    - `~/.config/quickshell/smooty` pasa a ser un enlace a esa carpeta. Lo que hubiera antes se mueve a `~/.config/quickshell/smooty.bak-<fecha>`.
 5. **Configura los compositores** con `smooty-core setup` (ver "Configuración del compositor"). Si un archivo tiene cambios tuyos, pregunta antes de reemplazarlo (con `--yes`, lo reemplaza con copia). El mismo `setup` deja Zen Browser listo para su primer arranque (ver "Zen Browser") y, si Nautilus llegó como dependencia, lo saca del lanzador (ver "Ajustes" → Apps).
-   - **Zen Browser nativo:** con `sudo`, pone en su carpeta de instalación el cargador de los colores en vivo y `distribution/policies.json` (Bitwarden instalado, sin páginas de bienvenida), mezclado con el que ya hubiera. Lo que reemplaza lo copia antes a `<archivo>.bak-<fecha>`. Lo prepara `smooty-core zen-system` en `$XDG_RUNTIME_DIR/smooty/zen/`. Sin Zen, nada.
+   - **Zen Browser nativo:** con `sudo`, pone en su carpeta de instalación el cargador de los colores en vivo, y en `/etc/zen/policies/policies.json` las políticas (Bitwarden instalado, sin páginas de bienvenida), mezcladas con las que ya hubiera. Lo que reemplaza lo copia antes a `<archivo>.bak-<fecha>`. Lo prepara `smooty-core zen-system` en `$XDG_RUNTIME_DIR/smooty/zen/`. Si algo no se puede copiar, avisa y sigue. Sin Zen, nada.
 6. **Prepara la pantalla de inicio** (ver "Pantalla de inicio"). Antes de tocar greetd revisa que estén `greetd` y `tuigreet`, y que la pantalla se pueda armar en cada compositor. Si algo falla, corta y greetd queda como estaba.
 7. **Desactiva el gestor de inicio anterior** (SDDM, GDM, LightDM, ly o el que apunte `display-manager.service`), preguntando antes, y activa greetd. Si decís que no, greetd no se activa y seguís entrando con el de antes.
 8. **Al final** muestra lo hecho, las copias y la receta para volver atrás. Después arranca la pantalla de inicio:
@@ -361,7 +361,7 @@ En Ajustes → Apps → "Usar los colores de la shell en". Smooty llena plantill
 | Qt | `themes/qt6ct.conf` | `color_scheme_path` y `custom_palette=true` en `[Appearance]` de `~/.config/qt6ct/qt6ct.conf` | al reabrir la app |
 
 - **La letra y el tamaño de kitty** se eligen en Ajustes → Terminal y van en el mismo archivo del tema. Sin elegir, la letra es JetBrains Mono, salvo que ya tengas una con `font_family` en tu `kitty.conf` o en un archivo que incluya, y el tamaño es el de tu `kitty.conf`.
-- **La línea se agrega sola** al prender el tema, sin preguntar. Antes del primer cambio se guarda una copia fechada del archivo. Si no se puede agregar, el error sale en la fila de la app. Para que no esté, apagá el tema.
+- **La línea se agrega sola** al prender el tema, sin preguntar. Antes del primer cambio se guarda una copia fechada del archivo. Si no se puede agregar, el error sale en la fila de la app. Para que no esté, apagá el tema. Si antes habías contestado "No" a "¿Agregar la línea en …?", ya no vale: con el tema prendido, la línea se agrega (con la copia).
 - **Las apps GTK sin botones de ventana:** con el tema de GTK prendido, en todos los compositores, las apps GTK no muestran cerrar, minimizar ni maximizar. Smooty vacía `button-layout` de `org.gnome.desktop.wm.preferences` (con `gsettings`; libadwaita lo lee por el portal) y `gtk-decoration-layout` en `[Settings]` de `~/.config/gtk-3.0/settings.ini` y `~/.config/gtk-4.0/settings.ini` (con copia fechada si cambia lo tuyo). La barra de las apps GTK4/libadwaita queda: tiene los controles de la app (volver, buscar, la ruta). Lo de antes queda en `~/.config/smooty/gtk-botones.json` y vuelve al apagar el tema.
 - **Bordes de ventanas** usa los colores en el archivo del compositor (ver "Configuración del compositor").
 - **Plantilla propia** (hasta 20): elegís un archivo con la sintaxis de matugen y dónde va el resultado. Si el archivo de salida no es de Smooty, se copia antes de reemplazarlo.
@@ -395,14 +395,14 @@ Prenderlo instala una configuración de Neovim (LazyVim, de omarchy-nvim) en `~/
 
 ### Zen Browser
 
-Viene prendido. Para que Zen cambie de colores sin reiniciar, Smooty prepara su perfil y le instala **fx-autoconfig**:
+Viene prendido (también en un `config.json` de antes, una sola vez: después vale lo que elijas). Para que Zen cambie de colores sin reiniciar, Smooty prepara su perfil y le instala **fx-autoconfig**:
 
 - en el perfil: en `user.js`, la opción que deja leer CSS propio y las del primer arranque (sin la bienvenida de Zen, sin la página de novedades y sin sus botones de ventana, `zen.view.experimental-no-window-controls`); el import de los colores al principio de `chrome/userChrome.css` y `chrome/userContent.css`, la parte de fx-autoconfig en `chrome/utils/` y el script que recarga los colores en `chrome/JS/`. Si ya elegiste alguna de esas opciones en `user.js`, queda la tuya;
-- en la carpeta de instalación de Zen (con `sudo`, desde el instalador): `config.js`, `defaults/pref/config-prefs.js` y `distribution/policies.json`, que deja **Bitwarden** instalado (lo podés desactivar) y saca las páginas de bienvenida. Lo que ya tuviera `policies.json` (otras políticas, otras extensiones, lo que ya dijera de Bitwarden) se conserva.
+- con `sudo`, desde el instalador: `config.js` y `defaults/pref/config-prefs.js` en la carpeta de instalación de Zen, y `/etc/zen/policies/policies.json`, que deja **Bitwarden** instalado (lo podés desactivar) y saca las páginas de bienvenida. Zen lee las políticas de `/etc/zen/policies/` antes que las de su carpeta (`distribution/policies.json`), y una actualización del paquete no las pisa. Lo que ya tuviera ese archivo (otras políticas, otras extensiones, lo que ya dijera de Bitwarden) se conserva; si todavía no existía, arranca con las que traía el paquete, porque Zen deja de leer esas. Si el paquete cambia sus políticas después, no se suman solas: volvé a correr `./install.sh`.
 
 Sin pasos a mano:
 
-- **Zen instalado antes que Smooty, y nunca abierto:** `smooty-core setup` le crea el perfil (`~/.config/zen/profiles.ini`, o en `~/.zen` si esa carpeta existe) y lo prepara. Zen lo toma como suyo en el primer arranque.
+- **Zen instalado antes que Smooty, y nunca abierto:** `smooty-core setup` le crea el perfil (`$XDG_CONFIG_HOME/zen/profiles.ini`, o sea `~/.config/zen/` si no la cambiaste, o en `~/.zen` si esa carpeta existe), con las carpetas solo tuyas (0700), y lo prepara. Zen lo toma como suyo en el primer arranque.
 - **Ya tenías perfil:** `setup` lo prepara.
 - **Zen que aparece después** (instalado más tarde, o un perfil que crea Zen): con Smooty abierto se vuelve a mirar cada 10 s y, cuando aparece el perfil, se prepara solo. Si falta el cargador (porque Zen se instaló después que Smooty o una actualización lo borró), Apps lo dice y lo pone con tu contraseña ("Instalar de nuevo"). Las políticas de Bitwarden, en ese caso, llegan la próxima vez que corras `./install.sh`.
 - **Zen en flatpak:** no hace falta `sudo` ni hay recarga. Los colores van en `chrome/smooty/` del perfil y se aplican al reabrir Zen. Sin políticas: el flatpak no deja escribir en su carpeta, así que Bitwarden se instala a mano.
@@ -536,7 +536,6 @@ Lo de la etapa 4, en cada compositor:
 - **La isla del idioma** se esconde si el compositor no informa la distribución (Mango, a verificar).
 - **La terminal** tiene que aceptar `-e` para abrir apps de terminal (kitty y foot sí; gnome-terminal no).
 - **Barras de las apps GTK4/libadwaita:** se van los botones de ventana, pero la barra queda (es de la app).
-- **Zen con `XDG_CONFIG_HOME` propio:** el perfil se crea en `~/.config/zen`; si tu `XDG_CONFIG_HOME` es otro, Zen crea el suyo y Smooty lo prepara cuando aparece.
 - **Desinstalar:** no hay un desinstalador. Para volver a la pantalla de inicio de antes, usá la receta de "Cómo volver atrás"; las copias `.bak-<fecha>` tienen lo que Smooty reemplazó.
 
 ## Tests
