@@ -20,8 +20,8 @@ Island {
 
     button: sample === null
     full: natural([icono.width, style === "texto" ? texto.implicitWidth : null])
-    // En Acento el fondo es el de error, también en la barra continua.
-    tint: acento ? Theme.err : Config.c.barra === "continua" ? "transparent" : Theme.glass
+    // En Acento el fondo es el de error, también en la barra continua o en una isla compartida.
+    tint: acento ? Theme.err : Config.c.barra === "continua" || grouped ? "transparent" : Theme.glass
 
     LazyIcon {
         id: icono
