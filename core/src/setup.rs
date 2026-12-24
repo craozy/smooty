@@ -7,8 +7,8 @@
 //! `niri validate`.
 
 use std::fs;
-use std::io::{BufRead, Write};
-use std::path::Path;
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use serde_json::Value;
@@ -26,6 +26,9 @@ const COMPOSITORS: [(Kind, &str); 4] = [
     (Kind::Sway, "sway"),
     (Kind::Mango, "mango"),
 ];
+
+/// Cuánto se espera a `pacman` y `xdg-mime`.
+const PROGRAM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Las apps predeterminadas de fábrica: de cada lista, la primera instalada.
 const TERMINALS: &[&str] = &["kitty", "foot"];
@@ -97,6 +100,159 @@ fn zen_browser(home: &Path, native: bool, date: &str, name: &str) -> Option<Stri
         Err(msg) => format!("no se pudo preparar: {msg}"),
     };
     Some(format!("Zen Browser: {line}"))
+}
+
+/// Lo que corre `setup`: el programa y sus argumentos, y lo que imprime. `Err` si no está
+/// o sale con error.
+type Runner<'a> = &'a dyn Fn(&str, &[&str]) -> io::Result<String>;
+
+const NAUTILUS: &str = "org.gnome.Nautilus.desktop";
+
+/// La primera línea de la entrada de Nautilus que escribe Smooty: si está, es suya.
+const NAUTILUS_MARK: &str =
+    "# Smooty: Nautilus no aparece en el lanzador (lo trae xdg-desktop-portal-gnome).";
+
+/// La sección `[Desktop Entry]` de un `.desktop`: (clave, valor).
+fn desktop_entry(text: &str) -> Vec<(&str, &str)> {
+    let mut inside = false;
+    let mut keys = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == "[Desktop Entry]";
+        } else if inside && let Some((key, value)) = line.split_once('=') {
+            keys.push((key.trim(), value.trim()));
+        }
+    }
+    keys
+}
+
+/// La entrada de `prog` en `<dir>/applications/` (la primera, por nombre): su nombre de
+/// archivo (el id) y su `Name`.
+fn find_entry(data_dirs: &[PathBuf], prog: &str) -> Option<(String, String)> {
+    data_dirs.iter().find_map(|dir| {
+        let mut entries: Vec<PathBuf> = fs::read_dir(dir.join("applications"))
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|ext| ext == "desktop"))
+            .collect();
+        entries.sort();
+        entries.into_iter().find_map(|path| {
+            let text = fs::read_to_string(&path).ok()?;
+            let keys = desktop_entry(&text);
+            let get = |name: &str| keys.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
+            let first = get("Exec")?.split_whitespace().next()?;
+            (Path::new(first).file_name()? == prog).then(|| {
+                let id = path.file_name().unwrap_or_default().to_string_lossy();
+                (id.into_owned(), get("Name").unwrap_or(prog).to_string())
+            })
+        })
+    })
+}
+
+/// La entrada de Nautilus escondida: con la marca de Smooty y `NoDisplay=true` en
+/// `[Desktop Entry]`. Lo demás queda igual.
+fn hidden_nautilus(text: &str) -> String {
+    let mut out = vec![NAUTILUS_MARK.to_string()];
+    let mut inside = false;
+    let has_key = desktop_entry(text)
+        .iter()
+        .any(|(key, _)| *key == "NoDisplay");
+    let mut done = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            inside = trimmed == "[Desktop Entry]";
+            out.push(line.into());
+            if inside && !has_key {
+                out.push("NoDisplay=true".into());
+                done = true;
+            }
+            continue;
+        }
+        if inside
+            && !done
+            && trimmed
+                .split_once('=')
+                .is_some_and(|(k, _)| k.trim() == "NoDisplay")
+        {
+            out.push("NoDisplay=true".into());
+            done = true;
+            continue;
+        }
+        out.push(line.into());
+    }
+    out.join("\n") + "\n"
+}
+
+/// El gestor de archivos de fábrica (`files`, si está instalado) sin otro al lado: si
+/// Nautilus llegó como dependencia (del portal de GNOME que usa Niri: no se puede
+/// desinstalar), una copia de su entrada con `NoDisplay=true` en
+/// `<data_home>/applications/` lo saca del lanzador. Una entrada que la persona puso ahí no
+/// se toca. Y si las carpetas no las abre ninguna app, o las abre Nautilus de dependencia,
+/// pasan a `files`. Devuelve la línea que se muestra si cambió algo.
+fn files_app(data_home: &Path, data_dirs: &[PathBuf], files: &str, run: Runner) -> Option<String> {
+    if files.is_empty() {
+        return None;
+    }
+    let mut done = Vec::new();
+    let personal = data_home.join("applications").join(NAUTILUS);
+    let mine =
+        |path: &Path| fs::read_to_string(path).is_ok_and(|text| text.starts_with(NAUTILUS_MARK));
+    let system = data_dirs
+        .iter()
+        .map(|dir| dir.join("applications").join(NAUTILUS))
+        .find(|path| path.is_file());
+    let dependency = system.is_some() && run("pacman", &["-Qqd", "nautilus"]).is_ok();
+    match &system {
+        Some(system) if dependency && (!personal.exists() || mine(&personal)) => {
+            let hidden = fs::read_to_string(system).ok().map(|t| hidden_nautilus(&t));
+            let same = fs::read_to_string(&personal).ok() == hidden;
+            if let (Some(hidden), false) = (hidden, same)
+                && crate::sys::files::write_atomic(&personal, hidden.as_bytes()).is_ok()
+            {
+                done.push("Nautilus no aparece en el lanzador (lo trae el portal de GNOME)".into());
+            }
+        }
+        // La puso Smooty, pero Nautilus ya no es de dependencia: vuelve a aparecer.
+        _ if !dependency && mine(&personal) => {
+            let _ = fs::remove_file(&personal);
+        }
+        _ => {}
+    }
+    if let Some((id, name)) = find_entry(data_dirs, files)
+        && let Ok(current) = run("xdg-mime", &["query", "default", "inode/directory"])
+    {
+        let current = current.trim();
+        let take =
+            current.is_empty() || (dependency && current.to_lowercase().contains("nautilus"));
+        if take && run("xdg-mime", &["default", &id, "inode/directory"]).is_ok() {
+            done.push(format!("{name} abre las carpetas"));
+        }
+    }
+    (!done.is_empty()).then(|| format!("Archivos: {}", done.join("; ")))
+}
+
+/// Las carpetas de datos: la personal (`XDG_DATA_HOME` o `~/.local/share`) y las del
+/// sistema (`XDG_DATA_DIRS` o `/usr/local/share:/usr/share`).
+fn data_dirs(env: &Env, home: &Path) -> (PathBuf, Vec<PathBuf>) {
+    let absolute = |dir: &&str| Path::new(dir).is_absolute();
+    let data_home = env
+        .get("XDG_DATA_HOME")
+        .map(String::as_str)
+        .filter(absolute)
+        .map_or_else(|| home.join(".local/share"), PathBuf::from);
+    let dirs = env
+        .get("XDG_DATA_DIRS")
+        .map(String::as_str)
+        .filter(|dirs| !dirs.is_empty())
+        .unwrap_or("/usr/local/share:/usr/share");
+    let dirs = dirs
+        .split(':')
+        .filter(absolute)
+        .map(PathBuf::from)
+        .collect();
+    (data_home, dirs)
 }
 
 /// Si la persona contestó que sí. Sin respuesta, no.
@@ -217,6 +373,16 @@ pub fn run(
     if let Some(line) = zen_browser(home, native.is_some(), &date::today(), &zen::profile_name()) {
         let _ = writeln!(out, "{line}");
     }
+    let (data_home, dirs) = data_dirs(env, home);
+    let run = |prog: &str, args: &[&str]| -> io::Result<String> {
+        let path = env.get("PATH").map(String::as_str);
+        let prog =
+            cmd::which(prog, path).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        cmd::run(prog, args, PROGRAM_TIMEOUT)
+    };
+    if let Some(line) = files_app(&data_home, &dirs, &settings.apps.files, &run) {
+        let _ = writeln!(out, "{line}");
+    }
     if failed {
         ExitCode::FAILURE
     } else {
@@ -298,6 +464,160 @@ mod tests {
         // Prendido (o sin decir nada), sí.
         fs::write(&config, r#"{"temas": {"zen": 1}}"#).unwrap();
         assert!(zen_browser(home, true, DATE, "abc123xy").is_some());
+    }
+
+    const NAUTILUS: &str = "[Desktop Entry]\nName=Archivos\nExec=nautilus --new-window %U\nNoDisplay=false\nDBusActivatable=true\n\n\
+                            [Desktop Action new-window]\nName=Ventana nueva\nExec=nautilus --new-window\n";
+
+    /// Un equipo de mentira: las carpetas de datos del sistema con Nautilus y Folio, y la
+    /// carpeta personal.
+    struct Equipo {
+        _dir: tempfile::TempDir,
+        system: std::path::PathBuf,
+        data_home: std::path::PathBuf,
+        /// Lo que se corrió, y la app de las carpetas según `xdg-mime`.
+        calls: std::cell::RefCell<Vec<String>>,
+        default: std::cell::RefCell<String>,
+        dependency: bool,
+    }
+
+    fn equipo(dependency: bool, default: &str) -> Equipo {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("usr/share");
+        let apps = system.join("applications");
+        fs::create_dir_all(&apps).unwrap();
+        fs::write(apps.join("org.gnome.Nautilus.desktop"), NAUTILUS).unwrap();
+        fs::write(
+            apps.join("com.example.Folio.desktop"),
+            "[Desktop Entry]\nName=Folio\nExec=/usr/bin/folio %U\n",
+        )
+        .unwrap();
+        Equipo {
+            data_home: dir.path().join("home/.local/share"),
+            _dir: dir,
+            system,
+            calls: Default::default(),
+            default: std::cell::RefCell::new(default.into()),
+            dependency,
+        }
+    }
+
+    impl Equipo {
+        fn run(&self, prog: &str, args: &[&str]) -> std::io::Result<String> {
+            self.calls
+                .borrow_mut()
+                .push(format!("{prog} {}", args.join(" ")));
+            match (prog, args) {
+                ("pacman", ["-Qqd", "nautilus"]) if self.dependency => Ok("nautilus\n".into()),
+                ("pacman", _) => Err(std::io::Error::other("error: no se encontró")),
+                ("xdg-mime", ["query", "default", "inode/directory"]) => {
+                    Ok(format!("{}\n", self.default.borrow()))
+                }
+                ("xdg-mime", ["default", id, "inode/directory"]) => {
+                    *self.default.borrow_mut() = id.to_string();
+                    Ok(String::new())
+                }
+                _ => panic!("no se esperaba {prog} {args:?}"),
+            }
+        }
+
+        fn hide(&self, files: &str) -> Option<String> {
+            files_app(
+                &self.data_home,
+                std::slice::from_ref(&self.system),
+                files,
+                &|p, a| self.run(p, a),
+            )
+        }
+
+        fn personal(&self) -> std::path::PathBuf {
+            self.data_home
+                .join("applications/org.gnome.Nautilus.desktop")
+        }
+    }
+
+    /// Nautilus que trajo el portal de GNOME no aparece en el lanzador, y Folio abre las
+    /// carpetas.
+    #[test]
+    fn nautilus_from_a_dependency_is_hidden() {
+        let e = equipo(true, "org.gnome.Nautilus.desktop");
+        let line = e.hide("folio").unwrap();
+        assert_eq!(
+            line,
+            "Archivos: Nautilus no aparece en el lanzador (lo trae el portal de GNOME); Folio abre las carpetas"
+        );
+        let hidden = fs::read_to_string(e.personal()).unwrap();
+        assert_eq!(
+            hidden,
+            format!(
+                "{NAUTILUS_MARK}\n[Desktop Entry]\nName=Archivos\nExec=nautilus --new-window %U\nNoDisplay=true\nDBusActivatable=true\n\n\
+                 [Desktop Action new-window]\nName=Ventana nueva\nExec=nautilus --new-window\n"
+            )
+        );
+        assert!(
+            e.calls.borrow().contains(
+                &"xdg-mime default com.example.Folio.desktop inode/directory".to_string()
+            )
+        );
+        // La segunda vez no hay nada que hacer.
+        assert_eq!(e.hide("folio"), None);
+        assert_eq!(fs::read_to_string(e.personal()).unwrap(), hidden);
+    }
+
+    /// Si la persona instaló Nautilus, queda a la vista (y se saca lo que Smooty había
+    /// puesto); Folio abre las carpetas solo si no había ninguna app elegida.
+    #[test]
+    fn nautilus_installed_by_the_person_stays() {
+        let e = equipo(false, "org.gnome.Nautilus.desktop");
+        fs::create_dir_all(e.personal().parent().unwrap()).unwrap();
+        fs::write(
+            e.personal(),
+            format!("{NAUTILUS_MARK}\n[Desktop Entry]\nNoDisplay=true\n"),
+        )
+        .unwrap();
+        assert_eq!(e.hide("folio"), None);
+        assert!(!e.personal().exists());
+        assert_eq!(*e.default.borrow(), "org.gnome.Nautilus.desktop");
+
+        let e = equipo(false, "");
+        assert_eq!(
+            e.hide("folio").unwrap(),
+            "Archivos: Folio abre las carpetas"
+        );
+        assert_eq!(*e.default.borrow(), "com.example.Folio.desktop");
+    }
+
+    #[test]
+    fn a_personal_nautilus_entry_is_not_touched() {
+        let e = equipo(true, "otra.desktop");
+        fs::create_dir_all(e.personal().parent().unwrap()).unwrap();
+        fs::write(e.personal(), "[Desktop Entry]\nName=Mío\n").unwrap();
+        assert_eq!(e.hide("folio"), None);
+        assert_eq!(
+            fs::read_to_string(e.personal()).unwrap(),
+            "[Desktop Entry]\nName=Mío\n"
+        );
+        // Otra app elegida para las carpetas: queda.
+        assert_eq!(*e.default.borrow(), "otra.desktop");
+    }
+
+    #[test]
+    fn nautilus_entry_without_no_display_gets_one() {
+        let text = "[Desktop Entry]\nName=Archivos\n\n[Desktop Action x]\nNoDisplay=false\n";
+        assert_eq!(
+            hidden_nautilus(text),
+            format!(
+                "{NAUTILUS_MARK}\n[Desktop Entry]\nNoDisplay=true\nName=Archivos\n\n[Desktop Action x]\nNoDisplay=false\n"
+            )
+        );
+    }
+
+    #[test]
+    fn nothing_without_the_file_manager() {
+        let e = equipo(true, "");
+        assert_eq!(e.hide(""), None);
+        assert!(e.calls.borrow().is_empty());
+        assert!(!e.personal().exists());
     }
 
     #[test]
