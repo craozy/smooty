@@ -332,7 +332,7 @@ Algunas cosas que conviene saber:
 - **Pantalla:** los cambios se aplican en vivo (Hyprland 0.57 o más nuevo `eval hl.monitor(…)`, y antes `keyword monitor`; Niri la acción `Output`; Sway `output`; Mango `wlr-randr`). Si no tocás "Conservar" en 15 s, vuelve sola a lo de antes, también si se cierra la shell. Se guarda en el archivo del compositor solo lo que se conservó. "Frecuencia variable" → "Pantalla completa" se guarda tal como la elegiste y se recuerda al volver a entrar (aunque el compositor la dé apagada mientras no haya nada en pantalla completa); vale en Hyprland y Niri, y en Sway y Mango equivale a "Siempre".
 - **Luz cálida "Del atardecer al amanecer":** calcula la salida y la puesta del sol con la ciudad del clima (Sistema). Sin ciudad, queda desactivada.
 - **Sonido → Reducción de ruido:** un `pipewire` propio (`$XDG_RUNTIME_DIR/smooty/ruido.conf`) con el filtro de `noise-suppression-for-voice`. Crea la entrada "Micrófono sin ruido" y la pone como predeterminada.
-- **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila.
+- **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila. Una red con usuario y contraseña (802.1X, la de muchas oficinas) no se conecta desde Smooty: hay que hacerlo desde la configuración de la red.
 - **Errores del núcleo:** cada sección muestra el último error de lo suyo, aunque haya llegado con la sección cerrada: Atajos (la captura de teclas y el cambio de teclado), Pantalla, Apariencia (la carpeta de fondos y los colores), Sonido (la reducción de ruido) y Energía (logind y la pantalla de inicio). Se va con "Cerrar" o cuando se vuelve a pedir lo mismo.
 - **Bluetooth:** vincula antes de conectar. Los aparatos que piden un PIN pueden no vincularse (ver "Qué falta").
 - **Apariencia:**
@@ -471,7 +471,7 @@ Lo de la etapa 4, en cada compositor:
   - Mango: `mango -c ~/.config/mango/config.conf -p` (desde Mango 0.19.20).
 - **Las rutas de fábrica** de la tabla de "Si ya estaba modificado": que un archivo recién instalado se reconozca como de fábrica y no pregunte. En Hyprland 0.57, también el `hyprland.lua` que crea solo.
 - **Niri y `include`:** que la 25.11 lo admita, y que antes el personal pegado al final funcione.
-- **Wi-Fi con clave:** la clave le llega a `nmcli --ask` por su entrada, no en la línea de órdenes. Que conecte a una red nueva con clave, que una clave mala dé el error en la fila, y que mientras conecta `ps aux | grep nmcli` no muestre la clave.
+- **Wi-Fi con clave:** la clave le llega a `nmcli --ask` por su entrada, no en la línea de órdenes. Que conecte a una red nueva con clave, que una clave mala dé el error en la fila, que con la contraseña mal la primera vez y después la correcta conecte (antes de probar una clave nueva se borra la guardada de esa red), y que mientras conecta `ps aux | grep nmcli` no muestre la clave.
 - **Hyprland 0.56 → 0.57:** que después de actualizar, `smooty-core setup` (con `env -u HYPRLAND_INSTANCE_SIGNATURE` en la sesión de 0.56, o desde otra consola) escriba `hyprland.lua` y la sesión siguiente arranque con Smooty.
 - **La sintaxis de Mango:** `exec_once`, `monitor_rule`, `source=`, el desenfoque (`blur`, `blur_layer`, `layer_rule=no_blur:0,layer_name:smooty-barra`) y la recarga (`dispatch reload_config` por su socket).
 - **Atajos:** las combinaciones de la tabla en cada compositor, Mayús + número en un teclado latino, los atajos de los espacios en una distribución sin los números en el nivel de base (AZERTY), y que `XF86Launch9` (con que se sale del modo de captura) no choque con una tecla real.

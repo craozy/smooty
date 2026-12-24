@@ -261,30 +261,126 @@ pub fn connect(ssid: &str, password: Option<&Secret>) -> Result<(), String> {
     connect_with(&action_with_input, ssid, password)
 }
 
+/// Lo que se contesta a una red con usuario y contraseña (802.1X, "empresarial").
+const ENTERPRISE: &str =
+    "Esta red necesita usuario y contraseña: conectala desde la configuración de la red.";
+
 /// La clave nunca va en los argumentos (mientras conecta, cualquiera la vería con `ps`):
 /// con `--ask`, `nmcli` levanta su agente de secretos y, cuando NetworkManager le pide la
 /// clave de la red, la lee de su entrada (`get_secrets_from_user` → `nmc_readline_echo`
 /// sobre `STDIN_FILENO`, `src/nmcli/common.c`; el agente se prende para toda red con
-/// seguridad en `do_device_wifi_connect`, `src/nmcli/devices.c`). Si la red ya tenía la
-/// clave guardada, no pregunta y la entrada no se lee.
+/// seguridad en `do_device_wifi_connect`, `src/nmcli/devices.c`).
+///
+/// Antes:
+/// - una red 802.1X (usuario y contraseña) no se intenta: `--ask` le preguntaría también
+///   el usuario y la clave iría en la respuesta equivocada;
+/// - se borra la clave guardada en el perfil de esa red, si lo hay. Si no, NetworkManager
+///   prueba primero la vieja (una que se escribió mal la vez anterior, por ejemplo) y, al
+///   volver a pedirla, `nmcli` rellena la respuesta con la guardada y le suma lo de la
+///   entrada: la clave correcta nunca llegaría sola.
 fn connect_with(run: Ask, ssid: &str, password: Option<&Secret>) -> Result<(), String> {
-    let done = match password.filter(|p| !p.0.is_empty()) {
-        Some(password) => {
-            let mut input = Vec::with_capacity(password.0.len() + 1);
-            input.extend_from_slice(password.0.as_bytes());
-            input.push(b'\n');
-            let done = run(
-                &["--ask", "device", "wifi", "connect", ssid],
-                &input,
-                CONNECT_TIMEOUT,
-            );
-            cmd::wipe(&mut input);
-            done
-        }
-        None => run(&["device", "wifi", "connect", ssid], b"", CONNECT_TIMEOUT),
+    let fail = |e: io::Error| format!("no se pudo conectar a {ssid}: {e}");
+    let Some(password) = password.filter(|p| !p.0.is_empty()) else {
+        return run(&["device", "wifi", "connect", ssid], b"", CONNECT_TIMEOUT)
+            .map(drop)
+            .map_err(fail);
     };
-    done.map(drop)
-        .map_err(|e| format!("no se pudo conectar a {ssid}: {e}"))
+    if is_enterprise(run, ssid) {
+        return Err(ENTERPRISE.into());
+    }
+    forget_saved_key(run, ssid);
+    let mut input = Vec::with_capacity(password.0.len() + 1);
+    input.extend_from_slice(password.0.as_bytes());
+    input.push(b'\n');
+    let done = run(
+        &["--ask", "device", "wifi", "connect", ssid],
+        &input,
+        CONNECT_TIMEOUT,
+    );
+    cmd::wipe(&mut input);
+    done.map(drop).map_err(fail)
+}
+
+/// Si alguna red a la vista con ese nombre usa 802.1X. Si no se pueden leer las redes, no
+/// (que `nmcli` diga lo que pase).
+fn is_enterprise(run: Ask, ssid: &str) -> bool {
+    let Ok(aps) = run(
+        &[
+            "-f",
+            "SSID,SECURITY",
+            "device",
+            "wifi",
+            "list",
+            "--rescan",
+            "no",
+        ],
+        b"",
+        TIMEOUT,
+    ) else {
+        return false;
+    };
+    aps.lines().map(split_terse).any(|fields| {
+        fields.first().is_some_and(|name| name == ssid)
+            && fields
+                .get(1)
+                .is_some_and(|security| security.contains("802.1X"))
+    })
+}
+
+/// Borra la clave guardada de cada perfil wifi de `ssid` con clave propia (WPA personal o
+/// SAE), sin ponerla en ningún argumento. Lo que falle se deja: la conexión igual se intenta.
+fn forget_saved_key(run: Ask, ssid: &str) {
+    let Ok(profiles) = run(&["-f", "UUID,TYPE", "connection", "show"], b"", TIMEOUT) else {
+        return;
+    };
+    for fields in profiles.lines().map(split_terse) {
+        let [uuid, kind] = fields.as_slice() else {
+            continue;
+        };
+        if kind != "802-11-wireless" {
+            continue;
+        }
+        let Ok(detail) = run(
+            &[
+                "-f",
+                "802-11-wireless.ssid,802-11-wireless-security.key-mgmt",
+                "connection",
+                "show",
+                "uuid",
+                uuid,
+            ],
+            b"",
+            TIMEOUT,
+        ) else {
+            continue;
+        };
+        let value = |name: &str| {
+            detail
+                .lines()
+                .map(split_terse)
+                .find(|f| f.first().is_some_and(|f| f == name))
+                .and_then(|f| f.get(1).cloned())
+                .unwrap_or_default()
+        };
+        let own_key = matches!(
+            value("802-11-wireless-security.key-mgmt").as_str(),
+            "wpa-psk" | "sae"
+        );
+        if value("802-11-wireless.ssid") == ssid && own_key {
+            let _ = run(
+                &[
+                    "connection",
+                    "modify",
+                    "uuid",
+                    uuid,
+                    "802-11-wireless-security.psk",
+                    "",
+                ],
+                b"",
+                TIMEOUT,
+            );
+        }
+    }
 }
 
 /// Se desconecta del wifi.
@@ -439,7 +535,12 @@ mod tests {
         connect_with(&run, "Abierta", None).unwrap();
         connect_with(&run, "Vacía", Some(&Secret(String::new()))).unwrap();
         drop(run);
-        let calls = calls.into_inner();
+        // Solo las conexiones (antes se consultan la seguridad y los perfiles guardados).
+        let calls: Vec<_> = calls
+            .into_inner()
+            .into_iter()
+            .filter(|(args, _)| args.iter().any(|a| a == "connect"))
+            .collect();
         assert_eq!(
             calls,
             [
@@ -466,6 +567,172 @@ mod tests {
         for (args, _) in &calls {
             assert!(!args.iter().any(|a| a.contains("a b")), "{args:?}");
             assert!(!args.iter().any(|a| a == "password"), "{args:?}");
+        }
+    }
+
+    /// Un NetworkManager de mentira con perfiles guardados. Como el de verdad: al conectarse
+    /// a una red con perfil, prueba primero la clave guardada; si no anda (o no hay), le pide
+    /// la clave al agente de `nmcli --ask`, que la rellena con la guardada y le suma lo que
+    /// lee de la entrada. Una conexión que falla deja la clave probada en el perfil.
+    struct FakeNm {
+        /// `SSID:SECURITY` de cada red a la vista.
+        aps: &'static str,
+        /// (uuid, ssid, key-mgmt, psk) de cada perfil wifi.
+        profiles: RefCell<Vec<(String, String, String, String)>>,
+        calls: RefCell<Vec<(Vec<String>, Vec<u8>)>>,
+        /// La clave guardada que había al empezar cada conexión.
+        stored: RefCell<Vec<String>>,
+        right: &'static str,
+    }
+
+    impl FakeNm {
+        fn new(aps: &'static str, right: &'static str) -> FakeNm {
+            FakeNm {
+                aps,
+                profiles: RefCell::new(vec![(
+                    "u-vecina".into(),
+                    "Vecina".into(),
+                    "wpa-psk".into(),
+                    "de-la-vecina".into(),
+                )]),
+                calls: RefCell::default(),
+                stored: RefCell::default(),
+                right,
+            }
+        }
+
+        fn run(&self, args: &[&str], input: &[u8]) -> io::Result<String> {
+            self.calls
+                .borrow_mut()
+                .push((args.iter().map(|a| a.to_string()).collect(), input.to_vec()));
+            let mut profiles = self.profiles.borrow_mut();
+            match args {
+                [
+                    "-f",
+                    "SSID,SECURITY",
+                    "device",
+                    "wifi",
+                    "list",
+                    "--rescan",
+                    "no",
+                ] => Ok(self.aps.into()),
+                ["-f", "UUID,TYPE", "connection", "show"] => {
+                    let mut out = "u-cable:802-3-ethernet\n".to_string();
+                    for (uuid, ..) in profiles.iter() {
+                        out += &format!("{uuid}:802-11-wireless\n");
+                    }
+                    Ok(out)
+                }
+                [
+                    "-f",
+                    "802-11-wireless.ssid,802-11-wireless-security.key-mgmt",
+                    "connection",
+                    "show",
+                    "uuid",
+                    uuid,
+                ] => {
+                    let (_, ssid, mgmt, _) = profiles.iter().find(|p| p.0 == *uuid).unwrap();
+                    Ok(format!(
+                        "802-11-wireless.ssid:{}\n802-11-wireless-security.key-mgmt:{mgmt}\n",
+                        ssid.replace(':', "\\:")
+                    ))
+                }
+                [
+                    "connection",
+                    "modify",
+                    "uuid",
+                    uuid,
+                    "802-11-wireless-security.psk",
+                    "",
+                ] => {
+                    profiles
+                        .iter_mut()
+                        .find(|p| p.0 == *uuid)
+                        .unwrap()
+                        .3
+                        .clear();
+                    Ok(String::new())
+                }
+                ["--ask", "device", "wifi", "connect", ssid] => {
+                    if !profiles.iter().any(|p| p.1 == *ssid) {
+                        profiles.push((
+                            format!("u-{ssid}"),
+                            ssid.to_string(),
+                            "wpa-psk".into(),
+                            String::new(),
+                        ));
+                    }
+                    let profile = profiles.iter_mut().find(|p| p.1 == *ssid).unwrap();
+                    self.stored.borrow_mut().push(profile.3.clone());
+                    if profile.3 == self.right {
+                        return Ok(String::new());
+                    }
+                    let typed = String::from_utf8_lossy(input).trim_end().to_string();
+                    profile.3 = format!("{}{typed}", profile.3);
+                    if profile.3 == self.right {
+                        Ok(String::new())
+                    } else {
+                        Err(io::Error::other("Secrets were required, but not provided."))
+                    }
+                }
+                other => panic!("pedido inesperado: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn connect_forgets_the_saved_key_before_trying_a_new_one() {
+        // La primera vez con una letra mal; la segunda, la correcta. Sin borrar antes la
+        // clave guardada, NetworkManager probaría la mala y `nmcli` le sumaría la nueva.
+        let nm = FakeNm::new("Casa:WPA2\nVecina:WPA2\n", "la-buena");
+        let run = |args: &[&str], input: &[u8], _| nm.run(args, input);
+        assert!(connect_with(&run, "Casa", Some(&Secret("la-bueno".into()))).is_err());
+        connect_with(&run, "Casa", Some(&Secret("la-buena".into()))).unwrap();
+        // Las dos conexiones empezaron sin clave guardada.
+        assert_eq!(*nm.stored.borrow(), ["", ""]);
+        let calls = nm.calls.borrow();
+        let connects: Vec<usize> = (0..calls.len())
+            .filter(|&i| calls[i].0.iter().any(|a| a == "connect"))
+            .collect();
+        let modify = [
+            "connection",
+            "modify",
+            "uuid",
+            "u-Casa",
+            "802-11-wireless-security.psk",
+            "",
+        ];
+        let modified = calls
+            .iter()
+            .position(|c| c.0 == modify)
+            .expect("borró la clave");
+        assert!(
+            connects[0] < modified && modified < connects[1],
+            "{calls:?}"
+        );
+        // Solo la de esa red: la de la vecina sigue.
+        assert_eq!(nm.profiles.borrow()[0].3, "de-la-vecina");
+        // Y la clave nunca va en los argumentos.
+        for (args, _) in calls.iter() {
+            assert!(!args.iter().any(|a| a.contains("la-bu")), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn connect_refuses_enterprise_networks() {
+        // 802.1X pide usuario además de la clave: no se manda nada.
+        let nm = FakeNm::new("Oficina:WPA2 802.1X\n", "x");
+        let run = |args: &[&str], input: &[u8], _| nm.run(args, input);
+        assert_eq!(
+            connect_with(&run, "Oficina", Some(&Secret("clave".into()))),
+            Err("Esta red necesita usuario y contraseña: conectala desde la configuración de la red.".into())
+        );
+        for (args, input) in nm.calls.borrow().iter() {
+            assert!(
+                !args.iter().any(|a| a == "connect" || a == "modify"),
+                "{args:?}"
+            );
+            assert!(input.is_empty());
         }
     }
 
