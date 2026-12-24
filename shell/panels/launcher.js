@@ -1,5 +1,6 @@
 .pragma library
 .import "tools.js" as T
+.import "../i18n/i18n.js" as I
 
 // El lanzador, como `calc`, `run` y `runL` del prototipo.
 
@@ -71,9 +72,10 @@ function addOne(digits) {
     return head + '0'.repeat(digits.length - 1 - i);
 }
 
-// Como `toLocaleString('es-AR', {maximumFractionDigits: 8})`, que el de QML no sigue.
+// Como `toLocaleString('es-AR', {maximumFractionDigits: 8})`, que el de QML no sigue. Los
+// separadores son los del idioma de `t` (I18n.t).
 // Parte de los dígitos más cortos y redondea sobre el texto: `toFixed` muestra el ruido binario.
-function fmt(v) {
+function fmt(v, t) {
     if (Math.abs(v) >= 1e21)
         return String(v);
     let [whole, dec = ''] = plainDigits(Math.abs(v)).split('.');
@@ -86,12 +88,13 @@ function fmt(v) {
     }
     const frac = dec.replace(/0+$/, '');
     // Sin expresión regular de ancho cero: el motor de QML mete puntos de más.
+    const sample = (t || I.es)('1.234,5'), thousands = sample[1], comma = sample[5];
     let head = whole, tail = '';
     while (head.length > 3) {
-        tail = '.' + head.slice(-3) + tail;
+        tail = thousands + head.slice(-3) + tail;
         head = head.slice(0, -3);
     }
-    const out = head + tail + (frac ? ',' + frac : '');
+    const out = head + tail + (frac ? comma + frac : '');
     return v < 0 && out !== '0' ? '-' + out : out;
 }
 
@@ -111,13 +114,14 @@ function apps(values) {
 }
 
 // Las filas para lo escrito en `q`, y el texto a mostrar si no hay ninguna.
-function hits(list, q) {
+function hits(list, q, t) {
+    const tr = t || I.es;
     if (q[0] === '=') {
         try {
-            const t = fmt(calc(q.slice(1)));
-            return { hits: [{ t: t, i: 'calculate', s: 'Enter copia el resultado', c: 1, icon: '', entry: null }], empty: '' };
+            const r = fmt(calc(q.slice(1)), t);
+            return { hits: [{ t: r, i: 'calculate', s: tr('Enter copia el resultado'), c: 1, icon: '', entry: null }], empty: '' };
         } catch (e) {
-            return { hits: [], empty: 'Escribí una cuenta, por ejemplo =(12+8)*3' };
+            return { hits: [], empty: tr('Escribí una cuenta, por ejemplo =(12+8)*3') };
         }
     }
     const n = T.nrm(q);
@@ -127,7 +131,7 @@ function hits(list, q) {
     const sorted = found.filter(starts).concat(found.filter(a => !starts(a)));
     return {
         hits: sorted.slice(0, 6).map(a => ({ t: a.name, i: 'apps', s: a.generic, c: 0, icon: a.icon, entry: a.entry })),
-        empty: 'Ninguna app coincide.'
+        empty: tr('Ninguna app coincide.')
     };
 }
 

@@ -16,12 +16,12 @@ Group {
 
     SetRow {
         objectName: "fallo-" + fallo.fuente + "-fila"
-        desc: fallo.msg
+        desc: I18n.msg(fallo.msg)
         descColor: Theme.err
 
         Btn {
             objectName: "fallo-" + fallo.fuente + "-cerrar"
-            text: "Cerrar"
+            text: I18n.t("Cerrar")
             onClicked: Core.clearError(fallo.fuente)
         }
     }

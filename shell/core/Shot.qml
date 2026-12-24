@@ -122,15 +122,15 @@ Singleton {
         onExited: exitCode => {
             const copiada = exitCode === 0;
             if (!copiada && exitCode !== S.COPY_FAILED) {
-                root._avisar("No se pudo hacer la captura", S.failBody(errores.text), "broken_image");
+                root._avisar(I18n.t("No se pudo hacer la captura"), S.failBody(errores.text, I18n.t), "broken_image");
                 root.busy = false;
                 return;
             }
             root.flashed(root._toma.screen);
             if (copiada)
-                root._avisar("Captura copiada", root._toma.size + ", también en " + D.relHome(Dirs.shots, Config.home), root._toma.symbol);
+                root._avisar(I18n.t("Captura copiada"), I18n.t("{0}, también en {1}", root._toma.size, D.relHome(Dirs.shots, Config.home)), root._toma.symbol);
             else
-                root._avisar("Captura guardada", D.relHome(root._toma.file, Config.home), root._toma.symbol);
+                root._avisar(I18n.t("Captura guardada"), D.relHome(root._toma.file, Config.home), root._toma.symbol);
             if (Motion.still)
                 root.busy = false;
             else

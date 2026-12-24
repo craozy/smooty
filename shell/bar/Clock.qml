@@ -20,7 +20,8 @@ Island {
     readonly property var c: Config.c
     readonly property bool withDate: c.fecha === "si"
     readonly property bool dateShown: withDate && !hides("#cdate")
-    property var now: B.clock(sample ? sample.date : new Date(), c)
+    readonly property string _idioma: I18n.lang
+    property var now: B.clock(sample ? sample.date : new Date(), c, I18n.t)
 
     // Márgenes [izquierda, derecha] en em, con la fecha y sin ella.
     readonly property var _con: B.clockPads(style, true)
@@ -51,18 +52,19 @@ Island {
     function tick() {
         reloj.stop();
         if (sample) {
-            now = B.clock(sample.date, c);
+            now = B.clock(sample.date, c, I18n.t);
             return;
         }
         if (!visible)
             return;
         const d = new Date();
-        now = B.clock(d, c);
+        now = B.clock(d, c, I18n.t);
         reloj.interval = B.nextTick(d, c.segundos === "si");
         reloj.start();
     }
 
     onCChanged: tick()
+    on_IdiomaChanged: tick()
     onSampleChanged: tick()
     onVisibleChanged: tick()
     Component.onCompleted: tick()

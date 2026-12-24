@@ -21,7 +21,7 @@ Column {
     // Lo escrito en "Distribución" no es una distribución de XKB.
     property bool tecladoMal: false
 
-    readonly property var rows: K.current(Core.binds, Config.c.atajos)
+    readonly property var rows: K.current(Core.binds, Config.c.atajos, I18n.t)
     readonly property var dupes: K.dupes(rows)
 
     // Empieza a capturar en la fila `i`; si ya capturaba ahí, cancela.
@@ -64,11 +64,11 @@ Column {
         // En las filas de solo modificadores la tecla no importa.
         const name = row.mods_only ? "" : K.keyName(modifiers, key, code);
         if (name === null) {
-            hint = "Esa tecla no se puede usar";
+            hint = I18n.t("Esa tecla no se puede usar");
             return true;
         }
         if (K.needsModifier(modifiers, name)) {
-            hint = "Usá Super, Ctrl o Alt con esa tecla";
+            hint = I18n.t("Usá Super, Ctrl o Alt con esa tecla");
             return true;
         }
         const keys = row.mods_only ? mods : K.combo(modifiers, key, code);
@@ -92,7 +92,7 @@ Column {
         property var def: []
 
         objectName: "grupo-" + def[0]
-        title: def[1]
+        title: I18n.t(def[1])
 
         Repeater {
             model: seccion.rowsOf(grupo.def[0])
@@ -140,7 +140,7 @@ Column {
         visible: msg !== ""
 
         SetRow {
-            desc: aviso.msg
+            desc: I18n.msg(aviso.msg)
             descColor: Theme.err
         }
     }
@@ -155,7 +155,7 @@ Column {
         visible: Core.compositor === "niri" || Core.compositor === "mango"
         width: seccion.width
         leftPadding: .3 * Config.em
-        text: "En " + G.pretty(Core.compositor) + " no se puede capturar una combinación que ya está en uso: cambiá primero la otra."
+        text: I18n.t("En {0} no se puede capturar una combinación que ya está en uso: cambiá primero la otra.", G.pretty(Core.compositor))
         size: .86
         dim: true
         wrapMode: Text.Wrap
@@ -170,12 +170,12 @@ Column {
     }
 
     Group {
-        title: "Teclado"
+        title: I18n.t("Teclado")
 
         SetRow {
             objectName: "teclado"
-            label: "Distribución"
-            desc: seccion.tecladoMal ? "Eso no es una distribución de XKB. Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia." : "Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia."
+            label: I18n.t("Distribución")
+            desc: seccion.tecladoMal ? I18n.t("Eso no es una distribución de XKB. Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia.") : I18n.t("Como en XKB: latam, us, es… Con dos, Alt + Mayús cambia.")
             descColor: seccion.tecladoMal ? Theme.err : Theme.dim
 
             TextBox {

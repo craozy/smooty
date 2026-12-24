@@ -34,7 +34,9 @@ var DEF = {
     // Mouse: de fábrica no se toca el cursor.
     cursor: 'sistema', curTema: '', curColor: 'oscuro', curSombra: 1, curTam: 24,
     atajos: {}, teclado: '', generar: '', pantallas: {},
-    ses: '', dmw: 1, dmu: 1
+    ses: '', dmw: 1, dmu: 1,
+    // El idioma de la shell; `idioma` es el estilo del módulo del teclado.
+    lengua: 'auto'
 };
 
 // Tiempos de Energía: [valor, texto], como `min` del prototipo.
@@ -120,7 +122,8 @@ var ENUMS = {
     curSombra: [0, 1],
     generar: ['', 'si', 'no'],
     dmw: [0, 1],
-    dmu: [0, 1]
+    dmu: [0, 1],
+    lengua: ['auto', 'es', 'en', 'pt']
 };
 
 function copy(o) {

@@ -20,7 +20,7 @@ Island {
     readonly property bool hayDatos: sample !== null || I.weatherShown(Config.c, Core.weather)
     readonly property var datos: sample !== null ? sample : hayDatos ? Core.weather : null
     // "máx 31° · mín 19°"; sin la mínima (un núcleo viejo no la manda), solo la máxima.
-    readonly property string detalle: datos === null ? "" : "máx " + datos.max + "°" + (typeof datos.min === "number" ? " · mín " + datos.min + "°" : "")
+    readonly property string detalle: datos === null ? "" : I18n.t("máx {0}°", datos.max) + (typeof datos.min === "number" ? " · " + I18n.t("mín {0}°", datos.min) : "")
 
     // Espera hasta volver a intentar mientras no hay datos.
     property int espera: I.FIRST_RETRY

@@ -15,7 +15,7 @@ Column {
     readonly property string city: Config.c.city
     // Sin ciudad, o con el clima de otra, no hay tarjeta: lo mismo que la isla del clima.
     readonly property bool weatherShown: I.weatherShown(Config.c, Core.weather)
-    readonly property var gauges: D.gauges(Core.sys)
+    readonly property var gauges: D.gauges(Core.sys, I18n.t)
     property var now: new Date()
     property bool _listo: false
 
@@ -74,7 +74,7 @@ Column {
                 Text {
                     objectName: "hora"
                     width: parent.width
-                    text: B.clock(dash.now, Object.assign({}, Config.c, { segundos: "no" })).time
+                    text: B.clock(dash.now, Object.assign({}, Config.c, { segundos: "no" }), I18n.t).time
                     color: Theme.onpric
                     wrapMode: Text.Wrap
                     lineHeight: .95
@@ -89,7 +89,7 @@ Column {
 
                 Label {
                     width: parent.width
-                    text: D.dateLong(dash.now)
+                    text: D.dateLong(dash.now, I18n.t)
                     color: Theme.onpric
                     weight: 650
                     wrapMode: Text.Wrap
@@ -145,7 +145,7 @@ Column {
                         Label {
                             objectName: "resumen"
                             width: parent.width
-                            text: dash.weatherShown ? D.weatherLine(Core.weather) : ""
+                            text: dash.weatherShown ? D.weatherLine(Core.weather, I18n.t) : ""
                             size: .86
                             dim: true
                             wrapMode: Text.Wrap
@@ -162,7 +162,7 @@ Column {
             gap: .4
 
             Label {
-                text: D.monthTitle(dash.now)
+                text: D.monthTitle(dash.now, I18n.t)
                 size: 1.15
                 weight: 700
             }

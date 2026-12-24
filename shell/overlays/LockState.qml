@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Services.Pam
+import "../core"
 import "lock.js" as L
 
 // Lo que pasa en la pantalla de bloqueo, sin Wayland: lo escrito, sus formas y la consulta a PAM.
@@ -68,7 +69,7 @@ QtObject {
         msg = "";
     }
 
-    readonly property string _noPam: "No se pudo verificar la contraseña."
+    readonly property string _noPam: I18n.t("No se pudo verificar la contraseña.")
 
     // Cualquier final que no sea Success: se borra lo escrito y las formas se van un rato después.
     // `why` va al mensaje si PAM no dejó uno propio; `counts` (por defecto sí) lo cuenta como

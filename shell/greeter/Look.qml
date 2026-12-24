@@ -1,7 +1,9 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import "greeter.js" as G
+import "../i18n/i18n.js" as I
 
 // El único proveedor de colores y medidas de la pantalla de inicio: lo que el núcleo deja en
 // `/var/lib/smooty/greeter/greeter.json`. Sin el archivo, o sin colores, Jacarandá oscuro y fondo
@@ -11,7 +13,8 @@ QtObject {
     id: look
 
     readonly property string dir: "/var/lib/smooty/greeter"
-    property var data: G.look("")
+    readonly property string system: Quickshell.env("LC_ALL") || Quickshell.env("LC_MESSAGES") || Quickshell.env("LANG") || ""
+    property var data: G.look("", system)
 
     readonly property bool dark: data.dark
     readonly property color surface: data.colors.surface
@@ -53,8 +56,13 @@ QtObject {
         return G.easeCurve(kind, data.rebote, data.velocidad);
     }
 
+    // `text` (en español) en el idioma de la shell o, sin `greeter.json`, en el del sistema.
+    function t(text, ...args) {
+        return I.tr(data.lang, text, args);
+    }
+
     function apply(text) {
-        data = G.look(text);
+        data = G.look(text, system);
     }
 
     function _optional(file, missing) {

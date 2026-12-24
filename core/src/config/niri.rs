@@ -4,7 +4,7 @@
 //! uno se escribe una sola vez, y la base no tiene ninguno.
 
 use super::write::top_level_nodes;
-use super::{Ctx, Gen, OutputCfg, keyboard};
+use super::{Ctx, Gen, OutputCfg, TERMINAL_SIZE, keyboard};
 use crate::compositor::Kind;
 
 const BASE: &str = include_str!("base/niri.kdl");
@@ -28,6 +28,20 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
     };
     parts.push(layout(active, inactive));
     parts.extend(settings.cursor_line(Kind::Niri));
+    if let Some(id) = settings.apps.terminal_regex() {
+        // Niri abre las ventanas flotantes en el medio.
+        let (w, h) = TERMINAL_SIZE;
+        // kitty recuerda si estaba maximizada y lo pide. `include` marca Niri 25.11 o más
+        // nuevo; las viejas no conocen `open-maximized-to-edges`.
+        let edges = if ctx.include {
+            "\n    open-maximized-to-edges false"
+        } else {
+            ""
+        };
+        parts.push(format!(
+            "window-rule {{\n    match app-id=\"{id}\"\n    open-floating true\n    open-maximized false{edges}\n    default-column-width {{ fixed {w}; }}\n    default-window-height {{ fixed {h}; }}\n}}"
+        ));
+    }
     let lines: String = binds.iter().map(|line| format!("    {line}\n")).collect();
     parts.push(format!("binds {{\n{lines}}}"));
     parts.push(if ctx.include {

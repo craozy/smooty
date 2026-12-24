@@ -628,6 +628,8 @@ TestCase {
         verify(t.shown);
         compare(todos(t, "item").length, 1);
         compare(hijo(todos(t, "item")[0], "simbolo").text, "");
+        // El ícono de la app va con el color de los de la barra.
+        verify(Qt.colorEqual(hijo(todos(t, "item")[0], "propio").color, Theme.on));
         // La muestra no mira la bandeja de verdad.
         iconos(3);
         const m = createTemporaryObject(cBandeja, caso, { sample: bandeja });

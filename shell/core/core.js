@@ -108,8 +108,8 @@ function sessionName(compositor) {
     return Object.prototype.hasOwnProperty.call(SESSIONS, compositor) ? SESSIONS[compositor] : compositor;
 }
 
-// El aspecto que se manda a la pantalla de inicio.
-function greeterLook(c, compositor) {
+// El aspecto que se manda a la pantalla de inicio. `lang` es el idioma que se ve en la shell.
+function greeterLook(c, compositor, lang) {
     return {
         same: c.dmw === 1,
         font: c.letra,
@@ -120,7 +120,8 @@ function greeterLook(c, compositor) {
         session: c.ses || sessionName(compositor),
         remember: c.dmu === 1,
         // Vacía: la del sistema.
-        layout: c.teclado
+        layout: c.teclado,
+        lang: lang
     };
 }
 
@@ -146,7 +147,7 @@ function weatherRequest(c) {
 
 // Lo que se le manda al núcleo cada vez que arranca. La luz cálida apagada, el clima sin
 // ciudad y la reducción de ruido apagada no se mandan.
-function startCommands(c, fondosDir, th, home, compositor) {
+function startCommands(c, fondosDir, th, home, compositor, lang) {
     const cmds = [{ cmd: 'workspace_count', n: c.espacios }, paletteRequest(c, fondosDir, th, home)];
     const weather = weatherRequest(c);
     if (weather)
@@ -156,7 +157,7 @@ function startCommands(c, fondosDir, th, home, compositor) {
     cmds.push(themesRequest(c));
     if (c.ruido === 1)
         cmds.push({ cmd: 'ruido', on: true });
-    cmds.push({ cmd: 'greeter_sync', look: greeterLook(c, compositor) });
+    cmds.push({ cmd: 'greeter_sync', look: greeterLook(c, compositor, lang) });
     cmds.push({ cmd: 'wallpaper_dir', path: c.carpeta });
     return cmds;
 }

@@ -75,6 +75,7 @@ fn data(look: &Look, pal: Option<&Pal>, wallpaper: bool) -> Value {
         "session": look.session,
         "remember": look.remember,
         "layout": look.layout,
+        "lang": look.lang,
     })
 }
 

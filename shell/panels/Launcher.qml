@@ -16,7 +16,7 @@ Column {
     property int sel: 0
 
     readonly property var apps: L.apps(DesktopEntries.applications.values)
-    readonly property var res: L.hits(apps, field.text)
+    readonly property var res: L.hits(apps, field.text, I18n.t)
     // `sel`, sin pasarse si la lista se acorta.
     readonly property int current: Math.min(sel, Math.max(0, res.hits.length - 1))
 
@@ -47,7 +47,7 @@ Column {
         id: field
         width: launcher.width
         icon: "search"
-        placeholder: "Buscar apps, o = para calcular"
+        placeholder: I18n.t("Buscar apps, o = para calcular")
         onTextChanged: launcher.sel = 0
         onAccepted: launcher.pick(launcher.current)
         Keys.onUpPressed: launcher.move(-1)

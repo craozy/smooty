@@ -45,12 +45,12 @@ Column {
 
     Head {
         width: notes.width
-        title: "Notificaciones"
+        title: I18n.t("Notificaciones")
 
         Btn {
             objectName: "limpiar"
             visible: Notifs.count > 0
-            text: "Limpiar"
+            text: I18n.t("Limpiar")
             onClicked: Notifs.clear()
         }
     }
@@ -76,7 +76,7 @@ Column {
         objectName: "pista"
         width: notes.width
         visible: Notifs.count > 0
-        text: "Deslizá un aviso hacia un costado para descartarlo."
+        text: I18n.t("Deslizá un aviso hacia un costado para descartarlo.")
         size: .86
         dim: true
         wrapMode: Text.Wrap
@@ -86,6 +86,6 @@ Column {
         objectName: "vacio"
         width: notes.width
         visible: Notifs.count === 0
-        text: "Estás al día. No hay avisos pendientes."
+        text: I18n.t("Estás al día. No hay avisos pendientes.")
     }
 }

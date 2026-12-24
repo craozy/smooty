@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { load, plain } from './run.mjs';
+
+const at = path => new URL('../' + path, import.meta.url);
+const I = load(at('i18n/i18n.js'));
+const LANGS = Object.keys(I.DICT);
+
+// Los archivos de la shell, sin las pruebas.
+const files = ext => readdirSync(at(''), { recursive: true })
+    .filter(f => f.endsWith(ext) && !f.startsWith('tests/')).sort();
+const read = f => readFileSync(at(f), 'utf8');
+const holes = s => (s.match(/\{\d\}/g) || []).sort().join();
+
+test('language_from_choice_and_system', () => {
+    assert.equal(I.resolve('auto', 'es_AR.UTF-8'), 'es');
+    assert.equal(I.resolve('auto', 'pt_BR.UTF-8'), 'pt');
+    assert.equal(I.resolve('auto', 'en_US.UTF-8'), 'en');
+    // Uno que no está, o ninguno: inglés.
+    for (const l of ['de_DE.UTF-8', 'C', '', null, undefined])
+        assert.equal(I.resolve('auto', l), 'en');
+    // Lo elegido gana.
+    assert.equal(I.resolve('es', 'en_US.UTF-8'), 'es');
+    assert.equal(I.resolve('raro', 'pt_PT'), 'pt');
+});
+
+test('config_offers_every_language', () => {
+    const C = load(at('core/config.js'));
+    assert.deepEqual(plain(C.ENUMS.lengua), ['auto', ...plain(I.NAMES).map(n => n[0])]);
+    assert.deepEqual(['es', ...LANGS].sort(), plain(I.NAMES).map(n => n[0]).sort());
+});
+
+test('dictionaries_have_the_same_texts_and_holes', () => {
+    const keys = Object.keys(I.DICT.en);
+    for (const l of LANGS) {
+        assert.deepEqual(Object.keys(I.DICT[l]), keys, l);
+        for (const k of keys) {
+            assert.equal(holes(I.DICT[l][k]), holes(k), l + ': ' + k);
+            assert.notEqual(I.DICT[l][k], '', l + ': ' + k);
+        }
+    }
+});
+
+test('translate', () => {
+    assert.equal(I.tr('en', 'Apagar'), 'Power off');
+    assert.equal(I.tr('es', 'Apagar'), 'Apagar');
+    assert.equal(I.tr('en', 'hace {0} min', [5]), '5 min ago');
+    // Lo que no está, en español; lo que viene de afuera no toca los reemplazos.
+    assert.equal(I.tr('en', 'Algo de {0}', ['x']), 'Algo de x');
+    assert.equal(I.tr('en', 'Iniciando {0}…', ['$& {0}']), 'Starting $& {0}…');
+    assert.equal(I.tr('en', 'toString'), 'toString');
+    assert.equal(I.es('hace {0} h', 2), 'hace 2 h');
+});
+
+test('messages_from_the_core', () => {
+    assert.equal(I.message('en', 'no está instalado cliphist'), 'cliphist is not installed');
+    assert.equal(I.message('es', 'no está instalado cliphist'), 'no está instalado cliphist');
+    // Un error adentro de otro.
+    assert.equal(I.message('en', 'falló la grabación: no está instalado wf-recorder'),
+        'the recording failed: wf-recorder is not installed');
+    // Varios juntos, y uno que no se conoce.
+    assert.equal(I.message('en', 'no está instalado grim; vaya a saber\nno está instalado slurp'),
+        'grim is not installed; vaya a saber\nslurp is not installed');
+    assert.equal(I.message('en', ''), '');
+});
+
+test('shortcuts', () => {
+    assert.equal(I.keys('en', 'Super + Mayús + Espacio'), 'Super + Shift + Space');
+    assert.equal(I.keys('es', 'Super + Mayús + Espacio'), 'Super + Mayús + Espacio');
+    assert.equal(I.keys('en', 'Super + Q'), 'Super + Q');
+});
+
+// Todo lo que se traduce está en los diccionarios.
+test('every_text_is_in_the_dictionaries', () => {
+    const missing = new Set();
+    const need = (s, from) => {
+        if (/[a-záéíóúñ]/i.test(s) && !(s in I.DICT.en))
+            missing.add(from + ': ' + s);
+    };
+    for (const f of files('.qml')) {
+        for (const m of read(f).matchAll(/(?:I18n|Look)\.t\("((?:[^"\\]|\\.)*)"/g))
+            need(m[1], f);
+    }
+    for (const f of files('.js')) {
+        for (const m of read(f).matchAll(/(?:\btr|I\.es\))\('((?:[^'\\]|\\.)*)'/g))
+            need(m[1], f);
+        for (const m of read(f).matchAll(/\btr\([^()'"]*\? '([^']*)' : '([^']*)'\)/g))
+            m.slice(1).forEach(s => need(s, f));
+        for (const m of read(f).matchAll(/\btr\("((?:[^"\\]|\\.)*)"/g))
+            need(m[1], f);
+    }
+    const S = load(at('settings/settings.js')), B = load(at('bar/bar.js')), C = load(at('core/config.js'));
+    const P = load(at('settings/prompts.js'));
+    const D = load(at('settings/display.js')), T = load(at('panels/ctl.js')), F = load(at('panels/dash.js'));
+    for (const g of S.GROUPS) need(g[0], 'GROUPS');
+    for (const s of S.SEC) need(s[1], 'SEC');
+    for (const s of S.IDX) need(s[0], 'IDX');
+    for (const [, styles, title] of Object.values(S.ST)) {
+        need(title, 'ST');
+        for (const s of styles) need(s[1], 'ST');
+    }
+    for (const list of Object.values(S.OPTS)) {
+        for (const o of list) {
+            [o.label, o.desc || '', S.optDesc(o, 'insignia'), ...(o.options || []).map(x => x[1])].forEach(s => need(s, 'OPTS'));
+        }
+    }
+    for (const l of Object.values(B.LABEL)) need(l[0], 'LABEL');
+    for (const m of C.MIN) need(m[1], 'MIN');
+    for (const t of Object.values(C.TH)) need(t[0], 'TH');
+    for (const p of P.STYLES) need(p[1], 'STYLES');
+    for (const o of [...D.VRR, ...D.ROTS]) need(o[1], 'display');
+    for (const t of T.TILES) need(t[2], 'TILES');
+    for (const d of [...F.DD, ...F.M3]) need(d, 'fechas');
+    for (const d of ['Mayús', 'Espacio', 'Impr', 'Retroceso', 'Supr', 'flechas', 'Automática']) need(d, 'teclas');
+    // Los nombres de los atajos los manda el núcleo.
+    const binds = [...read('../core/src/config/binds.rs').matchAll(/^ {4}(?:action|mods_only)\(\s*"\w+",\s*"([^"]+)"/gm)];
+    assert.ok(binds.length > 15, String(binds.length));
+    for (const b of binds) need(b[1], 'binds.rs');
+    assert.deepEqual([...missing], []);
+});
+
+// Los textos de las propiedades que se ven pasan por I18n.
+test('no_visible_text_left_out', () => {
+    const NAMES = ['Smooty', 'Matugen', 'Linux', 'latam', 'const suma'];
+    const loose = [];
+    for (const f of files('.qml')) {
+        read(f).split('\n').forEach((line, i) => {
+            const m = /^\s*(?:(?:readonly )?property string )?(?:text|label|desc|title|placeholder|summary|body|name)\s*:(.*)$/.exec(line);
+            if (!m || /objectName/.test(line))
+                return;
+            const rest = m[1].replace(/(?:I18n|Look)\.t\("(?:[^"\\]|\\.)*"/g, '');
+            for (const s of rest.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+                if (/^[A-ZÁÉÍÓÚ¿¡]?[a-záéíóúñ]+.* |^[A-ZÁÉÍÓÚ][a-záéíóúñ]+/.test(s[1]) && !NAMES.some(n => s[1].startsWith(n)))
+                    loose.push(f + ':' + (i + 1) + ': ' + s[1]);
+            }
+        });
+    }
+    assert.deepEqual(loose, []);
+});

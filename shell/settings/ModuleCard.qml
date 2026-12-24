@@ -96,7 +96,7 @@ W.Group {
                     height: implicitHeight
                     module: card.module
                     look: modelData[0]
-                    name: modelData[1]
+                    name: I18n.t(modelData[1])
                     selected: card.current === modelData[0]
                     sample: card.sample
                     wallpaper: card.wallpaper
@@ -111,13 +111,13 @@ W.Group {
         objectName: "fila-sumar"
         visible: !card.inBar
         icon: card.iconos ? "visibility_off" : ""
-        label: "No está en la barra"
-        desc: "Se suma a la derecha; después lo movés en Barra"
+        label: I18n.t("No está en la barra")
+        desc: I18n.t("Se suma a la derecha; después lo movés en Barra")
 
         W.Btn {
             objectName: "sumar"
             kind: "p"
-            text: "Sumar"
+            text: I18n.t("Sumar")
             onClicked: card.add()
         }
     }
@@ -133,8 +133,8 @@ W.Group {
 
             objectName: "fila-" + modelData.key
             visible: S.optShown(modelData.key, card.current)
-            label: modelData.label
-            desc: S.optDesc(modelData, card.current)
+            label: I18n.t(modelData.label)
+            desc: I18n.t(S.optDesc(modelData, card.current))
 
             W.Switch {
                 objectName: fila.seg ? "" : "control"
@@ -146,7 +146,7 @@ W.Group {
             W.Seg {
                 objectName: fila.seg ? "control" : ""
                 visible: fila.seg
-                options: fila.seg ? fila.modelData.options : []
+                options: fila.seg ? I18n.opts(fila.modelData.options) : []
                 current: card.c[fila.modelData.key]
                 onPicked: v => Config.set(fila.modelData.key, v)
             }

@@ -48,6 +48,20 @@ const APPEARANCE: &str = "[Appearance]";
 /// usa otra.
 const KITTY_FONT: &str = "JetBrains Mono";
 
+/// Lo de fábrica de kitty que la persona puede cambiar en su `kitty.conf`: la opción que lo
+/// decide y lo que se escribe si no la tiene.
+const KITTY_LOOK: [(&str, &str); 2] = [
+    (
+        "window_padding_width",
+        "\n# Aire entre el texto y el borde de la ventana.\nwindow_padding_width 12\n",
+    ),
+    (
+        "cursor_trail",
+        "\n# El cursor deja una estela al moverse, como smear-cursor en Neovim.\n\
+         cursor_trail 1\ncursor_trail_decay 0.1 0.4\ncursor_trail_start_threshold 0\n",
+    ),
+];
+
 /// Cuántos `include` de kitty se siguen, uno dentro de otro.
 const KITTY_INCLUDES: usize = 5;
 
@@ -171,15 +185,15 @@ impl Paths {
         format!("include {}", self.themes.join("kitty.conf").display())
     }
 
-    /// Si la persona ya eligió la letra de kitty, en su `kitty.conf` o en lo que incluye.
+    /// Si la persona ya eligió `option` de kitty, en su `kitty.conf` o en lo que incluye.
     /// La línea de Smooty suele ir al final y le ganaría.
-    fn kitty_has_font(&self) -> bool {
+    fn kitty_sets(&self, option: &str) -> bool {
         let conf = self.home.join(".config/kitty/kitty.conf");
-        self.sets_font(&conf, KITTY_INCLUDES)
+        self.sets(&conf, option, KITTY_INCLUDES)
     }
 
-    fn sets_font(&self, conf: &Path, depth: usize) -> bool {
-        // El tema de Smooty no cuenta: es donde va la letra.
+    fn sets(&self, conf: &Path, option: &str, depth: usize) -> bool {
+        // El tema de Smooty no cuenta: es donde va lo de fábrica.
         if depth == 0 || conf == self.themes.join("kitty.conf") {
             return false;
         }
@@ -192,13 +206,13 @@ impl Paths {
                 .split_once(char::is_whitespace)
                 .unwrap_or((line.trim(), ""));
             match key {
-                "font_family" => true,
-                // No se sabe qué traen: por las dudas, no se toca la letra.
+                _ if key == option => true,
+                // No se sabe qué traen: por las dudas, no se toca.
                 "globinclude" | "envinclude" | "geninclude" => true,
                 "include" => {
                     let file = self.expand(value.trim());
                     let dir = conf.parent().unwrap_or(&self.home);
-                    self.sets_font(&dir.join(file), depth - 1)
+                    self.sets(&dir.join(file), option, depth - 1)
                 }
                 _ => false,
             }
@@ -211,7 +225,7 @@ impl Paths {
         // En una sola línea: el resto sería otra opción de kitty.
         let chosen: String = terminal.font.chars().filter(|c| !c.is_control()).collect();
         let font = match chosen.trim() {
-            "" if self.kitty_has_font() => None,
+            "" if self.kitty_sets("font_family") => None,
             "" => Some(KITTY_FONT),
             font => Some(font),
         };
@@ -221,6 +235,17 @@ impl Paths {
         }
         if terminal.size > 0 {
             text += &format!("font_size {}\n", terminal.size);
+        }
+        text
+    }
+
+    /// El margen y la estela del cursor de fábrica, si la persona no eligió otros.
+    fn kitty_look(&self) -> String {
+        let mut text = String::new();
+        for (option, lines) in KITTY_LOOK {
+            if !self.kitty_sets(option) {
+                text += lines;
+            }
         }
         text
     }
@@ -266,6 +291,7 @@ pub(super) fn render_changed(
             let (mut text, unknown) = template::render(tpl, pal);
             note_unknown(&mut msgs, unknown);
             if id == "kitty" {
+                text += &p.kitty_look();
                 text += &p.kitty_font(terminal);
             }
             match write_if_changed(&out, text.as_bytes()) {
@@ -996,6 +1022,25 @@ mod tests {
         let (kitty, _) = chosen(&p, "", "Hack\nshell /bin/malo", 0);
         assert!(kitty.contains("\nfont_family Hackshell /bin/malo\n"));
         assert!(!kitty.contains("\nshell"));
+    }
+
+    #[test]
+    fn kitty_padding_and_trail_unless_the_person_chose_them() {
+        const PAD: &str = "\nwindow_padding_width 12\n";
+        const TRAIL: &str = "\ncursor_trail 1\n";
+        let theme = |conf: &str| {
+            let (_dir, p) = setup();
+            put(&p.home.join(".config/kitty/kitty.conf"), conf);
+            render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+            read(&p.themes.join("kitty.conf"))
+        };
+        let text = theme("font_size 14\n");
+        assert!(text.contains(PAD) && text.contains(TRAIL), "{text}");
+        // Cada una por separado: lo que eligió la persona no se pisa.
+        let text = theme("window_padding_width 4\n");
+        assert!(!text.contains("window_padding_width") && text.contains(TRAIL));
+        let text = theme("cursor_trail 0\n");
+        assert!(text.contains(PAD) && !text.contains("cursor_trail"));
     }
 
     #[test]

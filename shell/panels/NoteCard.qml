@@ -142,7 +142,7 @@ Item {
                     id: age
                     objectName: "hace"
                     anchors.baseline: title.baseline
-                    text: card.note ? N.ago(Math.max(card._now, card.note.time), card.note.time) : ""
+                    text: card.note ? N.ago(Math.max(card._now, card.note.time), card.note.time, I18n.t) : ""
                     size: .86
                     dim: true
                 }
@@ -184,7 +184,7 @@ Item {
             visible: card._replying
             h: 2.75
             pad: 1
-            placeholder: "Escribí y Enter"
+            placeholder: I18n.t("Escribí y Enter")
             onAccepted: text => card._reply(text)
         }
     }

@@ -177,7 +177,7 @@ FocusScope {
                 pad: 1
                 textSize: 1
                 icon: win.iconos ? "search" : ""
-                placeholder: "Buscar un ajuste"
+                placeholder: I18n.t("Buscar un ajuste")
                 text: Settings.query
                 onTextChanged: Settings.query = text
             }
@@ -230,7 +230,7 @@ FocusScope {
                     x: 1.6 * win.em
                     y: win.em + (2.75 * win.em - height) / 2
                     width: botones.x - x - .4 * win.em
-                    text: S.section(Settings.tab)[1]
+                    text: I18n.t(S.section(Settings.tab)[1])
                     size: 1.75
                     weight: 750
                     lineHeight: 1.1

@@ -49,7 +49,7 @@ QtObject {
     signal quit
 
     readonly property string cache: "/var/cache/smooty-greeter"
-    readonly property string _noVerify: "No se pudo verificar la contraseña."
+    readonly property string _noVerify: Look.t("No se pudo verificar la contraseña.")
 
     // Ya se le contestó a greetd en este intento: una segunda pregunta secreta no se contesta.
     property bool _answered: false
@@ -108,7 +108,7 @@ QtObject {
         if (busy || pw === "")
             return;
         if (preview) {
-            msg = "Vista previa: acá se iniciaría la sesión.";
+            msg = Look.t("Vista previa: acá se iniciaría la sesión.");
             pw = "";
             _vaciar.restart();
             return;
@@ -116,7 +116,7 @@ QtObject {
         if (user === "")
             return;
         if (!_session()) {
-            msg = "No hay sesiones instaladas.";
+            msg = Look.t("No hay sesiones instaladas.");
             return;
         }
         busy = true;
@@ -159,7 +159,7 @@ QtObject {
         if (_launching)
             return;
         if (preview)
-            msg = "En la vista previa no se suspende, reinicia ni apaga el equipo.";
+            msg = Look.t("En la vista previa no se suspende, reinicia ni apaga el equipo.");
         else
             Quickshell.execDetached(["systemctl", action]);
     }
@@ -220,7 +220,7 @@ QtObject {
             // contraseña, y una segunda pregunta secreta tampoco: no se contestan y se corta.
             if (echoResponse || st._answered || st.pw === "") {
                 if (st._answered && !echoResponse) {
-                    st.msg = G.secondPrompt(message, st._info ? "" : st.msg);
+                    st.msg = G.secondPrompt(message, st._info ? "" : st.msg, Look.t);
                     st._info = false;
                 }
                 Greetd.cancelSession();
@@ -237,7 +237,7 @@ QtObject {
             if (!st.busy || st._launching)
                 return;
             Greetd.cancelSession();
-            st._fail("Contraseña incorrecta. Probá de nuevo.");
+            st._fail(Look.t("Contraseña incorrecta. Probá de nuevo."));
         }
 
         function onError(message) {
@@ -257,7 +257,7 @@ QtObject {
             st.pw = "";
             st._launching = true;
             st.leaving = true;
-            st.msg = "Iniciando " + s.name + "…";
+            st.msg = Look.t("Iniciando {0}…", s.name);
             if (st.remember)
                 st._state.setText(JSON.stringify(G.remember(st.saved, st.user, s.name)) + "\n");
             // greetd espera que el greeter salga enseguida después de `launch`: la animación va antes.

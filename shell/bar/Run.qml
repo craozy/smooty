@@ -48,7 +48,7 @@ Island {
         objectName: "texto"
         anchors.verticalCenter: parent.verticalCenter
         visible: isla.style === "texto"
-        text: "Apps"
+        text: I18n.t("Apps")
         color: Theme.on
         font: isla.font()
     }

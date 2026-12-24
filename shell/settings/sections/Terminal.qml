@@ -35,14 +35,14 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Prompt"
+        title: I18n.t("Prompt")
 
         W.SetRow {
             objectName: "prompt-estado"
-            label: "Estilo"
-            desc: !seccion.starship ? "Para usar un prompt de Smooty hace falta instalar starship."
-                : seccion._error !== "" ? seccion._error
-                : "Se ve en las terminales que abras desde ahora."
+            label: I18n.t("Estilo")
+            desc: !seccion.starship ? I18n.t("Para usar un prompt de Smooty hace falta instalar starship.")
+                : seccion._error !== "" ? I18n.msg(seccion._error)
+                : I18n.t("Se ve en las terminales que abras desde ahora.")
             descColor: seccion.starship && seccion._error !== "" ? Theme.err : Theme.dim
         }
 
@@ -55,7 +55,7 @@ Column {
                 spacing: .5 * Config.em
 
                 Repeater {
-                    model: [["", "El de mi shell"]].concat(P.STYLES)
+                    model: [["", I18n.t("El de mi shell")]].concat(I18n.opts(P.STYLES))
 
                     PromptCard {
                         required property var modelData
@@ -74,22 +74,22 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Letra de kitty"
+        title: I18n.t("Letra de kitty")
 
         ThemeRow {
             app: "kitty"
-            name: "Usar los colores y la letra de Smooty"
+            name: I18n.t("Usar los colores y la letra de Smooty")
         }
 
         W.SetRow {
             objectName: "fila-letra"
             visible: seccion.kitty
-            label: "Tipo de letra"
-            desc: seccion.c.terLetra === "" ? "La de tu kitty.conf o, si no elegiste ninguna, " + P.FONT + "." : ""
+            label: I18n.t("Tipo de letra")
+            desc: seccion.c.terLetra === "" ? I18n.t("La de tu kitty.conf o, si no elegiste ninguna, {0}.", P.FONT) : ""
 
             W.Select {
                 objectName: "letra"
-                options: P.fontOptions(seccion.letras, seccion.c.terLetra)
+                options: P.fontOptions(seccion.letras, seccion.c.terLetra).map(o => o[0] === "" ? ["", I18n.t(o[1])] : o)
                 current: seccion.c.terLetra
                 overlay: seccion.win && seccion.win.overlay ? seccion.win.overlay : null
                 onPicked: f => Config.set("terLetra", f)
@@ -99,13 +99,13 @@ Column {
         W.SetRow {
             objectName: "fila-tam"
             visible: seccion.kitty
-            label: "Tamaño"
-            desc: seccion.c.terTam === 0 ? "El de tu kitty.conf o, si no elegiste ninguno, " + P.SIZE + "." : ""
+            label: I18n.t("Tamaño")
+            desc: seccion.c.terTam === 0 ? I18n.t("El de tu kitty.conf o, si no elegiste ninguno, {0}.", P.SIZE) : ""
 
             W.Btn {
                 objectName: "tam-auto"
                 visible: seccion.c.terTam !== 0
-                text: "Automático"
+                text: I18n.t("Automático")
                 onClicked: Config.set("terTam", 0)
             }
 

@@ -58,7 +58,7 @@ Singleton {
                 Notifs.push({
                     id: "smooty",
                     appName: "Smooty",
-                    summary: "Grabación guardada",
+                    summary: I18n.t("Grabación guardada"),
                     body: D.relHome(Core.rec.path.replace(/\/[^\/]*$/, ""), Config.home),
                     symbol: "videocam"
                 }, null);

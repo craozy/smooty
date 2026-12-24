@@ -76,6 +76,52 @@ pub struct Apps {
     pub files: String,
 }
 
+/// Lo que mide la terminal al abrirse, flotando en el medio de la pantalla.
+pub const TERMINAL_SIZE: (u32, u32) = (900, 560);
+
+/// Las terminales que se anuncian con otro nombre que el de su programa: programa → `app-id`.
+const TERMINAL_IDS: [(&str, &str); 10] = [
+    ("alacritty", "Alacritty"),
+    ("footclient", "foot"),
+    ("ghostty", "com.mitchellh.ghostty"),
+    ("gnome-terminal", "org.gnome.Terminal"),
+    ("kgx", "org.gnome.Console"),
+    ("konsole", "org.kde.konsole"),
+    ("ptyxis", "org.gnome.Ptyxis"),
+    ("rio", "rio"),
+    ("wezterm", "org.wezfurlong.wezterm"),
+    ("wezterm-gui", "org.wezfurlong.wezterm"),
+];
+
+impl Apps {
+    /// El `app-id` de las ventanas de la terminal elegida, según su comando. `None` si no
+    /// hay una elegida o si el nombre no es seguro para escribirlo en una regla.
+    pub fn terminal_id(&self) -> Option<&str> {
+        // Entre comillas, la ruta tiene espacios: ningún `app-id` conocido sale de ahí.
+        if self.terminal.starts_with('\'') {
+            return None;
+        }
+        let mut words = self.terminal.split_whitespace();
+        let program = words.next()?.rsplit('/').next()?;
+        let id = if program == "flatpak" {
+            // `flatpak run [opciones] org.ejemplo.App`
+            words.skip(1).find(|word| !word.starts_with('-'))?
+        } else {
+            let known = TERMINAL_IDS.iter().find(|(name, _)| *name == program);
+            known.map_or(program, |(_, id)| id)
+        };
+        let safe = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+        (!id.is_empty() && id.chars().all(safe)).then_some(id)
+    }
+
+    /// El mismo, como expresión regular que solo vale para esa app (`^kitty$`). Con `[.]`
+    /// en vez de `\.` no hay barras que escapar en ningún compositor.
+    pub fn terminal_regex(&self) -> Option<String> {
+        self.terminal_id()
+            .map(|id| format!("^{}$", id.replace('.', "[.]")))
+    }
+}
+
 /// Cómo se usa un monitor.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 pub struct OutputCfg {
@@ -280,6 +326,93 @@ mod tests {
         for theme in ["a\nexec=x", "a\"b", "../x", ""] {
             assert_eq!(gen_with(theme).cursor_line(Kind::Mango), None, "{theme:?}");
         }
+    }
+
+    #[test]
+    fn terminal_id_from_its_command() {
+        for (command, id) in [
+            ("kitty", Some("kitty")),
+            ("/usr/bin/kitty --single-instance", Some("kitty")),
+            ("footclient", Some("foot")),
+            ("/usr/bin/alacritty", Some("Alacritty")),
+            (
+                "/usr/bin/flatpak run --branch=stable com.raggesilver.BlackBox",
+                Some("com.raggesilver.BlackBox"),
+            ),
+            ("xterm", Some("xterm")),
+            ("", None),
+            ("'/opt/mi terminal/x'", None),
+            ("a\"b", None),
+        ] {
+            let apps = Apps {
+                terminal: command.into(),
+                ..Apps::default()
+            };
+            assert_eq!(apps.terminal_id(), id, "{command:?}");
+        }
+    }
+
+    #[test]
+    fn terminal_floats_small_and_centered_everywhere() {
+        let settings = Gen {
+            apps: Apps {
+                terminal: "ghostty".into(),
+                ..Apps::default()
+            },
+            ..Gen::default()
+        };
+        let text = |kind, ctx: &Ctx| generate(kind, &settings, ctx, &[]);
+        let ctx = Ctx::default();
+        let new = Ctx {
+            new_rules: true,
+            ..Ctx::default()
+        };
+        let lua = Ctx {
+            lua: true,
+            ..Ctx::default()
+        };
+        const ID: &str = "^com[.]mitchellh[.]ghostty$";
+        for (made, rule) in [
+            (
+                text(Kind::Hyprland, &lua),
+                format!(
+                    "hl.window_rule({{ name = \"smooty-terminal\", match = {{ class = \"{ID}\" }}, float = true, size = \"900 560\", center = true, suppress_event = \"maximize\" }})"
+                ),
+            ),
+            (
+                text(Kind::Hyprland, &new),
+                format!(
+                    "windowrule = match:class {ID}, float on, size 900 560, center on, suppress_event maximize"
+                ),
+            ),
+            (
+                text(Kind::Hyprland, &ctx),
+                format!(
+                    "windowrulev2 = float, class:{ID}\nwindowrulev2 = size 900 560, class:{ID}\nwindowrulev2 = center, class:{ID}\nwindowrulev2 = suppressevent maximize, class:{ID}"
+                ),
+            ),
+            (
+                text(Kind::Sway, &ctx),
+                format!(
+                    "for_window [app_id=\"{ID}\"] floating enable, resize set width 900 px height 560 px, move position center"
+                ),
+            ),
+            (
+                text(Kind::Mango, &ctx),
+                format!("window_rule=is_floating:1,width:900,height:560,app_id:{ID}"),
+            ),
+            (
+                text(Kind::Niri, &ctx),
+                format!(
+                    "window-rule {{\n    match app-id=\"{ID}\"\n    open-floating true\n    open-maximized false\n    default-column-width {{ fixed 900; }}\n    default-window-height {{ fixed 560; }}\n}}"
+                ),
+            ),
+        ] {
+            assert!(made.contains(&rule), "falta {rule} en {made}");
+        }
+        // Sin una terminal elegida no hay regla.
+        let none = generate(Kind::Mango, &Gen::default(), &ctx, &[]);
+        assert!(!none.contains("is_floating"), "{none}");
     }
 
     #[test]

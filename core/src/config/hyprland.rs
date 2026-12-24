@@ -1,6 +1,6 @@
 //! Configuración generada de Hyprland.
 
-use super::{Ctx, Gen, OutputCfg, keyboard};
+use super::{Ctx, Gen, OutputCfg, TERMINAL_SIZE, keyboard};
 use crate::compositor::Kind;
 
 /// Lo propio de Smooty: huecos, bordes, animaciones, diseño de ventanas y mouse.
@@ -41,6 +41,22 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
             "layerrule = blur, smooty-barra\nlayerrule = ignorealpha 0.2, smooty-barra"
         };
         parts.push(rule.into());
+    }
+    if let Some(id) = settings.apps.terminal_regex() {
+        let (w, h) = TERMINAL_SIZE;
+        // Sin `maximize`: kitty recuerda si estaba maximizada (como en mosaico) y lo pide.
+        parts.push(if ctx.new_rules {
+            format!("windowrule = match:class {id}, float on, size {w} {h}, center on, suppress_event maximize")
+        } else {
+            [
+                "float",
+                &format!("size {w} {h}"),
+                "center",
+                "suppressevent maximize",
+            ]
+                .map(|rule| format!("windowrulev2 = {rule}, class:{id}"))
+                .join("\n")
+        });
     }
     if !binds.is_empty() {
         parts.push(binds.join("\n"));

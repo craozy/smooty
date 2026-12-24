@@ -23,41 +23,41 @@ Column {
     W.Group {
         objectName: "forma"
         width: parent.width
-        title: "Forma"
+        title: I18n.t("Forma")
 
         W.SetRow {
-            label: "Estilo"
+            label: I18n.t("Estilo")
 
             W.Seg {
-                options: [["islas", "Islas"], ["continua", "Continua"]]
+                options: [["islas", I18n.t("Islas")], ["continua", I18n.t("Continua")]]
                 current: seccion.c.barra
                 onPicked: v => Config.set("barra", v)
             }
         }
 
         W.SetRow {
-            label: "Posición"
+            label: I18n.t("Posición")
 
             W.Seg {
-                options: [["arriba", "Arriba"], ["abajo", "Abajo"]]
+                options: [["arriba", I18n.t("Arriba")], ["abajo", I18n.t("Abajo")]]
                 current: seccion.c.lugar
                 onPicked: v => Config.set("lugar", v)
             }
         }
 
         W.SetRow {
-            label: "Al abrir un panel"
+            label: I18n.t("Al abrir un panel")
 
             W.Seg {
-                options: [["transforma", "La isla se transforma"], ["desprende", "Se desprende"]]
+                options: [["transforma", I18n.t("La isla se transforma")], ["desprende", I18n.t("Se desprende")]]
                 current: seccion.c.abrir
                 onPicked: v => Config.set("abrir", v)
             }
         }
 
         W.SetRow {
-            label: "Divisor en las islas compartidas"
-            desc: "Una línea fina entre los módulos que comparten isla"
+            label: I18n.t("Divisor en las islas compartidas")
+            desc: I18n.t("Una línea fina entre los módulos que comparten isla")
 
             W.Switch {
                 objectName: "sw-divisor"
@@ -70,7 +70,7 @@ Column {
             full: true
 
             W.RangeOpt {
-                label: "Alto"
+                label: I18n.t("Alto")
                 key: "alto"
                 min: 30
                 max: 56
@@ -82,7 +82,7 @@ Column {
             full: true
 
             W.RangeOpt {
-                label: "Separación con los bordes"
+                label: I18n.t("Separación con los bordes")
                 key: "separacion"
                 min: 2
                 max: 20

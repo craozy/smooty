@@ -59,6 +59,7 @@ fn look(same: bool, session: &str) -> Look {
         same,
         session: session.into(),
         layout: "latam".into(),
+        lang: "pt".into(),
         ..Look::default()
     }
 }
@@ -296,7 +297,8 @@ fn sync_writes_json_colors_and_host() {
             "calma": false,
             "session": "Niri",
             "remember": true,
-            "layout": "latam"
+            "layout": "latam",
+            "lang": "pt"
         })
     );
     assert_eq!(
@@ -478,6 +480,7 @@ fn look_rounds_decimals_and_accepts_empty_session() {
             session: String::new(),
             remember: false,
             layout: String::new(),
+            lang: String::new(),
         }
     );
     // Lo que falta, de fábrica.
@@ -495,6 +498,7 @@ fn look_rounds_decimals_and_accepts_empty_session() {
             session: String::new(),
             remember: true,
             layout: String::new(),
+            lang: String::new(),
         }
     );
 }

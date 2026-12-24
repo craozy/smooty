@@ -1,11 +1,14 @@
 .pragma library
+.import "../i18n/i18n.js" as I
 
 // Los selectores de archivos del sistema: zenity o kdialog.
 
 var TITLES = { imagen: "Elegir un fondo", carpeta: "Elegir una carpeta", archivo: "Elegir una plantilla" };
 
 // El comando que abre el selector `tool` para `kind`; kdialog empieza en la carpeta `start`.
-function command(kind, tool, start) {
+// `t` traduce (I18n.t).
+function command(kind, tool, start, t) {
+    const tr = t || I.es;
     if (tool === "kdialog") {
         if (kind === "carpeta")
             return ["kdialog", "--getexistingdirectory", start];
@@ -14,11 +17,11 @@ function command(kind, tool, start) {
             args.push("image/jpeg image/png image/webp");
         return args;
     }
-    const args = ["zenity", "--file-selection", "--title=" + TITLES[kind]];
+    const args = ["zenity", "--file-selection", "--title=" + tr(TITLES[kind])];
     if (kind === "carpeta")
         args.push("--directory");
     else if (kind === "imagen")
-        args.push("--file-filter=Imágenes | *.jpg *.jpeg *.png *.webp");
+        args.push("--file-filter=" + tr("Imágenes") + " | *.jpg *.jpeg *.png *.webp");
     return args;
 }
 

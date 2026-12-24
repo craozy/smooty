@@ -22,7 +22,7 @@ Item {
         rowSpacing: .1 * cal.em
 
         Repeater {
-            model: ["L", "M", "M", "J", "V", "S", "D"]
+            model: I18n.t("L M M J V S D").split(" ")
 
             Label {
                 required property string modelData

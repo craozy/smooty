@@ -20,7 +20,7 @@ Island {
     readonly property bool pildora: style === "pildora"
     readonly property bool conIcono: style !== "texto"
     readonly property bool ajustes: Settings.shown && Settings.screen === isla.output
-    readonly property string titulo: sample !== null ? sample.title : ajustes ? "Ajustes" : Core.windowTitle || "Escritorio vacío"
+    readonly property string titulo: sample !== null ? sample.title : ajustes ? I18n.t("Ajustes") : Core.windowTitle || I18n.t("Escritorio vacío")
     // La app de la ventana activa (su .desktop), o null. Se vuelve a buscar si cambian las apps.
     // En Texto el ícono no se dibuja: no se busca.
     readonly property var entrada: {

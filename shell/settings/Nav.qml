@@ -11,7 +11,7 @@ Flickable {
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
     readonly property bool buscando: Settings.query.trim() !== ""
-    readonly property var filas: buscando ? S.search(Settings.query) : secciones()
+    readonly property var filas: buscando ? S.search(Settings.query, I18n.t) : secciones()
 
     // Si Icon.qml se puede cargar.
     property bool iconos: false
@@ -21,9 +21,9 @@ Flickable {
 
     // Las filas sin búsqueda: el título de cada grupo ({ title }) y sus secciones.
     function secciones() {
-        return S.GROUPS.reduce((out, g) => out.concat({ title: g[0] }, g[1].map(k => {
+        return S.GROUPS.reduce((out, g) => out.concat({ title: I18n.t(g[0]) }, g[1].map(k => {
             const s = S.section(k);
-            return { label: s[1], tab: k, icon: s[2], short: "", jump: "" };
+            return { label: I18n.t(s[1]), tab: k, icon: s[2], short: "", jump: "" };
         })), []);
     }
 
@@ -157,7 +157,7 @@ Flickable {
         rightPadding: nav.em
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
-        text: "Ningún ajuste coincide."
+        text: I18n.t("Ningún ajuste coincide.")
         dim: true
     }
 }

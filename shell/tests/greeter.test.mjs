@@ -109,7 +109,7 @@ const JACARANDA = {
 };
 const FABRICA = {
     dark: true, colors: JACARANDA, wallpaper: '', font: 'Google Sans Flex', redondez: 100, rebote: 50,
-    velocidad: 100, calma: false, session: '', remember: true, layout: ''
+    velocidad: 100, calma: false, session: '', remember: true, lang: 'en', layout: ''
 };
 
 test('look_defaults_when_missing_or_bad', () => {
@@ -132,10 +132,10 @@ test('look_reads_a_good_file', () => {
     const colors = Object.assign({}, JACARANDA, { pri: '#112233' });
     assert.deepEqual(plain(G.look(JSON.stringify({
         version: 1, dark: false, colors: colors, wallpaper: 'wallpaper.jpg', font: 'Rubik', redondez: 40.6,
-        rebote: 10.2, velocidad: 160, calma: true, session: 'Niri', remember: false, layout: 'latam,us'
+        rebote: 10.2, velocidad: 160, calma: true, session: 'Niri', remember: false, layout: 'latam,us', lang: 'pt'
     }))), {
         dark: false, colors: colors, wallpaper: 'wallpaper.jpg', font: 'Rubik', redondez: 41, rebote: 10,
-        velocidad: 160, calma: true, session: 'Niri', remember: false, layout: 'latam,us'
+        velocidad: 160, calma: true, session: 'Niri', remember: false, layout: 'latam,us', lang: 'pt'
     });
 });
 
@@ -326,4 +326,12 @@ test('ready_mark_waits_for_the_visible_window', () => {
         const linea = text.slice(text.lastIndexOf('\n', m.index) + 1, text.indexOf('\n', m.index));
         assert.match(linea, /backingWindowVisible/, linea);
     }
+});
+
+test('look_language', () => {
+    // El de la shell; sin `greeter.json` o con uno que no se conoce, el del sistema.
+    assert.equal(G.look('{"lang":"pt"}', 'es_AR.UTF-8').lang, 'pt');
+    assert.equal(G.look('', 'es_AR.UTF-8').lang, 'es');
+    assert.equal(G.look('{"lang":"../x"}', 'es_AR.UTF-8').lang, 'es');
+    assert.equal(G.look('', '').lang, 'en');
 });

@@ -316,7 +316,7 @@ Singleton {
                 root.send(cmd);
             // Si todavía no se leyó config.json, se manda al leerlo.
             if (Config.leido) {
-                for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home, root.compositor))
+                for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home, root.compositor, I18n.lang))
                     root.send(cmd);
             }
             root.started();

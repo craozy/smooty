@@ -1,6 +1,6 @@
 //! Configuración generada de Mango, con la sintaxis de la 0.19.
 
-use super::{Ctx, Gen, OutputCfg, keyboard};
+use super::{Ctx, Gen, OutputCfg, TERMINAL_SIZE, keyboard};
 use crate::compositor::Kind;
 
 const BASE: &str = include_str!("base/mango.conf");
@@ -31,6 +31,13 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
     parts.extend(settings.cursor_line(Kind::Mango));
     if settings.blur {
         parts.push(BLUR.into());
+    }
+    if let Some(id) = settings.apps.terminal_regex() {
+        // Mango centra solo las ventanas flotantes.
+        let (w, h) = TERMINAL_SIZE;
+        parts.push(format!(
+            "window_rule=is_floating:1,width:{w},height:{h},app_id:{id}"
+        ));
     }
     parts.push(binds.join("\n"));
     parts.push(if ctx.include {

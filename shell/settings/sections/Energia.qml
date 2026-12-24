@@ -72,14 +72,14 @@ Column {
     }
 
     W.Group {
-        title: "Sin actividad"
+        title: I18n.t("Sin actividad")
 
         W.SetRow {
-            label: "Bloquear"
+            label: I18n.t("Bloquear")
 
             W.Select {
                 objectName: "lk"
-                options: C.MIN
+                options: I18n.opts(C.MIN)
                 current: seccion.c.lk
                 overlay: seccion.overlay
                 onPicked: v => Config.set("lk", v)
@@ -87,11 +87,11 @@ Column {
         }
 
         W.SetRow {
-            label: "Apagar la pantalla"
+            label: I18n.t("Apagar la pantalla")
 
             W.Select {
                 objectName: "so"
-                options: C.MIN
+                options: I18n.opts(C.MIN)
                 current: seccion.c.so
                 overlay: seccion.overlay
                 onPicked: v => Config.set("so", v)
@@ -99,11 +99,11 @@ Column {
         }
 
         W.SetRow {
-            label: "Suspender"
+            label: I18n.t("Suspender")
 
             W.Select {
                 objectName: "su"
-                options: C.MIN
+                options: I18n.opts(C.MIN)
                 current: seccion.c.su
                 overlay: seccion.overlay
                 onPicked: v => Config.set("su", v)
@@ -111,8 +111,8 @@ Column {
         }
 
         W.SetRow {
-            label: "Sin suspender"
-            desc: "Frena todo lo anterior hasta reiniciar"
+            label: I18n.t("Sin suspender")
+            desc: I18n.t("Frena todo lo anterior hasta reiniciar")
 
             W.Switch {
                 objectName: "awake"
@@ -123,16 +123,16 @@ Column {
     }
 
     W.Group {
-        title: "Ahora"
+        title: I18n.t("Ahora")
 
         W.SetRow {
-            label: "Bloquear la sesión"
+            label: I18n.t("Bloquear la sesión")
             icon: seccion.iconos ? "lock" : ""
 
             W.Btn {
                 objectName: "bloquearAhora"
                 kind: "p"
-                text: "Bloquear"
+                text: I18n.t("Bloquear")
                 onClicked: Ctl.lock()
             }
         }
@@ -144,20 +144,20 @@ Column {
     }
 
     W.Group {
-        title: "Inicio de sesión"
+        title: I18n.t("Inicio de sesión")
 
         W.SetRow {
             objectName: "inicio"
             enabled: seccion.instalada
-            label: "Pantalla de inicio"
-            desc: seccion.instalada ? "Smooty sobre greetd, con el mismo estilo que el bloqueo" : "La pantalla de inicio de Smooty no está instalada: corré install.sh."
+            label: I18n.t("Pantalla de inicio")
+            desc: seccion.instalada ? I18n.t("Smooty sobre greetd, con el mismo estilo que el bloqueo") : I18n.t("La pantalla de inicio de Smooty no está instalada: corré install.sh.")
             icon: seccion.iconos ? "login" : ""
 
             W.Btn {
                 objectName: "vistaPrevia"
                 opacity: enabled ? 1 : .45
                 kind: "p"
-                text: "Vista previa"
+                text: I18n.t("Vista previa")
                 onClicked: Quickshell.execDetached(["env", "SMOOTY_GREETER_PREVIEW=1", "qs", "-p", "/usr/local/share/smooty/shell/greeter.qml"])
             }
         }
@@ -165,8 +165,8 @@ Column {
         W.SetRow {
             objectName: "sesion"
             enabled: seccion.instalada
-            label: "Sesión predeterminada"
-            desc: "Si no elegís otra al entrar"
+            label: I18n.t("Sesión predeterminada")
+            desc: I18n.t("Si no elegís otra al entrar")
 
             W.Select {
                 objectName: "ses"
@@ -181,8 +181,8 @@ Column {
         W.SetRow {
             objectName: "mismo"
             enabled: seccion.instalada
-            label: "Mismo fondo y colores que la shell"
-            desc: "Se copian cada vez que cambiás el fondo"
+            label: I18n.t("Mismo fondo y colores que la shell")
+            desc: I18n.t("Se copian cada vez que cambiás el fondo")
 
             W.Switch {
                 objectName: "dmw"
@@ -194,7 +194,7 @@ Column {
         W.SetRow {
             objectName: "recordar"
             enabled: seccion.instalada
-            label: "Recordar el último usuario"
+            label: I18n.t("Recordar el último usuario")
 
             W.Switch {
                 objectName: "dmu"
@@ -206,9 +206,9 @@ Column {
         W.SetRow {
             objectName: "auto"
             enabled: seccion.instalada
-            label: "Entrar sin contraseña"
+            label: I18n.t("Entrar sin contraseña")
             // El aviso del núcleo (una contraseña mala, por ejemplo), si hay.
-            desc: Core.greeter && Core.greeter.msg ? Core.greeter.msg : "Solo si nadie más usa el equipo"
+            desc: Core.greeter && Core.greeter.msg ? I18n.msg(Core.greeter.msg) : I18n.t("Solo si nadie más usa el equipo")
 
             W.Switch {
                 objectName: "autoSwitch"
@@ -224,7 +224,7 @@ Column {
 
             W.Label {
                 width: parent.width
-                text: "Para cambiar esto, Smooty edita /etc/greetd/config.toml y pide tu contraseña."
+                text: I18n.t("Para cambiar esto, Smooty edita /etc/greetd/config.toml y pide tu contraseña.")
                 wrapMode: Text.Wrap
             }
 
@@ -232,14 +232,14 @@ Column {
                 id: campo
                 objectName: "contrasena"
                 password: true
-                placeholder: "Contraseña"
+                placeholder: I18n.t("Contraseña")
             }
 
             W.Label {
                 objectName: "sinNucleo"
                 visible: seccion._sinNucleo
                 width: parent.width
-                text: "Smooty no está corriendo: probá de nuevo en un momento."
+                text: I18n.t("Smooty no está corriendo: probá de nuevo en un momento.")
                 color: Theme.err
                 wrapMode: Text.Wrap
             }
@@ -247,7 +247,7 @@ Column {
             W.Btn {
                 objectName: "aplicar"
                 kind: "p"
-                text: "Aplicar"
+                text: I18n.t("Aplicar")
                 onClicked: seccion._aplicar()
             }
         }

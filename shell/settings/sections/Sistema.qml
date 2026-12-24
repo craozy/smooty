@@ -4,6 +4,7 @@ import "../../core"
 import "../../widgets" as W
 import "../../core/config.js" as C
 import "../../core/core.js" as K
+import "../../i18n/i18n.js" as L
 import "../settings.js" as S
 
 // Ajustes → Sistema: el equipo, lo que usa internet y la configuración de Smooty.
@@ -37,43 +38,57 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Equipo"
+        title: I18n.t("Equipo")
 
         W.SetRow {
             objectName: "equipo"
             icon: seccion.iconos ? "computer" : ""
             label: Core.caps ? Core.caps.os : "Linux"
-            desc: Core.compositor ? K.sessionName(Core.compositor) + ", sesión Wayland" : "Sesión Wayland"
+            desc: Core.compositor ? I18n.t("{0}, sesión Wayland", K.sessionName(Core.compositor)) : I18n.t("Sesión Wayland")
         }
 
         W.SetRow {
             objectName: "smooty"
             icon: seccion.iconos ? "toolbar" : ""
             label: "Smooty"
-            desc: "Versión " + S.VERSION
+            desc: I18n.t("Versión {0}", S.VERSION)
+        }
+
+        W.SetRow {
+            objectName: "fila-idioma"
+            icon: seccion.iconos ? "language" : ""
+            label: I18n.t("Idioma")
+            desc: I18n.t("El de la shell; las apps siguen con el del sistema")
+
+            W.Seg {
+                objectName: "idioma"
+                options: [["auto", I18n.t("El del sistema")]].concat(L.NAMES)
+                current: seccion.c.lengua
+                onPicked: v => Config.set("lengua", v)
+            }
         }
     }
 
     W.Group {
         width: parent.width
-        title: "Internet"
+        title: I18n.t("Internet")
 
         W.SetRow {
-            label: "Ciudad del clima"
-            desc: "Vacía: no se consulta"
+            label: I18n.t("Ciudad del clima")
+            desc: I18n.t("Vacía: no se consulta")
 
             W.TextBox {
                 objectName: "ciudad"
                 width: 12 * Config.em
-                placeholder: "Tu ciudad"
+                placeholder: I18n.t("Tu ciudad")
                 text: seccion.ciudad
                 onAccepted: text => Config.set("city", text.trim())
             }
         }
 
         W.SetRow {
-            label: "Tapas de discos"
-            desc: "Se bajan si el reproductor da una dirección web"
+            label: I18n.t("Tapas de discos")
+            desc: I18n.t("Se bajan si el reproductor da una dirección web")
 
             W.Switch {
                 objectName: "tapas"
@@ -85,16 +100,16 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Configuración"
+        title: I18n.t("Configuración")
 
         W.SetRow {
-            label: "Copiar"
-            desc: "Para compartirla o pegarla en el chat"
+            label: I18n.t("Copiar")
+            desc: I18n.t("Para compartirla o pegarla en el chat")
 
             W.Btn {
                 objectName: "copiar"
                 kind: "p"
-                text: copiado.running ? "Copiado" : "Copiar"
+                text: copiado.running ? I18n.t("Copiado") : I18n.t("Copiar")
                 onClicked: {
                     Quickshell.execDetached(["wl-copy", JSON.stringify(Config.c, null, 1)]);
                     copiado.restart();
@@ -108,12 +123,12 @@ Column {
         }
 
         W.SetRow {
-            label: "Restablecer"
-            desc: "Vuelve la apariencia y la barra al estado inicial"
+            label: I18n.t("Restablecer")
+            desc: I18n.t("Vuelve la apariencia y la barra al estado inicial")
 
             W.Btn {
                 objectName: "restablecer"
-                text: "Restablecer"
+                text: I18n.t("Restablecer")
                 onClicked: seccion._restablecer()
             }
         }

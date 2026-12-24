@@ -1,4 +1,5 @@
 .pragma library
+.import "../i18n/i18n.js" as I
 
 // La captura: el rectángulo que se elige y lo que se corre para guardarlo.
 
@@ -44,7 +45,7 @@ var DELAY_PANEL = 600;
 var FLASH = 300;
 
 // El cuerpo del aviso cuando falla: la última línea de lo que dijo el programa.
-function failBody(stderr) {
+function failBody(stderr, t) {
     const lines = String(stderr).split('\n').map(l => l.trim()).filter(l => l !== '');
-    return lines.length ? lines[lines.length - 1] : 'Revisá que estén instalados grim y wl-clipboard.';
+    return lines.length ? lines[lines.length - 1] : (t || I.es)('Revisá que estén instalados grim y wl-clipboard.');
 }

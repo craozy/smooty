@@ -1,4 +1,5 @@
 .pragma library
+.import "../i18n/i18n.js" as I
 
 // Avisos: la lista (la más nueva primero) y su historial en avisos.json.
 var MAX = 50;
@@ -35,15 +36,17 @@ function remove(list, key) {
     return list.filter(n => n.key !== key);
 }
 
-function ago(now, time) {
+// Cuánto hace de `time`, en el idioma de `t` (I18n.t).
+function ago(now, time, t) {
+    const tr = t || I.es;
     const min = Math.floor((now - time) / 60000);
     if (min < 1)
-        return 'ahora';
+        return tr('ahora');
     if (min < 60)
-        return 'hace ' + min + ' min';
+        return tr('hace {0} min', min);
     if (min < 1440)
-        return 'hace ' + Math.floor(min / 60) + ' h';
-    return 'hace ' + Math.floor(min / 1440) + ' d';
+        return tr('hace {0} h', Math.floor(min / 60));
+    return tr('hace {0} d', Math.floor(min / 1440));
 }
 
 // Con un panel abierto el aviso se ve en la lista; con No molestar o desde una app silenciada
