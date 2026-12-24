@@ -1,6 +1,7 @@
 //! Temas para otras apps: plantillas con la sintaxis de matugen llenas con la paleta.
 
 pub mod apps;
+pub mod gtk;
 pub mod matugen;
 pub mod nvim;
 pub mod roles;
@@ -11,8 +12,8 @@ use std::collections::BTreeMap;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use crate::color::{self, Style};
 use crate::compositor::Env;
@@ -73,10 +74,19 @@ pub enum ThemeMsg {
     Nvim(bool),
 }
 
+/// Cada cuánto se vuelve a mirar si apareció el perfil de Zen (con Zen prendido y sin
+/// perfil). Es barato: leer hasta cuatro `profiles.ini`.
+const ZEN_RETRY: Duration = Duration::from_secs(10);
+
 /// Atiende los pedidos hasta que se suelta el `Sender`. Con la última paleta y la
 /// última configuración escribe los temas; al arrancar, y cuando la configuración trae
-/// Zen prendido, cuenta cómo está Zen.
+/// Zen prendido, cuenta cómo está Zen y, si su perfil está sin preparar, lo prepara solo.
+/// Mientras Zen está prendido y sin perfil, lo vuelve a mirar cada [`ZEN_RETRY`].
 pub fn worker(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event)) {
+    watch(env, rx, emit, ZEN_RETRY)
+}
+
+fn watch(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event), every: Duration) {
     let mut themes = Themes {
         paths: Paths::from_env(&env),
         env,
@@ -84,9 +94,44 @@ pub fn worker(env: Env, rx: Receiver<ThemeMsg>, emit: &dyn Fn(Event)) {
         config: None,
         zen: None,
     };
-    themes.shielded(emit, |themes| themes.zen_status(emit));
-    for msg in rx {
-        themes.shielded(emit, |themes| themes.handle(msg, emit));
+    themes.shielded(emit, |themes| {
+        themes.zen_status(emit);
+    });
+    // Cuándo toca volver a mirar Zen: no se corre con cada pedido que llega.
+    let mut next_check: Option<Instant> = None;
+    loop {
+        let msg = if themes.waiting_for_zen() {
+            let due = *next_check.get_or_insert_with(|| Instant::now() + every);
+            let left = due.saturating_duration_since(Instant::now());
+            // Ya es la hora: primero se mira, aunque haya pedidos esperando.
+            let msg = match left.is_zero() {
+                true => Err(RecvTimeoutError::Timeout),
+                false => rx.recv_timeout(left),
+            };
+            match msg {
+                Ok(msg) => Some(msg),
+                Err(RecvTimeoutError::Timeout) => {
+                    next_check = None;
+                    None
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            next_check = None;
+            match rx.recv() {
+                Ok(msg) => Some(msg),
+                Err(_) => break,
+            }
+        };
+        themes.shielded(emit, |themes| match msg {
+            Some(msg) => themes.handle(msg, emit),
+            // Pasó el rato sin pedidos: se vuelve a mirar Zen.
+            None => {
+                if themes.zen_status(emit) {
+                    themes.apply(emit);
+                }
+            }
+        });
     }
 }
 
@@ -125,11 +170,11 @@ impl Themes {
                 custom,
                 terminal,
             } => {
+                self.config = Some((apps, custom, terminal));
                 // Al prender Zen se vuelve a mirar: su perfil puede haber aparecido.
-                if apps.iter().any(|app| app == "zen") {
+                if self.zen_on() {
                     self.zen_status(emit);
                 }
-                self.config = Some((apps, custom, terminal));
                 self.apply(emit);
             }
             ThemeMsg::Link(id) => self.link(&id, emit),
@@ -139,6 +184,7 @@ impl Themes {
                 };
                 let event = zen::install(
                     &paths.home,
+                    &paths.config,
                     &password,
                     &|prog| self.which(prog),
                     &|args, input| self.sudo(args, input),
@@ -163,21 +209,47 @@ impl Themes {
         }
     }
 
-    /// Emite cómo está Zen solo si cambió el estado desde el último aviso: repetirlo
-    /// borraría el error de la instalación.
-    fn zen_status(&mut self, emit: &dyn Fn(Event)) {
+    /// Si los colores de Zen están prendidos.
+    fn zen_on(&self) -> bool {
+        let on = self.config.as_ref().map_or(&[][..], |(on, _, _)| on);
+        on.iter().any(|app| app == "zen")
+    }
+
+    /// Si hay que seguir mirando hasta que aparezca el perfil de Zen.
+    fn waiting_for_zen(&self) -> bool {
+        self.zen_on() && matches!(&self.zen, Some(Event::Zen { state, .. }) if state == "sin_zen")
+    }
+
+    /// Cuenta cómo está Zen; con Zen prendido y su perfil sin preparar, antes lo prepara
+    /// (sin `sudo`: si falta el cargador, queda `falta_cargador`). Emite solo si cambió el
+    /// estado desde el último aviso (repetirlo borraría el error de la instalación) o si
+    /// prepararlo falló. Devuelve si preparó el perfil.
+    fn zen_status(&mut self, emit: &dyn Fn(Event)) -> bool {
         let Some(paths) = &self.paths else {
-            return;
+            return false;
         };
-        let event = zen::status(&paths.home, &|prog| self.which(prog));
+        let (home, config) = (paths.home.clone(), paths.config.clone());
+        let prepared = match self.zen_on() && zen::needs_prepare(&home, &config) {
+            true => Some(zen::prepare_found(&home, &config, &date::today())),
+            false => None,
+        };
+        let mut event = zen::status(&home, &config, &|prog| self.which(prog));
         let state = |event: &Event| match event {
             Event::Zen { state, .. } => Some(state.clone()),
             _ => None,
         };
-        if self.zen.as_ref().and_then(state) != state(&event) {
+        let failed = match (&prepared, &mut event) {
+            (Some(Err(err)), Event::Zen { msg, .. }) => {
+                *msg = err.clone();
+                true
+            }
+            _ => false,
+        };
+        if failed || self.zen.as_ref().and_then(state) != state(&event) {
             self.zen = Some(event.clone());
             emit(event);
         }
+        matches!(prepared, Some(Ok(_)))
     }
 
     /// Escribe los temas, avisa a las apps que cambiaron y emite las filas. Sin paleta
@@ -188,12 +260,31 @@ impl Themes {
         else {
             return false;
         };
-        let (apps, changed) = apps::render_changed(paths, pal, on, custom, terminal);
+        let (mut apps, changed) = apps::render_changed(paths, pal, on, custom, terminal);
         for id in changed {
             self.reload(id);
         }
+        // Las apps GTK, sin botones de ventana con el tema de GTK prendido.
+        let gtk_on = on.iter().any(|app| app == "gtk");
+        let gsettings = |args: &[&str]| self.gsettings(args);
+        if let Err(msg) = gtk::buttons(&paths.home, gtk_on, &gsettings, &date::today())
+            && let Some(row) = apps.iter_mut().find(|row| row.id == "gtk")
+        {
+            row.msg = [row.msg.as_str(), &msg]
+                .into_iter()
+                .filter(|m| !m.is_empty())
+                .collect::<Vec<_>>()
+                .join("; ");
+        }
         emit(Event::Themes { apps });
         true
+    }
+
+    fn gsettings(&self, args: &[&str]) -> io::Result<String> {
+        let prog = self
+            .which("gsettings")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no está gsettings"))?;
+        cmd::run(prog, args, RELOAD)
     }
 
     fn link(&self, id: &str, emit: &dyn Fn(Event)) {
@@ -387,6 +478,145 @@ mod worker_tests {
         assert_eq!(states(&events.borrow()), ["sin_zen", "flatpak"]);
     }
 
+    fn zen_states(events: &[Event]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Zen { state, .. } => Some(state.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Un perfil nativo de Zen sin preparar, en `~/.zen`.
+    fn zen_profile(home: &Path) -> std::path::PathBuf {
+        let profile = home.join(".zen/x.default");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(
+            home.join(".zen/profiles.ini"),
+            "[Profile0]\nName=x\nIsRelative=1\nPath=x.default\nDefault=1\n",
+        )
+        .unwrap();
+        profile
+    }
+
+    /// Con Zen prendido, un perfil sin preparar se prepara solo (sin `sudo`).
+    #[test]
+    fn zen_profile_prepared_by_itself_when_on() {
+        let (dir, env) = session();
+        let profile = zen_profile(dir.path());
+        let events = run(env.clone(), vec![config(&["kitty"])]);
+        assert_eq!(zen_states(&events), ["nada"]);
+        assert!(!profile.join("user.js").exists());
+
+        let events = run(env, vec![palette(true), config(&["zen"])]);
+        assert_eq!(zen_states(&events), ["nada", "falta_cargador"]);
+        let user = fs::read_to_string(profile.join("user.js")).unwrap();
+        assert!(user.contains("zen.welcome-screen.seen"), "{user}");
+    }
+
+    /// Con `XDG_CONFIG_HOME` propio, el perfil de Zen se busca ahí.
+    #[test]
+    fn zen_profile_found_in_xdg_config_home() {
+        let (dir, mut env) = session();
+        let conf = dir.path().join("conf");
+        env.insert("XDG_CONFIG_HOME".into(), conf.display().to_string());
+        let profile = conf.join("zen/x.default");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(
+            conf.join("zen/profiles.ini"),
+            "[Profile0]\nName=x\nIsRelative=1\nPath=x.default\nDefault=1\n",
+        )
+        .unwrap();
+        let events = run(env, vec![config(&["zen"])]);
+        assert_eq!(zen_states(&events), ["nada", "falta_cargador"]);
+        assert!(profile.join("user.js").is_file());
+    }
+
+    /// Mientras Zen está prendido y sin perfil, se vuelve a mirar cada tanto: cuando
+    /// aparece, se prepara solo.
+    #[test]
+    fn zen_checked_again_until_its_profile_appears() {
+        let (dir, env) = session();
+        let home = dir.path().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        tx.send(config(&["zen"])).unwrap();
+        let tx = RefCell::new(Some(tx));
+        let events = RefCell::new(Vec::new());
+        let start = std::time::Instant::now();
+        let creator = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            zen_profile(&home)
+        });
+        watch(
+            env,
+            rx,
+            &|event| {
+                let found = matches!(&event, Event::Zen { state, .. } if state != "sin_zen");
+                events.borrow_mut().push(event);
+                // Al aparecer (o si no aparece nunca), se suelta el `Sender` y termina.
+                if found || start.elapsed() > Duration::from_secs(10) {
+                    tx.borrow_mut().take();
+                }
+            },
+            Duration::from_millis(20),
+        );
+        let profile = creator.join().unwrap();
+        assert_eq!(zen_states(&events.borrow()), ["sin_zen", "falta_cargador"]);
+        let user = fs::read_to_string(profile.join("user.js")).unwrap();
+        assert!(
+            user.contains("toolkit.legacyUserProfileCustomizations"),
+            "{user}"
+        );
+    }
+
+    /// Aunque lleguen pedidos más seguido que el intervalo (una paleta que cambia), el
+    /// perfil se vuelve a mirar a tiempo.
+    #[test]
+    fn zen_checked_again_while_other_requests_arrive() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (dir, env) = session();
+        let home = dir.path().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        tx.send(config(&["zen"])).unwrap();
+        let found = Arc::new(AtomicBool::new(false));
+        let stop = found.clone();
+        let sender = std::thread::spawn(move || {
+            let start = std::time::Instant::now();
+            let mut profile = None;
+            // Una paleta cada 20 ms, hasta que aparece el perfil (o 3 s).
+            while !stop.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(3) {
+                if profile.is_none() && start.elapsed() > Duration::from_millis(50) {
+                    profile = Some(zen_profile(&home));
+                }
+                if tx.send(palette(true)).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            profile
+        });
+        let events = RefCell::new(Vec::new());
+        watch(
+            env,
+            rx,
+            &|event| {
+                if matches!(&event, Event::Zen { state, .. } if state != "sin_zen") {
+                    found.store(true, Ordering::SeqCst);
+                }
+                events.borrow_mut().push(event);
+            },
+            Duration::from_millis(100),
+        );
+        sender.join().unwrap();
+        assert!(
+            zen_states(&events.borrow()).contains(&"falta_cargador".to_string()),
+            "{:?}",
+            zen_states(&events.borrow())
+        );
+    }
+
     #[test]
     fn zen_error_survives_the_next_config() {
         let (dir, env) = session();
@@ -420,12 +650,42 @@ mod worker_tests {
         let (dir, env) = session();
         let msgs = vec![config(&["kitty", "gtk"]), palette(true)];
         run(env.clone(), msgs.clone());
+        // Los botones de ventana de GTK se miran en cada vuelta: no cuentan acá.
+        let reloads = || -> String {
+            let log = log(&dir);
+            log.lines()
+                .filter(|line| !line.contains("button-layout"))
+                .map(|line| format!("{line}\n"))
+                .collect()
+        };
         let first = "pkill -USR1 -x kitty\n\
                      gsettings set org.gnome.desktop.interface color-scheme prefer-dark\n";
-        assert_eq!(log(&dir), first);
+        assert_eq!(reloads(), first);
         // Sin cambios no se vuelve a avisar.
         run(env, msgs);
-        assert_eq!(log(&dir), first);
+        assert_eq!(reloads(), first);
+    }
+
+    /// Con el tema de GTK prendido, las apps GTK no muestran los botones de ventana;
+    /// apagado, vuelven.
+    #[test]
+    fn gtk_theme_hides_the_window_buttons() {
+        let (dir, env) = session();
+        let ini = dir.path().join(".config/gtk-4.0/settings.ini");
+        run(env.clone(), vec![palette(true), config(&["gtk"])]);
+        assert!(
+            log(&dir).contains("gsettings get org.gnome.desktop.wm.preferences button-layout\n"),
+            "{}",
+            log(&dir)
+        );
+        assert_eq!(
+            fs::read_to_string(&ini).unwrap(),
+            "[Settings]\ngtk-decoration-layout=\n"
+        );
+        run(env, vec![palette(true), config(&["kitty"])]);
+        // No existía: lo que dejó Smooty se va.
+        assert!(!ini.exists());
+        assert!(!dir.path().join(".config/smooty/gtk-botones.json").exists());
     }
 
     #[test]

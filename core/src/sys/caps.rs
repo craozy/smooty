@@ -84,7 +84,10 @@ pub fn caps(env: &Env) -> Event {
     let has = |prog: &str| cmd::which(prog, path).is_some();
     let zen = env
         .get("HOME")
-        .and_then(|home| zen::find_profile(Path::new(home)))
+        .and_then(|home| {
+            let home = Path::new(home);
+            zen::find_profile(home, &zen::config_home(env, home))
+        })
         .map_or("", |(_, install)| match install {
             Install::Native(_) => "nativo",
             Install::Flatpak => "flatpak",

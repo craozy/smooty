@@ -3,10 +3,14 @@
 //! Antes de la 25.11 Niri no acepta repetir `input`, `layout` ni `binds`: por eso cada
 //! uno se escribe una sola vez, y la base no tiene ninguno.
 
+use super::write::top_level_nodes;
 use super::{Ctx, Gen, OutputCfg, keyboard};
 use crate::compositor::Kind;
 
 const BASE: &str = include_str!("base/niri.kdl");
+
+/// Que las ventanas no dibujen su barra de título.
+const NO_CSD: &str = "prefer-no-csd";
 
 /// Los colores del anillo de foco de fábrica: activo e inactivo.
 const FOCUS_RING: (&str, &str) = ("#7fc8ff", "#505050");
@@ -17,7 +21,7 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
     let mut parts = vec!["spawn-at-startup \"qs\" \"-c\" \"smooty\"".to_string()];
     parts.extend(settings.outputs.iter().map(|(name, cfg)| output(name, cfg)));
     parts.push(input(ctx));
-    parts.push(BASE.trim_end().to_string());
+    parts.push(base(ctx));
     let (active, inactive) = match &settings.borders {
         Some(b) => (b.active.as_str(), b.inactive.as_str()),
         None => FOCUS_RING,
@@ -33,6 +37,18 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
     });
     parts.retain(|part| !part.is_empty());
     parts.join("\n\n") + "\n"
+}
+
+/// La base. Sin `include`, si el personal (que va pegado al final) ya pide
+/// `prefer-no-csd`, se saca de la base: Niri anterior a la 25.11 no acepta un nodo
+/// repetido.
+fn base(ctx: &Ctx) -> String {
+    let mine = !ctx.include
+        && top_level_nodes(&ctx.personal_text)
+            .iter()
+            .any(|n| n == NO_CSD);
+    let lines = BASE.lines().filter(|line| !mine || line.trim() != NO_CSD);
+    lines.collect::<Vec<_>>().join("\n").trim_end().to_string()
 }
 
 /// El contenido de una cadena KDL, sin las comillas.
@@ -251,7 +267,7 @@ mod tests {
         let ctx = Ctx {
             include: true,
             personal: "/home/a/.config/niri/personal.kdl".into(),
-            personal_text: "prefer-no-csd".into(),
+            personal_text: "screenshot-path null".into(),
             ..Ctx::default()
         };
         let included = body(&Gen::default(), &ctx, &[]);
@@ -259,7 +275,7 @@ mod tests {
             included.ends_with("\ninclude \"personal.kdl\"\n"),
             "{included}"
         );
-        assert!(!included.contains("prefer-no-csd"), "{included}");
+        assert!(!included.contains("screenshot-path"), "{included}");
         let inline = body(
             &Gen::default(),
             &Ctx {
@@ -268,8 +284,51 @@ mod tests {
             },
             &[],
         );
-        assert!(inline.ends_with("}\n\nprefer-no-csd\n"), "{inline}");
+        assert!(inline.ends_with("}\n\nscreenshot-path null\n"), "{inline}");
         assert!(!inline.contains("include"), "{inline}");
+    }
+
+    fn no_csd_count(text: &str) -> usize {
+        let nodes = crate::config::write::top_level_nodes(text);
+        nodes.iter().filter(|node| *node == "prefer-no-csd").count()
+    }
+
+    /// Las ventanas, sin la barra de título que dibujan ellas (cerrar, minimizar…).
+    #[test]
+    fn niri_windows_without_title_bars() {
+        for include in [false, true] {
+            let ctx = Ctx {
+                include,
+                ..Ctx::default()
+            };
+            let text = body(&Gen::default(), &ctx, &[]);
+            assert!(text.contains("\nprefer-no-csd\n"), "{text}");
+            assert_eq!(no_csd_count(&text), 1, "{text}");
+        }
+    }
+
+    /// Sin `include`, si el personal (que va pegado al final) ya lo dice, no se repite:
+    /// Niri anterior a la 25.11 rechaza el archivo con un nodo repetido.
+    #[test]
+    fn niri_no_csd_not_repeated_with_the_personal() {
+        let ctx = Ctx {
+            personal_text: "// mío\nprefer-no-csd\n".into(),
+            ..Ctx::default()
+        };
+        let text = body(&Gen::default(), &ctx, &[]);
+        assert_eq!(no_csd_count(&text), 1, "{text}");
+        assert!(text.ends_with("\nprefer-no-csd\n"), "{text}");
+        assert!(
+            crate::config::write::repeated_sections(&text, &ctx.personal_text).is_empty(),
+            "{text}"
+        );
+        // En un comentario o dentro de un bloque no cuenta.
+        let ctx = Ctx {
+            personal_text: "// prefer-no-csd\nwindow-rule {\n    prefer-no-csd\n}\n".into(),
+            ..Ctx::default()
+        };
+        let text = body(&Gen::default(), &ctx, &[]);
+        assert_eq!(no_csd_count(&text), 1, "{text}");
     }
 
     #[test]

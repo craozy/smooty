@@ -284,7 +284,7 @@ test('night_request_city', () => {
 });
 
 test('themes_request', () => {
-    assert.deepEqual(plain(K.themesRequest(C.sanitize({}))), { cmd: 'themes', apps: ['kitty', 'gtk'], custom: [], terminal: { prompt: 'pildoras', font: '', size: 0 } });
+    assert.deepEqual(plain(K.themesRequest(C.sanitize({}))), { cmd: 'themes', apps: ['kitty', 'gtk', 'zen'], custom: [], terminal: { prompt: 'pildoras', font: '', size: 0 } });
     const t = C.sanitize({ promptEstilo: 'simple', terLetra: 'Hack', terTam: 9 });
     assert.deepEqual(plain(K.themesRequest(t)).terminal, { prompt: 'simple', font: 'Hack', size: 9 });
     const c = C.sanitize({

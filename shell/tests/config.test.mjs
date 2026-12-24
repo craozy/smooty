@@ -133,7 +133,7 @@ test('sanitize_rounds_warm', () => {
 test('stage_four_defaults', () => {
     const want = {
         motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [], lk: '10', so: '12', su: 'nunca',
-        nav: '', ter: '', arc: '', ed: '', temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 }, promptEstilo: 'pildoras', terLetra: '', terTam: 0,
+        nav: '', ter: '', arc: '', ed: '', temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 1, prompt: 0 }, promptEstilo: 'pildoras', terLetra: '', terTam: 0,
         cursor: 'sistema', curTema: '', curColor: 'oscuro', curSombra: 1, curTam: 24,
         sinLinea: [], plantillas: [], atajos: {}, teclado: '', generar: '', pantallas: {}, ses: '', dmw: 1, dmu: 1
     };
@@ -165,7 +165,7 @@ test('sanitize_compound_keys', () => {
     }
 
     assert.deepEqual(clean({ temas: { kitty: 5, otro: 1 } }).temas, def.temas);
-    assert.deepEqual(clean({ temas: { qt: 1, zen: 1, gtk: 0 } }).temas, { kitty: 1, gtk: 0, qt: 1, bordes: 1, nvim: 0, zen: 1, prompt: 0 });
+    assert.deepEqual(clean({ temas: { qt: 1, zen: 0, gtk: 0 }, zenDef: 1 }).temas, { kitty: 1, gtk: 0, qt: 1, bordes: 1, nvim: 0, zen: 0, prompt: 0 });
     for (const bad of [null, [1], 'x']) assert.deepEqual(clean({ temas: bad }).temas, def.temas);
 
     assert.deepEqual(clean({ atajos: { run: 7 } }).atajos, {});
@@ -202,4 +202,33 @@ test('sanitize_does_not_share_compound_values', () => {
     d.mudas.push('x');
     assert.deepEqual(plain(C.DEF.temas), def.temas);
     assert.deepEqual(plain(C.DEF.mudas), []);
+});
+
+// Los colores de Zen pasaron a venir prendidos: un config.json de antes (sin `zenDef`) los
+// prende una vez; después vale lo que elija la persona.
+test('zen_turns_on_once_for_older_configs', () => {
+    const old = clean({ temas: { kitty: 1, zen: 0 } });
+    assert.equal(old.temas.zen, 1);
+    assert.equal(old.zenDef, 1);
+    assert.equal(old.temas.kitty, 1);
+    const chosen = clean({ temas: { zen: 0 }, zenDef: 1 });
+    assert.equal(chosen.temas.zen, 0);
+    // Lo guardado ya lleva la marca: no se vuelve a prender.
+    assert.equal(clean(JSON.parse(JSON.stringify(Object.assign(old, { temas: Object.assign({}, old.temas, { zen: 0 }) })))).temas.zen, 0);
+    assert.equal(def.zenDef, 1);
+    assert.equal(clean({ zenDef: 'x', temas: { zen: 0 } }).temas.zen, 1);
+    const leido = C.leer('{"temas": {"zen": 0}}', {});
+    assert.equal(leido.c.temas.zen, 1);
+});
+
+// Si la persona apagó Zen antes de que se leyera el archivo (un cambio sin guardar), el
+// cambio gana: la marca no lo vuelve a prender.
+test('zen_turned_off_before_reading_stays_off', () => {
+    const viejo = '{"temas": {"kitty": 1, "zen": 0}}';
+    const temas = { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 };
+    const leido = C.leer(viejo, { temas: temas });
+    assert.equal(leido.c.temas.zen, 0);
+    assert.equal(leido.c.zenDef, 1);
+    // Otro cambio sin guardar no impide la migración.
+    assert.equal(C.leer(viejo, { warm: 30 }).c.temas.zen, 1);
 });

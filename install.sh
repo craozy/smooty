@@ -297,6 +297,56 @@ else
     aviso "Algún compositor no se pudo configurar (mirá arriba). Lo demás sigue."
 fi
 
+# 5b. Zen Browser nativo: el cargador de los colores en vivo en su carpeta, y las
+# políticas (Bitwarden instalado, sin páginas de bienvenida) en /etc/zen/policies/, que Zen
+# lee antes que las de su carpeta y no pisa una actualización. Las dos son de root.
+# smooty-core deja los archivos en una carpeta solo de la persona y dice adónde va cada
+# uno. Si algo no se puede copiar, es un aviso: lo demás sigue.
+paso "Zen Browser"
+zen_sistema() {
+    local lista errores origen destino copia copiados=()
+    if ((DRY)); then
+        muestra "$BIN/smooty-core" zen-system
+        return 0
+    fi
+    carpeta_privada
+    errores=$TEMPORALES/zen-errores
+    if ! lista=$("$BIN/smooty-core" zen-system 2>"$errores"); then
+        aviso "No se pudo preparar Zen Browser: $(cat "$errores")"
+        rm -f "$errores"
+        return 0
+    fi
+    rm -f "$errores"
+    while IFS=$'\t' read -r origen destino; do
+        [[ -n $origen ]] || continue
+        # Solo de la carpeta privada a una ruta del sistema: sudo nunca escribe en $HOME.
+        if [[ $origen != "${XDG_RUNTIME_DIR:-}/smooty/zen/"* || $destino != /* || $destino == "$HOME"/* || $destino == *..* ]]; then
+            aviso "Zen Browser: no se copió $destino"
+            continue
+        fi
+        copia=""
+        if [[ -e $destino || -L $destino ]]; then
+            copia=$(nombre_copia "$destino")
+            if ! run sudo cp -p "$destino" "$copia"; then
+                aviso "Zen Browser: no se pudo copiar $destino (no se tocó)"
+                rm -f "$origen"
+                continue
+            fi
+            COPIAS+=("$copia")
+        fi
+        if run sudo install -Dm644 "$origen" "$destino"; then
+            copiados+=("$destino")
+        else
+            aviso "Zen Browser: no se pudo copiar $destino"
+        fi
+        rm -f "$origen"
+    done <<<"$lista"
+    if ((${#copiados[@]})); then
+        HECHO+=("Zen Browser (cargador de los colores, y políticas con Bitwarden y sin bienvenida): ${copiados[*]}")
+    fi
+}
+zen_sistema
+
 if ((!GREETER)); then
     paso "Listo"
     printf -- '- %s\n' "${HECHO[@]}"

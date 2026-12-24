@@ -2,6 +2,11 @@
 # sudo de mentira: anota y corre la orden como el mismo usuario (las rutas del sistema
 # están en $SMOOTY_ROOT). `chown` no se corre: los usuarios no existen.
 echo "sudo $*" >>"$FAKE_LOG"
+# Con $FAKE_SUDO_FAIL, falla la orden que coincida con esa expresión.
+if [ -n "${FAKE_SUDO_FAIL:-}" ] && printf '%s\n' "$*" | grep -qE -- "$FAKE_SUDO_FAIL"; then
+    echo "sudo: falló $1" >&2
+    exit 1
+fi
 case $1 in
     -v | chown) exit 0 ;;
 esac

@@ -95,28 +95,13 @@ Column {
         }
 
         ThemeRow {
-            app: "kitty"
-            question: true
-        }
-
-        ThemeRow {
             app: "gtk"
             name: "Apps GTK"
         }
 
         ThemeRow {
-            app: "gtk"
-            question: true
-        }
-
-        ThemeRow {
             app: "qt"
             name: "Apps Qt"
-        }
-
-        ThemeRow {
-            app: "qt"
-            question: true
         }
 
         ThemeRow {
@@ -159,11 +144,12 @@ Column {
             id: navegadorZen
             app: "zen"
             name: "Zen Browser"
-            shown: !!(Core.caps && Core.caps.zen)
+            // También si el núcleo encontró su perfil después de arrancar.
+            shown: !!(Core.caps && Core.caps.zen) || ["", "sin_zen"].indexOf(seccion.zen) < 0
             error: on ? Core.zen.msg : ""
             note: !on ? ""
                 : seccion.zen === "flatpak" ? "Zen está instalado como flatpak: los colores se aplican al reabrirlo."
-                : seccion.zen === "sin_zen" ? "Abrí Zen una vez para que cree su perfil, y volvé a prender esto."
+                : seccion.zen === "sin_zen" ? "Zen todavía no tiene perfil: Smooty lo prepara solo apenas lo abras."
                 : ""
             // En flatpak no hace falta `sudo`: se prepara el perfil sin pedir nada.
             onToggled: value => {
@@ -176,7 +162,7 @@ Column {
             objectName: "zen-instalar"
             visible: navegadorZen.shown && navegadorZen.on && ["", "nada", "falta_cargador"].indexOf(seccion.zen) >= 0
             desc: seccion.zen === "falta_cargador"
-                ? "Falta el cargador: una actualización de Zen lo borró."
+                ? "Falta el cargador en la carpeta de Zen (no estaba o una actualización lo borró). Smooty lo pone con tu contraseña."
                 : "Para cambiar los colores sin reiniciar, Smooty instala fx-autoconfig en la carpeta de Zen y pide tu contraseña. Ese cargador corre cualquier script de la carpeta chrome/JS de tu perfil con acceso total al navegador."
 
             // La contraseña solo está en el campo, y va al núcleo nada más que con el botón.

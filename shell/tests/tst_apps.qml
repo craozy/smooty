@@ -71,12 +71,11 @@ TestCase {
         ] };
         Stub.archivo.disco = "{}";
         Stub.archivo.loaded();
-        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
     }
 
     function init() {
+        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
         Config.set("temas", { kitty: 1, gtk: 0, qt: 0, bordes: 1, nvim: 0, zen: 0 });
-        Config.set("sinLinea", []);
         Config.set("plantillas", []);
         evento({ ev: "themes", apps: [] });
         evento({ ev: "zen", state: "nada", msg: "" });
@@ -100,17 +99,16 @@ TestCase {
         compare(Quickshell.ejecutado.length, 2);
     }
 
-    function test_la_linea_de_importacion() {
-        verify(!hijo("linea-kitty").visible);
+    // La línea de importación la agrega el núcleo solo: no se pregunta nada.
+    function test_no_pregunta_por_la_linea() {
         temas(false);
-        const fila = hijo("linea-kitty");
-        verify(fila.visible);
-        compare(fila.label, "¿Agregar la línea en ~/.config/kitty/kitty.conf?");
-        tocar(hijo("si", fila));
-        compare(pedidos("theme_link"), [{ cmd: "theme_link", id: "kitty" }]);
-        tocar(hijo("no", fila));
-        compare(Config.c.sinLinea, ["kitty"]);
-        verify(!fila.visible);
+        for (const app of ["kitty", "gtk", "qt"]) {
+            verify(hijo("tema-" + app).visible, app);
+            compare(findChild(apps, "linea-" + app), null, app);
+        }
+        compare(findChild(apps, "si"), null);
+        compare(findChild(apps, "no"), null);
+        compare(pedidos("theme_link"), []);
     }
 
     function test_los_errores_van_en_la_fila() {
@@ -163,7 +161,7 @@ TestCase {
         prender("zen");
         evento({ ev: "zen", state: "falta_cargador", msg: "La contraseña no es correcta." });
         const fila = hijo("zen-instalar");
-        compare(fila.desc, "Falta el cargador: una actualización de Zen lo borró.");
+        compare(fila.desc, "Falta el cargador en la carpeta de Zen (no estaba o una actualización lo borró). Smooty lo pone con tu contraseña.");
         compare(hijo("instalar", fila).text, "Instalar de nuevo");
         compare(hijo("tema-zen").desc, "La contraseña no es correcta.");
         compare(hijo("tema-zen").descColor, Theme.err);
@@ -190,6 +188,26 @@ TestCase {
         compare(pedidos("zen_install").length, 0);
     }
 
+    // Sin perfil no hay pasos que dar: el núcleo lo prepara solo apenas aparece.
+    function test_zen_sin_perfil_no_pide_pasos() {
+        evento({ ev: "zen", state: "sin_zen", msg: "" });
+        prender("zen");
+        const nota = hijo("tema-zen").desc;
+        compare(nota, "Zen todavía no tiene perfil: Smooty lo prepara solo apenas lo abras.");
+        verify(nota.indexOf("volvé a prender") < 0);
+        verify(!hijo("zen-instalar").visible);
+    }
+
+    // Zen que aparece con la sesión abierta (el núcleo lo encontró): la fila se ve aunque
+    // al arrancar no estuviera.
+    function test_zen_que_aparece_despues_se_muestra() {
+        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "", chooser: "zenity", os: "", others: [] });
+        evento({ ev: "zen", state: "sin_zen", msg: "" });
+        verify(!hijo("tema-zen").visible);
+        evento({ ev: "zen", state: "falta_cargador", msg: "" });
+        verify(hijo("tema-zen").visible);
+    }
+
     function test_zen_que_aparece_despues_como_flatpak_se_prepara() {
         evento({ ev: "zen", state: "sin_zen", msg: "" });
         prender("zen");
@@ -199,12 +217,6 @@ TestCase {
         // La respuesta repite el estado: no se vuelve a pedir.
         evento({ ev: "zen", state: "flatpak", msg: "" });
         compare(pedidos("zen_install").length, 1);
-    }
-
-    function test_la_linea_de_gtk_nombra_los_dos_archivos() {
-        Config.set("temas", { kitty: 0, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 });
-        evento({ ev: "themes", apps: [{ id: "gtk", on: true, linked: false, file: "/home/prueba/.config/gtk-3.0/gtk.css", msg: "" }] });
-        compare(hijo("linea-gtk").label, "¿Agregar la línea en ~/.config/gtk-3.0/gtk.css y ~/.config/gtk-4.0/gtk.css?");
     }
 
     function test_sumar_y_borrar_una_plantilla() {
