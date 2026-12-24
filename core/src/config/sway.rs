@@ -37,6 +37,7 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
             client("unfocused", &borders.inactive)
         ));
     }
+    parts.extend(settings.cursor_line(Kind::Sway));
     if !binds.is_empty() {
         parts.push(binds.join("\n"));
     }

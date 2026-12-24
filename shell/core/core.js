@@ -50,6 +50,7 @@ function initial() {
         themes: [],
         zen: { state: '', msg: '' },
         nvim: { state: '', backup: '', msg: '' },
+        cursor: { theme: '', size: 24, preview: '', themes: [], busy: false, msg: '' },
         ruido: { available: false, on: false },
         wallpapers: { dir: '', files: [] }
     };
@@ -91,6 +92,11 @@ function themesRequest(c) {
         custom: c.plantillas.map(p => ({ input: p.entrada, output: p.salida })),
         terminal: { prompt: c.promptEstilo, font: c.terLetra, size: c.terTam }
     };
+}
+
+// El cursor que se eligió en Ajustes → Mouse.
+function cursorRequest(c) {
+    return { cmd: 'cursor', mode: c.cursor, theme: c.curTema, style: c.curColor, shadow: c.curSombra === 1, size: c.curTam };
 }
 
 // Nombre de la sesión del compositor, como el `Name` de su `.desktop`.
@@ -210,6 +216,7 @@ function reduce(state, event) {
     case 'keyboard':
     case 'zen':
     case 'nvim':
+    case 'cursor':
     case 'ruido':
     case 'wallpapers':
         return withEvent(state, event.ev, event);

@@ -5,7 +5,7 @@
 
 var VERSION = '0.4';
 
-// [clave, título, ícono], como `SEC` del prototipo, y Terminal.
+// [clave, título, ícono], como `SEC` del prototipo, más Mouse y Terminal.
 var SEC = [
     ['pantalla', 'Pantalla', 'desktop_windows'],
     ['sonido', 'Sonido', 'volume_up'],
@@ -16,6 +16,7 @@ var SEC = [
     ['bluetooth', 'Bluetooth', 'bluetooth'],
     ['avisos', 'Notificaciones', 'notifications'],
     ['atajos', 'Atajos', 'keyboard'],
+    ['mouse', 'Mouse', 'mouse'],
     ['energia', 'Energía y bloqueo', 'lock_clock'],
     ['apps', 'Apps', 'apps'],
     ['terminal', 'Terminal', 'terminal'],
@@ -33,6 +34,7 @@ var FILES = {
     bluetooth: 'sections/Bluetooth.qml',
     avisos: 'sections/Avisos.qml',
     atajos: 'sections/Atajos.qml',
+    mouse: 'sections/Mouse.qml',
     energia: 'sections/Energia.qml',
     apps: 'sections/Apps.qml',
     terminal: 'sections/Terminal.qml',
@@ -61,7 +63,8 @@ var IDX = [
     ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],
     ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
     ['Copiar la configuración', 'sistema'],
-    ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal']
+    ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
+    ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
 ];
 
 function section(key) {

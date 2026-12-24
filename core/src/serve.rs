@@ -15,6 +15,7 @@ use crate::color::{self, Style};
 use crate::compositor::{self, Env, Keyboard, Kind, Output, State, Window};
 use crate::config::display::{self, DisplayMsg};
 use crate::config::write::{self as config_write, ConfigMsg};
+use crate::cursor::{self, CursorMsg};
 use crate::greeter::{self, GreeterMsg};
 use crate::proto::{Command, Event, Secret};
 use crate::sys::clip::{self, ClipMsg};
@@ -279,6 +280,7 @@ struct Answer {
 /// A quiénes más les llega cada paleta que se emite.
 struct Sinks {
     themes: mpsc::Sender<ThemeMsg>,
+    cursor: mpsc::Sender<CursorMsg>,
     greeter: mpsc::Sender<GreeterMsg>,
 }
 
@@ -388,6 +390,7 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
                     }
                     // Si un trabajador ya no está, no hay a quién dársela.
                     let _ = sinks.themes.send(ThemeMsg::Palette(answer.pal.clone()));
+                    let _ = sinks.cursor.send(CursorMsg::Palette(answer.pal.clone()));
                     let _ = sinks.greeter.send(GreeterMsg::Palette {
                         pal: answer.pal,
                         path,
@@ -601,9 +604,11 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         Arc::new(move |event| shared.emit(&event))
     };
     let (themes, themes_worker) = spawn_worker(shared.clone(), themes::worker);
+    let (cursors, cursor_worker) = spawn_worker(shared.clone(), cursor::worker);
     let (greeters, greeter_worker) = spawn_worker(shared.clone(), greeter::worker);
     let sinks = Sinks {
         themes: themes.clone(),
+        cursor: cursors.clone(),
         greeter: greeters.clone(),
     };
     let (palettes, palette_worker) = spawn_palettes(shared.clone(), sinks);
@@ -777,6 +782,9 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                     terminal,
                 });
             }
+            Command::Cursor { choice } => {
+                let _ = cursors.send(CursorMsg::Choice(choice));
+            }
             Command::ThemeLink { id } => {
                 let _ = themes.send(ThemeMsg::Link(id));
             }
@@ -823,7 +831,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
     // cuando termina se pueden soltar los de acá.
     let _ = palette_worker.join();
-    drop((themes, greeters));
+    drop((themes, cursors, greeters));
     // El hilo de luz cálida termina cerrando su programa, el del portapapeles cierra su
     // vigía, el de grabación la para y guarda el archivo (puede tardar 5 s), el de la
     // pantalla vuelve atrás lo que no se confirmó, el de la configuración sale de la
@@ -837,6 +845,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         config_worker,
         display_worker,
         themes_worker,
+        cursor_worker,
         greeter_worker,
         logind_worker,
         ruido_worker,
@@ -974,7 +983,14 @@ mod tests {
     fn sinks() -> (Sinks, mpsc::Receiver<ThemeMsg>, mpsc::Receiver<GreeterMsg>) {
         let (themes, themes_rx) = mpsc::channel();
         let (greeter, greeter_rx) = mpsc::channel();
-        (Sinks { themes, greeter }, themes_rx, greeter_rx)
+        // El cursor no se mira acá: si no hay quién reciba, no pasa nada.
+        let (cursor, _) = mpsc::channel();
+        let sinks = Sinks {
+            themes,
+            cursor,
+            greeter,
+        };
+        (sinks, themes_rx, greeter_rx)
     }
 
     #[test]

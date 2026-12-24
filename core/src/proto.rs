@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::compositor::Output;
 use crate::config::{Gen, OutputCfg};
+use crate::cursor::Choice;
 use crate::greeter::Look;
 
 /// Una red wifi a la vista.
@@ -199,6 +200,16 @@ pub enum Event {
         chooser: String,
         fonts: Vec<String>,
     },
+    /// El cursor. `theme` es el tema en uso (vacío: el que ya hubiera); `preview`, la carpeta
+    /// de la muestra; `themes`, los instalados; `busy`, que se está dibujando.
+    Cursor {
+        theme: String,
+        size: u32,
+        preview: String,
+        themes: Vec<String>,
+        busy: bool,
+        msg: String,
+    },
     /// Los monitores; `pending` es el que espera confirmación, o `""`. `confirmed` son los
     /// monitores que acaba de conservar un `confirm_display` (con su estado en `outputs`);
     /// vacío en cualquier otra respuesta.
@@ -384,6 +395,11 @@ pub enum Command {
         custom: Vec<Custom>,
         #[serde(default)]
         terminal: Terminal,
+    },
+    /// Lo elegido en Ajustes → Mouse.
+    Cursor {
+        #[serde(flatten)]
+        choice: Choice,
     },
     /// Agrega la línea de importación en el archivo de la app `id`.
     ThemeLink {

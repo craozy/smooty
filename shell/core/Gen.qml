@@ -18,9 +18,10 @@ Singleton {
 
     // Cada texto cambia solo cuando cambia lo que hay que mandar. Vacío: no se manda nada.
     readonly property string _texto: Config.leido && G.supported(Core.compositor) && Config.c.generar !== "no"
-        ? JSON.stringify(G.settings(Config.c, Core.colors, { terminal: terminal, browser: browser, files: files }, Core.compositor))
+        ? JSON.stringify(G.settings(Config.c, Core.colors, { terminal: terminal, browser: browser, files: files }, Core.compositor, Core.cursor))
         : ""
     readonly property string _temas: Config.leido ? JSON.stringify(K.themesRequest(Config.c)) : ""
+    readonly property string _cursor: Config.leido ? JSON.stringify(K.cursorRequest(Config.c)) : ""
     readonly property bool _ruido: Config.leido && Config.c.ruido === 1
     // El permiso se pide una vez por sesión.
     property bool _avisado: false
@@ -52,6 +53,10 @@ Singleton {
         if (_temas)
             temas.restart();
     }
+    on_CursorChanged: {
+        if (_cursor)
+            cursor.restart();
+    }
     on_RuidoChanged: Core.setRuido(_ruido)
 
     Connections {
@@ -61,6 +66,8 @@ Singleton {
         function onStarted() {
             if (root._texto)
                 escribir.restart();
+            if (root._cursor)
+                cursor.restart();
         }
 
         function onCompositorConfigChanged() {
@@ -88,6 +95,13 @@ Singleton {
             if (root._texto)
                 Core.writeConfig(JSON.parse(root._texto), false);
         }
+    }
+
+    // Mover el tamaño manda muchos cambios: se dibuja uno solo.
+    Timer {
+        id: cursor
+        interval: 300
+        onTriggered: Core.setCursor(JSON.parse(root._cursor))
     }
 
     Timer {

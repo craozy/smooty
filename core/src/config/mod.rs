@@ -36,6 +36,35 @@ pub struct Gen {
     /// Los colores de los bordes, si están prendidos.
     #[serde(default)]
     pub borders: Option<Borders>,
+    /// El cursor del mouse, si lo maneja Smooty.
+    #[serde(default)]
+    pub cursor: Option<Cursor>,
+}
+
+/// Un tema de cursor y su tamaño.
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Cursor {
+    pub theme: String,
+    pub size: u32,
+}
+
+impl Gen {
+    /// El cursor en la sintaxis de `kind`. Hyprland no lo necesita: el núcleo se lo pide con
+    /// `hyprctl setcursor` al empezar la sesión y en cada cambio.
+    pub fn cursor_line(&self, kind: Kind) -> Option<String> {
+        let Cursor { theme, size } = self.cursor.as_ref()?;
+        if !crate::cursor::is_safe(theme) {
+            return None;
+        }
+        match kind {
+            Kind::Mango => Some(format!("cursor_theme={theme}\ncursor_size={size}")),
+            Kind::Sway => Some(format!("seat * xcursor_theme \"{theme}\" {size}")),
+            Kind::Niri => Some(format!(
+                "cursor {{\n    xcursor-theme \"{theme}\"\n    xcursor-size {size}\n}}"
+            )),
+            Kind::Hyprland => None,
+        }
+    }
 }
 
 /// Las apps predeterminadas, con su comando ya listo.
@@ -221,6 +250,36 @@ mod tests {
         assert!(sway.starts_with("# Generado por Smooty."), "{sway}");
         assert_eq!(comment(Kind::Hyprland), "#");
         assert_eq!(comment(Kind::Mango), "#");
+    }
+
+    #[test]
+    fn cursor_in_each_compositor() {
+        let gen_with = |theme: &str| Gen {
+            cursor: Some(Cursor {
+                theme: theme.into(),
+                size: 32,
+            }),
+            ..Gen::default()
+        };
+        let line = |kind| gen_with("Smooty-1").cursor_line(kind);
+        assert_eq!(
+            line(Kind::Mango).unwrap(),
+            "cursor_theme=Smooty-1\ncursor_size=32"
+        );
+        assert_eq!(
+            line(Kind::Sway).unwrap(),
+            "seat * xcursor_theme \"Smooty-1\" 32"
+        );
+        assert_eq!(
+            line(Kind::Niri).unwrap(),
+            "cursor {\n    xcursor-theme \"Smooty-1\"\n    xcursor-size 32\n}"
+        );
+        assert_eq!(line(Kind::Hyprland), None);
+        assert_eq!(Gen::default().cursor_line(Kind::Mango), None);
+        // Un nombre que cortaría la línea no se escribe.
+        for theme in ["a\nexec=x", "a\"b", "../x", ""] {
+            assert_eq!(gen_with(theme).cursor_line(Kind::Mango), None, "{theme:?}");
+        }
     }
 
     #[test]

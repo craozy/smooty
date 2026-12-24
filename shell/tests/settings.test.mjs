@@ -12,14 +12,14 @@ const proto = src => new Function(`return (${src})`)();
 
 test('sec_and_files_match_prototype', () => {
     const SEC = proto(html.match(/^const SEC=(\[.*?\]);/m)[1]);
-    // Terminal no está en el prototipo.
-    assert.deepEqual(plain(S.SEC).filter(s => s[0] !== 'terminal'), SEC);
+    // Mouse y Terminal no están en el prototipo.
+    assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), SEC);
     assert.deepEqual(plain(S.SEC).map(s => s[0]), [
-        'pantalla', 'sonido', 'barra', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'energia', 'apps', 'terminal', 'sistema'
+        'pantalla', 'sonido', 'barra', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'mouse', 'energia', 'apps', 'terminal', 'sistema'
     ]);
     const files = {
         pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
-        bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', energia: 'Energia', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
+        bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
     };
     assert.deepEqual(Object.keys(plain(S.FILES)), Object.keys(files));
     for (const [k, f] of Object.entries(files)) {
@@ -37,7 +37,8 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
         ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],
         ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
         ['Copiar la configuración', 'sistema'],
-        ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal']
+        ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
+        ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
     ];
     assert.deepEqual(plain(S.IDX), [...IDX, ...extra]);
     const keys = plain(S.SEC).map(s => s[0]);

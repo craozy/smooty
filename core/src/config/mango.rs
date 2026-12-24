@@ -28,6 +28,7 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
             color(&b.inactive)
         ));
     }
+    parts.extend(settings.cursor_line(Kind::Mango));
     if settings.blur {
         parts.push(BLUR.into());
     }

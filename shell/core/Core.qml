@@ -34,6 +34,7 @@ Singleton {
     property var themes: []
     property var zen: K.initial().zen
     property var nvim: K.initial().nvim
+    property var cursor: K.initial().cursor
     property var ruido: K.initial().ruido
     property var wallpapers: K.initial().wallpapers
 
@@ -66,7 +67,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "ruido", "wallpapers"]
+    readonly property var _claves: ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -190,6 +191,11 @@ Singleton {
     // Temas para otras apps.
     function setThemes(apps, custom, terminal) {
         send({ cmd: "themes", apps: apps, custom: custom, terminal: terminal });
+    }
+
+    // Un pedido de `K.cursorRequest`.
+    function setCursor(request) {
+        send(request);
     }
 
     function themeLink(id) {
