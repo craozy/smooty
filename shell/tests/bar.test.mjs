@@ -312,3 +312,38 @@ test('fit_shrinks_the_island_that_gives_way_first', () => {
     const sinCeder = zones([], [pill('#p-clock', 120)], [titulo(), pill('#p-tray', 120, { min: 40 })]);
     assert.deepEqual(plain(B.fit(sinCeder, 476, GZ, GI)).hidden, ['#title']);
 });
+
+test('looks_are_each_module_style_and_the_options_that_change_its_width', () => {
+    const c = plain(C.sanitize(null));
+    const l = plain(B.looks(c));
+    assert.deepEqual(Object.keys(l).sort(), plain(C.MO_KEYS).sort());
+    // El estilo va primero; después, las opciones que cambian el ancho.
+    assert.deepEqual(l.clock, ['clasico', 'si', 'no', '24']);
+    assert.deepEqual(l.mus, ['clasico', 'si']);
+    assert.deepEqual(l.ctl, ['iconos', 'si', 'si']);
+    assert.deepEqual(l.tags, ['formas', 5]);
+    for (const k of ['sys', 'run', 'title', 'wea', 'bell', 'pow', 'tray', 'lang', 'set'])
+        assert.equal(l[k].length, 1, k);
+    assert.equal(l.tray[0], 'iconos');
+});
+
+test('restyled_says_which_modules_changed_and_which_pop', () => {
+    const c = plain(C.sanitize(null));
+    const a = plain(B.looks(c));
+    assert.deepEqual(plain(B.restyled(a, a)), []);
+    // Un estilo nuevo: el módulo hace pop.
+    assert.deepEqual(plain(B.restyled(a, plain(B.looks({ ...c, reloj: 'insignia' })))), [{ key: 'clock', pop: true }]);
+    // Una opción: se acomoda, sin pop.
+    assert.deepEqual(plain(B.restyled(a, plain(B.looks({ ...c, fecha: 'no' })))), [{ key: 'clock', pop: false }]);
+    assert.deepEqual(plain(B.restyled(a, plain(B.looks({ ...c, bandeja: 'plegada', volnum: 'no' })))),
+        [{ key: 'tray', pop: true }, { key: 'ctl', pop: false }]);
+});
+
+test('pop_grows_from_small_and_transparent', () => {
+    assert.deepEqual(plain(B.pop(0)), { scale: .72, opacity: .35 });
+    assert.deepEqual(plain(B.pop(1)), { scale: 1, opacity: 1 });
+    // El resorte se pasa un poco: la escala también, la opacidad no.
+    const p = plain(B.pop(1.1));
+    assert.ok(p.scale > 1);
+    assert.equal(p.opacity, 1);
+});

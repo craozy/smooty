@@ -252,3 +252,45 @@ function trayAction(right, onlyMenu, hasMenu) {
         return hasMenu ? 'menu' : '';
     return 'activar';
 }
+
+// Lo que define cómo se ve cada módulo: [estilo, opciones que cambian su ancho].
+var LOOKS = {
+    run: ['lanzador'],
+    tags: ['tags', 'espacios'],
+    title: ['titulo'],
+    clock: ['reloj', 'fecha', 'segundos', 'formato'],
+    mus: ['musica', 'cancion'],
+    sys: ['sistema'],
+    wea: ['clima'],
+    tray: ['bandeja'],
+    lang: ['idioma'],
+    ctl: ['estado', 'volnum', 'bateria'],
+    bell: ['avisos'],
+    set: ['ajustes'],
+    pow: ['apagar']
+};
+
+// Los valores de `LOOKS` en la config `c`, por módulo.
+function looks(c) {
+    const out = {};
+    for (const k in MO)
+        out[k] = LOOKS[k].map(key => c[key]);
+    return out;
+}
+
+// Los módulos que cambiaron entre dos `looks()`, en el orden de `MO`: con `pop` si cambió el
+// estilo (como `bar(true, pop)` del prototipo); si fue una opción, solo se acomoda.
+function restyled(a, b) {
+    const out = [];
+    for (const k in MO) {
+        if (JSON.stringify(a[k]) !== JSON.stringify(b[k]))
+            out.push({ key: k, pop: a[k][0] !== b[k][0] });
+    }
+    return out;
+}
+
+// El pop de la isla que cambió de estilo con el avance `a` del resorte: de .72 y .35 de
+// opacidad a entera.
+function pop(a) {
+    return { scale: .72 + .28 * a, opacity: clamp(.35 + .65 * a, 0, 1) };
+}

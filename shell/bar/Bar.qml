@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../core"
-import "../core/spring.js" as S
 import "../panels"
 import "../settings"
 import "bar.js" as B
@@ -25,12 +24,9 @@ PanelWindow {
     property var _cargadas: ({})
     // Cambia solo si cambian los módulos, para no reacomodar las islas con cualquier ajuste.
     readonly property string _claves: JSON.stringify(B.ZONES.map(z => c.mods[z]))
-    // Al cambiar los módulos, las islas van de donde estaban (selector → x) a su lugar nuevo
-    // y las nuevas crecen, como `bar(true)` del prototipo. Null si no hay nada moviéndose.
-    property var _antes: null
-    property real _p: 0
-    readonly property var _curva: S.easeCurve("sp", Motion.rebote, Motion.velocidad, Motion.still)
-    readonly property real _avance: _antes ? B.sample(_curva.points, _p) : 1
+    // Cambia solo si cambia el estilo de un módulo o una opción que cambia su ancho.
+    readonly property string _estilos: JSON.stringify(B.looks(c))
+    property string _vistos: ""
 
     anchors {
         left: true
@@ -60,16 +56,9 @@ PanelWindow {
         Qt.callLater(_fit);
     }
 
-    // Dónde va ahora una isla que termina en `x`, y si recién aparece.
-    function _desliza(sel, x) {
-        return _antes && _antes[sel] !== undefined ? _antes[sel] + (x - _antes[sel]) * _avance : x;
-    }
-
-    function _nueva(sel) {
-        return _antes !== null && _antes[sel] === undefined;
-    }
-
-    function _animar() {
+    // Al cambiar los módulos o un estilo, las islas van de donde están ahora a su lugar nuevo
+    // (`Slide`); las de `pops` cambiaron de estilo y hacen pop.
+    function _animar(pops) {
         const antes = {};
         for (const k in _cargadas) {
             if (_cargadas[k].visible)
@@ -77,10 +66,7 @@ PanelWindow {
         }
         if (rec.visible)
             antes["#rec"] = rec.x;
-        deslizar.stop();
-        _p = 0;
-        _antes = antes;
-        deslizar.start();
+        desliza.start(antes, pops);
     }
 
     // Lo que no entra se esconde, como `fit()` del prototipo.
@@ -119,21 +105,28 @@ PanelWindow {
     on_ClavesChanged: {
         // La primera lectura de config.json no es un cambio: las islas salen en su lugar.
         if (Config.leido && !Motion.still)
-            _animar();
+            _animar([]);
         relayout();
     }
+    // Un estilo nuevo (Ajustes → Módulos) o una opción que cambia el ancho: la barra se acomoda
+    // con el resorte y la isla que cambió de estilo hace pop. Las islas toman su ancho nuevo
+    // enseguida, pero `lay` se rehace después: acá todavía están en su lugar viejo.
+    on_EstilosChanged: {
+        const antes = _vistos ? JSON.parse(_vistos) : null;
+        _vistos = _estilos;
+        if (!antes || !Config.leido || Motion.still)
+            return;
+        const cambios = B.restyled(antes, JSON.parse(_estilos));
+        if (cambios.length > 0)
+            _animar(cambios.filter(m => m.pop).map(m => B.MO[m.key][0]));
+    }
+    Component.onCompleted: _vistos = _estilos
     onEmChanged: relayout()
     // Las islas se movieron: los paneles vuelven a apuntar a ellas.
     onLayChanged: Qt.callLater(host.relayout)
 
-    NumberAnimation {
-        id: deslizar
-        target: bar
-        property: "_p"
-        from: 0
-        to: 1
-        duration: bar._curva.duration
-        onFinished: bar._antes = null
+    Slide {
+        id: desliza
     }
 
     Reserve {
@@ -204,9 +197,9 @@ PanelWindow {
 
                 active: B.zoneIndex(bar.c.mods, modelData) >= 0
                 source: B.file(modelData)
-                x: placed ? bar._desliza(sel, bar.lay.x[sel]) : 0
-                scale: bar._nueva(sel) ? .3 + .7 * bar._avance : 1
-                opacity: bar._nueva(sel) ? Math.min(1, Math.max(0, bar._avance)) : 1
+                x: placed ? desliza.x(sel, bar.lay.x[sel]) : 0
+                scale: desliza.scale(sel)
+                opacity: desliza.opacity(sel)
                 width: placed ? bar.lay.w[sel] : 0
                 height: bar.alto
                 visible: placed && item !== null && item.shown
@@ -240,7 +233,7 @@ PanelWindow {
 
             readonly property bool placed: bar.lay.x["#rec"] !== undefined
 
-            x: placed ? bar._desliza("#rec", bar.lay.x["#rec"]) : 0
+            x: placed ? desliza.x("#rec", bar.lay.x["#rec"]) : 0
             width: placed ? bar.lay.w["#rec"] : 0
             height: bar.alto
             visible: placed && shown
