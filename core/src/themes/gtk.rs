@@ -105,10 +105,10 @@ fn with_value(text: &str, value: Option<&str>) -> String {
     out
 }
 
-/// Deja las apps GTK sin botones de ventana (`on`) o como estaban antes. Al esconderlos,
-/// anota lo de antes en `~/.config/smooty/gtk-botones.json`; si ya está anotado, no hace
-/// nada. Los `settings.ini` que cambian se copian antes con fecha. Sin `gsettings`, solo
-/// los archivos.
+/// Deja las apps GTK sin botones de ventana (`on`) o como estaban antes. Al esconderlos
+/// la primera vez, anota lo de antes en `~/.config/smooty/gtk-botones.json`; después se
+/// asegura en cada llamada de que sigan escondidos. Los `settings.ini` que cambian se
+/// copian antes con fecha. Sin `gsettings`, solo los archivos.
 pub fn buttons(home: &Path, on: bool, gsettings: Gsettings, date: &str) -> Result<(), String> {
     match on {
         true => hide(home, gsettings, date),
@@ -116,59 +116,101 @@ pub fn buttons(home: &Path, on: bool, gsettings: Gsettings, date: &str) -> Resul
     }
 }
 
+/// Lo que hay que esconder, cada vez: lo de antes se anota solo la primera (mientras no
+/// haya nota). Si algo falla, se sigue con lo demás y la próxima vez se vuelve a probar.
 fn hide(home: &Path, gsettings: Gsettings, date: &str) -> Result<(), String> {
-    let state = state_file(home);
-    if state.exists() {
-        return Ok(());
-    }
-    let mut before = Map::new();
     let mut texts = Vec::new();
     for path in ini_files(home) {
         let text = read(&path)?;
-        before.insert(path.display().to_string(), json!(current(&text)));
         texts.push((path, text));
     }
     let layout = gsettings(&["get", SCHEMA, LAYOUT])
         .ok()
         .map(|out| out.trim().to_string())
         .filter(|out| !out.is_empty());
-    // Primero se anota: si algo se corta después, igual se puede volver atrás.
-    let note = json!({ "layout": layout, "ini": before });
-    files::write_atomic(&state, format!("{note}\n").as_bytes()).map_err(|e| cannot(&state, e))?;
-    if layout.is_some() {
-        gsettings(&["set", SCHEMA, LAYOUT, "''"]).map_err(|e| cannot(Path::new(SCHEMA), e))?;
+    let state = state_file(home);
+    if !state.exists() {
+        // Primero se anota: si algo se corta después, igual se puede volver atrás.
+        let before: Map<String, Value> = texts
+            .iter()
+            .map(|(path, text)| {
+                let was = json!({ "existed": path.exists(), "value": current(text) });
+                (path.display().to_string(), was)
+            })
+            .collect();
+        let note = json!({ "layout": layout, "ini": before });
+        files::write_atomic(&state, format!("{note}\n").as_bytes())
+            .map_err(|e| cannot(&state, e))?;
     }
+    let mut errors = Vec::new();
     for (path, old) in texts {
         let new = with_value(&old, Some(""));
         if new != old {
-            files::backup(&path, date).map_err(|e| cannot(&path, e))?;
-            files::write_atomic(&path, new.as_bytes()).map_err(|e| cannot(&path, e))?;
+            let written =
+                files::backup(&path, date).and_then(|_| files::write_atomic(&path, new.as_bytes()));
+            if let Err(e) = written {
+                errors.push(cannot(&path, e));
+            }
         }
     }
-    Ok(())
+    if layout.as_deref().is_some_and(|layout| layout != "''")
+        && let Err(e) = gsettings(&["set", SCHEMA, LAYOUT, "''"])
+    {
+        errors.push(cannot(Path::new(SCHEMA), e));
+    }
+    match errors.is_empty() {
+        true => Ok(()),
+        false => Err(errors.join("; ")),
+    }
 }
 
+/// Lo anotado de un `settings.ini`: si existía y el valor de la clave (o `None`).
+fn noted_ini(was: &Value) -> Option<(bool, Option<&str>)> {
+    let existed = was["existed"].as_bool()?;
+    match &was["value"] {
+        Value::Null => Some((existed, None)),
+        Value::String(value) => Some((existed, Some(value))),
+        _ => None,
+    }
+}
+
+/// Vuelve a lo anotado: primero los archivos (un `settings.ini` que creó Smooty se
+/// borra), después `gsettings`. La nota se borra solo si todo salió bien; una nota que
+/// no se entiende no se toca.
 fn restore(home: &Path, gsettings: Gsettings) -> Result<(), String> {
     let state = state_file(home);
     let Ok(text) = fs::read_to_string(&state) else {
         return Ok(());
     };
-    let note: Value = serde_json::from_str(&text).unwrap_or_default();
-    if let Some(layout) = note["layout"].as_str() {
-        gsettings(&["set", SCHEMA, LAYOUT, layout]).map_err(|e| cannot(Path::new(SCHEMA), e))?;
-    }
-    if let Some(ini) = note["ini"].as_object() {
-        for (path, value) in ini {
-            let path = Path::new(path);
-            if !path.exists() {
-                continue;
-            }
-            let old = read(path)?;
-            let new = with_value(&old, value.as_str());
-            if new != old {
-                files::write_atomic(path, new.as_bytes()).map_err(|e| cannot(path, e))?;
-            }
+    let broken = || cannot(&state, "no se entiende; quedó como estaba");
+    let note: Value = serde_json::from_str(&text).map_err(|_| broken())?;
+    let layout = match &note["layout"] {
+        Value::Null => None,
+        Value::String(layout) => Some(layout.as_str()),
+        _ => return Err(broken()),
+    };
+    let ini = note["ini"].as_object().ok_or_else(broken)?;
+    let ini: Vec<(&String, (bool, Option<&str>))> = ini
+        .iter()
+        .map(|(path, was)| Some((path, noted_ini(was)?)))
+        .collect::<Option<_>>()
+        .ok_or_else(broken)?;
+    for (path, (existed, value)) in ini {
+        let path = Path::new(path);
+        if !path.exists() {
+            continue;
         }
+        let old = read(path)?;
+        let new = with_value(&old, value);
+        // Lo que dejó Smooty en un archivo que no existía: se va.
+        if !existed && new.trim() == SECTION {
+            fs::remove_file(path).map_err(|e| cannot(path, e))?;
+        } else if new != old {
+            files::write_atomic(path, new.as_bytes()).map_err(|e| cannot(path, e))?;
+        }
+    }
+    if let Some(layout) = layout {
+        gsettings(&["set", SCHEMA, LAYOUT, layout]).map_err(|e| cannot(Path::new(SCHEMA), e))?;
     }
     fs::remove_file(&state).map_err(|e| cannot(&state, e))
 }
@@ -176,7 +218,7 @@ fn restore(home: &Path, gsettings: Gsettings) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::fs;
     use std::path::PathBuf;
 
@@ -196,33 +238,48 @@ mod tests {
         home.join(format!(".config/gtk-{version}/settings.ini"))
     }
 
-    /// Un `gsettings` de mentira que anota lo que le piden y contesta `layout` al `get`.
+    /// Un `gsettings` de mentira: anota lo que le piden, recuerda el valor y contesta
+    /// con él al `get`. Los primeros `fail` `set` fallan.
     struct Fake {
         calls: RefCell<Vec<String>>,
-        layout: Option<&'static str>,
+        value: RefCell<Option<String>>,
+        fail: Cell<usize>,
     }
 
     impl Fake {
-        fn new(layout: Option<&'static str>) -> Fake {
+        /// Con `None`, no está `gsettings`.
+        fn new(layout: Option<&str>) -> Fake {
             Fake {
                 calls: RefCell::new(Vec::new()),
-                layout,
+                value: RefCell::new(layout.map(String::from)),
+                fail: Cell::new(0),
             }
         }
 
         fn run(&self, args: &[&str]) -> io::Result<String> {
-            let Some(layout) = self.layout else {
+            let Some(value) = self.value.borrow().clone() else {
                 return Err(io::Error::new(io::ErrorKind::NotFound, "no está gsettings"));
             };
             self.calls.borrow_mut().push(args.join(" "));
-            Ok(match args[0] {
-                "get" => format!("{layout}\n"),
-                _ => String::new(),
-            })
+            match args[0] {
+                "get" => Ok(format!("{value}\n")),
+                _ if self.fail.get() > 0 => {
+                    self.fail.set(self.fail.get() - 1);
+                    Err(io::Error::other("dconf: no se pudo escribir"))
+                }
+                _ => {
+                    *self.value.borrow_mut() = Some(args[3].to_string());
+                    Ok(String::new())
+                }
+            }
         }
 
         fn calls(&self) -> Vec<String> {
             self.calls.borrow().clone()
+        }
+
+        fn value(&self) -> Option<String> {
+            self.value.borrow().clone()
         }
     }
 
@@ -230,6 +287,10 @@ mod tests {
 
     fn set(value: &str) -> String {
         format!("set org.gnome.desktop.wm.preferences button-layout {value}")
+    }
+
+    fn note(home: &Path) -> PathBuf {
+        home.join(".config/smooty/gtk-botones.json")
     }
 
     #[test]
@@ -258,13 +319,45 @@ mod tests {
                 .exists()
         );
 
-        // La segunda vez no hay nada que hacer.
+        // La segunda vez solo se mira: ya está todo.
         buttons(home, true, &|args| fake.run(args), DATE).unwrap();
-        assert_eq!(fake.calls().len(), 2);
+        assert_eq!(fake.calls()[2..], [GET.to_string()]);
         assert_eq!(
             fs::read_dir(home.join(".config/gtk-3.0")).unwrap().count(),
             2
         );
+    }
+
+    /// Si algo falla (o la persona lo cambia), la próxima vez se vuelve a poner; lo de
+    /// antes queda como se anotó la primera vez.
+    #[test]
+    fn hiding_is_enforced_on_every_apply() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let fake = Fake::new(Some(LAYOUT));
+        fake.fail.set(1);
+        let err = buttons(home, true, &|args| fake.run(args), DATE).unwrap_err();
+        assert!(err.contains("no se pudo escribir"), "{err}");
+        // Los archivos igual quedaron.
+        assert_eq!(
+            read(&ini(home, "3.0")),
+            "[Settings]\ngtk-decoration-layout=\n"
+        );
+
+        buttons(home, true, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(fake.value().as_deref(), Some("''"));
+
+        // La persona sacó la clave: vuelve.
+        put(&ini(home, "4.0"), "[Settings]\n");
+        buttons(home, true, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(
+            read(&ini(home, "4.0")),
+            "[Settings]\ngtk-decoration-layout=\n"
+        );
+
+        // Al apagar, vuelve lo de la primera vez.
+        buttons(home, false, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(fake.value().as_deref(), Some(LAYOUT));
     }
 
     #[test]
@@ -282,11 +375,51 @@ mod tests {
             read(&ini(home, "3.0")),
             "[Settings]\ngtk-theme-name=Adwaita\n"
         );
-        // La clave que puso Smooty se va; el archivo queda.
-        assert_eq!(read(&ini(home, "4.0")), "[Settings]\n");
+        // El archivo que creó Smooty se va.
+        assert!(!ini(home, "4.0").exists());
+        assert!(!note(home).exists());
         // Ya está como antes: apagado otra vez, nada.
         buttons(home, false, &|args| fake.run(args), DATE).unwrap();
         assert_eq!(fake.calls().len(), 3);
+    }
+
+    /// Al apagar, primero los archivos y después `gsettings`: si falla, la nota queda
+    /// para volver a probar.
+    #[test]
+    fn off_restores_the_files_first_and_keeps_the_note_on_failure() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        put(&ini(home, "3.0"), "[Settings]\ngtk-theme-name=Adwaita\n");
+        let fake = Fake::new(Some(LAYOUT));
+        buttons(home, true, &|args| fake.run(args), DATE).unwrap();
+        fake.fail.set(1);
+        assert!(buttons(home, false, &|args| fake.run(args), DATE).is_err());
+        assert_eq!(
+            read(&ini(home, "3.0")),
+            "[Settings]\ngtk-theme-name=Adwaita\n"
+        );
+        assert!(note(home).exists());
+        buttons(home, false, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(fake.value().as_deref(), Some(LAYOUT));
+        assert!(!note(home).exists());
+    }
+
+    /// Una nota que no se entiende no se borra: lo de antes se perdería.
+    #[test]
+    fn a_broken_note_is_kept_and_reported() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        put(&note(home), "{roto");
+        put(&ini(home, "3.0"), "[Settings]\ngtk-decoration-layout=\n");
+        let fake = Fake::new(Some("''"));
+        let err = buttons(home, false, &|args| fake.run(args), DATE).unwrap_err();
+        assert!(err.contains("gtk-botones.json"), "{err}");
+        assert_eq!(read(&note(home)), "{roto");
+        assert_eq!(
+            read(&ini(home, "3.0")),
+            "[Settings]\ngtk-decoration-layout=\n"
+        );
+        assert!(fake.calls().is_empty());
     }
 
     #[test]
@@ -309,6 +442,7 @@ mod tests {
     fn without_gsettings_only_the_files() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
+        put(&ini(home, "4.0"), "[Settings]\ngtk-theme-name=Adwaita\n");
         let fake = Fake::new(None);
         buttons(home, true, &|args| fake.run(args), DATE).unwrap();
         assert_eq!(
@@ -316,7 +450,11 @@ mod tests {
             "[Settings]\ngtk-decoration-layout=\n"
         );
         buttons(home, false, &|args| fake.run(args), DATE).unwrap();
-        assert_eq!(read(&ini(home, "3.0")), "[Settings]\n");
+        assert!(!ini(home, "3.0").exists());
+        assert_eq!(
+            read(&ini(home, "4.0")),
+            "[Settings]\ngtk-theme-name=Adwaita\n"
+        );
     }
 
     #[test]

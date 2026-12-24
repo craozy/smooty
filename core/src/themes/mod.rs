@@ -590,13 +590,20 @@ mod worker_tests {
         let (dir, env) = session();
         let msgs = vec![config(&["kitty", "gtk"]), palette(true)];
         run(env.clone(), msgs.clone());
+        // Los botones de ventana de GTK se miran en cada vuelta: no cuentan acá.
+        let reloads = || -> String {
+            let log = log(&dir);
+            log.lines()
+                .filter(|line| !line.contains("button-layout"))
+                .map(|line| format!("{line}\n"))
+                .collect()
+        };
         let first = "pkill -USR1 -x kitty\n\
-                     gsettings set org.gnome.desktop.interface color-scheme prefer-dark\n\
-                     gsettings get org.gnome.desktop.wm.preferences button-layout\n";
-        assert_eq!(log(&dir), first);
+                     gsettings set org.gnome.desktop.interface color-scheme prefer-dark\n";
+        assert_eq!(reloads(), first);
         // Sin cambios no se vuelve a avisar.
         run(env, msgs);
-        assert_eq!(log(&dir), first);
+        assert_eq!(reloads(), first);
     }
 
     /// Con el tema de GTK prendido, las apps GTK no muestran los botones de ventana;
@@ -616,7 +623,8 @@ mod worker_tests {
             "[Settings]\ngtk-decoration-layout=\n"
         );
         run(env, vec![palette(true), config(&["kitty"])]);
-        assert_eq!(fs::read_to_string(&ini).unwrap(), "[Settings]\n");
+        // No existía: lo que dejó Smooty se va.
+        assert!(!ini.exists());
         assert!(!dir.path().join(".config/smooty/gtk-botones.json").exists());
     }
 
