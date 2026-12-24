@@ -5,6 +5,8 @@ import "../core"
 Item {
     id: tile
 
+    readonly property var th: Theme.of(tile)
+
     property string icon: ""
     property string text: ""
     property bool checked: false
@@ -12,7 +14,7 @@ Item {
     readonly property bool pressed: area.pressed
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
-    property color fg: checked ? Theme.onpri : Theme.on
+    property color fg: checked ? tile.th.onpri : tile.th.on
 
     signal clicked
 
@@ -28,7 +30,7 @@ Item {
         objectName: "fondo"
         anchors.fill: parent
         radius: radio.value
-        color: tile.checked ? Theme.pri : Theme.s2
+        color: tile.checked ? tile.th.pri : tile.th.s2
 
         Behavior on color {
             ColorAnimation { duration: Motion.still ? 0 : 200 }

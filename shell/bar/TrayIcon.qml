@@ -7,8 +7,10 @@ import "tint.js" as T
 Item {
     id: icono
 
+    readonly property var th: Theme.of(icono)
+
     property string source: ""
-    property color color: Theme.on
+    property color color: icono.th.on
 
     // Se trabaja al doble y se achica: así queda nítido. El lienzo se mide en píxeles; el
     // Image y su copia ya cuentan la escala de la pantalla.

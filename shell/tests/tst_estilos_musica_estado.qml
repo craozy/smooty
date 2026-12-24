@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import "../core"
 import "../bar"
@@ -320,6 +321,123 @@ TestCase {
         compare(hijo(bat, "icono").text, "battery_3_bar");
         UPower.displayDevice.isPresent = false;
         verify(!bat.visible);
+    }
+
+    // La rueda sobre el volumen.
+
+    QtObject {
+        id: audio
+        property bool muted: false
+        property real volume: .4
+    }
+
+    SignalSpy {
+        id: osd
+        target: Panels
+        signalName: "flashed"
+    }
+
+    // La isla de verdad con la salida al 40 %, y girar la rueda en el medio de uno de sus valores.
+    function conSalida(look) {
+        audio.muted = false;
+        audio.volume = .4;
+        Pipewire.defaultAudioSink = { id: 1, ready: true, audio: audio };
+        evento({ ev: "network", available: true, wifi: true, kind: "wifi", ssid: "casa", signal: 70, networks: [] });
+        const s = createTemporaryObject(cEstado, caso, { look: look });
+        waitForRendering(s);
+        osd.clear();
+        return s;
+    }
+
+    function girar(s, valor, delta) {
+        const v = hijo(s, valor);
+        const p = v.mapToItem(s, v.width / 2, 0);
+        // Casi en el borde de la barra: vale todo el alto.
+        mouseWheel(s, p.x, 2, 0, delta);
+    }
+
+    function test_rueda_cambia_el_volumen_data() {
+        return [{ tag: "iconos" }, { tag: "texto" }, { tag: "anillo" }];
+    }
+
+    function test_rueda_cambia_el_volumen(d) {
+        iconos(2);
+        const s = conSalida(d.tag);
+        girar(s, "volumen", 120);
+        fuzzyCompare(audio.volume, .45, .001);
+        compare(osd.count, 1);
+        compare(osd.signalArguments[0][0], "osd");
+        girar(s, "volumen", -240);
+        fuzzyCompare(audio.volume, .35, .001);
+        compare(Panels.current, "");
+        Pipewire.defaultAudioSink = null;
+    }
+
+    function test_rueda_solo_sobre_el_volumen() {
+        iconos(2);
+        const s = conSalida("texto");
+        verify(hijo(s, "red").visible);
+        girar(s, "red", 120);
+        compare(audio.volume, .4);
+        compare(osd.count, 0);
+        Pipewire.defaultAudioSink = null;
+    }
+
+    function test_rueda_silencio_y_puntas() {
+        iconos(2);
+        const s = conSalida("iconos");
+        audio.muted = true;
+        girar(s, "volumen", -120);
+        verify(audio.muted);
+        fuzzyCompare(audio.volume, .35, .001);
+        girar(s, "volumen", 120);
+        verify(!audio.muted);
+        wait(450);
+        audio.volume = 1;
+        osd.clear();
+        girar(s, "volumen", 120);
+        compare(audio.volume, 1);
+        // Ya estaba al máximo: el OSD se ve igual.
+        compare(osd.count, 1);
+        Pipewire.defaultAudioSink = null;
+    }
+
+    function test_rueda_con_un_panel_abierto_no_muestra_el_osd() {
+        iconos(2);
+        const s = conSalida("iconos");
+        Panels.toggle("dash", "DP-1");
+        girar(s, "volumen", 120);
+        fuzzyCompare(audio.volume, .45, .001);
+        compare(osd.count, 0);
+        Panels.close();
+        Pipewire.defaultAudioSink = null;
+    }
+
+    // PipeWire todavía no contestó: los pasos siguientes no se pierden.
+    function test_rueda_sigue_desde_lo_pedido() {
+        iconos(2);
+        const s = conSalida("iconos");
+        girar(s, "volumen", 120);
+        audio.volume = .4;
+        girar(s, "volumen", 120);
+        fuzzyCompare(audio.volume, .5, .001);
+        wait(450);
+        audio.volume = .2;
+        girar(s, "volumen", 120);
+        fuzzyCompare(audio.volume, .25, .001);
+        Pipewire.defaultAudioSink = null;
+    }
+
+    function test_rueda_sin_salida_o_con_muestra() {
+        iconos(5);
+        const s = createTemporaryObject(cEstado, caso, { look: "iconos" });
+        waitForRendering(s);
+        osd.clear();
+        girar(s, "volumen", 120);
+        const m = createTemporaryObject(cEstado, caso, { sample: estado });
+        waitForRendering(m);
+        girar(m, "volumen", 120);
+        compare(osd.count, 0);
     }
 
     function test_estado_mira_la_red_solo_sin_muestra() {

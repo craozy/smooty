@@ -9,6 +9,8 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.tags
     // Datos de muestra {active, occupied: [índices]}: con ellos no se lee el compositor.
@@ -88,7 +90,7 @@ Island {
             a: isla.from
             b: isla.to
             t: tm.value
-            color: Theme.pri
+            color: isla.th.pri
         }
 
         // Rastro: una línea bajo los puntos que va al activo y se estira con la velocidad.
@@ -102,7 +104,7 @@ Island {
             width: tramo.w
             height: 3
             radius: 2
-            color: Theme.pri
+            color: isla.th.pri
         }
 
         Row {
@@ -149,7 +151,7 @@ Island {
                             width: (isla.pills ? tag.pill.w : .5) * isla.em
                             height: .5 * isla.em
                             radius: height / 2
-                            color: isla.pills ? Qt.tint(Theme.on, Qt.rgba(Theme.pri.r, Theme.pri.g, Theme.pri.b, tag.stretch)) : Theme[tag.dot.color]
+                            color: isla.pills ? Qt.tint(isla.th.on, Qt.rgba(isla.th.pri.r, isla.th.pri.g, isla.th.pri.b, tag.stretch)) : Theme[tag.dot.color]
                         }
 
                         Text {

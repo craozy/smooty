@@ -5,6 +5,8 @@ import "../core"
 Item {
     id: sel
 
+    readonly property var th: Theme.of(sel)
+
     // [[valor, texto]].
     property var options: []
     // El valor elegido.
@@ -65,7 +67,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 1.4 * sel.em
-        color: Theme.s2
+        color: sel.th.s2
     }
 
     Label {
@@ -94,7 +96,7 @@ Item {
             height: width
             rotation: 45
             antialiasing: true
-            color: Theme.on
+            color: sel.th.on
         }
     }
 
@@ -146,9 +148,9 @@ Item {
                 // Debajo del control; si no entra, arriba.
                 y: at.y + sel.height + pad + height <= layer.height ? at.y + sel.height + pad : Math.max(0, at.y - pad - height)
                 radius: 1.2 * sel.em
-                color: Theme.s1
+                color: sel.th.s1
                 border.width: 2
-                border.color: Theme.s3
+                border.color: sel.th.s3
 
                 Flickable {
                     id: view
@@ -179,14 +181,14 @@ Item {
                                 width: rows.width
                                 height: panel.rowHeight
                                 radius: (chosen ? sel.rk : 1.5 * Math.min(1, sel.rk)) * sel.em
-                                color: chosen ? Theme.pric : Qt.rgba(Theme.s2.r, Theme.s2.g, Theme.s2.b, area.containsMouse ? 1 : 0)
+                                color: chosen ? sel.th.pric : Qt.rgba(sel.th.s2.r, sel.th.s2.g, sel.th.s2.b, area.containsMouse ? 1 : 0)
 
                                 Label {
                                     x: .6 * sel.em
                                     width: row.width - 2 * x
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: row.modelData[1]
-                                    color: row.chosen ? Theme.onpric : Theme.on
+                                    color: row.chosen ? sel.th.onpric : sel.th.on
                                     weight: 600
                                     elide: Text.ElideRight
                                 }

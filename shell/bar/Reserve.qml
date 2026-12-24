@@ -8,7 +8,8 @@ import "../core"
 // Es invisible y no recibe el mouse.
 PanelWindow {
     readonly property bool abajo: Config.c.lugar === "abajo"
-    readonly property int alto: Math.round((Config.c.alto + 2 * Config.c.separacion) / 16 * Config.em)
+    // El notch va pegado al borde: no hay separación.
+    readonly property int alto: Math.round((Config.c.alto + (Config.c.barra === "notch" ? 0 : 2 * Config.c.separacion)) / 16 * Config.em)
 
     anchors {
         left: true

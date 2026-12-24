@@ -8,6 +8,8 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.apagar
     // Con muestra ({}) es una vista previa: no es un botón.
@@ -21,13 +23,13 @@ Island {
     button: sample === null
     full: natural([icono.width, style === "texto" ? texto.implicitWidth : null])
     // En Acento el fondo es el de error, también en la barra continua o en una isla compartida.
-    tint: acento ? Theme.err : Config.c.barra === "continua" || grouped ? "transparent" : Theme.glass
+    tint: acento ? isla.th.err : !islas || grouped ? "transparent" : isla.th.glass
 
     LazyIcon {
         id: icono
         objectName: "icono"
         text: "power_settings_new"
-        onLoaded: item.color = Qt.binding(() => isla.acento ? isla._sobreError : Theme.on)
+        onLoaded: item.color = Qt.binding(() => isla.acento ? isla._sobreError : isla.th.on)
     }
 
     Text {
@@ -36,7 +38,7 @@ Island {
         anchors.verticalCenter: parent.verticalCenter
         visible: isla.style === "texto"
         text: I18n.t("Apagar")
-        color: Theme.on
+        color: isla.th.on
         font: isla.font()
     }
 }

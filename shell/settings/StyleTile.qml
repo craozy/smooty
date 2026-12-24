@@ -132,10 +132,10 @@ Item {
             visible: tile._preview !== null && tile._preview.shown
             enabled: false
 
-            // En la barra continua el fondo lo pone la barra: acá, detrás del módulo.
+            // En Continua y en Notch el fondo lo pone la barra: acá, detrás del módulo.
             Rectangle {
                 anchors.fill: parent
-                visible: Config.c.barra === "continua"
+                visible: Config.c.barra !== "islas"
                 radius: height / 2 * Math.min(1, tile.rk)
                 color: Theme.glass
             }

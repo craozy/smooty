@@ -11,6 +11,8 @@ import "islands.js" as I
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.titulo
     // Datos de muestra {title, icon}: con ellos no se lee la ventana activa.
@@ -53,7 +55,7 @@ Island {
         rightPadding: isla.pildora ? .85 * isla.em : 0
         text: isla.titulo
         elide: Text.ElideRight
-        color: isla.pildora ? Theme.on : Theme.dim
+        color: isla.pildora ? isla.th.on : isla.th.dim
         font: isla.font(500)
 
         Rectangle {
@@ -64,7 +66,7 @@ Island {
             anchors.verticalCenter: parent.verticalCenter
             visible: isla.pildora
             radius: height / 2 * Math.min(1, Config.c.redondez / 100)
-            color: Theme.s3
+            color: isla.th.s3
         }
 
         Item {
@@ -80,7 +82,7 @@ Island {
                 text: isla.conIcono ? isla.icono : ""
                 onLoaded: {
                     item.size = Qt.binding(() => isla._icono);
-                    item.color = Qt.binding(() => isla.pildora ? Theme.on : Theme.pri);
+                    item.color = Qt.binding(() => isla.pildora ? isla.th.on : isla.th.pri);
                 }
             }
         }

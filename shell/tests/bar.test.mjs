@@ -43,10 +43,12 @@ test('module_files_exist', () => {
 });
 
 test('open_matches_prototype_data_open', () => {
-    assert.deepEqual(plain(B.OPEN), { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    assert.deepEqual(plain(B.OPEN), { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    // El del clima abre su panel en otro prototipo.
+    const html3 = readFileSync(new URL('../../docs/prototipo/pronostico.html', import.meta.url), 'utf8');
     for (const [k, name] of Object.entries(plain(B.OPEN))) {
         const id = B.MO[k][0].slice(1);
-        const tag = html.match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))[0];
+        const tag = (k === 'wea' ? html3 : html).match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))[0];
         assert.equal(tag.match(/data-open="([^"]*)"/)[1], name, k);
     }
 });
@@ -106,6 +108,22 @@ test('volume_icon_and_text', () => {
     assert.equal(B.volPercent(0.456), 46);
     assert.equal(B.volPercent(1.5), 150);
     assert.equal(B.volText(46), '46 %');
+});
+
+test('volume_wheel', () => {
+    const w = (p, d) => plain(B.volWheel(p, d));
+    // Un paso de un mouse común es un 5 %.
+    assert.deepEqual(w(40, 120), { percent: 45, rest: 0 });
+    assert.deepEqual(w(40, -120), { percent: 35, rest: 0 });
+    // Un panel táctil manda de a poco: se junta.
+    assert.deepEqual(w(40, 15), { percent: 40, rest: 15 });
+    assert.deepEqual(w(40, 30), { percent: 41, rest: 6 });
+    assert.deepEqual(w(40, -30), { percent: 39, rest: -6 });
+    assert.equal(w(98, 120).percent, 100);
+    assert.equal(w(3, -120).percent, 0);
+    // Más de 100, puesto desde afuera: subir no lo baja.
+    assert.equal(w(130, 120).percent, 130);
+    assert.equal(w(130, -120).percent, 125);
 });
 
 test('tag_dots_opacity_and_color', () => {
@@ -456,4 +474,32 @@ test('shared_islands_skip_hidden_modules', () => {
     // Ninguno a la vista, o un `lay` todavía sin orden: ningún fondo.
     assert.deepEqual(plain(B.shared(lay([]))).runs, []);
     assert.deepEqual(plain(B.shared({ hidden: [], x: {}, w: {} })).runs, []);
+});
+
+// Con el notch, el centro tiene un ancho mínimo.
+test('notch_center_has_a_minimum_width', () => {
+    const z = () => zones([pill('#p-run', 50)], [pill('#p-clock', 100)], [pill('#p-bell', 50)]);
+    const r = plain(B.fit(z(), 1000, 20, GI, GJ, 280));
+    assert.deepEqual(r.cen, [360, 280]);
+    // En el medio del notch.
+    assert.equal(r.x['#p-clock'], 450);
+    assert.deepEqual([r.x['#p-run'], r.x['#p-bell']], [0, 950]);
+    // Si lo del centro mide más, el notch es de ese ancho.
+    assert.deepEqual(plain(B.fit(z(), 1000, 20, GI, GJ, 60)).cen, [450, 100]);
+    // Sin notch, como siempre.
+    assert.equal('cen' in plain(B.fit(z(), 1000, 20, GI, GJ)), false);
+});
+
+test('notch_hides_what_would_go_under_it', () => {
+    const z = zones([], [pill('#p-clock', 100)], [pill('#p-wea', 200), pill('#p-bell', 150)]);
+    // Entran sin tocar el reloj, pero no sin meterse abajo del notch.
+    assert.deepEqual(plain(B.fit(z, 860, 20, GI, GJ)).hidden, []);
+    const r = plain(B.fit(z, 860, 20, GI, GJ, 300));
+    assert.deepEqual(r.hidden, ['#p-wea']);
+    assert.ok(r.x['#p-bell'] >= r.cen[0] + r.cen[1]);
+});
+
+test('zone_of_a_selector', () => {
+    const mods = { izq: ['run'], cen: ['clock'], der: ['bell'] };
+    assert.deepEqual(['#p-run', '#p-clock', '#rec', '#p-bell', '#mus'].map(s => B.zoneOf(mods, s)), [0, 1, 1, 2, -1]);
 });

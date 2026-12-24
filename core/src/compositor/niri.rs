@@ -129,6 +129,7 @@ impl Niri {
                     title: w.title.clone().unwrap_or_default(),
                 }),
             keyboard: self.keyboard.clone(),
+            rounding: None,
         }
     }
 

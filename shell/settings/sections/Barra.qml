@@ -11,6 +11,7 @@ Column {
     property var win
 
     readonly property var c: Config.c
+    readonly property bool notch: c.barra === "notch"
 
     spacing: 1.4 * Config.em
 
@@ -29,9 +30,61 @@ Column {
             label: I18n.t("Estilo")
 
             W.Seg {
-                options: [["islas", I18n.t("Islas")], ["continua", I18n.t("Continua")]]
+                options: [["islas", I18n.t("Islas")], ["continua", I18n.t("Continua")], ["notch", I18n.t("Notch")]]
                 current: seccion.c.barra
                 onPicked: v => Config.set("barra", v)
+            }
+        }
+
+        W.SetRow {
+            objectName: "costados"
+            visible: seccion.notch
+            label: I18n.t("A los costados")
+            desc: I18n.t("Sueltos sobre el fondo, como en un celular, o en una pestaña por esquina")
+
+            W.Seg {
+                options: [["pestanas", I18n.t("Pestañas")], ["sueltos", I18n.t("Sueltos")]]
+                current: seccion.c.costados
+                onPicked: v => Config.set("costados", v)
+            }
+        }
+
+        W.SetRow {
+            objectName: "ncolor"
+            visible: seccion.notch
+            label: I18n.t("Color del notch")
+
+            W.Seg {
+                options: [["negro", I18n.t("Negro")], ["tema", I18n.t("Del tema")]]
+                current: seccion.c.ncolor
+                onPicked: v => Config.set("ncolor", v)
+            }
+        }
+
+        W.SetRow {
+            objectName: "nancho"
+            visible: seccion.notch
+            full: true
+
+            W.RangeOpt {
+                label: I18n.t("Ancho mínimo del notch")
+                key: "nancho"
+                min: 160
+                max: 420
+                unit: " px"
+            }
+        }
+
+        W.SetRow {
+            objectName: "lente"
+            visible: seccion.notch
+            label: I18n.t("Cámara y parlante")
+            desc: I18n.t("Un detalle dibujado, sin función")
+
+            W.Switch {
+                objectName: "sw-lente"
+                checked: seccion.c.lente === "si"
+                onToggled: Config.set("lente", checked ? "no" : "si")
             }
         }
 

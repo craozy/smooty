@@ -21,7 +21,16 @@ function coreCommand(core) {
     return ['sh', '-c', '"$0" serve; exit $?', core || 'smooty-core'];
 }
 
-// Estado antes del primer evento; los colores son los iniciales del prototipo.
+// Los colores antes del primer evento: los iniciales del prototipo.
+function firstColors() {
+    return {
+        surface: '#15121a', s1: '#1e1a24', s2: '#2a2531', s3: '#37313f',
+        on: '#eeeeee', dim: '#bbbbbb', pri: '#d0bcff', onpri: '#381e72',
+        pric: '#4f378b', onpric: '#eaddff', ter: '#efb8c8', onter: '#492532'
+    };
+}
+
+// Estado antes del primer evento.
 function initial() {
     return {
         compositor: '',
@@ -30,11 +39,15 @@ function initial() {
         // El app id de la ventana activa (la clase en Hyprland).
         windowApp: '',
         seeds: [],
-        colors: {
-            surface: '#15121a', s1: '#1e1a24', s2: '#2a2531', s3: '#37313f',
-            on: '#eeeeee', dim: '#bbbbbb', pri: '#d0bcff', onpri: '#381e72',
-            pric: '#4f378b', onpric: '#eaddff', ter: '#efb8c8', onter: '#492532'
-        },
+        colors: firstColors(),
+        // Los del modo oscuro, para lo que va sobre negro.
+        dark: firstColors(),
+        // El radio de las ventanas, en px; -1 si el compositor no lo dice.
+        rounding: -1,
+        // Los colores de otro fondo ({path, seed, seeds, colors, dark}), el último que se pidió.
+        preview: null,
+        // Los colores de cada imagen: ruta → semillas (ninguna si no se pudo leer).
+        imageSeeds: {},
         sys: null,
         net: { available: false, wifi: false, kind: 'none', ssid: '', signal: 0, networks: [] },
         brightness: { available: false, percent: 0 },
@@ -206,7 +219,13 @@ function reduce(state, event) {
     case 'window':
         return Object.assign({}, state, { windowTitle: event.title, windowApp: event.app_id || '' });
     case 'palette':
-        return Object.assign({}, state, { seeds: event.seeds, colors: event.colors });
+        return Object.assign({}, state, { seeds: event.seeds, colors: event.colors, dark: event.dark || event.colors });
+    case 'rounding':
+        return Object.assign({}, state, { rounding: event.px });
+    case 'image_seeds':
+        return Object.assign({}, state, {
+            imageSeeds: Object.assign({}, state.imageSeeds, { [event.path]: event.seeds })
+        });
     case 'sys':
     case 'brightness':
     case 'night':
@@ -222,6 +241,7 @@ function reduce(state, event) {
     case 'cursor':
     case 'ruido':
     case 'wallpapers':
+    case 'preview':
         return withEvent(state, event.ev, event);
     case 'network':
         return withEvent(state, 'net', event);

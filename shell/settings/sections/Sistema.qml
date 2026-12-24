@@ -20,7 +20,7 @@ Column {
     // Aparte, para que el campo se actualice solo si cambia la ciudad y no pise lo que se escribe.
     readonly property string ciudad: c.city
     // Lo que vuelve al estado inicial: la apariencia y la barra.
-    readonly property var deFabrica: ["barra", "lugar", "abrir", "rebote", "velocidad", "redondez", "alto",
+    readonly property var deFabrica: ["barra", "costados", "ncolor", "nancho", "lente", "lugar", "abrir", "rebote", "velocidad", "redondez", "alto",
         "separacion", "opacidad", "blur", "escala", "letra", "fuente", "fondo", "semilla", "estilo", "modo",
         "tema", "calma", "mods", "fecha", "segundos", "formato", "tags", "cancion", "volnum", "fondoPropio",
         "espacios", "reloj", "musica", "estado", "sistema", "bateria", "lanzador", "titulo", "clima", "avisos",

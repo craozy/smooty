@@ -11,6 +11,8 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.bandeja
     // Datos de muestra {items: [ícono de Material Symbols]}: con ellos no se lee la bandeja.
@@ -89,7 +91,7 @@ Island {
                         anchors.fill: parent
                         visible: isla.recuadros
                         radius: .7 * isla.em * Config.c.redondez / 100
-                        color: Qt.rgba(Theme.on.r, Theme.on.g, Theme.on.b, .11)
+                        color: Qt.rgba(isla.th.on.r, isla.th.on.g, isla.th.on.b, .11)
                     }
 
                     // La vista previa muestra íconos de Material Symbols.

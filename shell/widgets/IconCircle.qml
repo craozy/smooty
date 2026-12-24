@@ -7,9 +7,11 @@ import "../core"
 ClippingRectangle {
     id: circle
 
+    readonly property var th: Theme.of(circle)
+
     property string icon: ""
     property string source: ""
-    property color fg: Theme.onpric
+    property color fg: circle.th.onpric
     property bool fit: false
 
     readonly property bool hasImage: source !== "" && img.status === Image.Ready
@@ -17,7 +19,7 @@ ClippingRectangle {
     implicitWidth: 2.6 * Config.em
     implicitHeight: implicitWidth
     radius: width / 2
-    color: Theme.pric
+    color: circle.th.pric
 
     // El ícono se carga solo si hay uno: Icon.qml pide Qt ≥ 6.7 y así lo demás se prueba igual.
     Loader {

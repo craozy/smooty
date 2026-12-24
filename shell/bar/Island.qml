@@ -6,6 +6,8 @@ import "../widgets" as W
 Item {
     id: pill
 
+    readonly property var th: Theme.of(pill)
+
     // Los asigna Bar.
     property string output: ""
     property var window: null
@@ -28,9 +30,13 @@ Item {
     property real min: full
     // Partes que `fit()` puede esconder: {selector: ancho que suman}.
     property var parts: ({})
-    // Color del fondo. En la barra continua, el fondo lo pone Bar; en una isla compartida, Shared.
-    property color tint: Config.c.barra === "continua" || grouped ? "transparent" : Theme.glass
+    // Color del fondo. En Continua y en Notch lo pone Bar; en una isla compartida, Shared.
+    property color tint: !islas || grouped ? "transparent" : pill.th.glass
 
+    // Cada módulo tiene su fondo: ni en Continua ni en Notch.
+    readonly property bool islas: Config.c.barra === "islas"
+    // Está en el centro del notch: el que crece con el puntero es el notch.
+    property bool inNotch: false
     readonly property real em: Config.em
     readonly property string family: Theme.family
     // El contenido sin el fondo: lo que copia el fantasma del panel.
@@ -81,12 +87,12 @@ Item {
     // La línea finita entre dos módulos de una isla compartida, como `.jl::after` del prototipo.
     Rectangle {
         objectName: "divisor"
-        visible: (pill.edge === "middle" || pill.edge === "last") && Config.c.divisor === "si" && Config.c.barra !== "continua"
+        visible: (pill.edge === "middle" || pill.edge === "last") && Config.c.divisor === "si" && islas
         y: parent.height * .28
         width: 1
         height: parent.height * .44
         radius: .5
-        color: Qt.rgba(Theme.dim.r, Theme.dim.g, Theme.dim.b, .45)
+        color: Qt.rgba(pill.th.dim.r, pill.th.dim.g, pill.th.dim.b, .45)
     }
 
     MouseArea {
@@ -101,7 +107,7 @@ Item {
     Ease {
         id: crecer
         kind: "fast"
-        goal: !pill.button ? 1 : pill.pressed ? .95 : pill.hovered ? 1.04 : 1
+        goal: !pill.button ? 1 : pill.pressed ? .95 : pill.hovered && !pill.inNotch ? 1.04 : 1
     }
 
     // La curva `fast` de las piezas; Tags la usa como `Island.Ease`.

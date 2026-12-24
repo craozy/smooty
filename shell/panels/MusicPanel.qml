@@ -10,6 +10,8 @@ import "music.js" as M
 Item {
     id: root
 
+    readonly property var th: Theme.of(root)
+
     // Lo asigna PanelItem.
     property var panel: null
 
@@ -236,7 +238,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: radio.value
-                    color: Theme.pri
+                    color: root.th.pri
                 }
 
                 // El ícono se carga aparte: Icon.qml pide Qt ≥ 6.7 y así lo demás se prueba igual.
@@ -245,7 +247,7 @@ Item {
                     source: "../bar/Icon.qml"
                     onLoaded: {
                         item.text = Qt.binding(() => root.playing ? "pause" : "play_arrow");
-                        item.color = Qt.binding(() => Theme.onpri);
+                        item.color = Qt.binding(() => root.th.onpri);
                         item.size = Qt.binding(() => 1.35 * root.em);
                     }
                 }

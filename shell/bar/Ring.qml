@@ -7,6 +7,8 @@ import "../core"
 Shape {
     id: ring
 
+    readonly property var th: Theme.of(ring)
+
     property real value: 0
     property real thickness: 3 / 16 * Config.em
     // Radio de la línea del medio del trazo.
@@ -18,7 +20,7 @@ Shape {
 
     ShapePath {
         fillColor: "transparent"
-        strokeColor: Theme.s3
+        strokeColor: ring.th.s3
         strokeWidth: ring.thickness
 
         PathAngleArc {
@@ -33,7 +35,7 @@ Shape {
 
     ShapePath {
         fillColor: "transparent"
-        strokeColor: ring.value > 0 ? Theme.pri : "transparent"
+        strokeColor: ring.value > 0 ? ring.th.pri : "transparent"
         strokeWidth: ring.thickness
         capStyle: ShapePath.RoundCap
 

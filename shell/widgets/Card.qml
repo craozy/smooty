@@ -5,13 +5,15 @@ import "../core"
 Rectangle {
     id: card
 
+    readonly property var th: Theme.of(card)
+
     property real pad: 1
     property real gap: .5
     default property alias content: col.data
 
     readonly property real em: Config.em
 
-    color: Theme.s1
+    color: card.th.s1
     radius: 1.4 * em * Config.c.redondez / 100
     implicitWidth: col.implicitWidth + 2 * pad * em
     implicitHeight: col.implicitHeight + 2 * pad * em

@@ -18,6 +18,8 @@ import "../panels/music.js" as M
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     property string look: Config.c.musica
     // { title, progress: 0 a 1, playing, colors: [color] }.
     property var sample: null
@@ -151,7 +153,7 @@ Island {
                 width: 3
                 height: eq.height
                 radius: 2
-                color: Theme.pri
+                color: isla.th.pri
                 transform: Scale {
                     origin.y: eq.height / 2
                     yScale: B.lvl(index, 5, isla.t, isla.playing)
@@ -168,7 +170,7 @@ Island {
         visible: isla.withSong && !isla.hides("#song")
         text: isla.title
         elide: Text.ElideRight
-        color: Theme.on
+        color: isla.th.on
         font: isla.font()
     }
 

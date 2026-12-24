@@ -5,6 +5,7 @@ import "../../core/config.js" as C
 import "../../core/dirs.js" as D
 import "../../core/gen.js" as G
 import "../../widgets" as W
+import "../keys.js" as K
 import ".."
 
 // Ajustes → Apariencia: el fondo, los colores, las superficies y la letra.
@@ -23,6 +24,11 @@ Column {
     // Sin zenity ni kdialog no hay con qué elegir otra carpeta.
     readonly property bool sinSelector: !!Core.caps && !Core.caps.chooser
     readonly property string carpeta: c.carpeta
+    // La combinación del selector de fondos, o vacía.
+    readonly property string atajo: {
+        const r = K.current(Core.binds, c.atajos, I18n.t).find(x => x.id === "fondo");
+        return r ? K.shown(r) : "";
+    }
     property bool _mirando: false
 
     spacing: 1.4 * Config.em
@@ -50,6 +56,19 @@ Column {
         objectName: "fondo"
         width: parent.width
         title: I18n.t("Fondo")
+
+        W.SetRow {
+            objectName: "selector"
+            label: I18n.t("Selector de fondos")
+            desc: I18n.keys(seccion.atajo)
+
+            W.Btn {
+                kind: "t"
+                icon: seccion.iconos ? "wallpaper" : ""
+                text: I18n.t("Abrir")
+                onClicked: Panels.toggle("fondos", Settings.screen)
+            }
+        }
 
         W.SetRow {
             full: true

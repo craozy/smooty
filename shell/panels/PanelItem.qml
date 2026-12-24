@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Widgets
 import "../core"
+import "../notch"
 import "morph.js" as M
 import "panels.js" as P
 
@@ -8,6 +9,8 @@ import "panels.js" as P
 // Lo crea PanelHost, uno por isla de origen.
 Item {
     id: pi
+
+    readonly property var th: Theme.of(pi)
 
     // Los asigna PanelHost.
     property var host: null
@@ -26,6 +29,12 @@ Item {
     // Hacia dónde se abre: 'l', 'c' o 'r'.
     readonly property string side: M.anchor(name, entry ? entry.zone : undefined)
     readonly property var geo: host ? host.geo : ({})
+    // Cuelga del borde de la pantalla, como el notch.
+    readonly property bool hang: M.hang(geo)
+    // Sale del notch entero, no de una isla.
+    readonly property bool fromNotch: hang && !!entry && entry.zone === 1
+    // Los colores del panel (ver `Theme.of`).
+    readonly property var paleta: geo.notch && Config.c.ncolor === "negro" ? Theme.black : null
     readonly property Item content: _cur.content
     // El contenido puede pedir que un panel de paso no se cierre todavía (`hold`).
     readonly property bool held: !!content && content.hold === true
@@ -40,13 +49,21 @@ Item {
     // El último rectángulo conocido de la isla, por si deja de verse.
     property var _src: null
     property bool _gone: false
+    // Las islas que reemplaza: la suya o, si sale del notch, todas las del centro.
+    property var _islands: []
 
+    readonly property string _flush: _src ? _src.flush : ""
     readonly property var f: M.frame({
         x: sx.value, y: sy.value, w: sw.value, h: sh.value, r: sr.value, o: so.value
     }, {
         a: side, on: on, old: old, abajo: !!geo.abajo, desprende: !!geo.desprende,
-        targetW: sw.target, inW: _cur.width, ghostW: old ? _old.width : island ? island.width : 0
+        targetW: sw.target, inW: _cur.width, ghostW: old ? _old.width : _ghostW,
+        flush: _flush, gx: _src && !old ? _src.gx : 0, W: geo.W,
+        // El rebote al volver no corta lo que muestra el notch.
+        minH: hang && !on ? geo.bar : 0
     })
+
+    readonly property real _ghostW: fromNotch && _src ? _src.w : island ? island.width : 0
 
     // El contenido viejo ya no se ve: se suelta.
     readonly property bool _oldGone: old && f.ghostOpacity <= 0
@@ -68,6 +85,7 @@ Item {
         sw.jump(r.w);
         sh.jump(r.h);
         sr.jump(r.r);
+        se.jump(r.e);
         so.jump(r.o);
         _cur.file = host.resolveFile(name);
         place();
@@ -89,6 +107,7 @@ Item {
         sw.target = t.w;
         sh.target = t.h;
         sr.target = t.r;
+        se.target = t.e;
         so.target = t.o;
     }
 
@@ -126,14 +145,37 @@ Item {
     }
 
     function _source() {
-        const r = host.rectOf(island);
-        if (r)
-            _src = r;
+        const isla = host.rectOf(island);
+        if (isla) {
+            const all = fromNotch ? host.bar.islands().filter(i => i.zone === 1).map(i => i.island) : [island];
+            _claim(all);
+            const r = fromNotch && host.bar.notchRect ? host.bar.notchRect() || isla : isla;
+            _src = hang ? M.edgeSource(r, side, geo) : Object.assign({ flush: "", gx: 0 }, r);
+        }
         return _src || M.virtualSource(geo);
     }
 
+    // Las islas `all` quedan debajo de este panel.
+    function _claim(all) {
+        if (all.length === _islands.length && all.every((i, n) => i === _islands[n]))
+            return;
+        release();
+        for (const i of all)
+            i.morphed = Qt.binding(() => pi.visible);
+        _islands = all;
+    }
+
+    // Se va: las islas vuelven a verse.
+    function release() {
+        for (const i of _islands) {
+            if (i)
+                i.morphed = false;
+        }
+        _islands = [];
+    }
+
     function _check() {
-        const moving = sx.moving || sy.moving || sw.moving || sh.moving || sr.moving || so.moving;
+        const moving = sx.moving || sy.moving || sw.moving || sh.moving || sr.moving || se.moving || so.moving;
         const now = { x: sx.value, w: f.w, h: f.h, o: Math.max(0, Math.min(1, so.value)) };
         if (!_gone && M.done(now, { x: sx.target, w: sw.target, h: sh.target }, moving)) {
             _gone = true;
@@ -146,6 +188,8 @@ Item {
     Spring { id: sw }
     Spring { id: sh }
     Spring { id: sr }
+    // La curva hacia afuera de los que cuelgan.
+    Spring { id: se }
     Spring { id: so; kind: "fx" }
 
     // Mientras se cierra, mira si ya llegó.
@@ -175,53 +219,98 @@ Item {
     }
 
     Loader {
-        anchors.fill: parent
+        anchors.fill: fondo
+        // Vuelve al notch sin sombra.
+        opacity: pi.hang ? Math.max(0, Math.min(1, so.value)) : 1
         sourceComponent: pi.host ? pi.host.shadow : null
         onLoaded: item.radius = Qt.binding(() => fondo.radius)
     }
 
-    // Recorta el contenido a las esquinas redondeadas, también mientras se transforma.
+    // El fondo de uno que cuelga.
+    NotchShape {
+        objectName: "cuelga"
+        visible: pi.hang
+        x: -curve
+        y: pi.geo.abajo ? pi.height - height : 0
+        bodyW: pi.width
+        bodyH: pi.height
+        curve: Math.max(0, se.value)
+        corner: pi.f.radius
+        flush: pi._flush
+        abajo: !!pi.geo.abajo
+        color: pi.th.panel
+        // El del centro es el notch; los otros aparecen sobre la barra.
+        opacity: pi.fromNotch ? 1 : Math.max(0, Math.min(1, so.value * 5))
+    }
+
+    // Recorta el contenido a las esquinas redondeadas, también mientras se transforma. Uno que
+    // cuelga se pasa del borde de la pantalla, para que ahí las esquinas queden rectas.
     ClippingRectangle {
         id: fondo
-        anchors.fill: parent
+
+        readonly property real sobra: pi.hang ? radius : 0
+
+        x: pi._flush === "l" ? -sobra : 0
+        y: pi.geo.abajo ? 0 : -sobra
+        width: pi.width + (pi._flush ? sobra : 0)
+        height: pi.height + sobra
         radius: pi.f.radius
-        color: Theme.panel
+        color: pi.hang ? "transparent" : pi.th.panel
 
-        // El fantasma de la isla: su contenido, que se desvanece mientras crece el panel.
         Item {
-            objectName: "fantasma"
-            x: pi.f.ghostLeft
-            y: pi.geo.abajo ? fondo.height - height : 0
-            width: pi.island ? pi.island.width : 0
-            height: pi.island ? pi.island.height : 0
-            opacity: pi.old ? 0 : pi.f.ghostOpacity
-            visible: pi.island !== null
+            id: marco
 
-            ShaderEffectSource {
-                readonly property Item face: pi.island ? pi.island.face : null
-                // Dónde está `face` dentro de la isla; se recalcula si se mueve.
-                readonly property point at: face ? (face.x, face.y, face.mapToItem(pi.island, 0, 0)) : Qt.point(0, 0)
+            x: -fondo.x
+            y: -fondo.y
+            width: pi.width
+            height: pi.height
 
-                x: at.x
-                y: at.y
-                width: face ? face.width : 0
-                height: face ? face.height : 0
-                sourceItem: face
-                // Con `transforma` la isla se esconde: el panel ocupa su lugar.
-                hideSource: Config.c.abrir === "transforma"
+            // El fantasma de la isla: su contenido, que se desvanece mientras crece el panel.
+            Item {
+                objectName: "fantasma"
+                x: pi.f.ghostLeft
+                y: pi.geo.abajo ? marco.height - height : 0
+                width: pi._ghostW
+                height: pi.island ? pi.island.height : 0
+                opacity: pi.old ? 0 : pi.f.ghostOpacity
+                visible: pi.island !== null
+
+                Repeater {
+                    model: pi._islands
+
+                    ShaderEffectSource {
+                        required property Item modelData
+                        readonly property Item face: modelData ? modelData.face : null
+                        // Dónde está `face` dentro de la isla; se recalcula si se mueve.
+                        readonly property point at: face ? (face.x, face.y, face.mapToItem(modelData, 0, 0)) : Qt.point(0, 0)
+                        // Dónde está la isla en el notch.
+                        readonly property real dx: {
+                            const r = pi.fromNotch && pi._src ? pi.host.rectOf(modelData) : null;
+                            return r ? r.x - pi._src.x : 0;
+                        }
+
+                        x: dx + at.x
+                        y: at.y
+                        width: face ? face.width : 0
+                        height: face ? face.height : 0
+                        sourceItem: face
+                        // Con `transforma` la isla se esconde: el panel ocupa su lugar.
+                        hideSource: Config.c.abrir === "transforma"
+                    }
+                }
             }
-        }
 
-        Slot {
-            id: slotA
-            owner: pi
-            z: pi._turn === 0 ? 1 : 0
-        }
+            Slot {
+                id: slotA
+                owner: pi
+                z: pi._turn === 0 ? 1 : 0
+            }
 
-        Slot {
-            id: slotB
-            owner: pi
-            z: pi._turn === 1 ? 1 : 0
+            Slot {
+                id: slotB
+                owner: pi
+                z: pi._turn === 1 ? 1 : 0
+            }
         }
     }
 

@@ -5,6 +5,7 @@ pub mod compositor;
 pub mod config;
 pub mod cursor;
 pub mod greeter;
+mod preview;
 pub mod proto;
 pub mod serve;
 pub mod setup;

@@ -8,8 +8,12 @@ import "../widgets/widgets.js" as W
 Row {
     id: swatches
 
+    readonly property var th: Theme.of(swatches)
+
     property var seeds: []
     property int current: 0
+    // El tamaño de cada uno, en em.
+    property real size: 2.75
 
     signal picked(int index)
 
@@ -28,12 +32,12 @@ Row {
             readonly property bool chosen: index === swatches.current
 
             objectName: "color-" + index
-            width: 2.75 * swatches.em
+            width: swatches.size * swatches.em
             height: width
 
             // El anillo del CSS: 5 px de `on` con 3 px de `surface` adentro.
             Repeater {
-                model: [[5, Theme.on], [3, Theme.surface]]
+                model: [[5, swatches.th.on], [3, swatches.th.surface]]
 
                 Rectangle {
                     required property var modelData
@@ -61,7 +65,7 @@ Row {
             Ease {
                 id: radio
                 kind: "sp"
-                goal: muestra.chosen ? .8 * swatches.em : 1.375 * swatches.em
+                goal: (muestra.chosen ? .8 : swatches.size / 2) * swatches.em
             }
         }
     }

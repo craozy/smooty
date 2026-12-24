@@ -1,5 +1,6 @@
 import QtQuick
 import "../core"
+import "../notch/notch.js" as N
 import "morph.js" as M
 import "panels.js" as P
 
@@ -24,6 +25,8 @@ FocusScope {
     // El rectángulo que une todos los paneles.
     readonly property Item area: zona
     readonly property var instances: _list
+    // Hay un panel en el lugar del notch.
+    readonly property bool notchTaken: _list.some(it => it.fromNotch && it.visible)
 
     // Tamaño del monitor y ajustes que usa la cuenta de morph.js.
     readonly property var geo: ({
@@ -34,19 +37,23 @@ FocusScope {
             bar: Config.c.alto / 16 * Config.em,
             redondez: Config.c.redondez,
             abajo: Config.c.lugar === "abajo",
-            desprende: Config.c.abrir === "desprende"
+            desprende: Config.c.abrir === "desprende",
+            notch: Config.c.barra === "notch",
+            pest: Config.c.costados === "pestanas",
+            nr: N.radius(Config.em, Config.c.redondez, Config.c.alto / 16 * Config.em, Core.rounding)
         })
 
     // La sombra pide QtQuick.Effects (Qt ≥ 6.5). Si no está, los paneles van sin sombra;
-    // cualquier otro error de Shadow.qml se avisa.
+    // cualquier otro error de Shadow.qml se avisa. Con `host` de dueño no se libera al cerrarse el
+    // primer panel.
     readonly property Component shadow: {
-        const c = Qt.createComponent("Shadow.qml");
+        const c = Qt.createComponent("Shadow.qml", Component.PreferSynchronous, host);
         if (c.status === Component.Error && !/QtQuick\.Effects/.test(c.errorString()))
             console.warn("Shadow.qml:", c.errorString());
         return c.status === Component.Ready ? c : null;
     }
 
-    // Isla → PanelItem; '@' es el que sale del centro.
+    // Isla → PanelItem; '@' es el que sale del centro de la pantalla y 'notch', del notch.
     property var _items: ({})
     property var _list: []
     // El panel de verdad abierto (no uno de paso).
@@ -74,7 +81,9 @@ FocusScope {
     }
 
     function _open(name) {
-        const e = M.source(name, bar ? bar.islands() : []), key = e ? e.sel : "@";
+        const e = M.source(name, bar ? bar.islands() : []);
+        // Los del centro son todos el mismo notch.
+        const key = !e ? "@" : M.hang(geo) && e.zone === 1 ? "notch" : e.sel;
         const same = _items[key] || null;
         if (_cur && _cur !== same)
             _cur.shut();
@@ -94,8 +103,6 @@ FocusScope {
             it.visible = Qt.binding(() => !(it.isTransient && Shot.active));
             _items[key] = it;
             _list = _list.concat([it]);
-            if (e)
-                e.island.morphed = Qt.binding(() => it.visible);
             it.start();
         }
         _cur = it.isTransient ? null : it;
@@ -111,8 +118,7 @@ FocusScope {
         _list = _list.filter(x => x !== it);
         if (_cur === it)
             _cur = null;
-        if (it.island)
-            it.island.morphed = false;
+        it.release();
         it.destroy();
     }
 

@@ -5,6 +5,8 @@ import "../core"
 Item {
     id: viz
 
+    readonly property var th: Theme.of(viz)
+
     property var values: []
 
     readonly property int n: values.length
@@ -33,14 +35,14 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: 3
-                color: Theme.pri
+                color: viz.th.pri
             }
 
             Rectangle {
                 y: parent.height / 2
                 width: parent.width
                 height: parent.height / 2
-                color: Theme.pri
+                color: viz.th.pri
             }
         }
     }

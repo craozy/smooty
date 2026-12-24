@@ -5,9 +5,12 @@ import "bar.js" as B
 import "islands.js" as I
 
 // El clima de la ciudad escrita, en el estilo elegido: Clásico, Píldora (en una píldora llena)
-// o Detalle (con la máxima y la mínima). Sin ciudad no se muestra ni se consulta.
+// o Detalle (con la máxima y la mínima). Sin ciudad no se muestra ni se consulta. Al tocarlo se
+// abre el pronóstico.
 Island {
     id: isla
+
+    readonly property var th: Theme.of(isla)
 
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.clima
@@ -26,7 +29,8 @@ Island {
     property int espera: I.FIRST_RETRY
     readonly property alias reloj: reloj
 
-    button: false
+    // Una vista previa no es un botón.
+    button: sample === null
     shown: hayDatos
     pad: pildora ? .3 * em : .85 * em
     full: natural([caja.width, style === "detalle" ? extra.implicitWidth : null])
@@ -74,7 +78,7 @@ Island {
             anchors.fill: parent
             visible: isla.pildora
             radius: height / 2 * Math.min(1, Config.c.redondez / 100)
-            color: Theme.ter
+            color: isla.th.ter
         }
 
         Row {
@@ -89,7 +93,7 @@ Island {
                 text: isla.datos !== null ? isla.datos.icon : ""
                 onLoaded: {
                     item.size = Qt.binding(() => (isla.pildora ? 1.05 : 1.2) * isla.em);
-                    item.color = Qt.binding(() => isla.pildora ? Theme.onter : Theme.on);
+                    item.color = Qt.binding(() => isla.pildora ? isla.th.onter : isla.th.on);
                 }
             }
 
@@ -98,7 +102,7 @@ Island {
                 objectName: "temperatura"
                 anchors.verticalCenter: parent.verticalCenter
                 text: isla.datos !== null ? isla.datos.temp + "°" : ""
-                color: isla.pildora ? Theme.onter : Theme.on
+                color: isla.pildora ? isla.th.onter : isla.th.on
                 font: isla.font()
             }
         }
@@ -110,7 +114,7 @@ Island {
         anchors.verticalCenter: parent.verticalCenter
         visible: isla.style === "detalle"
         text: isla.detalle
-        color: Theme.dim
+        color: isla.th.dim
         font: isla.font(600, .82, true)
     }
 }

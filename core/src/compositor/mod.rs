@@ -79,6 +79,8 @@ pub struct State {
     pub window: Option<Window>,
     /// `None` si el compositor no informa el teclado.
     pub keyboard: Option<Keyboard>,
+    /// El radio de las ventanas, en px; `None` si no lo informa.
+    pub rounding: Option<u32>,
 }
 
 /// Distribuciones conocidas: código XKB, nombre XKB y nombre corto.

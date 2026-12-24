@@ -9,6 +9,8 @@ import "notifs.js" as N
 Item {
     id: card
 
+    readonly property var th: Theme.of(card)
+
     // La nota de Notifs.list.
     property var note: null
 
@@ -107,7 +109,7 @@ Item {
         height: card.height
         opacity: N.swipeOpacity(x)
         radius: 1.3 * card.em * Config.c.redondez / 100
-        color: Theme.s1
+        color: card.th.s1
 
         IconCircle {
             id: ico

@@ -8,6 +8,8 @@ import "music.js" as M
 Item {
     id: wave
 
+    readonly property var th: Theme.of(wave)
+
     // De 0 a 1.
     property real pos: 0
     // Altura de las olas, de 0 a 1.
@@ -42,7 +44,7 @@ Item {
 
         ShapePath {
             fillColor: "transparent"
-            strokeColor: wave.path.played !== "" ? Theme.pri : "transparent"
+            strokeColor: wave.path.played !== "" ? wave.th.pri : "transparent"
             strokeWidth: 5 * wave.k
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
@@ -54,7 +56,7 @@ Item {
 
         ShapePath {
             fillColor: "transparent"
-            strokeColor: wave.path.rest !== "" ? Theme.s3 : "transparent"
+            strokeColor: wave.path.rest !== "" ? wave.th.s3 : "transparent"
             strokeWidth: 5 * wave.k
             capStyle: ShapePath.RoundCap
 
@@ -70,7 +72,7 @@ Item {
         width: 5 * wave.k
         height: 24 * wave.k
         radius: 2.5 * wave.k
-        color: Theme.pri
+        color: wave.th.pri
     }
 
     MouseArea {

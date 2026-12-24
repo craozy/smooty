@@ -7,6 +7,8 @@ import "widgets.js" as W
 Item {
     id: sl
 
+    readonly property var th: Theme.of(sl)
+
     property real value: 50
     property string icon: ""
     property bool thin: false
@@ -37,7 +39,7 @@ Item {
         height: sl.height
         leftRadius: sl._r
         rightRadius: sl._rHandle
-        color: Theme.pri
+        color: sl.th.pri
     }
 
     Sides {
@@ -47,7 +49,7 @@ Item {
         height: sl.height
         leftRadius: sl._rHandle
         rightRadius: sl._r
-        color: Theme.s3
+        color: sl.th.s3
     }
 
     Rectangle {
@@ -58,7 +60,7 @@ Item {
         width: .3 * sl.em
         height: sl.height + .4 * sl.em
         radius: .2 * sl.em
-        color: Theme.pri
+        color: sl.th.pri
         transform: Scale {
             origin.x: manija.width / 2
             origin.y: manija.height / 2
@@ -75,7 +77,7 @@ Item {
         source: "../bar/Icon.qml"
         onLoaded: {
             item.text = Qt.binding(() => sl.icon);
-            item.color = Qt.binding(() => sl._low ? Theme.on : Theme.onpri);
+            item.color = Qt.binding(() => sl._low ? sl.th.on : sl.th.onpri);
             item.size = Qt.binding(() => 1.35 * sl.em);
         }
     }

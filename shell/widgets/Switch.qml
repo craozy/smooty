@@ -6,6 +6,8 @@ import "../core"
 Item {
     id: swi
 
+    readonly property var th: Theme.of(swi)
+
     property bool checked: false
 
     signal toggled
@@ -19,7 +21,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: swi.em
-        color: swi.checked ? Theme.pri : Theme.s3
+        color: swi.checked ? swi.th.pri : swi.th.s3
 
         Behavior on color {
             ColorAnimation { duration: Motion.still ? 0 : 200 }
@@ -34,7 +36,7 @@ Item {
         height: width
         radius: width / 2
         scale: 1 + .25 * corrido.value
-        color: swi.checked ? Theme.onpri : Theme.dim
+        color: swi.checked ? swi.th.onpri : swi.th.dim
 
         Behavior on color {
             ColorAnimation { duration: Motion.still ? 0 : 200 }

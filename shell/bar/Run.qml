@@ -8,6 +8,8 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.lanzador
     // Con muestra ({}) es una vista previa: no es un botón y los puntos ondulan solos.
@@ -49,7 +51,7 @@ Island {
         anchors.verticalCenter: parent.verticalCenter
         visible: isla.style === "texto"
         text: I18n.t("Apps")
-        color: Theme.on
+        color: isla.th.on
         font: isla.font()
     }
 
@@ -87,7 +89,7 @@ Island {
                 height: width
                 radius: width / 2
                 scale: 1 + .75 * a
-                color: index === 4 ? Theme.pri : Qt.tint(Theme.on, Qt.rgba(Theme.pri.r, Theme.pri.g, Theme.pri.b, a))
+                color: index === 4 ? isla.th.pri : Qt.tint(isla.th.on, Qt.rgba(isla.th.pri.r, isla.th.pri.g, isla.th.pri.b, a))
 
                 SequentialAnimation {
                     id: onda

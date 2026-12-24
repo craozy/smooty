@@ -367,4 +367,14 @@ TestCase {
         Panels.close();
         tryVerify(() => host.instances.length === 0, 1000);
     }
+
+    // La sombra sigue para los paneles que se abren después.
+    function test_shadow_survives_garbage_collection() {
+        if (!host.shadow)
+            skip("sin QtQuick.Effects");
+        gc();
+        wait(50);
+        gc();
+        verify(host.shadow);
+    }
 }

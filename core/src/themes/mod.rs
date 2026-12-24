@@ -58,6 +58,11 @@ impl Pal {
             roles: None,
         }
     }
+
+    /// Los colores del modo oscuro, sea cual sea el modo en uso.
+    pub fn on_black(&self) -> &BTreeMap<String, String> {
+        if self.dark { &self.colors } else { &self.other }
+    }
 }
 
 /// Pedidos para el trabajador de los temas.

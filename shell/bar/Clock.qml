@@ -9,6 +9,8 @@ import "bar.js" as B
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.reloj
     // Datos de muestra {date}: con ellos se muestra esa fecha y el reloj no corre.
@@ -75,7 +77,7 @@ Island {
         anchors.verticalCenter: parent.verticalCenter
         visible: isla.dateShown && !isla.insignia
         text: isla.now.date
-        color: Theme.on
+        color: isla.th.on
         font: isla.font()
     }
 
@@ -90,7 +92,7 @@ Island {
             objectName: "fondoHora"
             anchors.fill: parent
             radius: height / 2 * Math.min(1, isla.c.redondez / 100)
-            color: Theme.pri
+            color: isla.th.pri
             opacity: isla.fill
         }
 
@@ -99,7 +101,7 @@ Island {
             objectName: "hora"
             anchors.centerIn: parent
             text: isla.now.time
-            color: Qt.tint(Theme.on, Qt.rgba(Theme.onpri.r, Theme.onpri.g, Theme.onpri.b, isla.fill))
+            color: Qt.tint(isla.th.on, Qt.rgba(isla.th.onpri.r, isla.th.onpri.g, isla.th.onpri.b, isla.fill))
             font: isla.font(600, .94, true)
         }
     }
@@ -113,14 +115,14 @@ Island {
         width: dia.implicitWidth + isla.em
         height: Math.round(.8 * isla.em) + .64 * isla.em
         radius: .55 * isla.em * isla.c.redondez / 100
-        color: Theme.ter
+        color: isla.th.ter
 
         Text {
             id: dia
             objectName: "dia"
             anchors.centerIn: parent
             text: isla.now.day
-            color: Theme.onter
+            color: isla.th.onter
             font: isla.font(750, .8)
         }
     }

@@ -11,6 +11,8 @@ import "islands.js" as I
 Island {
     id: isla
 
+    readonly property var th: Theme.of(isla)
+
     // Estilo; las vistas previas de Ajustes → Módulos lo fijan.
     property string look: Config.c.avisos
     // Datos de muestra {count, arrive}: cada cambio de `arrive` es un aviso que llega.
@@ -148,14 +150,14 @@ Island {
             width: .6 * isla.em + 4
             height: width
             radius: width / 2
-            color: Theme.surface
+            color: isla.th.surface
 
             Rectangle {
                 anchors.centerIn: parent
                 width: .6 * isla.em
                 height: width
                 radius: width / 2
-                color: Theme.ter
+                color: isla.th.ter
             }
         }
     }
@@ -169,13 +171,13 @@ Island {
         width: Math.max(height, cifra.implicitWidth + .6 * isla.em)
         height: 1.25 * isla.em
         radius: Math.min(height / 2, isla.em)
-        color: Theme.ter
+        color: isla.th.ter
 
         Label {
             id: cifra
             anchors.centerIn: parent
             text: isla.cuenta
-            color: Theme.onter
+            color: isla.th.onter
             size: .8
             weight: 750
         }
@@ -190,13 +192,13 @@ Island {
         height: isla.height - .6 * isla.em
         width: Math.max(height, cifraGrande.implicitWidth + 1.5 * isla.em)
         radius: height / 2 * Math.min(1, Config.c.redondez / 100)
-        color: Theme.pri
+        color: isla.th.pri
 
         Text {
             id: cifraGrande
             anchors.centerIn: parent
             text: isla.cuenta
-            color: Theme.onpri
+            color: isla.th.onpri
             font: isla.font(750)
         }
     }
