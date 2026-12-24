@@ -535,35 +535,54 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
     }
 }
 
-/// Atiende los pedidos hasta que se suelta el `Sender`. Las búsquedas y las bajadas van
-/// en hilos propios: una bajada larga no frena una búsqueda. De las búsquedas que se
-/// juntan mientras se contesta una, solo importa la última.
+/// Un hilo que busca en una sola fuente: de las búsquedas que se juntan mientras
+/// contesta una, solo atiende la última.
+fn lane(get: Get, emit: Emit) -> mpsc::Sender<Search> {
+    let (tx, pending) = mpsc::channel::<Search>();
+    thread::spawn(move || {
+        while let Ok(mut s) = pending.recv() {
+            while let Ok(newer) = pending.try_recv() {
+                s = newer;
+            }
+            search(&s, &get, &*emit);
+        }
+    });
+    tx
+}
+
+/// Atiende los pedidos hasta que se suelta el `Sender`. Cada fuente busca en su hilo y
+/// las bajadas van en otro: una fuente lenta no demora a la otra, ni una bajada larga a
+/// una búsqueda.
 pub fn run(home: &Path, rx: Receiver<WebMsg>, emit: Emit, get: Get, save: Save) {
-    let (searches, pending) = mpsc::channel::<Search>();
+    let lanes = [WALLHAVEN, WALLHALLA].map(|source| (source, lane(get.clone(), emit.clone())));
+    let (downloads, queued) = mpsc::channel::<(Download, PathBuf)>();
     {
         let emit = emit.clone();
         thread::spawn(move || {
-            while let Ok(mut s) = pending.recv() {
-                while let Ok(newer) = pending.try_recv() {
-                    s = newer;
-                }
-                search(&s, &get, &*emit);
+            for (d, dir) in queued {
+                download(&d, &dir, &save, &*emit);
             }
         });
     }
-    let (downloads, queued) = mpsc::channel::<(Download, PathBuf)>();
-    thread::spawn(move || {
-        for (d, dir) in queued {
-            download(&d, &dir, &save, &*emit);
-        }
-    });
     let mut dir = wallpapers::resolve(home, "");
     // Si un hilo ya no está, el pedido se pierde: no hay a quién dárselo.
     for msg in rx {
         match msg {
             WebMsg::Dir(chosen) => dir = wallpapers::resolve(home, &chosen),
             WebMsg::Search(s) => {
-                let _ = searches.send(s);
+                for source in &s.sources {
+                    let one = Search {
+                        sources: vec![source.clone()],
+                        ..s.clone()
+                    };
+                    match lanes.iter().find(|(name, _)| name == source) {
+                        Some((_, tx)) => {
+                            let _ = tx.send(one);
+                        }
+                        // Una fuente desconocida contesta su error enseguida.
+                        None => search(&one, &get, &*emit),
+                    }
+                }
             }
             WebMsg::Download(d) => {
                 let _ = downloads.send((d, dir.clone()));
@@ -1334,6 +1353,36 @@ mod tests {
     fn next(got: &mpsc::Receiver<Event>) -> Event {
         got.recv_timeout(Duration::from_secs(5))
             .expect("el trabajador no emitió nada")
+    }
+
+    #[test]
+    fn a_slow_source_does_not_hold_back_the_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, save) = saver(PNG, false);
+        let (open, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        // Wallhalla espera a que se la deje contestar.
+        let get: Get = Arc::new(move |url| {
+            if url.starts_with("https://wallhalla.com/") {
+                gate.lock().unwrap().recv().unwrap();
+                return Ok((200, WALLHALLA_BEST.to_string()));
+            }
+            Ok((200, WALLHAVEN_JSON.to_string()))
+        });
+        let (tx, got) = start(tmp.path(), get, save);
+        let who = |e: Event| match e {
+            Event::WebResults { id, source, .. } => (source, id),
+            other => panic!("{other:?}"),
+        };
+        tx.send(WebMsg::Search(popular(1))).unwrap();
+        assert_eq!(who(next(&got)), ("wallhaven".into(), 1));
+        tx.send(WebMsg::Search(popular(2))).unwrap();
+        // La segunda búsqueda de Wallhaven no espera a la primera de Wallhalla.
+        assert_eq!(who(next(&got)), ("wallhaven".into(), 2));
+        open.send(()).unwrap();
+        assert_eq!(who(next(&got)), ("wallhalla".into(), 1));
+        open.send(()).unwrap();
+        assert_eq!(who(next(&got)), ("wallhalla".into(), 2));
     }
 
     #[test]
