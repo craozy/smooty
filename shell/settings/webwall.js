@@ -1,0 +1,137 @@
+.pragma library
+
+// Ajustes → Apariencia → Fondo, pestaña Web: las fuentes, las resoluciones y lo que se ve de
+// cada búsqueda. Lo de cada fuente llega del núcleo como `Core.web[fuente]`
+// ({id, page, items, more, error, loading}).
+
+// [clave, nombre, marca], en el orden en que se piden y se intercalan.
+var SOURCES = [['wallhaven', 'Wallhaven', 'WH'], ['wallhalla', 'Wallhalla', 'WL']];
+
+// [clave, ancho, alto, nombre]: al menos ese ancho y ese alto. De la más alta a la más baja.
+var RES = [['4k', 3840, 2160, '4K'], ['1440p', 2560, 1440, '1440p'], ['1080p', 1920, 1080, '1080p']];
+
+// Se busca después de dejar de escribir, en ms.
+var WAIT = 350;
+
+function res(key) {
+    return RES.find(r => r[0] === key) || RES[RES.length - 1];
+}
+
+function label(key) {
+    return res(key)[3];
+}
+
+function sourceName(key) {
+    const s = SOURCES.find(x => x[0] === key);
+    return s ? s[1] : key;
+}
+
+// La resolución que le corresponde a un monitor de w × h: la más alta que entra, también girado.
+function forMonitor(w, h) {
+    const a = Math.max(w, h), b = Math.min(w, h);
+    const r = RES.find(x => a >= x[1] && b >= x[2]);
+    return r ? r[0] : RES[RES.length - 1][0];
+}
+
+// El tamaño del monitor `screen` (o del primero), como lo da el evento `display`; null si no se sabe.
+function monitor(outputs, screen) {
+    const o = outputs.find(x => x.name === screen) || outputs[0];
+    return o && o.mode ? { w: o.mode.width, h: o.mode.height } : null;
+}
+
+// Las fuentes con `key` prendida o apagada, en su orden; null si era la última prendida.
+function toggle(sources, key) {
+    if (sources.indexOf(key) >= 0)
+        return sources.length < 2 ? null : sources.filter(s => s !== key);
+    return SOURCES.map(s => s[0]).filter(s => s === key || sources.indexOf(s) >= 0);
+}
+
+// Lo que se le pide al núcleo, sin `cmd` ni `id` (los pone Core).
+function request(query, sources, resKey, page) {
+    const r = res(resKey);
+    return {
+        query: query.trim(),
+        sources: SOURCES.map(s => s[0]).filter(s => sources.indexOf(s) >= 0),
+        min_w: r[1],
+        min_h: r[2],
+        page: page
+    };
+}
+
+function key(item) {
+    return item.source + ':' + item.id;
+}
+
+function size(item) {
+    return item.w + '×' + item.h;
+}
+
+// Los resultados de las fuentes prendidas, intercalados, sin repetidos y de la resolución pedida
+// o más.
+function items(web, sources, resKey) {
+    const r = res(resKey);
+    const lists = SOURCES.map(s => s[0]).filter(s => sources.indexOf(s) >= 0 && web[s])
+        .map(s => web[s].items.filter(it => it.w >= r[1] && it.h >= r[2]));
+    const out = [], seen = {};
+    const n = lists.reduce((m, l) => Math.max(m, l.length), 0);
+    for (let i = 0; i < n; i++) {
+        for (const l of lists) {
+            if (i < l.length && !seen[key(l[i])]) {
+                seen[key(l[i])] = true;
+                out.push(l[i]);
+            }
+        }
+    }
+    return out;
+}
+
+// Cómo va la búsqueda en las fuentes prendidas: `loading`, alguna busca la primera página;
+// `loadingMore`, alguna la siguiente; `errors`, [[clave, nombre, mensaje]]; `failed`, fallaron
+// todas; `more`, hay más para pedir.
+function status(web, sources) {
+    const on = SOURCES.filter(s => sources.indexOf(s[0]) >= 0 && web[s[0]]);
+    const errors = on.filter(s => !web[s[0]].loading && web[s[0]].error).map(s => [s[0], s[1], web[s[0]].error]);
+    return {
+        loading: on.some(s => web[s[0]].loading && web[s[0]].page === 1),
+        loadingMore: on.some(s => web[s[0]].loading && web[s[0]].page > 1),
+        errors: errors,
+        failed: on.length > 0 && errors.length === on.length,
+        more: morePages(web, sources).length > 0
+    };
+}
+
+// Lo que pide "Cargar más": la página siguiente de cada fuente que tiene más, juntas las que van
+// por la misma.
+function morePages(web, sources) {
+    const out = [];
+    for (const [s] of SOURCES) {
+        const w = web[s];
+        if (sources.indexOf(s) < 0 || !w || w.loading || w.error || !w.more)
+            continue;
+        const g = out.find(x => x.page === w.page + 1);
+        if (g)
+            g.sources.push(s);
+        else
+            out.push({ page: w.page + 1, sources: [s] });
+    }
+    return out;
+}
+
+// La resolución que sigue para abajo, o vacío si es la más baja.
+function lower(resKey) {
+    const i = RES.findIndex(r => r[0] === resKey);
+    return i >= 0 && i < RES.length - 1 ? RES[i + 1][0] : '';
+}
+
+// Si ya está en la carpeta de fondos (`wallhaven-<id>.<ext>`), su ruta; si no, vacío.
+function downloaded(files, item) {
+    const name = item.source + '-' + item.id + '.';
+    return files.find(f => f.slice(f.lastIndexOf('/') + 1).indexOf(name) === 0) || '';
+}
+
+// Columnas de la grilla, como `repeat(auto-fill, minmax(min(10rem, 40%), 1fr))` con .4rem entre
+// columnas.
+function columns(width, em) {
+    const gap = .4 * em, min = Math.min(10 * em, .4 * width);
+    return min > 0 ? Math.max(1, Math.floor((width + gap) / (min + gap))) : 1;
+}

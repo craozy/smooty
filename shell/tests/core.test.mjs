@@ -428,3 +428,63 @@ test('errors_map_keeps_the_last_one_per_source', () => {
     // Sin ese error, el mismo objeto (no se redibuja de más).
     assert.equal(K.withoutError(d, 'display'), d);
 });
+
+test('initial_has_no_web_wallpapers', () => {
+    const s = plain(K.initial());
+    assert.deepEqual(s.web, {});
+    assert.deepEqual(s.webDl, {});
+    assert.deepEqual(s.webNew, []);
+});
+
+const item = (source, id, w = 3840, h = 2160) => ({ source, id, title: id, thumb: 'https://x/' + id + '.jpg', full: 'https://x/' + id + '.png', w, h, ext: 'png' });
+const results = (id, source, page, items, more = false, error = '') => ({ ev: 'web_results', id, source, page, items, more, error });
+
+test('web_searching_marks_each_source', () => {
+    const web = plain(K.webSearching({}, 4, ['wallhaven', 'wallhalla'], 1));
+    assert.deepEqual(web, {
+        wallhaven: { id: 4, page: 1, items: [], more: false, error: '', loading: true },
+        wallhalla: { id: 4, page: 1, items: [], more: false, error: '', loading: true }
+    });
+    // Una página más conserva lo que ya estaba; las otras fuentes no se tocan.
+    const antes = { wallhaven: { id: 4, page: 1, items: [item('wallhaven', 'a')], more: true, error: '', loading: false }, wallhalla: web.wallhalla };
+    const despues = plain(K.webSearching(antes, 5, ['wallhaven'], 2));
+    assert.deepEqual(despues.wallhaven, { id: 5, page: 2, items: [item('wallhaven', 'a')], more: false, error: '', loading: true });
+    assert.deepEqual(despues.wallhalla, web.wallhalla);
+});
+
+test('reduce_web_results_only_of_the_last_search', () => {
+    let s = Object.assign(K.initial(), { web: K.webSearching({}, 2, ['wallhaven', 'wallhalla'], 1) });
+    // Una búsqueda vieja no pisa la nueva.
+    const viejo = K.reduce(s, results(1, 'wallhaven', 1, [item('wallhaven', 'v')]));
+    assert.equal(viejo, s);
+    // Ni una fuente que no se pidió.
+    assert.equal(K.reduce(s, results(2, 'otra', 1, [item('otra', 'o')])), s);
+    s = K.reduce(s, results(2, 'wallhaven', 1, [item('wallhaven', 'a')], true));
+    assert.deepEqual(plain(s.web.wallhaven), { id: 2, page: 1, items: [item('wallhaven', 'a')], more: true, error: '', loading: false });
+    assert.equal(s.web.wallhalla.loading, true);
+    // El error de una fuente no borra la otra.
+    s = K.reduce(s, results(2, 'wallhalla', 1, [], true, 'El sitio no respondió.'));
+    assert.deepEqual(plain(s.web.wallhalla), { id: 2, page: 1, items: [], more: false, error: 'El sitio no respondió.', loading: false });
+    assert.equal(s.web.wallhaven.items.length, 1);
+    // La página 2 se suma a la 1.
+    s = Object.assign({}, s, { web: K.webSearching(s.web, 3, ['wallhaven'], 2) });
+    s = K.reduce(s, results(3, 'wallhaven', 2, [item('wallhaven', 'b')]));
+    assert.deepEqual(plain(s.web.wallhaven.items).map(x => x.id), ['a', 'b']);
+    assert.equal(s.web.wallhaven.page, 2);
+});
+
+test('reduce_web_download_marks_the_new_ones', () => {
+    let s = Object.assign(K.initial(), { webDl: K.webDownloading({}, item('wallhaven', 'a')) });
+    assert.deepEqual(plain(s.webDl), { 'wallhaven:a': { state: 'bajando', progress: 0, path: '', msg: '' } });
+    s = K.reduce(s, { ev: 'web_download', source: 'wallhaven', id: 'a', state: 'bajando', progress: 0.5, path: '', msg: '' });
+    assert.deepEqual(plain(s.webDl['wallhaven:a']), { state: 'bajando', progress: 0.5, path: '', msg: '' });
+    assert.deepEqual(plain(s.webNew), []);
+    s = K.reduce(s, { ev: 'web_download', source: 'wallhaven', id: 'a', state: 'listo', progress: 1, path: '/f/wallhaven-a.png', msg: '' });
+    assert.deepEqual(plain(s.webNew), ['/f/wallhaven-a.png']);
+    // El mismo dos veces, una sola vez.
+    s = K.reduce(s, { ev: 'web_download', source: 'wallhaven', id: 'a', state: 'listo', progress: 1, path: '/f/wallhaven-a.png', msg: '' });
+    assert.deepEqual(plain(s.webNew), ['/f/wallhaven-a.png']);
+    s = K.reduce(s, { ev: 'web_download', source: 'wallhalla', id: '7', state: 'error', progress: 0, path: '', msg: 'se cortó' });
+    assert.deepEqual(plain(s.webDl['wallhalla:7']), { state: 'error', progress: 0, path: '', msg: 'se cortó' });
+    assert.deepEqual(plain(s.webNew), ['/f/wallhaven-a.png']);
+});

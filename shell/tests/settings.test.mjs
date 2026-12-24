@@ -57,12 +57,15 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
         ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse'],
         ['Notch', 'barra'], ['Ancho mínimo del notch', 'barra'], ['Selector de fondos', 'apariencia']
     ];
-    // El tercer dato del prototipo es la tarjeta de Módulos a la que salta.
+    // El tercer dato del prototipo es la tarjeta de Módulos (o la pestaña Web) a la que salta.
     assert.deepEqual(plain(S.IDX), [...IDX, ...extra]);
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
-        if (card !== undefined) {
+        // Los fondos de la web van a la pestaña Web de Apariencia.
+        if (card === 'web')
+            assert.equal(tab, 'apariencia', label);
+        else if (card !== undefined) {
             assert.equal(tab, 'modulos', label);
             assert.ok(card in S.ST, label);
         }
@@ -130,6 +133,15 @@ test('search_takes_the_module_styles_to_modulos', () => {
     assert.equal(S.search('campanita')[0].jump, 'mc-bell');
     assert.equal(S.search('estilo de la bandeja')[0].jump, 'mc-tray');
     assert.equal(S.search('módulos y estilos')[0].jump, '');
+});
+
+test('search_takes_web_wallpapers_to_the_web_tab', () => {
+    for (const q of ['fondos de la web', 'wallhaven', 'wallhalla']) {
+        const r = plain(S.search(q));
+        assert.deepEqual(r[0], { label: r[0].label, tab: 'apariencia', icon: 'palette', short: 'Apariencia', jump: 'mc-web' }, q);
+    }
+    assert.equal(S.search('wallhalla')[0].label, 'Wallhaven y Wallhalla');
+    assert.equal(S.search('fondo de pantalla')[0].jump, '');
 });
 
 test('size_max_clamp_center', () => {
