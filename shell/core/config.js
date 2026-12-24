@@ -15,6 +15,8 @@ var DEF = {
     motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [],
     lk: '10', so: '12', su: 'nunca',
     nav: '', ter: '', arc: '', ed: '',
+    // `sinLinea` ya no tiene efecto (la línea de importación la agrega el núcleo solo): se
+    // conserva para no perder lo que tenga un config.json viejo.
     temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 }, sinLinea: [], plantillas: [],
     // Terminal: vacía o 0, lo que diga kitty.conf.
     promptEstilo: 'pildoras', terLetra: '', terTam: 0,

@@ -70,12 +70,6 @@ Column {
                 }
             }
         }
-
-        ThemeRow {
-            app: "prompt"
-            question: true
-            shown: seccion.starship
-        }
     }
 
     W.Group {
@@ -85,11 +79,6 @@ Column {
         ThemeRow {
             app: "kitty"
             name: "Usar los colores y la letra de Smooty"
-        }
-
-        ThemeRow {
-            app: "kitty"
-            question: true
         }
 
         W.SetRow {

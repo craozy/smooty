@@ -65,7 +65,6 @@ TestCase {
         Config.set("promptEstilo", "pildoras");
         Config.set("terLetra", "");
         Config.set("terTam", 0);
-        Config.set("sinLinea", []);
         Stub.proceso.escrito = [];
     }
 
@@ -83,15 +82,13 @@ TestCase {
         verify(hijo("prompt-ninguno").chosen);
     }
 
-    function test_la_linea_de_la_shell() {
+    // La línea de la shell la agrega el núcleo solo: no se pregunta nada.
+    function test_no_pregunta_por_la_linea_de_la_shell() {
         tocar(hijo("prompt-simple"));
         evento({ ev: "themes", apps: [{ id: "prompt", on: true, linked: false, file: Config.home + "/.bashrc", msg: "" }] });
-        const fila = hijo("linea-prompt");
-        compare(fila.label, "¿Agregar la línea en ~/.bashrc?");
-        tocar(hijo("si", fila));
-        compare(pedidos("theme_link"), [{ cmd: "theme_link", id: "prompt" }]);
-        evento({ ev: "themes", apps: [{ id: "prompt", on: true, linked: true, file: Config.home + "/.bashrc", msg: "" }] });
-        verify(!fila.visible);
+        compare(findChild(terminal, "linea-prompt"), null);
+        compare(findChild(terminal, "linea-kitty"), null);
+        compare(pedidos("theme_link"), []);
     }
 
     function test_el_error_del_prompt() {

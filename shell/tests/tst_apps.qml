@@ -76,7 +76,6 @@ TestCase {
 
     function init() {
         Config.set("temas", { kitty: 1, gtk: 0, qt: 0, bordes: 1, nvim: 0, zen: 0 });
-        Config.set("sinLinea", []);
         Config.set("plantillas", []);
         evento({ ev: "themes", apps: [] });
         evento({ ev: "zen", state: "nada", msg: "" });
@@ -100,17 +99,16 @@ TestCase {
         compare(Quickshell.ejecutado.length, 2);
     }
 
-    function test_la_linea_de_importacion() {
-        verify(!hijo("linea-kitty").visible);
+    // La línea de importación la agrega el núcleo solo: no se pregunta nada.
+    function test_no_pregunta_por_la_linea() {
         temas(false);
-        const fila = hijo("linea-kitty");
-        verify(fila.visible);
-        compare(fila.label, "¿Agregar la línea en ~/.config/kitty/kitty.conf?");
-        tocar(hijo("si", fila));
-        compare(pedidos("theme_link"), [{ cmd: "theme_link", id: "kitty" }]);
-        tocar(hijo("no", fila));
-        compare(Config.c.sinLinea, ["kitty"]);
-        verify(!fila.visible);
+        for (const app of ["kitty", "gtk", "qt"]) {
+            verify(hijo("tema-" + app).visible, app);
+            compare(findChild(apps, "linea-" + app), null, app);
+        }
+        compare(findChild(apps, "si"), null);
+        compare(findChild(apps, "no"), null);
+        compare(pedidos("theme_link"), []);
     }
 
     function test_los_errores_van_en_la_fila() {
@@ -199,12 +197,6 @@ TestCase {
         // La respuesta repite el estado: no se vuelve a pedir.
         evento({ ev: "zen", state: "flatpak", msg: "" });
         compare(pedidos("zen_install").length, 1);
-    }
-
-    function test_la_linea_de_gtk_nombra_los_dos_archivos() {
-        Config.set("temas", { kitty: 0, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 });
-        evento({ ev: "themes", apps: [{ id: "gtk", on: true, linked: false, file: "/home/prueba/.config/gtk-3.0/gtk.css", msg: "" }] });
-        compare(hijo("linea-gtk").label, "¿Agregar la línea en ~/.config/gtk-3.0/gtk.css y ~/.config/gtk-4.0/gtk.css?");
     }
 
     function test_sumar_y_borrar_una_plantilla() {

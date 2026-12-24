@@ -1,5 +1,5 @@
 //! Las apps con tema (kitty, GTK, Qt, Neovim, Zen, el prompt y las plantillas propias): dónde
-//! sale cada una y la línea de importación que se ofrece.
+//! sale cada una y la línea de importación, que se agrega sola al prender el tema.
 
 use std::fs;
 use std::io;
@@ -269,6 +269,18 @@ pub(super) fn render_changed(
                 Ok(true) if !changed.contains(&id) => changed.push(id),
                 Ok(_) => {}
                 Err(e) => msgs.push(format!("no se pudo escribir {}: {e}", out.display())),
+            }
+        }
+        // Sin la línea de importación el tema no se ve: se agrega sola, con copia.
+        if !row.file.is_empty() && !row.linked {
+            match link(id, p, &date::today()) {
+                Ok(()) => {
+                    row.linked = is_linked(id, p);
+                    if !changed.contains(&id) {
+                        changed.push(id);
+                    }
+                }
+                Err(msg) => msgs.push(msg),
             }
         }
         row.msg = msgs.join("; ");
@@ -571,7 +583,7 @@ mod tests {
         let listed: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(listed, ["kitty", "gtk", "qt", "nvim", "zen", "prompt"]);
         let kitty = row(&rows, "kitty");
-        assert!(kitty.on && !kitty.linked);
+        assert!(kitty.on && kitty.linked);
         let conf = p.home.join(".config/kitty/kitty.conf");
         assert_eq!(kitty.file, conf.display().to_string());
         assert!(!row(&rows, "gtk").on);
@@ -717,6 +729,56 @@ mod tests {
             .unwrap();
         render_all(&p, &pal(), &ids(&["kitty"]), &[]);
         assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), old);
+    }
+
+    /// Un tema prendido agrega solo su línea de importación, con copia fechada de lo que
+    /// había; uno apagado no toca nada.
+    #[test]
+    fn enabled_themes_add_their_line_by_themselves() {
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/bash")]);
+        let kitty = p.home.join(".config/kitty/kitty.conf");
+        put(&kitty, "font_size 12\n");
+        let on = ids(&["kitty", "gtk", "qt", "prompt"]);
+
+        let (rows, changed) = render_changed(&p, &pal(), &on, &[], &Terminal::default());
+        for id in ["kitty", "gtk", "qt", "prompt"] {
+            let row = row(&rows, id);
+            assert!(row.linked && row.msg.is_empty(), "{row:?}");
+            assert!(is_linked(id, &p), "{id}");
+        }
+        assert!(changed.contains(&"kitty"), "{changed:?}");
+        let line = format!("include {}", p.themes.join("kitty.conf").display());
+        assert_eq!(read(&kitty), format!("font_size 12\n{line}\n"));
+        let copy = kitty.with_file_name(format!("kitty.conf.bak-{}", date::today()));
+        assert_eq!(read(&copy), "font_size 12\n");
+
+        // La segunda vez no hay nada que agregar ni copiar.
+        render_all(&p, &pal(), &on, &[]);
+        assert_eq!(read(&kitty), format!("font_size 12\n{line}\n"));
+        let copies = fs::read_dir(kitty.parent().unwrap()).unwrap().count();
+        assert_eq!(copies, 2);
+
+        // Apagados, nada.
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/bash")]);
+        let rows = render_all(&p, &pal(), &[], &[]);
+        assert!(rows.iter().all(|row| !row.linked), "{rows:?}");
+        assert!(!p.home.join(".config/kitty").exists());
+        assert!(!p.home.join(".config/gtk-3.0").exists());
+        assert!(!p.home.join(".bashrc").exists());
+    }
+
+    /// Si no se puede agregar la línea, el error sale en la fila y el archivo queda igual.
+    #[test]
+    fn line_errors_go_to_msg() {
+        let (_dir, p) = setup();
+        let conf = p.home.join(".config/kitty/kitty.conf");
+        fs::create_dir_all(conf.parent().unwrap()).unwrap();
+        fs::write(&conf, b"\xff\xfe").unwrap();
+        let rows = render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+        let kitty = row(&rows, "kitty");
+        assert!(!kitty.linked, "{kitty:?}");
+        assert!(kitty.msg.contains("kitty.conf"), "{}", kitty.msg);
+        assert_eq!(fs::read(&conf).unwrap(), b"\xff\xfe");
     }
 
     #[test]

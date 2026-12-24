@@ -95,28 +95,13 @@ Column {
         }
 
         ThemeRow {
-            app: "kitty"
-            question: true
-        }
-
-        ThemeRow {
             app: "gtk"
             name: "Apps GTK"
         }
 
         ThemeRow {
-            app: "gtk"
-            question: true
-        }
-
-        ThemeRow {
             app: "qt"
             name: "Apps Qt"
-        }
-
-        ThemeRow {
-            app: "qt"
-            question: true
         }
 
         ThemeRow {
