@@ -16,7 +16,7 @@ use crate::compositor::{self, Env, Keyboard, Kind, Output, State, Window};
 use crate::config::display::{self, DisplayMsg};
 use crate::config::write::{self as config_write, ConfigMsg};
 use crate::greeter::{self, GreeterMsg};
-use crate::proto::{Command, Event};
+use crate::proto::{Command, Event, Secret};
 use crate::sys::clip::{self, ClipMsg};
 use crate::sys::logind::{self, LogindMsg};
 use crate::sys::night::{self, Night};
@@ -404,7 +404,7 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
 /// Pedido para el hilo de red.
 enum NetAction {
     Radio(bool),
-    Connect(String, Option<String>),
+    Connect(String, Option<Secret>),
     Disconnect,
 }
 
@@ -423,7 +423,7 @@ fn spawn_net<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
                     match action {
                         NetAction::Radio(on) => net::radio(on),
                         NetAction::Connect(ssid, password) => {
-                            net::connect(&ssid, password.as_deref())
+                            net::connect(&ssid, password.as_ref())
                         }
                         NetAction::Disconnect => net::disconnect(),
                     }

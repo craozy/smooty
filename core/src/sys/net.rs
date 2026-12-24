@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use super::cmd;
 use super::pidfile::{self, Tracked};
 use crate::compositor::Env;
-use crate::proto::{Ap, Event};
+use crate::proto::{Ap, Event, Secret};
 
 /// Tiempo límite de un pedido común a `nmcli`.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -24,6 +24,8 @@ const QUIET: Duration = Duration::from_millis(300);
 
 /// Corre `nmcli -t` para una acción y devuelve su salida.
 type Action<'a> = &'a dyn Fn(&[&str], Duration) -> io::Result<String>;
+/// Como `Action`, con algo para su entrada.
+type Ask<'a> = &'a dyn Fn(&[&str], &[u8], Duration) -> io::Result<String>;
 
 /// `nmcli` en modo terso y sin traducir: lo que se lee tiene que decir `yes` y
 /// `connected` en cualquier idioma, sin romper los nombres con acentos.
@@ -35,7 +37,12 @@ fn query(args: &[&str]) -> io::Result<String> {
 
 /// Las acciones van con el idioma de la persona, para que sus errores lleguen así.
 fn action(args: &[&str], timeout: Duration) -> io::Result<String> {
-    cmd::run("nmcli", &[&["-t"], args].concat(), timeout)
+    action_with_input(args, b"", timeout)
+}
+
+fn action_with_input(args: &[&str], input: &[u8], timeout: Duration) -> io::Result<String> {
+    cmd::pipe("nmcli", &[&["-t"], args].concat(), input, timeout)
+        .map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
 /// Dónde se anota el pid de `nmcli monitor`, para cerrarlo al arrancar si un núcleo
@@ -250,17 +257,33 @@ pub fn radio(on: bool) -> Result<(), String> {
 }
 
 /// Se conecta a la red `ssid`.
-pub fn connect(ssid: &str, password: Option<&str>) -> Result<(), String> {
-    connect_with(&action, ssid, password)
+pub fn connect(ssid: &str, password: Option<&Secret>) -> Result<(), String> {
+    connect_with(&action_with_input, ssid, password)
 }
 
-fn connect_with(run: Action, ssid: &str, password: Option<&str>) -> Result<(), String> {
-    let mut args = vec!["device", "wifi", "connect", ssid];
-    if let Some(password) = password.filter(|p| !p.is_empty()) {
-        args.extend(["password", password]);
-    }
-    run(&args, CONNECT_TIMEOUT)
-        .map(drop)
+/// La clave nunca va en los argumentos (mientras conecta, cualquiera la vería con `ps`):
+/// con `--ask`, `nmcli` levanta su agente de secretos y, cuando NetworkManager le pide la
+/// clave de la red, la lee de su entrada (`get_secrets_from_user` → `nmc_readline_echo`
+/// sobre `STDIN_FILENO`, `src/nmcli/common.c`; el agente se prende para toda red con
+/// seguridad en `do_device_wifi_connect`, `src/nmcli/devices.c`). Si la red ya tenía la
+/// clave guardada, no pregunta y la entrada no se lee.
+fn connect_with(run: Ask, ssid: &str, password: Option<&Secret>) -> Result<(), String> {
+    let done = match password.filter(|p| !p.0.is_empty()) {
+        Some(password) => {
+            let mut input = Vec::with_capacity(password.0.len() + 1);
+            input.extend_from_slice(password.0.as_bytes());
+            input.push(b'\n');
+            let done = run(
+                &["--ask", "device", "wifi", "connect", ssid],
+                &input,
+                CONNECT_TIMEOUT,
+            );
+            cmd::wipe(&mut input);
+            done
+        }
+        None => run(&["device", "wifi", "connect", ssid], b"", CONNECT_TIMEOUT),
+    };
+    done.map(drop)
         .map_err(|e| format!("no se pudo conectar a {ssid}: {e}"))
 }
 
@@ -394,28 +417,62 @@ mod tests {
         );
     }
 
+    /// Un `nmcli` de mentira para conectarse: anota los argumentos y la entrada.
+    fn fake_ask(
+        calls: &RefCell<Vec<(Vec<String>, Vec<u8>)>>,
+    ) -> impl Fn(&[&str], &[u8], Duration) -> io::Result<String> {
+        move |args, input, _| {
+            calls
+                .borrow_mut()
+                .push((args.iter().map(|a| a.to_string()).collect(), input.to_vec()));
+            Ok(String::new())
+        }
+    }
+
     #[test]
-    fn connect_passes_the_password_as_one_argument() {
+    fn connect_sends_the_password_on_stdin_not_in_argv() {
+        // En argv la vería cualquiera con `ps` mientras conecta: va por la entrada, que
+        // `nmcli --ask` lee cuando su agente pide la clave.
         let calls = RefCell::default();
-        let run = fake(&calls, "");
-        connect_with(&run, "Mi red", Some("a b;$(x)")).unwrap();
+        let run = fake_ask(&calls);
+        connect_with(&run, "Mi red", Some(&Secret("a b;$(x)".into()))).unwrap();
         connect_with(&run, "Abierta", None).unwrap();
+        connect_with(&run, "Vacía", Some(&Secret(String::new()))).unwrap();
         drop(run);
+        let calls = calls.into_inner();
         assert_eq!(
-            calls.into_inner(),
+            calls,
             [
-                vec![
-                    "device", "wifi", "connect", "Mi red", "password", "a b;$(x)"
-                ],
-                vec!["device", "wifi", "connect", "Abierta"],
+                (
+                    ["--ask", "device", "wifi", "connect", "Mi red"]
+                        .map(String::from)
+                        .to_vec(),
+                    b"a b;$(x)\n".to_vec()
+                ),
+                (
+                    ["device", "wifi", "connect", "Abierta"]
+                        .map(String::from)
+                        .to_vec(),
+                    Vec::new()
+                ),
+                (
+                    ["device", "wifi", "connect", "Vacía"]
+                        .map(String::from)
+                        .to_vec(),
+                    Vec::new()
+                ),
             ]
         );
+        for (args, _) in &calls {
+            assert!(!args.iter().any(|a| a.contains("a b")), "{args:?}");
+            assert!(!args.iter().any(|a| a == "password"), "{args:?}");
+        }
     }
 
     #[test]
     fn connect_error_names_the_network() {
         let err = connect_with(
-            &|_, _| Err(io::Error::other("clave incorrecta")),
+            &|_, _, _| Err(io::Error::other("clave incorrecta")),
             "Casa",
             None,
         );

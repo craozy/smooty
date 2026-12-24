@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use super::{Paths, find_session, is_person, status_with};
 use crate::proto::{Event, Secret};
-use crate::sys::Sudo;
 use crate::sys::files::{backup_name, private_dir_in, write_atomic};
+use crate::sys::{Sudo, cmd};
 
 /// La sección de greetd que entra sola, sin pedir contraseña.
 const INITIAL: &str = "initial_session";
@@ -129,7 +129,8 @@ fn install(
     sudo: Sudo,
     date: &str,
 ) -> Result<(), String> {
-    let mut input = password.0.clone().into_bytes();
+    let mut input = Vec::with_capacity(password.0.len() + 1);
+    input.extend_from_slice(password.0.as_bytes());
     input.push(b'\n');
     let run = |args: &[&str]| {
         let argv: Vec<&str> = SUDO_FLAGS.iter().chain(args).copied().collect();
@@ -138,15 +139,20 @@ fn install(
             .map_err(|e| sudo_error(&e, password))
     };
     let config_text = config.to_string_lossy();
-    if !has_backup(config) {
-        let backup = backup_name(config, date);
-        run(&["cp", "-p", &config_text, &backup.to_string_lossy()])?;
-    }
-    let staged = format!("{config_text}.smooty-new");
-    run(&["install", "-m644", &tmp.to_string_lossy(), &staged])?;
-    run(&["mv", "-f", &staged, &config_text]).inspect_err(|_| {
-        let _ = run(&["rm", "-f", &staged]);
-    })
+    let done = (|| {
+        if !has_backup(config) {
+            let backup = backup_name(config, date);
+            run(&["cp", "-p", &config_text, &backup.to_string_lossy()])?;
+        }
+        let staged = format!("{config_text}.smooty-new");
+        run(&["install", "-m644", &tmp.to_string_lossy(), &staged])?;
+        run(&["mv", "-f", &staged, &config_text]).inspect_err(|_| {
+            let _ = run(&["rm", "-f", &staged]);
+        })
+    })();
+    // La contraseña ya no hace falta: la copia se pone en cero.
+    cmd::wipe(&mut input);
+    done
 }
 
 /// Si ya hay alguna copia fechada (`<nombre>.bak-*`) de `path`.

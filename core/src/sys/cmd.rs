@@ -49,17 +49,32 @@ fn timed_out(prog: &OsStr, timeout: Duration) -> io::Error {
     )
 }
 
+/// Pone en cero `bytes` (una contraseña que ya se usó), para que no quede en la memoria
+/// que se libera. `black_box` evita que el compilador saque la escritura por inútil.
+pub fn wipe(bytes: &mut [u8]) {
+    bytes.fill(0);
+    std::hint::black_box(&*bytes);
+}
+
+/// Como `wipe`, para un texto: lo deja vacío con sus bytes en cero.
+pub fn wipe_string(text: &mut String) {
+    let mut bytes = std::mem::take(text).into_bytes();
+    wipe(&mut bytes);
+}
+
 /// Escribe `input` en la entrada del proceso desde un hilo propio y la cierra: un
 /// proceso que escribe antes de terminar de leer no se traba con las tuberías llenas.
+/// La copia que se lleva el hilo (puede ser una contraseña) se pone en cero al terminar.
 fn write_input(stdin: Option<ChildStdin>, input: &[u8]) {
     let Some(mut stdin) = stdin else { return };
     if input.is_empty() {
         return;
     }
-    let input = input.to_vec();
+    let mut input = input.to_vec();
     // Si el proceso no lee todo (o ya terminó), lo que sobra se descarta.
     thread::spawn(move || {
         let _ = stdin.write_all(&input);
+        wipe(&mut input);
     });
 }
 
@@ -185,6 +200,16 @@ pub fn installed(prog: &str) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn wipe_zeroes_every_byte() {
+        let mut bytes = b"clave\n".to_vec();
+        wipe(&mut bytes);
+        assert_eq!(bytes, [0; 6]);
+        let mut text = String::from("otra clave");
+        wipe_string(&mut text);
+        assert!(text.is_empty());
+    }
 
     #[test]
     fn tail_keeps_only_the_end() {

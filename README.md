@@ -465,6 +465,7 @@ Lo de la etapa 4, en cada compositor:
   - Mango: `mango -c ~/.config/mango/config.conf -p` (desde Mango 0.19.20).
 - **Las rutas de fábrica** de la tabla de "Si ya estaba modificado": que un archivo recién instalado se reconozca como de fábrica y no pregunte. En Hyprland 0.57, también el `hyprland.lua` que crea solo.
 - **Niri y `include`:** que la 25.11 lo admita, y que antes el personal pegado al final funcione.
+- **Wi-Fi con clave:** la clave le llega a `nmcli --ask` por su entrada, no en la línea de órdenes. Que conecte a una red nueva con clave, que una clave mala dé el error en la fila, y que mientras conecta `ps aux | grep nmcli` no muestre la clave.
 - **Hyprland 0.56 → 0.57:** que después de actualizar, al abrir Ajustes, se escriba `hyprland.lua`.
 - **La sintaxis de Mango:** `exec_once`, `monitor_rule`, `source=`, el desenfoque (`blur`, `blur_layer`, `layer_rule=no_blur:0,layer_name:smooty-barra`) y la recarga (`dispatch reload_config` por su socket).
 - **Atajos:** las combinaciones de la tabla en cada compositor, Mayús + número en un teclado latino, los atajos de los espacios en una distribución sin los números en el nivel de base (AZERTY), y que `XF86Launch9` (con que se sale del modo de captura) no choque con una tecla real.

@@ -86,7 +86,8 @@ pub struct Custom {
     pub output: String,
 }
 
-/// Una contraseña: no se guarda ni se muestra (`Debug` escribe `Secret(***)`).
+/// Una contraseña: no se guarda ni se muestra (`Debug` escribe `Secret(***)`), y al
+/// soltarse sus bytes se ponen en cero.
 #[derive(Deserialize, Clone, PartialEq)]
 #[serde(transparent)]
 pub struct Secret(pub String);
@@ -94,6 +95,12 @@ pub struct Secret(pub String);
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Secret(***)")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        crate::sys::cmd::wipe_string(&mut self.0);
     }
 }
 
@@ -296,7 +303,7 @@ pub enum Command {
     },
     WifiConnect {
         ssid: String,
-        password: Option<String>,
+        password: Option<Secret>,
     },
     WifiDisconnect,
     /// Con `city`, la luz se prende solo de noche allá.
@@ -419,6 +426,17 @@ mod tests {
                 password: None
             }
         );
+        // La clave del Wi-Fi también es un `Secret`: no sale en `Debug`.
+        let connect = parse(r#"{"cmd":"wifi_connect","ssid":"Casa","password":"clave-wifi"}"#);
+        assert_eq!(
+            connect,
+            Command::WifiConnect {
+                ssid: "Casa".into(),
+                password: Some(Secret("clave-wifi".into()))
+            }
+        );
+        let debug = format!("{connect:?}");
+        assert!(!debug.contains("clave-wifi"), "{debug}");
         assert_eq!(
             parse(r#"{"cmd":"night","on":true,"warm":60}"#),
             Command::Night {
