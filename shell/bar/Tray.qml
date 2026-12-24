@@ -1,13 +1,13 @@
 import QtQuick
 import Quickshell.Services.SystemTray
-import Quickshell.Widgets
 import "../core"
 import "../core/config.js" as C
 import "bar.js" as B
 
 // Bandeja del sistema, en el estilo elegido: Íconos, Recuadros (cada ícono en un recuadro) o
 // Plegada (una flecha que abre los íconos al pasar el puntero). Clic izquierdo: activa (o
-// abre el menú, si es lo único que tiene); clic derecho: abre el menú.
+// abre el menú, si es lo único que tiene); clic derecho: abre el menú. Los íconos de las apps
+// van con el color de los demás de la barra (TrayIcon).
 Island {
     id: isla
 
@@ -100,7 +100,8 @@ Island {
                         onLoaded: item.size = Qt.binding(() => (isla.recuadros ? 1.05 : 1.2) * isla.em)
                     }
 
-                    IconImage {
+                    TrayIcon {
+                        objectName: "propio"
                         anchors.centerIn: parent
                         visible: isla.sample === null
                         width: (isla.recuadros ? 1.05 : 1.2) * isla.em

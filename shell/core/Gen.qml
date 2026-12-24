@@ -80,8 +80,8 @@ Singleton {
                 root._avisado = true;
                 Notifs.push({
                     id: 0,
-                    summary: "Smooty quiere manejar la configuración de " + G.pretty(Core.compositor),
-                    body: "Abrí Ajustes → Atajos para decidir.",
+                    summary: I18n.t("Smooty quiere manejar la configuración de {0}", G.pretty(Core.compositor)),
+                    body: I18n.t("Abrí Ajustes → Atajos para decidir."),
                     symbol: "settings_alert"
                 }, null);
             }

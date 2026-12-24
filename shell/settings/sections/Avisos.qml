@@ -33,11 +33,11 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Avisos"
+        title: I18n.t("Avisos")
 
         W.SetRow {
-            label: "No molestar"
-            desc: "Se guardan sin mostrarse"
+            label: I18n.t("No molestar")
+            desc: I18n.t("Se guardan sin mostrarse")
 
             W.Switch {
                 objectName: "dnd"
@@ -47,7 +47,7 @@ Column {
         }
 
         W.SetRow {
-            label: "Duración en pantalla"
+            label: I18n.t("Duración en pantalla")
 
             W.Seg {
                 objectName: "duracion"
@@ -58,8 +58,8 @@ Column {
         }
 
         W.SetRow {
-            label: "Conservar el historial"
-            desc: "También después de reiniciar"
+            label: I18n.t("Conservar el historial")
+            desc: I18n.t("También después de reiniciar")
 
             W.Switch {
                 objectName: "hist"
@@ -69,8 +69,8 @@ Column {
         }
 
         W.SetRow {
-            label: "Mostrar los urgentes siempre"
-            desc: "Aun en juegos o con No molestar"
+            label: I18n.t("Mostrar los urgentes siempre")
+            desc: I18n.t("Aun en juegos o con No molestar")
 
             W.Switch {
                 objectName: "crit"
@@ -82,13 +82,13 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Por app"
+        title: I18n.t("Por app")
 
         W.Empty {
             objectName: "sin-apps"
             width: parent.width
             visible: seccion._apps === "[]"
-            text: "Todavía no llegó ningún aviso."
+            text: I18n.t("Todavía no llegó ningún aviso.")
         }
 
         Repeater {

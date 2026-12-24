@@ -27,13 +27,13 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Resorte"
+        title: I18n.t("Resorte")
 
         W.SetRow {
             full: true
 
             W.RangeOpt {
-                label: "Rebote"
+                label: I18n.t("Rebote")
                 key: "rebote"
                 max: 90
                 unit: " %"
@@ -44,7 +44,7 @@ Column {
             full: true
 
             W.RangeOpt {
-                label: "Velocidad"
+                label: I18n.t("Velocidad")
                 key: "velocidad"
                 min: 40
                 max: 200
@@ -53,12 +53,12 @@ Column {
         }
 
         W.SetRow {
-            label: "Probar"
-            desc: "Abre y cierra la isla central"
+            label: I18n.t("Probar")
+            desc: I18n.t("Abre y cierra la isla central")
 
             W.Btn {
                 objectName: "probar"
-                text: "Probar"
+                text: I18n.t("Probar")
                 kind: "p"
                 onClicked: {
                     Panels.toggle("dash", Settings.screen);
@@ -70,11 +70,11 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Accesibilidad"
+        title: I18n.t("Accesibilidad")
 
         W.SetRow {
-            label: "Movimiento reducido"
-            desc: "Los cambios son inmediatos"
+            label: I18n.t("Movimiento reducido")
+            desc: I18n.t("Los cambios son inmediatos")
 
             W.Switch {
                 objectName: "calma"

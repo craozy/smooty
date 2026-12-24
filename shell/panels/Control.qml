@@ -82,7 +82,7 @@ Column {
 
     Head {
         width: control.width
-        title: "Centro de control"
+        title: I18n.t("Centro de control")
 
         Btn {
             objectName: "bloquear"
@@ -117,7 +117,7 @@ Column {
                 objectName: key
                 width: (tiles.width - 2 * tiles.spacing) / 3
                 icon: modelData[1]
-                text: modelData[2]
+                text: I18n.t(modelData[2])
                 checked: control._checked(key)
                 enabled: control._available(key)
                 opacity: enabled ? 1 : .4
@@ -129,7 +129,7 @@ Column {
     Volume {
         objectName: "volumen"
         width: control.width
-        label: "Volumen"
+        label: I18n.t("Volumen")
         icon: "volume_up"
         node: control.sink
     }
@@ -138,7 +138,7 @@ Column {
         objectName: "brillo"
         width: control.width
         visible: Core.brightness.available
-        label: "Brillo del monitor"
+        label: I18n.t("Brillo del monitor")
         valueText: K.pct(Core.brightness.percent)
 
         Slider {
@@ -153,7 +153,7 @@ Column {
         objectName: "microfono"
         width: control.width
         visible: control.source !== null
-        label: "Micrófono"
+        label: I18n.t("Micrófono")
         icon: "mic"
         node: control.source
     }

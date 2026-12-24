@@ -1,4 +1,5 @@
 .pragma library
+.import "../i18n/i18n.js" as I
 
 // Lógica de la barra de islas, sacada del prototipo.
 
@@ -78,17 +79,18 @@ function mmss(s) {
     return Math.floor(t / 60) + ':' + two(Math.floor(t % 60));
 }
 
-// Fecha y hora como las escribe `es-AR`. `date` y `day` (sin el mes, para Insignia) quedan
+// Fecha y hora como las escribe `es-AR`, o en el idioma de `t` (I18n.t). `date` y `day` (sin el mes, para Insignia) quedan
 // vacías si `fecha` está apagada.
-function clock(d, c) {
+function clock(d, c, t) {
+    const tr = t || I.es;
     let h = d.getHours(), suf = '';
     if (c.formato === '12') {
-        suf = h < 12 ? ' a. m.' : ' p. m.';
+        suf = ' ' + tr(h < 12 ? 'a. m.' : 'p. m.');
         h = h % 12 || 12;
     }
     const time = two(h) + ':' + two(d.getMinutes()) + (c.segundos === 'si' ? ':' + two(d.getSeconds()) : '') + suf;
-    const day = c.fecha === 'si' ? DD[d.getDay()].slice(0, 3) + ' ' + d.getDate() : '';
-    const date = day && day + ' ' + M3[d.getMonth()].slice(0, 3);
+    const day = c.fecha === 'si' ? tr(DD[d.getDay()]).slice(0, 3) + ' ' + d.getDate() : '';
+    const date = day && tr('{0} {1} {2}', tr(DD[d.getDay()]).slice(0, 3), d.getDate(), tr(M3[d.getMonth()]).slice(0, 3));
     return { date: date, day: day, time: time };
 }
 

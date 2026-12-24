@@ -43,6 +43,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | systemd y logind (`loginctl`, `systemctl`, `busctl`, `systemd-inhibit`, `localectl`) | cerrar sesión, suspender, reiniciar y apagar; brillo de notebook sin permisos especiales; bloquear antes de suspender; la distribución del teclado del sistema | esos botones de Apagar no hacen nada y el brillo se escribe directo en `/sys` (puede pedir permisos); sin `localectl`, el teclado es `us` |
 | `gdbus` (de `glib2`) | escuchar a logind: `loginctl lock-session` bloquea, y se bloquea antes de suspender | el núcleo avisa "no está instalado gdbus" y esos dos bloqueos no pasan |
 | `gsettings` (de `glib2`) | modo claro u oscuro de GTK (`color-scheme`) y las apps GTK sin botones de ventana (`button-layout`) | las apps GTK no cambian de modo solas; los botones de ventana se sacan solo en `settings.ini` |
+| `xdg-desktop-portal-gtk` | que las apps con el tema "como el sistema" (Claude, las páginas en Zen, Electron…) sepan si Smooty está en modo claro u oscuro: leen `color-scheme` por el portal, y los de Hyprland y wlroots no lo dan | esas apps quedan siempre en claro |
 | `grim` | captura de área y de pantalla | aparece el aviso "No se pudo hacer la captura" |
 | `wl-clipboard` (`wl-copy`, `wl-paste`) | copiar la captura, lo elegido en el portapapeles y las cuentas del lanzador; `wl-paste` llena el historial | la captura se guarda igual, con el aviso "Captura guardada"; no se copia nada más y el historial no se llena |
 | `cliphist` | historial del portapapeles | el panel dice "Para tener historial hace falta cliphist." (los fijados se siguen viendo) |
@@ -90,7 +91,7 @@ Qué hace, en orden:
 
 1. **Revisa el equipo.** Corta si lo corrés como root, si no hay `pacman` o si no hay ningún compositor instalado.
 2. **Instala lo que falta** con `pacman`:
-   - `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, `wlsunset`, `xdg-utils`, `networkmanager`, `pipewire`, `wireplumber`, `libpulse`, `glib2`, `diffutils`, `ttf-jetbrains-mono`, `ttf-nunito` y `ttf-material-symbols-variable`;
+   - `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, `wlsunset`, `xdg-utils`, `networkmanager`, `pipewire`, `wireplumber`, `libpulse`, `glib2`, `diffutils`, `xdg-desktop-portal-gtk`, `ttf-jetbrains-mono`, `ttf-nunito` y `ttf-material-symbols-variable`;
    - `rust`, solo si no hay `cargo` (con `rustup` ya está);
    - `greetd` y `greetd-tuigreet`, salvo con `--no-greeter`;
    - `wlr-randr` y `wlopm`, solo si está Mango;
@@ -277,6 +278,14 @@ Imprime el archivo sin escribirlo (`<compositor>` es `hyprland`, `niri`, `sway` 
 - **Bordes de ventanas** (Ajustes → Apps → "Usar los colores de la shell en"): el activo con el color principal, el inactivo con un tono de la superficie y el texto con el color de encima. Siguen a la paleta.
 - **Desenfoque:** la superficie de la barra ocupa toda la pantalla, así que se le pide al compositor que no desenfoque lo casi transparente (`ignore_alpha 0.2`). En Hyprland 0.53 o más nuevo, `layerrule = blur on, ignore_alpha 0.2, match:namespace smooty-barra` (antes, las dos reglas viejas; en Lua, `hl.layer_rule`). En Mango, `blur=1`, `blur_layer=1` y `layer_rule=no_blur:0,layer_name:smooty-barra`. En Sway y Niri el ajuste aparece desactivado: Sway no desenfoca, y Smooty todavía no usa el desenfoque de capas de Niri (existe desde la 26.04).
 
+### La terminal flotante
+
+En los cuatro compositores, la terminal elegida en Ajustes → Apps se abre flotando, en el medio de la pantalla y de 900 × 560. Con Super + Mayús + Espacio pasa a ocupar su lugar entre las demás ventanas. La regla sale del `app-id` de esa terminal, así que vale para todas sus ventanas, también las de las apps de terminal que abre el lanzador. Para que no flote, poné tu propia regla en el archivo personal, que va después y gana. En Hyprland, por ejemplo:
+
+```lua
+hl.window_rule({ match = { class = "^kitty$" }, float = false })
+```
+
 ### Notas de cada compositor
 
 - **Sway:** la base incluye `/etc/sway/config.d/*`, como el archivo de fábrica. Fedora usa `/usr/share/sway/config.d`: poné `include /usr/share/sway/config.d/*` en tu archivo personal.
@@ -352,6 +361,14 @@ Algunas cosas que conviene saber:
 - **Apps:** las apps predeterminadas. La terminal se guarda solo en Smooty (no hay un estándar) y la usan el atajo, el lanzador y las apps de terminal. El navegador, los archivos y el editor se cambian también en el sistema (`xdg-mime`, `xdg-settings`).
   - **Nautilus** llega como dependencia de `xdg-desktop-portal-gnome` (el portal que usa Niri) y no se puede desinstalar sin romperlo: si lo trajo una dependencia y está Folio, `smooty-core setup` lo saca del lanzador (una copia de su entrada con `NoDisplay=true` en `~/.local/share/applications/`) y deja Folio para abrir carpetas, si no había otra app elegida. Si instalaste Nautilus vos, queda.
 
+### Idiomas
+
+La shell está en español, inglés y portugués de Brasil: la barra, los paneles, Ajustes, los avisos de Smooty, el bloqueo y la pantalla de inicio de sesión. Se elige en Ajustes → Sistema → "Idioma" y cambia en el momento. De fábrica va "El del sistema": sale de `LC_ALL`, `LC_MESSAGES` o `LANG`, y si es un idioma que no está, inglés. En `config.json` es `lengua` (`auto`, `es`, `en` o `pt`; `idioma` es el estilo del módulo del teclado).
+
+El instalador, `smooty-core` y este README siguen en español. En `config.json` las teclas de los atajos van siempre con su nombre en español (`Super + Mayús + Espacio`).
+
+En el código los textos están en español, y cada idioma es un diccionario del español a ese idioma en `shell/i18n/`. Para sumar uno: su archivo, `DICT` y `NAMES` en `shell/i18n/i18n.js`, y su código en `lengua` de `shell/core/config.js`. En QML un texto va con `I18n.t("…")`, con `{0}`, `{1}`… en lo que cambia; `shell/tests/i18n.test.mjs` y `tst_idiomas.qml` avisan si falta alguno.
+
 ### Módulos
 
 En Ajustes → Módulos se elige cómo se ve cada módulo de la barra. Cada tarjeta muestra el módulo con cada uno de sus estilos, en vivo y sobre tu fondo de pantalla (con movimiento reducido, quietos); tocás uno y la barra cambia en el momento. Las tarjetas van en el orden de la barra y al final las de los módulos que no están, con "Sumar" para ponerlos a la derecha. El orden se cambia en Barra superior, donde "Ver en Módulos" lleva a la tarjeta del módulo elegido; la búsqueda también ("Estilo del reloj", "Campanita animada"…).
@@ -361,6 +378,7 @@ En Ajustes → Módulos se elige cómo se ve cada módulo de la barra. Cada tarj
 - **Música:** Clásico, Mini (la portada en un anillo con el avance) y Ambiente (un tinte con los colores de la portada). "Mostrar el nombre de la canción", salvo en Mini.
 - **Estado (red, volumen y batería):** Íconos, Texto (cada ícono con su porcentaje) y Anillo. El número del volumen, solo en Íconos, y "Mostrar la batería": el ícono con el porcentaje según el estilo, solo si hay una batería (la da UPower). En una PC de escritorio no aparece nada.
 - **Sistema (CPU y GPU):** Texto, Anillo y Onda (un gráfico chico de lo último).
+- **Bandeja:** los íconos de las apps van con el color de los demás de la barra. Los de varios tonos conservan el dibujo: el tono que más ocupa va pleno y los otros, más transparentes.
 - **Los demás:** Launcher (Ícono, Texto, Puntos), Título de ventana (Texto, Con ícono, Píldora), Clima (Clásico, Píldora, Detalle), Notificaciones (Insignia, Punto, Contador), Apagar (Ícono, Acento, Texto), Bandeja (Íconos, Recuadros, Plegada), Idioma del teclado (Texto, Con ícono, Píldora) y Ajustes (Ícono, Giro, Texto). En Notificaciones, "Animar la campanita": se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto.
 
 En `config.json` son `tags`, `reloj`, `musica`, `estado`, `sistema`, `lanzador`, `titulo`, `clima`, `avisos`, `apagar`, `bandeja`, `idioma` y `ajustes` (de fábrica, el primero de cada lista, que es como se veía antes), y `bateria` y `campana` (`si` o `no`). Un valor desconocido vuelve al de fábrica, así que una configuración vieja se ve igual que antes.
@@ -376,6 +394,7 @@ En Ajustes → Apps → "Usar los colores de la shell en". Smooty llena plantill
 | Qt | `themes/qt6ct.conf` | `color_scheme_path` y `custom_palette=true` en `[Appearance]` de `~/.config/qt6ct/qt6ct.conf` | al reabrir la app |
 
 - **La letra y el tamaño de kitty** se eligen en Ajustes → Terminal y van en el mismo archivo del tema. Sin elegir, la letra es JetBrains Mono, salvo que ya tengas una con `font_family` en tu `kitty.conf` o en un archivo que incluya, y el tamaño es el de tu `kitty.conf`.
+- **El margen y la estela del cursor de kitty** también van en el archivo del tema: 12 puntos de aire entre el texto y el borde (`window_padding_width`) y un cursor que deja estela al moverse, como smear-cursor en Neovim (`cursor_trail`, kitty 0.37 o más nuevo). Si en tu `kitty.conf` ya elegiste una de las dos, queda la tuya; `cursor_trail 0` apaga la estela.
 - **La línea se agrega sola** al prender el tema, sin preguntar. Antes del primer cambio se guarda una copia fechada del archivo. Si no se puede agregar, el error sale en la fila de la app. Para que no esté, apagá el tema. Si antes habías contestado "No" a "¿Agregar la línea en …?", ya no vale: con el tema prendido, la línea se agrega (con la copia).
 - **Las apps GTK sin botones de ventana:** con el tema de GTK prendido, en todos los compositores, las apps GTK no muestran cerrar, minimizar ni maximizar. Smooty vacía `button-layout` de `org.gnome.desktop.wm.preferences` (con `gsettings`; libadwaita lo lee por el portal) y `gtk-decoration-layout` en `[Settings]` de `~/.config/gtk-3.0/settings.ini` y `~/.config/gtk-4.0/settings.ini` (con copia fechada si cambia lo tuyo). La barra de las apps GTK4/libadwaita queda: tiene los controles de la app (volver, buscar, la ruta). Lo de antes queda en `~/.config/smooty/gtk-botones.json` y vuelve al apagar el tema.
 - **Bordes de ventanas** usa los colores en el archivo del compositor (ver "Configuración del compositor").
@@ -536,6 +555,8 @@ Lo de la etapa 4, en cada compositor:
 - **La ventana de Ajustes** recibe el teclado al hacer clic en un campo.
 - **Islas compartidas:** que el fondo de un grupo se estire con el resorte al juntar, separar o mover módulos, que con el desenfoque se vea igual que una isla sola, y que un panel abierto desde un módulo agrupado salga de ese módulo sin que el fondo salte.
 - **Ajustes → Módulos:** las vistas previas con sus íconos (en los tests no cargan), que se achiquen si no entran en el tile, y que al tocar uno la barra cambie con el resorte.
+- **La terminal flotante** en Niri, Sway y Mango: que se abra en el medio, de 900 × 560, también si kitty se cerró maximizada.
+- **Tema "como el sistema":** con `xdg-desktop-portal-gtk` instalado, que una app con esa opción (o `gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop --method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme`, que da 1 en oscuro y 2 en claro) siga el modo de Smooty.
 - **Fondos:** arrastrar imágenes desde el gestor de archivos a las miniaturas.
 - **La pantalla de inicio:**
   - que aparezca en cada compositor mínimo y que el compositor salga solo al iniciar la sesión;

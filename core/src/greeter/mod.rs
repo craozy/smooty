@@ -108,6 +108,8 @@ pub struct Look {
     pub remember: bool,
     /// La distribución del teclado (`teclado` de Ajustes); vacía, la del sistema.
     pub layout: String,
+    /// El idioma de la shell (`es`, `en`, `pt`); vacío, el del sistema.
+    pub lang: String,
 }
 
 impl Default for Look {
@@ -122,6 +124,7 @@ impl Default for Look {
             session: String::new(),
             remember: true,
             layout: String::new(),
+            lang: String::new(),
         }
     }
 }

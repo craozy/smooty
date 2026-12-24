@@ -158,6 +158,8 @@ t_installs_and_switches_greetd() {
     anotado "sudo chown persona: $r/var/lib/smooty/greeter"
     # Los paquetes, con libpulse y glib2; sin rust (ya hay cargo) ni los de Mango.
     grep -q '^sudo pacman -S --needed --noconfirm .* libpulse glib2 ' "$T/log" || falla "faltan libpulse y glib2"
+    # El portal que les dice a las apps si el sistema está en modo claro u oscuro.
+    grep -q '^sudo pacman -S --needed --noconfirm .* xdg-desktop-portal-gtk ' "$T/log" || falla "falta xdg-desktop-portal-gtk"
     no_anotado '^sudo pacman -S .* (rust|wlr-randr) '
     grep -q '^sudo pacman -S --needed --noconfirm greetd greetd-tuigreet .* diffutils ' "$T/log" || falla "faltan greetd y diffutils"
     anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship"

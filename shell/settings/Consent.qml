@@ -15,7 +15,7 @@ Group {
     // El archivo personal que dice el núcleo, con `~` por la carpeta personal.
     function personal(path) {
         if (!path)
-            return "tu archivo personal";
+            return I18n.t("tu archivo personal");
         return Config.home && path.indexOf(Config.home + "/") === 0 ? "~" + path.slice(Config.home.length) : path;
     }
 
@@ -23,21 +23,21 @@ Group {
     visible: G.supported(Core.compositor) && (no || preguntar)
 
     SetRow {
-        label: permiso.no ? "Smooty no maneja la configuración de " + permiso.nombre + "." : "Smooty quiere manejar la configuración de " + permiso.nombre
-        desc: permiso.preguntar ? "Tu configuración de " + permiso.nombre + " tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a " + permiso.personal(Core.compositorConfig.personal) + "." : ""
+        label: permiso.no ? I18n.t("Smooty no maneja la configuración de {0}.", permiso.nombre) : I18n.t("Smooty quiere manejar la configuración de {0}", permiso.nombre)
+        desc: permiso.preguntar ? I18n.t("Tu configuración de {0} tiene cambios tuyos. Smooty guarda una copia y la reemplaza. Lo tuyo podés pasarlo a {1}.", permiso.nombre, permiso.personal(Core.compositorConfig.personal)) : ""
 
         Btn {
             objectName: "reemplazar"
             visible: permiso.preguntar
             kind: "p"
-            text: "Reemplazar"
+            text: I18n.t("Reemplazar")
             onClicked: Gen.accept()
         }
 
         Btn {
             objectName: "ahora-no"
             visible: permiso.preguntar
-            text: "Ahora no"
+            text: I18n.t("Ahora no")
             onClicked: Gen.decline()
         }
 
@@ -45,7 +45,7 @@ Group {
             objectName: "dejar"
             visible: permiso.no
             kind: "p"
-            text: "Dejar que la maneje"
+            text: I18n.t("Dejar que la maneje")
             onClicked: {
                 Config.set("generar", "");
                 Gen.accept();

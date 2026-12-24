@@ -18,7 +18,7 @@ Column {
     property var _elegida: null
     // Lo buscado. Se copia del campo recién después de olvidar la elegida.
     property string _busqueda: ""
-    readonly property var rows: C.rows(Core.clip, _busqueda)
+    readonly property var rows: C.rows(Core.clip, _busqueda, I18n.t)
 
     spacing: .9 * Config.em
 
@@ -58,7 +58,7 @@ Column {
 
     Head {
         width: view.width
-        title: "Portapapeles"
+        title: I18n.t("Portapapeles")
     }
 
     Field {
@@ -66,7 +66,7 @@ Column {
         objectName: "buscar"
         width: view.width
         icon: "search"
-        placeholder: "Buscar en el historial"
+        placeholder: I18n.t("Buscar en el historial")
         passDelete: true
         onTextChanged: {
             view._elegida = null;
@@ -110,13 +110,13 @@ Column {
         objectName: "sin-historial"
         width: view.width
         visible: !!Core.clip && !Core.clip.available
-        text: "Para tener historial hace falta cliphist."
+        text: I18n.t("Para tener historial hace falta cliphist.")
     }
 
     Empty {
         objectName: "vacio"
         width: view.width
         visible: !!Core.clip && view.rows.length === 0 && (Core.clip.available || Core.clip.pins.length > 0)
-        text: "Nada copiado coincide."
+        text: I18n.t("Nada copiado coincide.")
     }
 }

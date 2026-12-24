@@ -12,17 +12,17 @@ Column {
     property var panel: null
 
     readonly property var filas: [
-        { icon: "lock", text: "Bloquear" },
-        { icon: "bedtime", text: "Suspender", command: ["systemctl", "suspend"] },
-        { icon: "restart_alt", text: "Reiniciar", command: ["systemctl", "reboot"] },
-        { icon: "power_settings_new", text: "Apagar", command: ["systemctl", "poweroff"] }
+        { icon: "lock", text: I18n.t("Bloquear") },
+        { icon: "bedtime", text: I18n.t("Suspender"), command: ["systemctl", "suspend"] },
+        { icon: "restart_alt", text: I18n.t("Reiniciar"), command: ["systemctl", "reboot"] },
+        { icon: "power_settings_new", text: I18n.t("Apagar"), command: ["systemctl", "poweroff"] }
     ]
 
     spacing: .9 * Config.em
 
     Head {
         width: power.width
-        title: "Apagar"
+        title: I18n.t("Apagar")
     }
 
     Column {

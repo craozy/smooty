@@ -20,13 +20,13 @@ SetRow {
 
     objectName: "atajo-" + row.id
     label: row.label
-    desc: hint !== "" ? hint : dupe !== "" ? "También la usa " + dupe : ""
+    desc: hint !== "" ? hint : dupe !== "" ? I18n.t("También la usa {0}", dupe) : ""
     descColor: Theme.err
 
     Btn {
         objectName: "boton"
         kind: fila.capturing ? "p" : ""
-        text: fila.capturing ? "Presioná las teclas…" : K.shown(fila.row)
+        text: fila.capturing ? I18n.t("Presioná las teclas…") : I18n.keys(K.shown(fila.row))
         onClicked: fila.picked()
     }
 }

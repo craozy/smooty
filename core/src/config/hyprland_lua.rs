@@ -3,7 +3,7 @@
 //! Hyprland 0.57.2 (`src/config/lua/bindings/`).
 
 use super::hyprland::number;
-use super::{Ctx, Gen, OutputCfg, keyboard_lua};
+use super::{Ctx, Gen, OutputCfg, TERMINAL_SIZE, keyboard_lua};
 
 /// Lo propio de Smooty: huecos, bordes, animaciones, diseño de ventanas y mouse.
 const BASE: &str = include_str!("base/hyprland.lua");
@@ -47,6 +47,14 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
             "hl.layer_rule({ name = \"smooty-barra\", match = { namespace = \"smooty-barra\" }, blur = true, ignore_alpha = 0.2 })"
                 .into(),
         );
+    }
+    if let Some(id) = settings.apps.terminal_regex() {
+        let (w, h) = TERMINAL_SIZE;
+        // Sin `maximize`: kitty recuerda si estaba maximizada (como en mosaico) y lo pide.
+        parts.push(format!(
+            "hl.window_rule({{ name = \"smooty-terminal\", match = {{ class = {} }}, float = true, size = \"{w} {h}\", center = true, suppress_event = \"maximize\" }})",
+            string(&id)
+        ));
     }
     if !binds.is_empty() {
         parts.push(binds.join("\n"));

@@ -52,7 +52,7 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
         ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
         ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],
         ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
-        ['Copiar la configuración', 'sistema'],
+        ['Copiar la configuración', 'sistema'], ['Idioma de la shell', 'sistema'],
         ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
         ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
     ];

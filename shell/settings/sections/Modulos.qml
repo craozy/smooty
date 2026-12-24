@@ -42,7 +42,7 @@ Column {
     // cada 5,1 s y llega un aviso cada 3 s. Lo que se mueve solo (la bandeja Plegada, el giro de
     // Ajustes, los puntos del launcher) lo anima cada módulo con su muestra.
     readonly property var _seq: [0, 1, 3, 1, 4, 2]
-    readonly property var _temas: [["Niebla en el sur", 300], ["Cable a tierra", 30], ["Domingo eléctrico", 190], ["Última estación", 110]]
+    readonly property var _temas: [[I18n.t("Niebla en el sur"), 300], [I18n.t("Cable a tierra"), 30], [I18n.t("Domingo eléctrico"), 190], [I18n.t("Última estación"), 110]]
     readonly property int _paso: Math.floor(t / 1700) % _seq.length
     readonly property int _tema: Math.floor(t / 5100) % _temas.length
     readonly property int _aviso: Math.floor(t / 3000)
@@ -69,7 +69,7 @@ Column {
         })
     readonly property var _avisos: ({ count: 2 + _aviso % 3, arrive: _aviso })
     readonly property var _bandeja: ({ items: ["forum", "sports_esports", "cloud_done"] })
-    readonly property var _titulo: ({ title: "Ajustes", icon: "tune" })
+    readonly property var _titulo: ({ title: I18n.t("Ajustes"), icon: "tune" })
     readonly property var _clima: ({ icon: "partly_cloudy_day", temp: 26, max: 31, min: 19 })
     readonly property var _idioma: ({ text: "ES" })
     readonly property var _nada: ({})
@@ -160,7 +160,7 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             x: .3 * seccion.em
             width: ordenar.x - x - .8 * seccion.em
-            text: "Tocá un estilo y la barra cambia al instante."
+            text: I18n.t("Tocá un estilo y la barra cambia al instante.")
             dim: true
             wrapMode: Text.WordWrap
         }
@@ -171,7 +171,7 @@ Column {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             icon: seccion.iconos ? "drag_indicator" : ""
-            text: "Ordenar en Barra"
+            text: I18n.t("Ordenar en Barra")
             onClicked: Settings.tab = "barra"
         }
     }
@@ -192,7 +192,7 @@ Column {
                 key: modelData
                 cfg: S.ST[modelData][0]
                 styles: S.ST[modelData][1]
-                title: S.ST[modelData][2]
+                title: I18n.t(S.ST[modelData][2])
                 module: seccion.modulos[modelData]
                 sample: seccion.muestra(modelData)
                 wallpaper: seccion.tapiz

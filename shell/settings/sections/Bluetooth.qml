@@ -21,7 +21,7 @@ Column {
     readonly property var filas: {
         const porClave = Object.create(null);
         const claves = [];
-        for (const f of prendido ? N.btRows(Qs.Bluetooth.devices.values) : []) {
+        for (const f of prendido ? N.btRows(Qs.Bluetooth.devices.values, I18n.t) : []) {
             claves.push(f.device.address);
             porClave[f.device.address] = f;
         }
@@ -56,7 +56,7 @@ Column {
         objectName: "sin-bluetooth"
         visible: seccion.adaptador === null
         width: parent.width
-        text: "No hay Bluetooth en esta compu."
+        text: I18n.t("No hay Bluetooth en esta compu.")
     }
 
     W.Group {
@@ -64,7 +64,7 @@ Column {
         width: parent.width
 
         W.SetRow {
-            label: "Bluetooth"
+            label: I18n.t("Bluetooth")
 
             W.Switch {
                 objectName: "bt"
@@ -100,12 +100,12 @@ Column {
 
                 objectName: "fila"
                 label: aparato.name
-                desc: vinculando ? "Vinculando…" : aparato.desc
+                desc: vinculando ? I18n.t("Vinculando…") : aparato.desc
                 icon: seccion._iconos ? icono : ""
 
                 W.Btn {
                     objectName: "accion"
-                    text: fila.aparato.action === "desconectar" ? "Desconectar" : "Conectar"
+                    text: fila.aparato.action === "desconectar" ? I18n.t("Desconectar") : I18n.t("Conectar")
                     kind: fila.aparato.action === "desconectar" ? "" : "t"
                     onClicked: fila.tocar()
                 }
@@ -140,13 +140,13 @@ Column {
         W.SetRow {
             objectName: "buscar-fila"
             visible: seccion.prendido
-            label: "Buscar dispositivos"
+            label: I18n.t("Buscar dispositivos")
             icon: seccion._iconos ? "add" : ""
 
             W.Btn {
                 objectName: "buscar-btn"
                 kind: "p"
-                text: seccion.adaptador !== null && seccion.adaptador.discovering ? "Parar" : "Buscar"
+                text: seccion.adaptador !== null && seccion.adaptador.discovering ? I18n.t("Parar") : I18n.t("Buscar")
                 onClicked: {
                     seccion._busque = !seccion.adaptador.discovering;
                     seccion.adaptador.discovering = seccion._busque;

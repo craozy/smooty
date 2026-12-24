@@ -24,7 +24,7 @@ Item {
     // Icon.qml pide Qt ≥ 6.7: con un Qt más viejo (el de los tests) "Orden" queda sin íconos.
     readonly property Component _icono: Qt.createComponent("../bar/Icon.qml")
     readonly property bool _iconos: _icono.status === Component.Ready
-    readonly property var zonas: [["izq", "Izquierda"], ["cen", "Centro"], ["der", "Derecha"]]
+    readonly property var zonas: [["izq", I18n.t("Izquierda")], ["cen", I18n.t("Centro")], ["der", I18n.t("Derecha")]]
     // El módulo que se arrastra, o ''; mientras, se dibuja la copia de trabajo `_work`.
     property string _dragged: ""
     property var _work: null
@@ -207,7 +207,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     x: .3 * editor.em
                     width: abrir.x - x - .8 * editor.em
-                    text: "Arrastrá los módulos para ordenarlos. Soltá uno sobre otro para que compartan isla" + (editor.c.barra === "continua" ? " (se ve con la barra en Islas)" : "")
+                    text: I18n.t("Arrastrá los módulos para ordenarlos. Soltá uno sobre otro para que compartan isla") + (editor.c.barra === "continua" ? I18n.t(" (se ve con la barra en Islas)") : "")
                     size: .92
                     weight: 650
                     dim: true
@@ -220,7 +220,7 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     icon: editor._iconos ? "widgets" : ""
-                    text: "Abrir Módulos"
+                    text: I18n.t("Abrir Módulos")
                     onClicked: editor._modulos("")
                 }
             }
@@ -229,7 +229,7 @@ Item {
             W.Label {
                 id: renglon
                 visible: false
-                text: "Sin usar"
+                text: I18n.t("Sin usar")
                 size: .92
                 weight: 650
             }
@@ -241,7 +241,7 @@ Item {
                 height: editor._geo.height
 
                 Repeater {
-                    model: editor.zonas.concat([["", "Sin usar"]])
+                    model: editor.zonas.concat([["", I18n.t("Sin usar")]])
 
                     Rectangle {
                         id: zona
@@ -386,17 +386,17 @@ Item {
         W.Group {
             objectName: "mopt"
             width: parent.width
-            title: B.LABEL[editor.sel][0]
+            title: I18n.t(B.LABEL[editor.sel][0])
 
             readonly property string zona: E.zoneOf(editor.c.mods, editor.sel)
 
             W.SetRow {
-                label: "Lugar"
-                desc: "También podés arrastrarlo"
+                label: I18n.t("Lugar")
+                desc: I18n.t("También podés arrastrarlo")
 
                 W.Seg {
                     objectName: "seg-lugar"
-                    options: editor.zonas.concat([["", "Oculto"]])
+                    options: editor.zonas.concat([["", I18n.t("Oculto")]])
                     current: E.zoneOf(editor.c.mods, editor.sel)
                     onPicked: z => editor._set(E.move(editor.c.mods, editor.sel, z))
                 }
@@ -405,7 +405,7 @@ Item {
             W.SetRow {
                 objectName: "fila-orden"
                 visible: E.zoneOf(editor.c.mods, editor.sel) !== ""
-                label: "Orden"
+                label: I18n.t("Orden")
 
                 Row {
                     spacing: .6 * editor.em
@@ -438,14 +438,14 @@ Item {
 
                 objectName: "fila-isla"
                 visible: i >= 0
-                label: "Isla compartida"
-                desc: editor.c.barra === "continua" ? "Se ve con la barra en Islas" : grupo.length ? "Comparte isla con " + grupo.filter(x => x !== editor.sel).map(x => B.LABEL[x][0]).join(", ") : "Tiene su propia isla"
+                label: I18n.t("Isla compartida")
+                desc: editor.c.barra === "continua" ? I18n.t("Se ve con la barra en Islas") : grupo.length ? I18n.t("Comparte isla con {0}", grupo.filter(x => x !== editor.sel).map(x => I18n.t(B.LABEL[x][0])).join(", ")) : I18n.t("Tiene su propia isla")
 
                 Row {
                     spacing: .6 * editor.em
 
                     Repeater {
-                        model: [["anterior", "prev"], ["siguiente", "next"]]
+                        model: [["anterior", "prev", "Unir al anterior", "Separar del anterior"], ["siguiente", "next", "Unir al siguiente", "Separar del siguiente"]]
 
                         W.Btn {
                             required property var modelData
@@ -458,7 +458,7 @@ Item {
                             opacity: enabled ? 1 : .45
                             kind: unido ? "" : "t"
                             icon: editor._iconos ? (unido ? "link_off" : "link") : ""
-                            text: (unido ? "Separar del " : "Unir al ") + modelData[0]
+                            text: I18n.t(modelData[unido ? 3 : 2])
                             onClicked: Config.set("grupos", (unido ? G.split : G.join)(editor.c.grupos, editor.c.mods, editor.sel, vecino))
                         }
                     }
@@ -468,19 +468,19 @@ Item {
             W.SetRow {
                 objectName: "extra-estilo"
                 visible: editor.sel in S.ST
-                label: "Estilo y opciones"
+                label: I18n.t("Estilo y opciones")
                 desc: {
                     const st = S.ST[editor.sel];
                     if (!st)
                         return "";
                     const v = B.styleOf(st[1].map(x => x[0]), editor.c[st[0]]);
-                    return st[1].find(x => x[0] === v)[1];
+                    return I18n.t(st[1].find(x => x[0] === v)[1]);
                 }
 
                 W.Btn {
                     objectName: "ver-en-modulos"
                     icon: editor._iconos ? "widgets" : ""
-                    text: "Ver en Módulos"
+                    text: I18n.t("Ver en Módulos")
                     onClicked: editor._modulos(editor.sel)
                 }
             }
@@ -492,7 +492,7 @@ Item {
                 full: true
 
                 W.RangeOpt {
-                    label: "Cantidad"
+                    label: I18n.t("Cantidad")
                     key: "espacios"
                     min: 1
                     max: 10

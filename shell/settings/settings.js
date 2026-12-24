@@ -1,6 +1,7 @@
 .pragma library
 .import "../panels/tools.js" as T
 .import "../core/config.js" as C
+.import "../i18n/i18n.js" as I
 
 // La ventana de Ajustes: secciones, búsqueda, tamaño y lugar, como el prototipo.
 
@@ -82,7 +83,7 @@ var IDX = [
     ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
     ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],
     ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
-    ['Copiar la configuración', 'sistema'],
+    ['Copiar la configuración', 'sistema'], ['Idioma de la shell', 'sistema'],
     ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
     ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
 ];
@@ -152,11 +153,12 @@ function resolve(name) {
 
 // Los ajustes que coinciden con `q`, sin mayúsculas ni tildes; hasta 12. `short` es la primera
 // palabra del título de la sección; `jump`, la tarjeta de Módulos a la que baja, o ''.
-function search(q) {
+function search(q, t) {
+    const tr = t || I.es;
     const n = T.nrm(q.trim());
-    return IDX.filter(x => T.nrm(x[0]).includes(n)).slice(0, 12).map(x => {
+    return IDX.filter(x => T.nrm(tr(x[0])).includes(n)).slice(0, 12).map(x => {
         const s = section(x[1]);
-        return { label: x[0], tab: x[1], icon: s[2], short: s[1].split(' ')[0], jump: x[2] ? 'mc-' + x[2] : '' };
+        return { label: tr(x[0]), tab: x[1], icon: s[2], short: tr(s[1]).split(' ')[0], jump: x[2] ? 'mc-' + x[2] : '' };
     });
 }
 

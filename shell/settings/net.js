@@ -1,9 +1,11 @@
 .pragma library
+.import "../i18n/i18n.js" as I
 
-// Lo que muestran Ajustes → Red y Ajustes → Bluetooth.
+// Lo que muestran Ajustes → Red y Ajustes → Bluetooth. `t` traduce (I18n.t); sin él, español.
 
 // Las redes wifi: la conectada primero y después por señal, una fila por nombre.
-function wifiRows(net) {
+function wifiRows(net, t) {
+    const tr = t || I.es;
     const redes = net && net.networks ? net.networks.filter(r => r.ssid) : [];
     redes.sort((a, b) => (b.active - a.active) || (b.signal - a.signal));
     const vistas = Object.create(null);
@@ -14,7 +16,7 @@ function wifiRows(net) {
         vistas[r.ssid] = true;
         filas.push({
             ssid: r.ssid,
-            desc: r.active ? "Conectada" : r.secure ? "Con clave" : "Abierta",
+            desc: tr(r.active ? "Conectada" : r.secure ? "Con clave" : "Abierta"),
             icon: !r.active && r.secure ? "wifi_lock" : "wifi",
             action: r.active ? "desconectar" : "conectar"
         });
@@ -22,23 +24,24 @@ function wifiRows(net) {
     return filas;
 }
 
-function ethernet(net) {
-    return net && net.kind === "ethernet" ? "Conectado" : "Sin cable";
+function ethernet(net, t) {
+    return (t || I.es)(net && net.kind === "ethernet" ? "Conectado" : "Sin cable");
 }
 
 // Los aparatos Bluetooth: conectados, vinculados y el resto. Cada fila lleva su `device`.
-function btRows(devices) {
+function btRows(devices, t) {
+    const tr = t || I.es;
     const conectados = [], vinculados = [], otros = [];
     for (let i = 0; devices && i < devices.length; i++) {
         const d = devices[i];
-        const fila = { name: d.name || d.deviceName || d.address, desc: "Disponible", action: "conectar", device: d };
+        const fila = { name: d.name || d.deviceName || d.address, desc: tr("Disponible"), action: "conectar", device: d };
         if (d.connected) {
             // Quickshell da la batería de 0 a 1.
-            fila.desc = "Conectado" + (d.batteryAvailable ? ", batería al " + Math.round(100 * d.battery) + " %" : "");
+            fila.desc = d.batteryAvailable ? tr("Conectado, batería al {0} %", Math.round(100 * d.battery)) : tr("Conectado");
             fila.action = "desconectar";
             conectados.push(fila);
         } else if (d.paired) {
-            fila.desc = "Vinculado";
+            fila.desc = tr("Vinculado");
             vinculados.push(fila);
         } else {
             otros.push(fila);

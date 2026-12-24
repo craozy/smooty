@@ -2,6 +2,7 @@ singleton Motion 1.0 Motion.qml
 Spring 1.0 Spring.qml
 singleton Config 1.0 Config.qml
 singleton Core 1.0 Core.qml
+singleton I18n 1.0 I18n.qml
 singleton Theme 1.0 Theme.qml
 singleton Panels 1.0 Panels.qml
 singleton Notifs 1.0 Notifs.qml

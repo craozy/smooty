@@ -43,7 +43,7 @@ Column {
         property var node: null
         property bool enUso: false
         property bool entrada: false
-        readonly property var info: S.device(node, entrada)
+        readonly property var info: S.device(node, entrada, I18n.t)
 
         signal elegido
 
@@ -53,7 +53,7 @@ Column {
 
         W.Btn {
             objectName: "usar"
-            text: fila.enUso ? "En uso" : "Usar"
+            text: fila.enUso ? I18n.t("En uso") : I18n.t("Usar")
             kind: fila.enUso ? "p" : ""
             onClicked: fila.elegido()
         }
@@ -88,7 +88,7 @@ Column {
     W.Group {
         objectName: "salida"
         width: parent.width
-        title: "Salida"
+        title: I18n.t("Salida")
 
         Repeater {
             model: ScriptModel {
@@ -113,15 +113,15 @@ Column {
             Volumen {
                 objectName: "general-opt"
                 width: parent.width
-                label: "Volumen general"
+                label: I18n.t("Volumen general")
                 icon: "volume_up"
                 node: seccion.sink
             }
         }
 
         W.SetRow {
-            label: "Permitir más de 100 %"
-            desc: "Puede distorsionar"
+            label: I18n.t("Permitir más de 100 %")
+            desc: I18n.t("Puede distorsionar")
 
             W.Switch {
                 objectName: "mas"
@@ -134,7 +134,7 @@ Column {
     W.Group {
         objectName: "apps"
         width: parent.width
-        title: "Volumen por app"
+        title: I18n.t("Volumen por app")
 
         Repeater {
             model: ScriptModel {
@@ -163,7 +163,7 @@ Column {
             objectName: "sin-apps"
             width: parent.width
             visible: seccion.flujos.length === 0
-            text: "Ninguna app está sonando."
+            text: I18n.t("Ninguna app está sonando.")
         }
     }
 
@@ -175,7 +175,7 @@ Column {
     W.Group {
         objectName: "entrada"
         width: parent.width
-        title: "Entrada"
+        title: I18n.t("Entrada")
 
         Repeater {
             model: ScriptModel {
@@ -200,7 +200,7 @@ Column {
 
             Volumen {
                 width: parent.width
-                label: "Nivel"
+                label: I18n.t("Nivel")
                 icon: "mic"
                 node: seccion.source
             }
@@ -208,8 +208,8 @@ Column {
 
         W.SetRow {
             objectName: "ruido-fila"
-            label: "Reducción de ruido"
-            desc: Core.ruido.available ? "" : "Hace falta noise-suppression-for-voice"
+            label: I18n.t("Reducción de ruido")
+            desc: Core.ruido.available ? "" : I18n.t("Hace falta noise-suppression-for-voice")
 
             W.Switch {
                 objectName: "ruido"

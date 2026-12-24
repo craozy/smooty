@@ -1,7 +1,7 @@
 //! Configuración generada de Sway.
 
 use super::hyprland::number;
-use super::{Ctx, Gen, OutputCfg, keyboard};
+use super::{Ctx, Gen, OutputCfg, TERMINAL_SIZE, keyboard};
 use crate::compositor::Kind;
 
 /// Lo propio de Smooty: huecos, bordes y mouse.
@@ -38,6 +38,12 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
         ));
     }
     parts.extend(settings.cursor_line(Kind::Sway));
+    if let Some(id) = settings.apps.terminal_regex() {
+        let (w, h) = TERMINAL_SIZE;
+        parts.push(format!(
+            "for_window [app_id=\"{id}\"] floating enable, resize set width {w} px height {h} px, move position center"
+        ));
+    }
     if !binds.is_empty() {
         parts.push(binds.join("\n"));
     }

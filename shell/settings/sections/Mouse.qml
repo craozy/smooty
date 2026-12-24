@@ -26,20 +26,20 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Cursor"
+        title: I18n.t("Cursor")
 
         W.SetRow {
             objectName: "fila-cursor"
-            label: "Cursor"
-            desc: Core.cursor.msg !== "" ? Core.cursor.msg
-                : seccion.propio && Core.cursor.busy ? "Dibujando el cursor…"
-                : seccion.propio ? "Bibata Modern con los colores del tema. La primera vez baja los dibujos de GitHub."
+            label: I18n.t("Cursor")
+            desc: Core.cursor.msg !== "" ? I18n.msg(Core.cursor.msg)
+                : seccion.propio && Core.cursor.busy ? I18n.t("Dibujando el cursor…")
+                : seccion.propio ? I18n.t("Bibata Modern con los colores del tema. La primera vez baja los dibujos de GitHub.")
                 : ""
             descColor: Core.cursor.msg !== "" ? Theme.err : Theme.dim
 
             W.Seg {
                 objectName: "seg-cursor"
-                options: [["sistema", "El de siempre"], ["smooty", "Smooty"], ["tema", "Otro instalado"]]
+                options: [["sistema", I18n.t("El de siempre")], ["smooty", "Smooty"], ["tema", I18n.t("Otro instalado")]]
                 current: seccion.c.cursor
                 disabled: seccion.temas.length > 0 || seccion.instalado ? [] : ["tema"]
                 onPicked: v => seccion.elegir(v)
@@ -49,7 +49,7 @@ Column {
         W.SetRow {
             objectName: "fila-tema"
             visible: seccion.instalado
-            label: "Tema"
+            label: I18n.t("Tema")
 
             W.Select {
                 objectName: "cur-tema"
@@ -69,12 +69,12 @@ Column {
         W.SetRow {
             objectName: "fila-color"
             visible: seccion.propio
-            label: "Color"
-            desc: "Oscuro y Claro no cambian con el modo; Acento usa el color principal."
+            label: I18n.t("Color")
+            desc: I18n.t("Oscuro y Claro no cambian con el modo; Acento usa el color principal.")
 
             W.Seg {
                 objectName: "seg-color"
-                options: [["oscuro", "Oscuro"], ["claro", "Claro"], ["acento", "Acento"]]
+                options: [["oscuro", I18n.t("Oscuro")], ["claro", I18n.t("Claro")], ["acento", I18n.t("Acento")]]
                 current: seccion.c.curColor
                 onPicked: v => Config.set("curColor", v)
             }
@@ -83,7 +83,7 @@ Column {
         W.SetRow {
             objectName: "fila-sombra"
             visible: seccion.propio
-            label: "Sombra"
+            label: I18n.t("Sombra")
 
             W.Switch {
                 objectName: "cur-sombra"
@@ -98,7 +98,7 @@ Column {
             visible: seccion.c.cursor !== "sistema"
 
             W.RangeOpt {
-                label: "Tamaño"
+                label: I18n.t("Tamaño")
                 key: "curTam"
                 min: 16
                 max: 64

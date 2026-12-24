@@ -109,7 +109,7 @@ Item {
         x: icono.x + icono.width + .6 * chip.em
         width: Math.max(0, asa.x - .6 * chip.em - x)
         anchors.verticalCenter: parent.verticalCenter
-        text: chip._info[0]
+        text: I18n.t(chip._info[0])
         color: chip.fg
         size: .92
         weight: 650

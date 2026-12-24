@@ -176,12 +176,13 @@ function combo(modifiers, key, code) {
     return mods ? mods + ' + ' + name : name;
 }
 
-// Las acciones del evento `binds` con los cambios de la persona (`atajos`) encima.
-function current(actions, atajos) {
+// Las acciones del evento `binds` con los cambios de la persona (`atajos`) encima. `t` traduce
+// los nombres (I18n.t).
+function current(actions, atajos, t) {
     const own = atajos || {};
     return actions.map(a => ({
         id: a.id,
-        label: a.label,
+        label: t ? t(a.label) : a.label,
         group: a.group,
         keys: own[a.id] ? own[a.id] : a.keys,
         mods_only: !!a.mods_only

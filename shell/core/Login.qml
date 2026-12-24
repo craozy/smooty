@@ -9,7 +9,7 @@ Scope {
     id: root
 
     // Cambia solo cuando cambia lo que hay que mandar. Vacío hasta leer config.json.
-    readonly property string _look: Config.leido ? JSON.stringify(K.greeterLook(Config.c, Core.compositor)) : ""
+    readonly property string _look: Config.leido ? JSON.stringify(K.greeterLook(Config.c, Core.compositor, I18n.lang)) : ""
 
     on_LookChanged: {
         if (_look)

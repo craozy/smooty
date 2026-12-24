@@ -1,4 +1,5 @@
 .pragma library
+.import "../i18n/i18n.js" as I
 
 // La pantalla de inicio, sin Quickshell: usuarios, sesiones, el aspecto de `greeter.json`, lo que
 // se recuerda y las formas y resortes. No importa nada de `shell/core` (no puede cargar el núcleo).
@@ -127,8 +128,9 @@ function firstUser(list, state) {
 }
 
 // `greeter.json`, con Jacarandá oscuro y lo de fábrica para lo que falte o venga mal.
+// `locale` es el idioma del sistema (`LANG`).
 // Sin colores (`colors: null`), tema Jacarandá oscuro y fondo liso.
-function look(json) {
+function look(json, locale) {
     let raw = null;
     try {
         raw = JSON.parse(json);
@@ -155,6 +157,8 @@ function look(json) {
         calma: bool(raw.calma, false),
         session: typeof raw.session === 'string' && raw.session.length <= 100 ? raw.session : '',
         remember: bool(raw.remember, true),
+        // Sin uno conocido, el del sistema.
+        lang: I.resolve(raw.lang, locale),
         layout: typeof raw.layout === 'string' && /^[A-Za-z0-9_,() -]{0,60}$/.test(raw.layout) ? raw.layout : ''
     };
 }
@@ -193,12 +197,13 @@ function argv(exec) {
 
 // Qué se dice cuando PAM hace una segunda pregunta secreta (que no se contesta): si parece una
 // contraseña vencida (por la pregunta o por el último error de PAM), cómo seguir; si no, la
-// pregunta de PAM; si no hay, el mensaje de siempre.
-function secondPrompt(prompt, pamError) {
+// pregunta de PAM; si no hay, el mensaje de siempre. `t` traduce.
+function secondPrompt(prompt, pamError, t) {
+    const tr = t || I.es;
     if (/expir|venc|caduc|new|nuev|change|cambi/i.test(prompt + ' ' + pamError))
-        return 'Tu contraseña venció: cambiala desde una consola.';
+        return tr('Tu contraseña venció: cambiala desde una consola.');
     const p = String(prompt).trim();
-    return p !== '' ? p : 'No se pudo verificar la contraseña.';
+    return p !== '' ? p : tr('No se pudo verificar la contraseña.');
 }
 
 // Lo que se le pasa a `Greetd.launch`. greetd no ejecuta la lista: la une con espacios y la corre

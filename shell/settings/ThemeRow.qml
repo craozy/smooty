@@ -27,7 +27,7 @@ SetRow {
     objectName: "tema-" + app
     visible: shown
     label: name
-    desc: _error || note
+    desc: I18n.msg(_error) || note
     descColor: _error !== "" ? Theme.err : Theme.dim
 
     Switch {

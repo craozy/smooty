@@ -57,7 +57,7 @@ Item {
         Label {
             id: ayuda
             anchors.centerIn: parent
-            text: "Arrastrá para elegir un área. Esc cancela."
+            text: I18n.t("Arrastrá para elegir un área. Esc cancela.")
             weight: 650
         }
     }

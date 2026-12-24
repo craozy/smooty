@@ -202,7 +202,7 @@ FocusScope {
         Text {
             objectName: "hora"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: B.clock(view.now, { formato: "24", segundos: "no", fecha: "no" }).time
+            text: B.clock(view.now, { formato: "24", segundos: "no", fecha: "no" }, Look.t).time
             color: Look.pri
             lineHeight: .95
             font: {
@@ -220,7 +220,7 @@ FocusScope {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: D.dateLong(view.now)
+            text: D.dateLong(view.now, Look.t)
             color: Look.on
             textFormat: Text.PlainText
             font.family: Look.family
@@ -375,7 +375,7 @@ FocusScope {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !view.st || view.st.shapes.length === 0
-                        text: "Contraseña"
+                        text: Look.t("Contraseña")
                         color: Look.dim
                         textFormat: Text.PlainText
                         font.family: Look.family

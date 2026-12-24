@@ -39,10 +39,13 @@ GREETER_CMD=/usr/local/bin/smooty-greeter
 FONDO=cordillera.jpg
 TODAY=$(date +%F)
 
-# Paquetes de los repos que hacen falta siempre (diffutils: `cmp`, que usa este guion).
+# Paquetes de los repos que hacen falta siempre (diffutils: `cmp`, que usa este guion;
+# xdg-desktop-portal-gtk: les dice a las apps si el sistema está en modo claro u oscuro, que
+# los portales de Hyprland y de wlroots no dan).
 PAQUETES=(
     grim wl-clipboard cliphist curl wf-recorder wlsunset xdg-utils
     networkmanager pipewire wireplumber libpulse glib2 diffutils
+    xdg-desktop-portal-gtk
     ttf-jetbrains-mono ttf-nunito ttf-material-symbols-variable
 )
 # Solo con la pantalla de inicio: greetd y su respaldo.

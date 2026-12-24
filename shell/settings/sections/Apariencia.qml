@@ -49,7 +49,7 @@ Column {
     W.Group {
         objectName: "fondo"
         width: parent.width
-        title: "Fondo"
+        title: I18n.t("Fondo")
 
         W.SetRow {
             full: true
@@ -63,12 +63,12 @@ Column {
 
         W.SetRow {
             objectName: "carpeta"
-            label: "Carpeta de fondos"
+            label: I18n.t("Carpeta de fondos")
             desc: D.relHome(Core.wallpapers.dir, Config.home)
-                + (seccion.sinSelector ? "\nPara cambiarla hace falta zenity o kdialog" : "")
+                + (seccion.sinSelector ? "\n" + I18n.t("Para cambiarla hace falta zenity o kdialog") : "")
 
             W.Btn {
-                text: "Abrir"
+                text: I18n.t("Abrir")
                 onClicked: {
                     if (Core.wallpapers.dir !== "")
                         Quickshell.execDetached(["xdg-open", Core.wallpapers.dir]);
@@ -76,7 +76,7 @@ Column {
             }
 
             W.Btn {
-                text: "Cambiar"
+                text: I18n.t("Cambiar")
                 enabled: !seccion.sinSelector
                 opacity: enabled ? 1 : .45
                 onClicked: chooser.pick("carpeta", Core.wallpapers.dir)
@@ -87,8 +87,8 @@ Column {
             objectName: "otros"
             visible: seccion.otros.length > 0
             icon: seccion.iconos ? "warning" : ""
-            label: "Hay otro programa de fondo corriendo: " + seccion.otros.join(", ")
-            desc: "Smooty pinta su propio fondo. Sacalo del arranque en tu archivo personal."
+            label: I18n.t("Hay otro programa de fondo corriendo: {0}", seccion.otros.join(", "))
+            desc: I18n.t("Smooty pinta su propio fondo. Sacalo del arranque en tu archivo personal.")
         }
     }
 
@@ -99,13 +99,13 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Color"
+        title: I18n.t("Color")
 
         W.SetRow {
-            label: "Origen"
+            label: I18n.t("Origen")
 
             W.Seg {
-                options: [["wallpaper", "Del fondo"], ["tema", "Tema fijo"]]
+                options: [["wallpaper", I18n.t("Del fondo")], ["tema", I18n.t("Tema fijo")]]
                 current: seccion.c.fuente
                 onPicked: v => Config.set("fuente", v)
             }
@@ -114,8 +114,8 @@ Column {
         W.SetRow {
             objectName: "motor"
             visible: seccion.delFondo
-            label: "Motor"
-            desc: seccion.matugen ? "" : "Hace falta instalar matugen"
+            label: I18n.t("Motor")
+            desc: seccion.matugen ? "" : I18n.t("Hace falta instalar matugen")
 
             W.Seg {
                 objectName: "seg-motor"
@@ -137,7 +137,7 @@ Column {
             objectName: "color-principal"
             // Con matugen el color lo elige él.
             visible: seccion.delFondo && seccion.c.motor === "smooty"
-            label: "Color principal"
+            label: I18n.t("Color principal")
 
             Swatches {
                 objectName: "muestras"
@@ -150,30 +150,30 @@ Column {
         W.SetRow {
             objectName: "temas"
             visible: !seccion.delFondo
-            label: "Tema"
+            label: I18n.t("Tema")
 
             W.Seg {
-                options: Object.keys(C.TH).map(k => [k, C.TH[k][0]])
+                options: Object.keys(C.TH).map(k => [k, I18n.t(C.TH[k][0])])
                 current: seccion.c.tema
                 onPicked: v => Config.set("tema", v)
             }
         }
 
         W.SetRow {
-            label: "Intensidad"
+            label: I18n.t("Intensidad")
 
             W.Seg {
-                options: [["sobrio", "Sobria"], ["vibrante", "Vibrante"], ["intenso", "Intensa"]]
+                options: [["sobrio", I18n.t("Sobria")], ["vibrante", I18n.t("Vibrante")], ["intenso", I18n.t("Intensa")]]
                 current: seccion.c.estilo
                 onPicked: v => Config.set("estilo", v)
             }
         }
 
         W.SetRow {
-            label: "Modo"
+            label: I18n.t("Modo")
 
             W.Seg {
-                options: [["oscuro", "Oscuro"], ["claro", "Claro"]]
+                options: [["oscuro", I18n.t("Oscuro")], ["claro", I18n.t("Claro")]]
                 current: seccion.c.modo
                 onPicked: v => Config.set("modo", v)
             }
@@ -182,13 +182,13 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Superficies"
+        title: I18n.t("Superficies")
 
         W.SetRow {
             full: true
 
             W.RangeOpt {
-                label: "Redondez"
+                label: I18n.t("Redondez")
                 key: "redondez"
                 max: 150
                 unit: " %"
@@ -199,7 +199,7 @@ Column {
             full: true
 
             W.RangeOpt {
-                label: "Opacidad"
+                label: I18n.t("Opacidad")
                 key: "opacidad"
                 min: 35
                 unit: " %"
@@ -208,12 +208,12 @@ Column {
 
         W.SetRow {
             objectName: "desenfoque"
-            label: "Desenfoque"
-            desc: seccion.desenfoca ? "" : Core.compositor === "sway" ? "Sway no desenfoca." : "Niri todavía no desenfoca las capas."
+            label: I18n.t("Desenfoque")
+            desc: seccion.desenfoca ? "" : Core.compositor === "sway" ? I18n.t("Sway no desenfoca.") : I18n.t("Niri todavía no desenfoca las capas.")
 
             W.Seg {
                 objectName: "seg-desenfoque"
-                options: [["si", "Sí"], ["no", "No"]]
+                options: [["si", I18n.t("Sí")], ["no", I18n.t("No")]]
                 current: seccion.c.blur
                 enabled: seccion.desenfoca
                 opacity: enabled ? 1 : .45
@@ -225,10 +225,10 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Texto"
+        title: I18n.t("Texto")
 
         W.SetRow {
-            label: "Letra"
+            label: I18n.t("Letra")
 
             W.Seg {
                 options: [["Google Sans Flex", "Google Sans"], ["Nunito", "Nunito"], ["Rubik", "Rubik"]]
@@ -241,7 +241,7 @@ Column {
             full: true
 
             W.RangeOpt {
-                label: "Tamaño general de la shell"
+                label: I18n.t("Tamaño general de la shell")
                 key: "escala"
                 min: 80
                 max: 130

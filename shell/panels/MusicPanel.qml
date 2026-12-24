@@ -90,7 +90,7 @@ Item {
         objectName: "vacio"
         visible: root.player === null
         width: parent.width
-        text: "No hay nada sonando."
+        text: I18n.t("No hay nada sonando.")
     }
 
     Column {

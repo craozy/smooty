@@ -108,7 +108,7 @@ Column {
 
         W.SetRow {
             objectName: "fila-monitor"
-            label: "Monitor"
+            label: I18n.t("Monitor")
 
             W.Seg {
                 objectName: "monitor"
@@ -187,11 +187,11 @@ Column {
     W.Group {
         objectName: "grupo-imagen"
         width: parent.width
-        title: "Imagen"
+        title: I18n.t("Imagen")
         visible: seccion.vista !== null
 
         W.SetRow {
-            label: "Resolución"
+            label: I18n.t("Resolución")
 
             W.Select {
                 objectName: "resolucion"
@@ -206,7 +206,7 @@ Column {
         }
 
         W.SetRow {
-            label: "Frecuencia"
+            label: I18n.t("Frecuencia")
 
             W.Seg {
                 objectName: "frecuencia"
@@ -217,8 +217,8 @@ Column {
         }
 
         W.SetRow {
-            label: "Escala"
-            desc: "Tamaño de todo, también de las apps"
+            label: I18n.t("Escala")
+            desc: I18n.t("Tamaño de todo, también de las apps")
 
             W.Seg {
                 objectName: "escala"
@@ -229,11 +229,11 @@ Column {
         }
 
         W.SetRow {
-            label: "Rotación"
+            label: I18n.t("Rotación")
 
             W.Seg {
                 objectName: "rotacion"
-                options: D.ROTS
+                options: I18n.opts(D.ROTS)
                 current: seccion.vista ? seccion.vista.transform : 0
                 onPicked: v => seccion._aplicar({ transform: v })
             }
@@ -241,13 +241,13 @@ Column {
 
         W.SetRow {
             objectName: "fila-vrr"
-            label: "Frecuencia variable"
+            label: I18n.t("Frecuencia variable")
             // En Sway y Mango no hay "solo en pantalla completa".
-            desc: Core.compositor === "sway" || Core.compositor === "mango" ? "Evita cortes en juegos. En " + seccion.nombreCompositor + ", Pantalla completa es lo mismo que Siempre." : "Evita cortes en juegos"
+            desc: Core.compositor === "sway" || Core.compositor === "mango" ? I18n.t("Evita cortes en juegos. En {0}, Pantalla completa es lo mismo que Siempre.", seccion.nombreCompositor) : I18n.t("Evita cortes en juegos")
 
             W.Seg {
                 objectName: "vrr"
-                options: D.VRR
+                options: I18n.opts(D.VRR)
                 current: seccion.vista ? seccion.vista.vrr : ""
                 onPicked: v => seccion._aplicar({ vrr: v })
             }
@@ -256,14 +256,14 @@ Column {
         W.SetRow {
             objectName: "nota-generar"
             visible: seccion.c.generar === "no"
-            label: "Se aplica, pero no se guarda: Smooty no maneja la configuración de " + seccion.nombreCompositor + "."
+            label: I18n.t("Se aplica, pero no se guarda: Smooty no maneja la configuración de {0}.", seccion.nombreCompositor)
         }
     }
 
     W.Group {
         objectName: "grupo-luz"
         width: parent.width
-        title: "Luz"
+        title: I18n.t("Luz")
 
         W.SetRow {
             objectName: "fila-brillo"
@@ -273,7 +273,7 @@ Column {
             W.Opt {
                 objectName: "brillo"
                 width: parent.width
-                label: "Brillo"
+                label: I18n.t("Brillo")
                 valueText: Core.brightness.percent + " %"
 
                 W.Slider {
@@ -286,8 +286,8 @@ Column {
         }
 
         W.SetRow {
-            label: "Luz cálida"
-            desc: "Reduce el azul de noche"
+            label: I18n.t("Luz cálida")
+            desc: I18n.t("Reduce el azul de noche")
 
             W.Switch {
                 objectName: "luz"
@@ -302,7 +302,7 @@ Column {
             W.Opt {
                 objectName: "intensidad"
                 width: parent.width
-                label: "Intensidad"
+                label: I18n.t("Intensidad")
                 valueText: seccion.c.warm + " %"
 
                 W.Slider {
@@ -316,13 +316,13 @@ Column {
 
         W.SetRow {
             objectName: "fila-cuando"
-            label: "Cuándo"
+            label: I18n.t("Cuándo")
             // Sin ciudad no se sabe cuándo sale y se pone el sol.
-            desc: seccion.sinCiudad ? "Escribí tu ciudad en Sistema" : ""
+            desc: seccion.sinCiudad ? I18n.t("Escribí tu ciudad en Sistema") : ""
 
             W.Seg {
                 objectName: "cuando"
-                options: [["manual", "A mano"], ["sol", "Del atardecer al amanecer"]]
+                options: [["manual", I18n.t("A mano")], ["sol", I18n.t("Del atardecer al amanecer")]]
                 disabled: seccion.sinCiudad ? ["sol"] : []
                 current: seccion.c.hor === "sol" && !seccion.sinCiudad ? "sol" : "manual"
                 onPicked: v => Config.set("hor", v)

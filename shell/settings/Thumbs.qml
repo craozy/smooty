@@ -38,8 +38,8 @@ Item {
     function _fallo() {
         Notifs.push({
             id: 0,
-            summary: "No pude abrir la imagen",
-            body: "Probá con un JPG, PNG o WebP",
+            summary: I18n.t("No pude abrir la imagen"),
+            body: I18n.t("Probá con un JPG, PNG o WebP"),
             symbol: "broken_image"
         }, null);
     }
@@ -184,7 +184,7 @@ Item {
 
         Tile {
             objectName: "miniatura-mas"
-            Accessible.name: "Usar una imagen tuya"
+            Accessible.name: I18n.t("Usar una imagen tuya")
             onPicked: punto => {
                 thumbs._punto = punto;
                 chooser.pick("imagen");

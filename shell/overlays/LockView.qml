@@ -195,7 +195,7 @@ FocusScope {
         Text {
             objectName: "hora"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: B.clock(view.now, Object.assign({}, Config.c, { segundos: "no" })).time
+            text: B.clock(view.now, Object.assign({}, Config.c, { segundos: "no" }), I18n.t).time
             color: Theme.pri
             lineHeight: .95
             font: {
@@ -212,7 +212,7 @@ FocusScope {
 
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: D.dateLong(view.now)
+            text: D.dateLong(view.now, I18n.t)
             size: 1.3
             weight: 650
         }
@@ -306,7 +306,7 @@ FocusScope {
         Btn {
             anchors.horizontalCenter: parent.horizontalCenter
             kind: "t"
-            text: "Desbloquear"
+            text: I18n.t("Desbloquear")
             onClicked: view.lockState.submit()
         }
     }

@@ -48,7 +48,7 @@ Rectangle {
         width: botones.x - x - .6 * keep.em
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.StyledText
-        text: "¿Se ve bien? Vuelve atrás en <b>" + keep.n + "</b> s"
+        text: I18n.t("¿Se ve bien? Vuelve atrás en <b>{0}</b> s", keep.n)
         color: Theme.onpric
         weight: 650
         tabular: true
@@ -64,13 +64,13 @@ Rectangle {
 
         Btn {
             objectName: "volver"
-            text: "Volver"
+            text: I18n.t("Volver")
             onClicked: Core.revertDisplay()
         }
 
         Btn {
             objectName: "conservar"
-            text: "Conservar"
+            text: I18n.t("Conservar")
             kind: "p"
             onClicked: Core.confirmDisplay()
         }

@@ -1,4 +1,5 @@
 .pragma library
+.import "../i18n/i18n.js" as I
 
 // Los nodos de Pipewire como los muestra Ajustes → Sonido. En Quickshell un flujo de
 // reproducción es `isSink && isStream`; uno de captura, `!isSink && isStream`. Los nodos
@@ -9,8 +10,10 @@
 var SOURCE = 8;
 
 // Cómo se muestra una salida o una entrada: { label, desc, icon }. `entrada` dice en qué
-// lista va; sin él, lo decide el nodo (un dúplex cuenta como salida).
-function device(node, entrada) {
+// lista va; sin él, lo decide el nodo (un dúplex cuenta como salida). `t`
+// traduce (I18n.t).
+function device(node, entrada, t) {
+    const tr = t || I.es;
     const sink = entrada === undefined ? node.isSink : !entrada;
     const texto = ((node.name || '') + ' ' + (node.description || '')).toLowerCase();
     const bluez = texto.indexOf('bluez') >= 0;
@@ -19,7 +22,7 @@ function device(node, entrada) {
         icon = sink ? 'headphones' : 'headset_mic';
     else if (/hdmi|displayport/.test(texto))
         icon = 'desktop_windows';
-    let desc = sink ? 'Salida analógica' : 'Entrada';
+    let desc = tr(sink ? 'Salida analógica' : 'Entrada');
     if (bluez)
         desc = 'Bluetooth';
     else if (texto.indexOf('displayport') >= 0)

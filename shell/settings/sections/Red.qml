@@ -14,7 +14,7 @@ Column {
     readonly property bool _iconos: Qt.createComponent("../../bar/Icon.qml").status === Component.Ready
 
     readonly property bool prendido: Core.net.wifi
-    readonly property var redes: prendido ? N.wifiRows(Core.net) : []
+    readonly property var redes: prendido ? N.wifiRows(Core.net, I18n.t) : []
     // La red con clave para la que se está pidiendo la contraseña.
     property string pidiendo: ""
     // El error del último intento y la red para la que fue ("" si no fue para una).
@@ -97,11 +97,11 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Wi-Fi"
+        title: I18n.t("Wi-Fi")
 
         W.SetRow {
             objectName: "wifi-fila"
-            label: "Wi-Fi"
+            label: I18n.t("Wi-Fi")
             desc: seccion._falloSuelto ? seccion.fallo : ""
             descColor: Theme.err
 
@@ -141,7 +141,7 @@ Column {
                 objectName: esClave ? "fila-clave" : "fila"
                 full: esClave
                 label: esClave ? "" : red.ssid
-                desc: esClave ? "" : conFallo ? seccion.fallo : red.desc
+                desc: esClave ? "" : conFallo ? I18n.msg(seccion.fallo) : red.desc
                 descColor: conFallo ? Theme.err : Theme.dim
                 icon: seccion._iconos ? icono : ""
 
@@ -165,7 +165,7 @@ Column {
                 W.Btn {
                     objectName: "accion"
                     visible: !fila.esClave
-                    text: fila.red.action === "desconectar" ? "Desconectar" : "Conectar"
+                    text: fila.red.action === "desconectar" ? I18n.t("Desconectar") : I18n.t("Conectar")
                     kind: fila.red.action === "desconectar" ? "" : "t"
                     onClicked: seccion._tocar(fila.red)
                 }
@@ -176,14 +176,14 @@ Column {
                     visible: fila.esClave
                     width: fila.inner - enviar.width - fila.gap
                     password: true
-                    placeholder: "Contraseña"
+                    placeholder: I18n.t("Contraseña")
                 }
 
                 W.Btn {
                     id: enviar
                     objectName: "conectar-clave"
                     visible: fila.esClave
-                    text: "Conectar"
+                    text: I18n.t("Conectar")
                     kind: "t"
                     onClicked: fila.conectar()
                 }
@@ -198,12 +198,12 @@ Column {
 
     W.Group {
         width: parent.width
-        title: "Cable"
+        title: I18n.t("Cable")
 
         W.SetRow {
             objectName: "ethernet"
-            label: "Ethernet"
-            desc: N.ethernet(Core.net)
+            label: I18n.t("Ethernet")
+            desc: N.ethernet(Core.net, I18n.t)
             icon: seccion._iconos ? "lan" : ""
         }
     }
