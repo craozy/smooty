@@ -78,3 +78,24 @@ test('spark_draws_the_history_like_skp', () => {
     assert.deepEqual(plain(I.spark([40], 40, 16)), { area: '', line: '' });
     assert.deepEqual(plain(I.spark([], 40, 16)), { area: '', line: '' });
 });
+
+const W = load(new URL('../widgets/widgets.js', import.meta.url));
+const rgb = hex => ({ r: parseInt(hex.slice(1, 3), 16) / 255, g: parseInt(hex.slice(3, 5), 16) / 255, b: parseInt(hex.slice(5, 7), 16) / 255 });
+
+test('vivid_hue_takes_the_most_colorful', () => {
+    // De vuelta del OKLCH que arma la tapa: el mismo tono.
+    for (const h of [20, 150, 300])
+        assert.ok(Math.abs(I.vividHue([rgb(W.oklch(.6, .14, h))]) - h) < 1.5, String(h));
+    // Entre un gris y un color, el color.
+    assert.ok(Math.abs(I.vividHue([rgb('#808080'), rgb(W.oklch(.6, .14, 150)), rgb('#7a7d80')]) - 150) < 1.5);
+    const h = I.vividHue([rgb('#ff0000')]);
+    assert.ok(h >= 0 && h < 360);
+    assert.equal(I.vividHue([]), null);
+});
+
+test('nearest_turn_goes_the_short_way', () => {
+    assert.equal(I.nearestTurn(350, 10), 370);
+    assert.equal(I.nearestTurn(10, 350), -10);
+    assert.equal(I.nearestTurn(370, 20), 380);
+    assert.equal(I.nearestTurn(100, 200), 200);
+});

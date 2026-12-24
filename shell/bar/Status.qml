@@ -15,7 +15,7 @@ Island {
     // { net: ícono, wifi: señal, volume, battery: 0 a 100 o null }.
     property var sample: null
 
-    readonly property string style: C.ENUMS.estado.indexOf(look) >= 0 ? look : C.DEF.estado
+    readonly property string style: B.styleOf(C.ENUMS.estado, look)
     readonly property bool anillo: style === "anillo"
 
     readonly property var sink: sample === null ? Pipewire.defaultAudioSink : null

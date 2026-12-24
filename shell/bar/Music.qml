@@ -8,11 +8,12 @@ import "../core/config.js" as C
 import "../widgets"
 import "../widgets/widgets.js" as W
 import "bar.js" as B
+import "islands.js" as I
 import "../panels/music.js" as M
 
 // El reproductor que suena (o el primero). El estilo (`look`): ecualizador y título (Clásico),
-// la portada en un anillo con el avance (Mini), o Clásico con un tinte de los colores de la
-// portada detrás (Ambiente). Sin reproductor no se muestra. Con `sample` muestra esos datos
+// la portada en un anillo con el avance (Mini), o Clásico con un tinte del tono de la portada
+// detrás (Ambiente). Sin reproductor no se muestra. Con `sample` muestra esos datos
 // y no lee el reproductor.
 Island {
     id: isla
@@ -21,7 +22,7 @@ Island {
     // { title, progress: 0 a 1, playing, colors: [color] }.
     property var sample: null
 
-    readonly property string style: C.ENUMS.musica.indexOf(look) >= 0 ? look : C.DEF.musica
+    readonly property string style: B.styleOf(C.ENUMS.musica, look)
     readonly property bool mini: style === "mini"
     readonly property var player: sample === null ? M.pickPlayer(Mpris.players.values) : null
     readonly property bool playing: sample !== null ? sample.playing : player !== null && player.isPlaying
@@ -30,17 +31,37 @@ Island {
     readonly property real progress: sample !== null ? sample.progress : length > 0 ? Math.max(0, Math.min(1, player.position / length)) : 0
     readonly property string art: player !== null && Config.c.tapas === 1 ? player.trackArtUrl : ""
     readonly property bool withSong: Config.c.cancion === "si" && !mini
-    // Los dos colores del tinte de Ambiente: los de la muestra, los de la portada o, sin
-    // portada que leer, los de la tapa armada con el título.
-    readonly property var colors: {
-        const q = sample !== null ? sample.colors || [] : colores.colors;
-        if (q.length > 0)
-            return [q[0], q[q.length > 1 ? 1 : 0]];
-        const h = W.coverSpec(title).h;
-        return [W.oklch(.66, .17, h + 40), W.oklch(.52, .16, h)];
+    // El tono del tinte de Ambiente, como `--mh` del prototipo: el del color más vivo de la
+    // muestra o de la portada; sin portada que leer, el de la tapa armada con el título. Sin
+    // imagen, el cuantizador se queda con los colores de la anterior: no cuentan.
+    readonly property real hue: {
+        const q = sample !== null ? sample.colors || [] : String(colores.source) !== "" ? colores.colors : [];
+        const h = I.vividHue(Array.from(q, c => Qt.lighter(c, 1)));
+        return h !== null ? h : W.coverSpec(title).h;
     }
+    // El tono que se ve: gira hacia `hue` por el lado corto, en .9 s como el prototipo.
+    property real tono: 0
+    property bool _listo: false
+    // Los dos colores del tinte.
+    readonly property var colors: [W.oklch(.66, .17, tono + 40), W.oklch(.52, .16, tono)]
     // Milisegundos de animación, la `t` de `lvl()`.
     property real t: 0
+
+    onHueChanged: tono = I.nearestTurn(tono, hue)
+    Component.onCompleted: {
+        tono = hue;
+        _listo = true;
+    }
+
+    Behavior on tono {
+        enabled: isla._listo && !Motion.still
+        NumberAnimation {
+            duration: 900
+            // `ease` de CSS.
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [.25, .1, .25, 1, 1, 1]
+        }
+    }
 
     shown: sample !== null || player !== null
     pad: mini ? .25 * em : .85 * em
@@ -152,12 +173,12 @@ Island {
     }
 
     // Los colores de la portada, solo en Ambiente y si la portada es un archivo (el
-    // cuantizador no lee de la red).
+    // cuantizador no lee de la red). De los cuatro se toma el más vivo.
     ColorQuantizer {
         id: colores
         objectName: "colores"
         source: isla.style === "ambiente" && isla.art.startsWith("file:") ? isla.art : ""
-        depth: 1
+        depth: 2
         rescaleSize: 64
     }
 

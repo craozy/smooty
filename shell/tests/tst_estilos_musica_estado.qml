@@ -70,7 +70,16 @@ TestCase {
 
     // Visible de verdad: el item y todos los de arriba, hasta la isla.
     function seVe(item) {
-        return item !== null && item.visible;
+        for (let i = item; i !== null; i = i.parent) {
+            if (!i.visible)
+                return false;
+        }
+        return item !== null;
+    }
+
+    // Los colores del tinte con el tono `h`, como `--mh` del prototipo.
+    function tintes(h) {
+        return [Qt.color(W.oklch(.66, .17, h + 40)), Qt.color(W.oklch(.52, .16, h))];
     }
 
     function pedidos(cmd) {
@@ -88,11 +97,12 @@ TestCase {
     }
 
     function init() {
-        Motion.still = true;
         Mpris.players = { values: [] };
         Config.set("bateria", "si");
         Config.set("volnum", "si");
         Config.set("cancion", "si");
+        // Después de Config.set: cada cambio de la config vuelve a poner `still` según `calma`.
+        Motion.still = true;
         UPower.displayDevice.isLaptopBattery = false;
         UPower.displayDevice.isPresent = false;
         Stub.proceso.escrito = [];
@@ -122,8 +132,10 @@ TestCase {
         const m = createTemporaryObject(cMusica, caso, { look: "ambiente", sample: cancion });
         const tinte = hijo(m, "tinte");
         verify(seVe(tinte));
-        compare(tinte.a, Qt.color("#ff0000"));
-        compare(tinte.b, Qt.color("#0000ff"));
+        // El tono es el del color más vivo de la muestra.
+        const esperado = tintes(I.vividHue([Qt.color("#ff0000"), Qt.color("#0000ff")]));
+        compare(tinte.a, esperado[0]);
+        compare(tinte.b, esperado[1]);
         const titulo = hijo(m, "cancion");
         verify(titulo.visible);
         compare(titulo.text, "Zamba");
@@ -172,18 +184,46 @@ TestCase {
         Mpris.players = { values: [r] };
         const m = createTemporaryObject(cMusica, caso, { look: "ambiente" });
         // Una tapa de la red no se lee: los colores son los de la tapa armada con el título.
-        const h = W.coverSpec("De verdad").h;
-        compare(hijo(m, "tinte").a, Qt.color(W.oklch(.66, .17, h + 40)));
-        compare(hijo(m, "tinte").b, Qt.color(W.oklch(.52, .16, h)));
+        const armada = tintes(W.coverSpec("De verdad").h);
+        const tinte = hijo(m, "tinte");
+        compare(tinte.a, armada[0]);
+        compare(tinte.b, armada[1]);
         const q = hijo(m, "colores");
         compare(String(q.source), "");
-        // Una tapa en un archivo, sí.
+        // Una tapa en un archivo, sí: el tono de su color más vivo, con las mismas cuentas.
         r.trackArtUrl = "file:///tmp/tapa.png";
         compare(String(q.source), "file:///tmp/tapa.png");
-        q.colors = [Qt.color("#112233"), Qt.color("#445566")];
-        compare(hijo(m, "tinte").a, Qt.color("#112233"));
-        compare(hijo(m, "tinte").b, Qt.color("#445566"));
+        const leidos = [Qt.color("#808080"), Qt.color("#2a8f3c")];
+        q.colors = leidos;
+        const deLaTapa = tintes(I.vividHue(leidos));
+        compare(tinte.a, deLaTapa[0]);
+        compare(tinte.b, deLaTapa[1]);
+        // Como el de Quickshell, el cuantizador sin imagen se queda con los colores de antes:
+        // una tapa de la red después de una en archivo vuelve a la tapa armada.
+        r.trackArtUrl = "https://x/otra.jpg";
+        compare(String(q.source), "");
+        compare(q.colors.length, 2);
+        compare(tinte.a, armada[0]);
+        compare(tinte.b, armada[1]);
         Mpris.players = { values: [] };
+    }
+
+    function test_musica_ambiente_cambia_el_tono_con_movimiento() {
+        const m = createTemporaryObject(cMusica, caso, { look: "ambiente", sample: cancion });
+        const tinte = hijo(m, "tinte");
+        const verde = { title: "Otra", progress: 0, playing: false, colors: ["#2a8f3c"] };
+        const fin = tintes(I.vividHue([Qt.color("#2a8f3c")]));
+        // Quieto: salta al tono nuevo.
+        m.sample = verde;
+        compare(tinte.a, fin[0]);
+        m.sample = cancion;
+        // Con movimiento, gira de a poco y termina en el tono nuevo.
+        Motion.still = false;
+        m.sample = verde;
+        verify(!Qt.colorEqual(tinte.a, fin[0]));
+        // Los dos colores pueden llegar a su hex final en distinto momento.
+        tryCompare(tinte, "a", fin[0], 2000);
+        tryCompare(tinte, "b", fin[1], 2000);
     }
 
     // Estado.

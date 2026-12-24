@@ -69,3 +69,29 @@ function spark(values, w, h) {
     const line = 'M' + p.join('L');
     return { area: line + 'L' + w + ' ' + h + 'L0 ' + h + 'Z', line: line };
 }
+
+// Tono OKLCH (0 a 360) del color más vivo de `colors` ({r, g, b} de 0 a 1), como el `--mh` de
+// la tapa en el prototipo; null sin colores.
+function vividHue(colors) {
+    let best = null, chroma = -1;
+    for (const c of colors) {
+        const lin = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+        const r = lin(c.r), g = lin(c.g), b = lin(c.b);
+        const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
+        const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
+        const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+        const A = 1.9779984951 * l - 2.4285922050 * m + .4505937099 * s;
+        const B = .0259040371 * l + .7827717662 * m - .8086757660 * s;
+        const ch = Math.hypot(A, B);
+        if (ch > chroma) {
+            chroma = ch;
+            best = (Math.atan2(B, A) * 180 / Math.PI + 360) % 360;
+        }
+    }
+    return best;
+}
+
+// El valor equivalente a `to` (módulo 360) más cerca de `from`: así el tono gira por el lado corto.
+function nearestTurn(from, to) {
+    return from + ((((to - from) % 360) + 540) % 360) - 180;
+}

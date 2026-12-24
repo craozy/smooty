@@ -1,6 +1,7 @@
 import QtQuick
 import "../core"
 import "../core/config.js" as C
+import "bar.js" as B
 import "islands.js" as I
 
 // Uso de CPU y GPU. El estilo (`look`) dice si va el número (Texto), un anillo (Anillo) o un
@@ -13,7 +14,7 @@ Island {
     // { cpu, gpu: 0 a 100 o null, history: los últimos valores de la CPU, para Onda }.
     property var sample: null
 
-    readonly property string style: C.ENUMS.sistema.indexOf(look) >= 0 ? look : C.DEF.sistema
+    readonly property string style: B.styleOf(C.ENUMS.sistema, look)
     readonly property var datos: sample !== null ? { cpu: sample.cpu, gpu: sample.gpu === undefined ? null : sample.gpu } : Core.sys
     readonly property var lectura: datos ? I.sysParts(datos) : []
     readonly property bool conGpu: lectura.length > 1
