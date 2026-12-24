@@ -84,7 +84,7 @@ test('next_tick_waits_for_the_next_second_or_minute', () => {
 });
 
 test('equalizer_level_is_the_prototype_formula', () => {
-    const src = html.match(/const lvl=(\(i,n,t\)=>\{.*?\});/)[1];
+    const src = html.match(/const lvl=(\(i,n,t(?:,p=R\.play)?\)=>\{.*?\});/)[1];
     const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
     for (const play of [true, false]) {
         const lvl = new Function('R', 'cl', `return ${src}`)({ play }, cl);

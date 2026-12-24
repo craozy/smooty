@@ -30,7 +30,7 @@ var LABEL = {
     wea: ['Clima', 'partly_cloudy_day'],
     tray: ['Bandeja', 'widgets'],
     lang: ['Idioma del teclado', 'keyboard'],
-    ctl: ['Red y volumen', 'wifi'],
+    ctl: ['Red, volumen y batería', 'wifi'],
     bell: ['Notificaciones', 'notifications'],
     set: ['Ajustes', 'tune'],
     pow: ['Apagar', 'power_settings_new']
