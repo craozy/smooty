@@ -418,12 +418,20 @@ fn missing_prefs(old: &str) -> Vec<String> {
         lines.push(PREF.to_string());
     }
     for (name, value) in FIRST_RUN {
-        let start = format!("user_pref(\"{name}\"");
-        if !old.lines().any(|l| l.trim_start().starts_with(&start)) {
-            lines.push(format!("{start}, {value});"));
+        if !old.lines().any(|line| pref_name(line) == Some(name)) {
+            lines.push(format!("user_pref(\"{name}\", {value});"));
         }
     }
     lines
+}
+
+/// El nombre de la opción de una línea `user_pref("nombre", …)` de `user.js`, con los
+/// espacios que sean (`user_pref\s*\(\s*"nombre"`).
+fn pref_name(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix("user_pref")?;
+    let rest = rest.trim_start().strip_prefix('(')?;
+    let rest = rest.trim_start().strip_prefix('"')?;
+    rest.split_once('"').map(|(name, _)| name)
 }
 
 fn append(old: &str, line: &str) -> String {
@@ -1064,6 +1072,25 @@ mod tests {
     const FIRST_RUN_LINES: &str = "user_pref(\"zen.welcome-screen.seen\", true);\n\
         user_pref(\"zen.view.experimental-no-window-controls\", true);\n\
         user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");\n";
+
+    /// La opción de la persona se reconoce aunque tenga espacios de más.
+    #[test]
+    fn first_run_prefs_of_the_person_with_spaces() {
+        let mine = "user_pref ( \"zen.welcome-screen.seen\" , false);\n\
+                    \tuser_pref(\"zen.view.experimental-no-window-controls\",false);\n\
+                    user_pref(  \"browser.startup.homepage_override.mstone\", \"x\");\n";
+        assert_eq!(
+            missing_prefs(&format!("{mine}{PREF}\n")),
+            Vec::<String>::new()
+        );
+        // Otro nombre que empieza igual no cuenta.
+        let other = "user_pref(\"zen.welcome-screen.seen.otra\", true);\n";
+        assert!(
+            missing_prefs(other)
+                .iter()
+                .any(|l| l.contains("\"zen.welcome-screen.seen\""))
+        );
+    }
 
     /// Zen arranca sin la bienvenida ni la página de novedades, y sin sus botones de
     /// ventana. Lo que la persona ya eligió para esas opciones queda como está.
