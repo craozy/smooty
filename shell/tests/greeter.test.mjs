@@ -293,3 +293,14 @@ test('greeter_never_logs_the_password', () => {
             assert.ok(!/\bpw\b|text|respond/i.test(m[0]), `${n}: ${m[0]}`);
     }
 });
+
+test('ready_mark_waits_for_the_visible_window', () => {
+    // `smooty-greeter` espera `ready` para no abrir tuigreet: se anota recién cuando la
+    // ventana real se ve, no cuando se completa el objeto (que es antes de que exista).
+    const text = readFileSync(join(GREETER, 'Greeter.qml'), 'utf8');
+    assert.match(text, /onBackingWindowVisibleChanged:\s*if \(backingWindowVisible\)\s*st\.ready\(\)/);
+    for (const m of text.matchAll(/st\.ready\(\)/g)) {
+        const linea = text.slice(text.lastIndexOf('\n', m.index) + 1, text.indexOf('\n', m.index));
+        assert.match(linea, /backingWindowVisible/, linea);
+    }
+});
