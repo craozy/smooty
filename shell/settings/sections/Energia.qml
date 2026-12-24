@@ -33,25 +33,38 @@ Column {
     // "Entrar sin contraseña": lo que se pide mientras la tarjeta espera la contraseña.
     property bool _pidiendo: false
     property bool _prender: false
+    // El último "Aplicar" no salió: el núcleo no estaba corriendo.
+    property bool _sinNucleo: false
 
-    // La contraseña va del campo al núcleo y el campo queda vacío: no se guarda.
+    // La contraseña va del campo al núcleo y el campo queda vacío: no se guarda. Si el núcleo
+    // no está, la tarjeta queda abierta con un aviso para volver a probar.
     function _aplicar() {
-        Core.greeterAuto(_prender, Quickshell.env("USER") || Config.home.replace(/.*\//, ""), sesion, campo.text);
+        const salio = Core.greeterAuto(_prender, Quickshell.env("USER") || Config.home.replace(/.*\//, ""), sesion, campo.text);
+        campo.text = "";
+        _sinNucleo = !salio;
+        if (salio)
+            _pidiendo = false;
+    }
+
+    function _cerrarTarjeta() {
         campo.text = "";
         _pidiendo = false;
+        _sinNucleo = false;
     }
 
     // Tocarlo con la tarjeta abierta la cierra sin cambiar nada.
     function _tocarSinClave() {
         if (_pidiendo) {
-            campo.text = "";
-            _pidiendo = false;
+            _cerrarTarjeta();
             return;
         }
         _prender = !sinClave;
         _pidiendo = true;
         campo.forceActiveFocus();
     }
+
+    // Sin la pantalla de inicio la tarjeta se esconde: lo escrito no se queda en el campo.
+    onInstaladaChanged: if (!instalada) _cerrarTarjeta()
 
     // Si no se pudo escuchar a logind o tomar el inhibidor: se suspende sin esperar al bloqueo.
     Fallo {
@@ -220,6 +233,15 @@ Column {
                 objectName: "contrasena"
                 password: true
                 placeholder: "Contraseña"
+            }
+
+            W.Label {
+                objectName: "sinNucleo"
+                visible: seccion._sinNucleo
+                width: parent.width
+                text: "Smooty no está corriendo: probá de nuevo en un momento."
+                color: Theme.err
+                wrapMode: Text.Wrap
             }
 
             W.Btn {

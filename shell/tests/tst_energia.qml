@@ -303,4 +303,56 @@ TestCase {
         tryVerify(() => pedidos("greeter_sync").length === 1, 1500);
         compare(pedidos("greeter_sync")[0].look.layout, "latam");
     }
+
+    // Escribe `texto` en la contraseña de la tarjeta (abierta).
+    function escribir(texto) {
+        const campo = findChild(control("contrasena"), "entrada");
+        campo.forceActiveFocus();
+        for (const ch of texto)
+            keyClick(ch);
+        compare(campo.text, texto);
+        campo.focus = false;
+        return campo;
+    }
+
+    function test_g_sin_nucleo_la_tarjeta_queda_con_un_aviso() {
+        greeter(true, "");
+        Stub.proceso.escrito = [];
+        mouseClick(control("autoSwitch"));
+        const campo = escribir("clave");
+        compare(control("sinNucleo").visible, false);
+        // El núcleo no está corriendo: no se manda nada y la tarjeta no se cierra sin avisar.
+        Stub.proceso.running = false;
+        mouseClick(control("aplicar"));
+        compare(pedidos("greeter_auto").length, 0);
+        compare(control("tarjeta").visible, true);
+        compare(control("sinNucleo").visible, true);
+        compare(control("sinNucleo").text, "Smooty no está corriendo: probá de nuevo en un momento.");
+        // La contraseña igual se borra.
+        compare(campo.text, "");
+        compare(guarda(seccion, "clave", []), false);
+        // Vuelve el núcleo (lo relanza Core): se puede intentar de nuevo.
+        tryVerify(() => Stub.proceso.running, 3000);
+        escribir("clave");
+        mouseClick(control("aplicar"));
+        compare(pedidos("greeter_auto").length, 1);
+        compare(control("tarjeta").visible, false);
+        compare(control("sinNucleo").visible, false);
+    }
+
+    function test_h_si_deja_de_estar_instalada_se_borra_la_clave() {
+        greeter(true, "");
+        Stub.proceso.escrito = [];
+        mouseClick(control("autoSwitch"));
+        const campo = escribir("clave");
+        greeter(false, "");
+        compare(campo.text, "");
+        compare(guarda(seccion, "clave", []), false);
+        compare(control("autoSwitch").checked, false);
+        // Si vuelve, la tarjeta no reaparece con nada.
+        greeter(true, "");
+        compare(control("tarjeta").visible, false);
+        compare(campo.text, "");
+        compare(pedidos("greeter_auto").length, 0);
+    }
 }

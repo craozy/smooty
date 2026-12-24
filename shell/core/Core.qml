@@ -223,8 +223,9 @@ Singleton {
         send({ cmd: "greeter_sync", look: look });
     }
 
+    // Devuelve si se mandó (con el núcleo caído, no).
     function greeterAuto(on, user, session, password) {
-        send({ cmd: "greeter_auto", on: on, user: user, session: session, password: password });
+        return send({ cmd: "greeter_auto", on: on, user: user, session: session, password: password });
     }
 
     // El núcleo responde a "Conservar" nombrando en `confirmed` los monitores que conservó,
