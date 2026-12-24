@@ -171,6 +171,7 @@ impl Themes {
                 };
                 let event = zen::install(
                     &paths.home,
+                    &paths.config,
                     &password,
                     &|prog| self.which(prog),
                     &|args, input| self.sudo(args, input),
@@ -214,12 +215,12 @@ impl Themes {
         let Some(paths) = &self.paths else {
             return false;
         };
-        let home = paths.home.clone();
-        let prepared = match self.zen_on() && zen::needs_prepare(&home) {
-            true => Some(zen::prepare_found(&home, &date::today())),
+        let (home, config) = (paths.home.clone(), paths.config.clone());
+        let prepared = match self.zen_on() && zen::needs_prepare(&home, &config) {
+            true => Some(zen::prepare_found(&home, &config, &date::today())),
             false => None,
         };
-        let mut event = zen::status(&home, &|prog| self.which(prog));
+        let mut event = zen::status(&home, &config, &|prog| self.which(prog));
         let state = |event: &Event| match event {
             Event::Zen { state, .. } => Some(state.clone()),
             _ => None,
@@ -499,6 +500,24 @@ mod worker_tests {
         assert_eq!(zen_states(&events), ["nada", "falta_cargador"]);
         let user = fs::read_to_string(profile.join("user.js")).unwrap();
         assert!(user.contains("zen.welcome-screen.seen"), "{user}");
+    }
+
+    /// Con `XDG_CONFIG_HOME` propio, el perfil de Zen se busca ahí.
+    #[test]
+    fn zen_profile_found_in_xdg_config_home() {
+        let (dir, mut env) = session();
+        let conf = dir.path().join("conf");
+        env.insert("XDG_CONFIG_HOME".into(), conf.display().to_string());
+        let profile = conf.join("zen/x.default");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(
+            conf.join("zen/profiles.ini"),
+            "[Profile0]\nName=x\nIsRelative=1\nPath=x.default\nDefault=1\n",
+        )
+        .unwrap();
+        let events = run(env, vec![config(&["zen"])]);
+        assert_eq!(zen_states(&events), ["nada", "falta_cargador"]);
+        assert!(profile.join("user.js").is_file());
     }
 
     /// Mientras Zen está prendido y sin perfil, se vuelve a mirar cada tanto: cuando

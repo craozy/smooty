@@ -109,13 +109,23 @@ pub enum Install {
     Flatpak,
 }
 
-/// Las carpetas de datos de Zen, en el orden en que se buscan: la nueva (XDG) y la de
-/// siempre, y las de flatpak.
-fn roots(home: &Path) -> [(PathBuf, Install); 4] {
+/// La carpeta de configuración de la persona según `env`: `$XDG_CONFIG_HOME` si es una
+/// ruta absoluta y, si no, `~/.config`. Ahí busca Zen nativo su carpeta de datos cuando
+/// no existe `~/.zen`.
+pub fn config_home(env: &crate::compositor::Env, home: &Path) -> PathBuf {
+    env.get("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| home.join(".config"))
+}
+
+/// Las carpetas de datos de Zen, en el orden en que se buscan: la nueva (XDG, en
+/// `config`, ver [`config_home`]) y la de siempre, y las de flatpak.
+fn roots(home: &Path, config: &Path) -> [(PathBuf, Install); 4] {
     let native = |dir: PathBuf| (dir.clone(), Install::Native(dir));
     let flatpak = home.join(FLATPAK);
     [
-        native(home.join(".config/zen")),
+        native(config.join("zen")),
         native(home.join(".zen")),
         (flatpak.join(".zen"), Install::Flatpak),
         (flatpak.join("config/zen"), Install::Flatpak),
@@ -170,8 +180,8 @@ fn default_profile(ini: &str) -> Option<(String, bool)> {
 }
 
 /// El perfil de Zen en uso y cómo está instalado. El perfil tiene que existir.
-pub fn find_profile(home: &Path) -> Option<(PathBuf, Install)> {
-    roots(home).into_iter().find_map(|(root, install)| {
+pub fn find_profile(home: &Path, config: &Path) -> Option<(PathBuf, Install)> {
+    roots(home, config).into_iter().find_map(|(root, install)| {
         let ini = fs::read_to_string(root.join("profiles.ini")).ok()?;
         let (path, relative) = default_profile(&ini)?;
         let profile = if relative {
@@ -205,14 +215,15 @@ pub fn profile_name() -> String {
 }
 
 /// Crea el perfil de Zen antes de su primer arranque, si no tiene ninguno (ni
-/// `~/.zen/profiles.ini` ni `~/.config/zen/profiles.ini`): `profiles.ini` con un solo
+/// `~/.zen/profiles.ini` ni `<config>/zen/profiles.ini`): `profiles.ini` con un solo
 /// perfil, `<name>.default`, y en su carpeta un `compatibility.ini` sin `LastPlatformDir`,
 /// así Zen lo toma como suyo en vez de crear otro. Va en `~/.zen` si esa carpeta existe
-/// (Zen la usa antes que la de XDG) y si no en `~/.config/zen`; las carpetas que crea
+/// (Zen la usa antes que la de XDG) y si no en `<config>/zen` (`config` es la de
+/// [`config_home`]); las carpetas que crea
 /// son `0700`, como las de Firefox. Devuelve el perfil
 /// creado, o `None` si ya había uno.
-pub fn create_profile(home: &Path, name: &str) -> Result<Option<PathBuf>, String> {
-    let (xdg, old) = (home.join(".config/zen"), home.join(".zen"));
+pub fn create_profile(home: &Path, config: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    let (xdg, old) = (config.join("zen"), home.join(".zen"));
     if [&xdg, &old]
         .iter()
         .any(|root| root.join("profiles.ini").exists())
@@ -242,8 +253,8 @@ pub fn create_profile(home: &Path, name: &str) -> Result<Option<PathBuf>, String
 
 /// Prepara sin `sudo` el perfil de Zen que haya, nativo o flatpak (ver [`prepare_profile`];
 /// en flatpak, con los colores dentro del perfil). Devuelve el perfil, o `None` si no hay.
-pub fn prepare_found(home: &Path, date: &str) -> Result<Option<PathBuf>, String> {
-    let Some((profile, install)) = find_profile(home) else {
+pub fn prepare_found(home: &Path, config: &Path, date: &str) -> Result<Option<PathBuf>, String> {
+    let Some((profile, install)) = find_profile(home, config) else {
         return Ok(None);
     };
     let colors = match install {
@@ -494,8 +505,8 @@ fn prepared(profile: &Path, colors: &Colors) -> bool {
 }
 
 /// Si hay un perfil de Zen (nativo o flatpak) todavía sin preparar.
-pub fn needs_prepare(home: &Path) -> bool {
-    match find_profile(home) {
+pub fn needs_prepare(home: &Path, config: &Path) -> bool {
+    match find_profile(home, config) {
         Some((profile, Install::Native(_))) => {
             !prepared(&profile, &Colors::Themes(colors_dir(home)))
         }
@@ -507,8 +518,8 @@ pub fn needs_prepare(home: &Path) -> bool {
 /// En flatpak, la carpeta del perfil donde van los colores de Zen, si el perfil ya está
 /// preparado: los temas escriben ahí una copia de `<themes>/zen/` en cada cambio. Zen
 /// la lee al abrirse (sin el cargador, el flatpak no recarga en vivo).
-pub fn flatpak_colors(home: &Path) -> Option<PathBuf> {
-    match find_profile(home)? {
+pub fn flatpak_colors(home: &Path, config: &Path) -> Option<PathBuf> {
+    match find_profile(home, config)? {
         (profile, Install::Flatpak) if prepared(&profile, &Colors::Profile) => {
             Some(Colors::Profile.dir(&profile))
         }
@@ -531,12 +542,12 @@ fn zen(state: &str, msg: String) -> Event {
 }
 
 /// Cómo está Zen: `sin_zen`, `flatpak`, `listo`, `falta_cargador` o `nada`.
-pub fn status(home: &Path, which: &dyn Fn(&str) -> Option<PathBuf>) -> Event {
-    status_at(home, &|| install_dir(which))
+pub fn status(home: &Path, config: &Path, which: &dyn Fn(&str) -> Option<PathBuf>) -> Event {
+    status_at(home, config, &|| install_dir(which))
 }
 
-fn status_at(home: &Path, dir: &dyn Fn() -> Option<PathBuf>) -> Event {
-    let state = match find_profile(home) {
+fn status_at(home: &Path, config: &Path, dir: &dyn Fn() -> Option<PathBuf>) -> Event {
+    let state = match find_profile(home, config) {
         None => "sin_zen",
         Some((_, Install::Flatpak)) => "flatpak",
         Some((profile, _)) if !prepared(&profile, &Colors::Themes(colors_dir(home))) => "nada",
@@ -551,14 +562,21 @@ fn status_at(home: &Path, dir: &dyn Fn() -> Option<PathBuf>) -> Event {
 /// Devuelve el estado de [`status`], con el error en `msg` si algo falló.
 pub fn install(
     home: &Path,
+    config: &Path,
     password: &Secret,
     which: &dyn Fn(&str) -> Option<PathBuf>,
     sudo: Sudo,
     date: &str,
 ) -> Event {
-    install_at(home, password, &|| install_dir(which), sudo, date, &|| {
-        files::private_runtime_dir("zen")
-    })
+    install_at(
+        home,
+        config,
+        password,
+        &|| install_dir(which),
+        sudo,
+        date,
+        &|| files::private_runtime_dir("zen"),
+    )
 }
 
 /// La carpeta de los temporales que copia `sudo`: solo de la persona (ver
@@ -567,17 +585,18 @@ type TempDir<'a> = &'a dyn Fn() -> io::Result<PathBuf>;
 
 fn install_at(
     home: &Path,
+    config: &Path,
     password: &Secret,
     dir: &dyn Fn() -> Option<PathBuf>,
     sudo: Sudo,
     date: &str,
     tmp: TempDir,
 ) -> Event {
-    let msg = match set_up(home, password, dir, sudo, date, tmp) {
+    let msg = match set_up(home, config, password, dir, sudo, date, tmp) {
         Ok(()) => String::new(),
         Err(msg) => msg,
     };
-    match status_at(home, dir) {
+    match status_at(home, config, dir) {
         Event::Zen { state, .. } => zen(&state, msg),
         other => other,
     }
@@ -585,13 +604,14 @@ fn install_at(
 
 fn set_up(
     home: &Path,
+    config: &Path,
     password: &Secret,
     dir: &dyn Fn() -> Option<PathBuf>,
     sudo: Sudo,
     date: &str,
     tmp: TempDir,
 ) -> Result<(), String> {
-    let Some((profile, install)) = find_profile(home) else {
+    let Some((profile, install)) = find_profile(home, config) else {
         return Ok(());
     };
     if install == Install::Flatpak {
@@ -788,6 +808,11 @@ mod tests {
     const DATE: &str = "2026-12-23";
     const CLAVE: &str = "mi clave secreta";
 
+    /// La carpeta de configuración de siempre, `~/.config`.
+    fn cfg(home: &Path) -> PathBuf {
+        home.join(".config")
+    }
+
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
@@ -885,7 +910,7 @@ mod tests {
         fs::create_dir_all(home.join(".zen/Profiles/otro")).unwrap();
         fs::create_dir_all(home.join(".zen/Profiles/abc.Default (release)")).unwrap();
         assert_eq!(
-            find_profile(home),
+            find_profile(home, &cfg(home)),
             Some((
                 home.join(".zen/Profiles/abc.Default (release)"),
                 Install::Native(home.join(".zen"))
@@ -910,7 +935,7 @@ mod tests {
             ),
         );
         assert_eq!(
-            find_profile(home),
+            find_profile(home, &cfg(home)),
             Some((elsewhere, Install::Native(home.join(".zen"))))
         );
     }
@@ -926,7 +951,7 @@ mod tests {
         );
         fs::create_dir_all(home.join(".config/zen/Profiles/nuevo")).unwrap();
         assert_eq!(
-            find_profile(home),
+            find_profile(home, &cfg(home)),
             Some((
                 home.join(".config/zen/Profiles/nuevo"),
                 Install::Native(home.join(".config/zen"))
@@ -942,8 +967,8 @@ mod tests {
             &home.join(".zen/profiles.ini"),
             "[Install1]\nDefault=Profiles/borrado\n",
         );
-        assert_eq!(find_profile(home), None);
-        assert_eq!(state(&status(home, &|_| None)), ("sin_zen", ""));
+        assert_eq!(find_profile(home, &cfg(home)), None);
+        assert_eq!(state(&status(home, &cfg(home), &|_| None)), ("sin_zen", ""));
     }
 
     #[test]
@@ -957,10 +982,10 @@ mod tests {
         );
         fs::create_dir_all(root.join("x.default")).unwrap();
         assert_eq!(
-            find_profile(home),
+            find_profile(home, &cfg(home)),
             Some((root.join("x.default"), Install::Flatpak))
         );
-        assert_eq!(state(&status(home, &|_| None)), ("flatpak", ""));
+        assert_eq!(state(&status(home, &cfg(home), &|_| None)), ("flatpak", ""));
     }
 
     #[test]
@@ -1133,7 +1158,10 @@ mod tests {
         let root = home.join(".config/zen");
         let profile = root.join("abc123xy.default");
 
-        assert_eq!(create_profile(home, "abc123xy"), Ok(Some(profile.clone())));
+        assert_eq!(
+            create_profile(home, &cfg(home), "abc123xy"),
+            Ok(Some(profile.clone()))
+        );
 
         assert_eq!(read(&root.join("profiles.ini")), PROFILES_INI);
         assert_eq!(
@@ -1141,11 +1169,11 @@ mod tests {
             "[Compatibility]\n"
         );
         assert_eq!(
-            find_profile(home),
+            find_profile(home, &cfg(home)),
             Some((profile.clone(), Install::Native(root.clone())))
         );
         // Ya hay uno: no se crea otro.
-        assert_eq!(create_profile(home, "otro0000"), Ok(None));
+        assert_eq!(create_profile(home, &cfg(home), "otro0000"), Ok(None));
         assert!(!root.join("otro0000.default").exists());
         assert_eq!(read(&root.join("profiles.ini")), PROFILES_INI);
     }
@@ -1155,7 +1183,9 @@ mod tests {
     fn created_profile_is_private() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
-        let profile = create_profile(home, "abc123xy").unwrap().unwrap();
+        let profile = create_profile(home, &cfg(home), "abc123xy")
+            .unwrap()
+            .unwrap();
         for dir in [home.join(".config/zen"), profile] {
             let mode = fs::metadata(&dir).unwrap().mode();
             assert_eq!(mode & 0o077, 0, "{}: {mode:o}", dir.display());
@@ -1165,7 +1195,7 @@ mod tests {
         let config = other.path().join(".config");
         fs::create_dir_all(&config).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o755)).unwrap();
-        create_profile(other.path(), "abc123xy").unwrap();
+        create_profile(other.path(), &cfg(other.path()), "abc123xy").unwrap();
         assert_eq!(fs::metadata(&config).unwrap().mode() & 0o777, 0o755);
     }
 
@@ -1176,7 +1206,11 @@ mod tests {
             let home = home.path();
             // Aunque el perfil al que apunta no exista: es de la persona.
             write(&home.join(ini), "[Install1]\nDefault=Profiles/borrado\n");
-            assert_eq!(create_profile(home, "abc123xy"), Ok(None), "{ini}");
+            assert_eq!(
+                create_profile(home, &cfg(home), "abc123xy"),
+                Ok(None),
+                "{ini}"
+            );
             assert_eq!(
                 read(&home.join(ini)),
                 "[Install1]\nDefault=Profiles/borrado\n"
@@ -1193,10 +1227,47 @@ mod tests {
         let home = home.path();
         fs::create_dir_all(home.join(".zen")).unwrap();
         let profile = home.join(".zen/abc123xy.default");
-        assert_eq!(create_profile(home, "abc123xy"), Ok(Some(profile.clone())));
+        assert_eq!(
+            create_profile(home, &cfg(home), "abc123xy"),
+            Ok(Some(profile.clone()))
+        );
         assert_eq!(read(&home.join(".zen/profiles.ini")), PROFILES_INI);
         assert!(!home.join(".config/zen").exists());
-        assert_eq!(find_profile(home).map(|found| found.0), Some(profile));
+        assert_eq!(
+            find_profile(home, &cfg(home)).map(|found| found.0),
+            Some(profile)
+        );
+    }
+
+    #[test]
+    fn config_home_follows_xdg_config_home() {
+        use crate::compositor::Env;
+        let home = Path::new("/casa");
+        assert_eq!(config_home(&Env::new(), home), home.join(".config"));
+        let env = Env::from([("XDG_CONFIG_HOME".into(), "/otra/conf".into())]);
+        assert_eq!(config_home(&env, home), PathBuf::from("/otra/conf"));
+        // Relativa o vacía no vale.
+        for bad in ["conf", ""] {
+            let env = Env::from([("XDG_CONFIG_HOME".into(), bad.into())]);
+            assert_eq!(config_home(&env, home), home.join(".config"), "{bad:?}");
+        }
+    }
+
+    /// Con `XDG_CONFIG_HOME` propio, Zen usa `<él>/zen`: ahí se crea y se busca el perfil.
+    #[test]
+    fn profile_in_xdg_config_home() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let config = home.join("conf");
+        let profile = create_profile(home, &config, "abc123xy").unwrap().unwrap();
+        assert_eq!(profile, config.join("zen/abc123xy.default"));
+        assert!(!home.join(".config").exists());
+        assert_eq!(
+            find_profile(home, &config),
+            Some((profile, Install::Native(config.join("zen"))))
+        );
+        // Con un perfil en la carpeta XDG propia no se crea otro.
+        assert_eq!(create_profile(home, &config, "otro0000"), Ok(None));
     }
 
     #[test]
@@ -1218,10 +1289,13 @@ mod tests {
     fn prepare_found_profile() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
-        assert_eq!(prepare_found(home, DATE), Ok(None));
+        assert_eq!(prepare_found(home, &cfg(home), DATE), Ok(None));
 
         let profile = native_profile(home);
-        assert_eq!(prepare_found(home, DATE), Ok(Some(profile.clone())));
+        assert_eq!(
+            prepare_found(home, &cfg(home), DATE),
+            Ok(Some(profile.clone()))
+        );
         assert!(prepared(&profile, &Colors::Themes(colors_dir(home))));
 
         let other = tempfile::tempdir().unwrap();
@@ -1232,7 +1306,10 @@ mod tests {
         );
         fs::create_dir_all(root.join("x.default")).unwrap();
         let flatpak = root.join("x.default");
-        assert_eq!(prepare_found(other.path(), DATE), Ok(Some(flatpak.clone())));
+        assert_eq!(
+            prepare_found(other.path(), &cfg(other.path()), DATE),
+            Ok(Some(flatpak.clone()))
+        );
         assert!(prepared(&flatpak, &Colors::Profile));
     }
 
@@ -1241,16 +1318,19 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         let none = |_: &str| None;
-        assert_eq!(state(&status(home, &none)), ("sin_zen", ""));
+        assert_eq!(state(&status(home, &cfg(home), &none)), ("sin_zen", ""));
 
         let profile = native_profile(home);
         let dir = zen_dir(home, true);
         let found = || Some(dir.clone());
-        assert_eq!(state(&status_at(home, &found)), ("nada", ""));
+        assert_eq!(state(&status_at(home, &cfg(home), &found)), ("nada", ""));
 
         prepare_profile(&profile, &themes_dir(home), DATE).unwrap();
-        assert_eq!(state(&status_at(home, &found)), ("listo", ""));
-        assert_eq!(state(&status_at(home, &|| None)), ("falta_cargador", ""));
+        assert_eq!(state(&status_at(home, &cfg(home), &found)), ("listo", ""));
+        assert_eq!(
+            state(&status_at(home, &cfg(home), &|| None)),
+            ("falta_cargador", "")
+        );
     }
 
     #[test]
@@ -1266,7 +1346,10 @@ mod tests {
         fs::remove_file(dir.join("config.js")).unwrap();
         assert!(!loader_present(&dir));
         let found = || Some(dir.clone());
-        assert_eq!(state(&status_at(home, &found)), ("falta_cargador", ""));
+        assert_eq!(
+            state(&status_at(home, &cfg(home), &found)),
+            ("falta_cargador", "")
+        );
 
         // Otro `config.js` (no el de fx-autoconfig) tampoco carga los scripts.
         write(
@@ -1292,7 +1375,14 @@ mod tests {
             Ok(Vec::new())
         };
 
-        let event = install(home, &Secret(CLAVE.into()), &|_| None, &sudo, DATE);
+        let event = install(
+            home,
+            &cfg(home),
+            &Secret(CLAVE.into()),
+            &|_| None,
+            &sudo,
+            DATE,
+        );
 
         assert_eq!(state(&event), ("flatpak", ""));
         assert_eq!(*calls.borrow(), 0);
@@ -1307,26 +1397,29 @@ mod tests {
             read(&profile.join("chrome/userContent.css")),
             "@import url(\"smooty/userContent.css\");\n"
         );
-        assert_eq!(flatpak_colors(home), Some(profile.join("chrome/smooty")));
+        assert_eq!(
+            flatpak_colors(home, &cfg(home)),
+            Some(profile.join("chrome/smooty"))
+        );
     }
 
     #[test]
     fn flatpak_colors_only_when_prepared() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
-        assert_eq!(flatpak_colors(home), None);
+        assert_eq!(flatpak_colors(home, &cfg(home)), None);
         let root = home.join(".var/app/app.zen_browser.zen/.zen");
         write(
             &root.join("profiles.ini"),
             "[Install1]\nDefault=x.default\n",
         );
         fs::create_dir_all(root.join("x.default")).unwrap();
-        assert_eq!(flatpak_colors(home), None);
+        assert_eq!(flatpak_colors(home, &cfg(home)), None);
         // Uno nativo preparado tampoco: lee los colores de la carpeta de temas.
         let other = tempfile::tempdir().unwrap();
         let profile = native_profile(other.path());
         prepare_profile(&profile, &themes_dir(other.path()), DATE).unwrap();
-        assert_eq!(flatpak_colors(other.path()), None);
+        assert_eq!(flatpak_colors(other.path(), &cfg(other.path())), None);
     }
 
     #[test]
@@ -1347,6 +1440,7 @@ mod tests {
         let found = || Some(dir.clone());
         let event = install_at(
             home,
+            &cfg(home),
             &Secret("mala".into()),
             &found,
             &sudo,
@@ -1393,6 +1487,7 @@ mod tests {
         let found = || Some(dir.clone());
         let event = install_at(
             home,
+            &cfg(home),
             &Secret(CLAVE.into()),
             &found,
             &sudo,
@@ -1432,6 +1527,7 @@ mod tests {
 
         let event = install_at(
             home,
+            &cfg(home),
             &Secret(CLAVE.into()),
             &found,
             &sudo,
@@ -1464,6 +1560,7 @@ mod tests {
         // Con todo en su lugar, no hace falta sudo.
         let event = install_at(
             home,
+            &cfg(home),
             &Secret(CLAVE.into()),
             &found,
             &no_sudo,
@@ -1485,6 +1582,7 @@ mod tests {
         fs::set_permissions(&run, fs::Permissions::from_mode(0o1777)).unwrap();
         let event = install_at(
             home,
+            &cfg(home),
             &Secret(CLAVE.into()),
             &found,
             &no_sudo,
@@ -1504,6 +1602,7 @@ mod tests {
         symlink(&run, &link).unwrap();
         let event = install_at(
             home,
+            &cfg(home),
             &Secret(CLAVE.into()),
             &found,
             &no_sudo,
@@ -1529,6 +1628,7 @@ mod tests {
         let run = runtime(home);
         let event = install_at(
             home,
+            &cfg(home),
             &Secret(CLAVE.into()),
             &|| None,
             &no_sudo,

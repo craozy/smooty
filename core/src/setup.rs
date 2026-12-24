@@ -83,15 +83,15 @@ fn zen_off(home: &Path) -> bool {
 /// tiene perfil, se lo crea (`name` es la carpeta); después se prepara el perfil que haya
 /// (los colores de Smooty, sin la bienvenida). Sin Zen, o con sus colores apagados, nada.
 /// Devuelve la línea que se muestra.
-fn zen_browser(home: &Path, native: bool, date: &str, name: &str) -> Option<String> {
+fn zen_browser(home: &Path, config: &Path, native: bool, date: &str, name: &str) -> Option<String> {
     if zen_off(home) {
         return None;
     }
     let created = match native {
-        true => zen::create_profile(home, name),
+        true => zen::create_profile(home, config, name),
         false => Ok(None),
     };
-    let line = match created.and_then(|new| Ok((new, zen::prepare_found(home, date)?))) {
+    let line = match created.and_then(|new| Ok((new, zen::prepare_found(home, config, date)?))) {
         Ok((_, None)) => return None,
         Ok((Some(_), Some(profile))) => {
             format!("perfil creado y preparado en {}", profile.display())
@@ -370,7 +370,9 @@ pub fn run(
         let _ = writeln!(out, "{}: {line}", write::pretty(kind));
     }
     let native = zen::install_dir(&|prog| cmd::which(prog, env.get("PATH").map(String::as_str)));
-    if let Some(line) = zen_browser(home, native.is_some(), &date::today(), &zen::profile_name()) {
+    let config = zen::config_home(env, home);
+    let name = zen::profile_name();
+    if let Some(line) = zen_browser(home, &config, native.is_some(), &date::today(), &name) {
         let _ = writeln!(out, "{line}");
     }
     let (data_home, dirs) = data_dirs(env, home);
@@ -404,7 +406,7 @@ mod tests {
     fn zen_profile_created_and_prepared_before_the_first_run() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
-        let line = zen_browser(home, true, DATE, "abc123xy").unwrap();
+        let line = zen_browser(home, &home.join(".config"), true, DATE, "abc123xy").unwrap();
         let profile = home.join(".config/zen/abc123xy.default");
         assert_eq!(
             line,
@@ -416,7 +418,7 @@ mod tests {
         assert!(user_js(&profile).contains("zen.welcome-screen.seen"));
         assert!(profile.join("chrome/userChrome.css").is_file());
         // La segunda vez, el mismo perfil.
-        let line = zen_browser(home, true, DATE, "otro0000").unwrap();
+        let line = zen_browser(home, &home.join(".config"), true, DATE, "otro0000").unwrap();
         assert_eq!(
             line,
             format!("Zen Browser: perfil preparado en {}", profile.display())
@@ -435,7 +437,7 @@ mod tests {
             "[Profile0]\nName=mio\nIsRelative=1\nPath=Profiles/mio\nDefault=1\n",
         )
         .unwrap();
-        let line = zen_browser(home, true, DATE, "abc123xy").unwrap();
+        let line = zen_browser(home, &home.join(".config"), true, DATE, "abc123xy").unwrap();
         assert_eq!(
             line,
             format!("Zen Browser: perfil preparado en {}", profile.display())
@@ -447,7 +449,16 @@ mod tests {
     #[test]
     fn zen_nothing_without_zen() {
         let home = tempfile::tempdir().unwrap();
-        assert_eq!(zen_browser(home.path(), false, DATE, "abc123xy"), None);
+        assert_eq!(
+            zen_browser(
+                home.path(),
+                &home.path().join(".config"),
+                false,
+                DATE,
+                "abc123xy"
+            ),
+            None
+        );
         assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
     }
 
@@ -459,11 +470,14 @@ mod tests {
         let config = home.join(".config/smooty/config.json");
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         fs::write(&config, r#"{"temas": {"zen": 0}}"#).unwrap();
-        assert_eq!(zen_browser(home, true, DATE, "abc123xy"), None);
+        assert_eq!(
+            zen_browser(home, &home.join(".config"), true, DATE, "abc123xy"),
+            None
+        );
         assert!(!home.join(".config/zen").exists());
         // Prendido (o sin decir nada), sí.
         fs::write(&config, r#"{"temas": {"zen": 1}}"#).unwrap();
-        assert!(zen_browser(home, true, DATE, "abc123xy").is_some());
+        assert!(zen_browser(home, &home.join(".config"), true, DATE, "abc123xy").is_some());
     }
 
     const NAUTILUS: &str = "[Desktop Entry]\nName=Archivos\nExec=nautilus --new-window %U\nNoDisplay=false\nDBusActivatable=true\n\n\
@@ -627,7 +641,7 @@ mod tests {
         // Donde va la carpeta de datos de Zen hay un archivo.
         fs::create_dir_all(home.join(".config")).unwrap();
         fs::write(home.join(".config/zen"), "").unwrap();
-        let line = zen_browser(home, true, DATE, "abc123xy").unwrap();
+        let line = zen_browser(home, &home.join(".config"), true, DATE, "abc123xy").unwrap();
         assert!(
             line.starts_with("Zen Browser: no se pudo preparar: "),
             "{line}"

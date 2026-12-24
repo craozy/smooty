@@ -70,6 +70,8 @@ pub struct Paths {
     pub home: PathBuf,
     /// `~/.config/smooty/themes`.
     pub themes: PathBuf,
+    /// La carpeta de configuración (`$XDG_CONFIG_HOME` o `~/.config`), donde busca Zen.
+    pub config: PathBuf,
     /// El archivo que lee la shell de la persona y la línea que carga el prompt; `None`
     /// si no es bash, zsh ni fish.
     rc: Option<(PathBuf, &'static str)>,
@@ -95,6 +97,7 @@ impl Paths {
         let home = PathBuf::from(env.get("HOME")?);
         home.is_absolute().then(|| Paths {
             themes: home.join(".config/smooty/themes"),
+            config: zen::config_home(env, &home),
             rc: shell_rc(env, &home),
             home,
         })
@@ -138,7 +141,7 @@ impl Paths {
                     (ZEN_CONTENT, theme("zen/userContent.css")),
                 ];
                 // El flatpak de Zen no ve `~/.config`: una copia dentro de su perfil.
-                if let Some(dir) = zen::flatpak_colors(&self.home) {
+                if let Some(dir) = zen::flatpak_colors(&self.home, &self.config) {
                     out.push((ZEN_CHROME, dir.join("userChrome.css")));
                     out.push((ZEN_CONTENT, dir.join("userContent.css")));
                 }
@@ -620,7 +623,7 @@ mod tests {
 
         let no_sudo = |_: &[&str], _: &[u8]| -> io::Result<Vec<u8>> { panic!("sin sudo") };
         let secret = crate::proto::Secret("clave".into());
-        zen::install(&p.home, &secret, &|_| None, &no_sudo, DATE);
+        zen::install(&p.home, &p.config, &secret, &|_| None, &no_sudo, DATE);
         render_all(&p, &pal(), &ids(&["zen"]), &[]);
         for name in ["userChrome.css", "userContent.css"] {
             let copy = read(&colors.join(name));
