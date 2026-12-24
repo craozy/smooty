@@ -19,6 +19,25 @@ TestCase {
     readonly property var archivos: [Qt.resolvedUrl("../assets/fondos/salar.jpg").toString().replace("file://", "").replace("/fondos/", "/fondos/../fondos/"), Qt.resolvedUrl("../assets/fondos/noche.jpg").toString().replace("file://", "").replace("/fondos/", "/fondos/../fondos/")]
     property int cierres: 0
 
+    // El selector adentro de algo que se desplaza, como en su panel.
+    Component {
+        id: enPanel
+
+        Flickable {
+            width: 920
+            height: 360
+            contentWidth: width
+            contentHeight: adentro.implicitHeight
+            clip: true
+
+            Selector {
+                id: adentro
+                objectName: "selector"
+                width: 920
+            }
+        }
+    }
+
     Component {
         id: selector
 
@@ -336,5 +355,195 @@ TestCase {
         keyClick(Qt.Key_Right);
         keyClick(Qt.Key_Return);
         compare(espia.signalArguments[0][2], 1080);
+    }
+
+    // La pestaña Web: la misma búsqueda de Ajustes → Apariencia, con el mismo estado de Core.
+    function abrirWeb() {
+        evento({ ev: "display", outputs: [{ name: "DP-1", desc: "", modes: [], mode: { width: 3840, height: 2160, hz: 60 }, scale: 1, transform: 0, vrr: "no", x: 0, y: 0 }], pending: "" });
+        Settings.webQuery = "";
+        Settings.webRes = "";
+        Settings.webDone = "";
+        const s = abrir();
+        keyClick(Qt.Key_Right);
+        verify(pedidos("preview").length > 0);
+        mouseClick(hijo(s, "opcion-web"));
+        verify(s.web);
+        return s;
+    }
+
+    function busqueda() {
+        const b = pedidos("web_search");
+        verify(b.length > 0);
+        return b[b.length - 1];
+    }
+
+    function resultados(b, ids) {
+        evento({ ev: "web_results", id: b.id, source: "wallhaven", page: b.page, more: false, error: "",
+            items: ids.map(id => ({ source: "wallhaven", id: id, title: "", thumb: Qt.resolvedUrl("fixtures/cian.png").toString(), full: "https://w.wallhaven.cc/full/" + id + ".png", w: 3840, h: 2160, ext: "png" })) });
+    }
+
+    function test_web_tab_searches_inside_the_selector() {
+        const s = abrirWeb();
+        const w = hijo(s, "web");
+        verify(w.visible);
+        // Lo de la carpeta no se ve, y los colores vuelven a los de ahora.
+        for (const n of ["colores", "cuadricula", "azar", "agregar", "nombre"])
+            verify(!hijo(s, n).visible, n);
+        verify(!hijo(s, "carrusel").visible);
+        verify(!Core._mirando);
+        compare(busqueda(), { cmd: "web_search", id: busqueda().id, query: "", sources: ["wallhaven"], min_w: 3840, min_h: 2160, page: 1 });
+        resultados(busqueda(), ["s1", "s2"]);
+        const tile = hijo(s, "resultado-wallhaven-s1");
+        compare(String(hijo(tile, "imagen").source), Qt.resolvedUrl("fixtures/cian.png").toString());
+        // Tocar uno lo baja y, al terminar, lo pone desde ahí, en el monitor del selector.
+        mouseClick(tile);
+        compare(pedidos("web_download").map(p => p.id), ["s1"]);
+        verify(hijo(tile, "aro").visible);
+        // Una imagen que existe: el carrusel la muestra al volver.
+        const bajado = Qt.resolvedUrl("fixtures/wallhaven-k7.png").toString().replace("file://", "");
+        evento({ ev: "web_download", source: "wallhaven", id: "s1", state: "listo", progress: 1, path: bajado, msg: "" });
+        compare(Config.c.fondoPropio, bajado);
+        compare(espia.count, 1);
+        compare(espia.signalArguments[0][0], "DP-1");
+        const p = tile.mapToItem(null, tile.width / 2, tile.height / 2);
+        fuzzyCompare(espia.signalArguments[0][1], p.x, 1);
+        // Volver a la carpeta: las miniaturas de la web dejan de cargarse.
+        mouseClick(hijo(s, "opcion-todos"));
+        verify(!s.web);
+        verify(!w.visible);
+        verify(hijo(s, "carrusel").visible);
+        compare(String(hijo(tile, "imagen").source), "");
+    }
+
+    function test_web_tab_keyboard() {
+        const s = abrirWeb();
+        const w = hijo(s, "web");
+        resultados(busqueda(), ["k1", "k2", "k3", "k4", "k5", "k6", "k7"]);
+        const sel = s.sel;
+        compare(w.cursor, -1);
+        keyClick(Qt.Key_Right);
+        compare(w.cursor, 0);
+        keyClick(Qt.Key_Right);
+        compare(w.cursor, 1);
+        verify(hijo(s, "resultado-wallhaven-k2").focused);
+        keyClick(Qt.Key_Down);
+        compare(w.cursor, Math.min(6, 1 + w.columns));
+        keyClick(Qt.Key_Up);
+        compare(w.cursor, 1);
+        keyClick(Qt.Key_Left);
+        keyClick(Qt.Key_Left);
+        compare(w.cursor, 0);
+        // Las flechas no mueven lo de la carpeta.
+        compare(s.sel, sel);
+        keyClick(Qt.Key_Return);
+        compare(pedidos("web_download").map(p => p.id), ["k1"]);
+        compare(cierres, 0);
+        verify(w.columns >= 3);
+    }
+
+    // Cerrar el selector mientras baja: se pone igual, desde el centro del monitor.
+    function test_web_tab_closed_while_downloading() {
+        const s = abrirWeb();
+        resultados(busqueda(), ["c9"]);
+        mouseClick(hijo(s, "resultado-wallhaven-c9"));
+        s.destroy();
+        wait(30);
+        evento({ ev: "web_download", source: "wallhaven", id: "c9", state: "listo", progress: 1, path: "/f/wallhaven-c9.png", msg: "" });
+        compare(Config.c.fondoPropio, "/f/wallhaven-c9.png");
+        compare([espia.signalArguments[0][0], espia.signalArguments[0][1], espia.signalArguments[0][2]], ["DP-1", 960, 540]);
+    }
+
+    // Con el foco en el campo de búsqueda: Abajo marca un resultado y se lleva el foco, y Enter
+    // lo toca (no vuelve a buscar).
+    function test_web_keyboard_from_the_search_field() {
+        const s = abrirWeb();
+        const w = hijo(s, "web");
+        resultados(busqueda(), ["f1", "f2", "f3", "f4", "f5", "f6", "f7"]);
+        const campo = hijo(s, "buscar-fondos");
+        campo.forceActiveFocus();
+        verify(campo.activeFocus);
+        const antes = pedidos("web_search").length;
+        keyClick(Qt.Key_Down);
+        compare(w.cursor, 0);
+        verify(!campo.activeFocus);
+        verify(s.activeFocus);
+        keyClick(Qt.Key_Return);
+        compare(pedidos("web_download").map(p => p.id), ["f1"]);
+        compare(pedidos("web_search").length, antes);
+        // Enter en el campo, sin cambiar lo escrito y con uno marcado, también lo toca.
+        keyClick(Qt.Key_Right);
+        campo.forceActiveFocus();
+        keyClick(Qt.Key_Return);
+        compare(pedidos("web_download").map(p => p.id), ["f1", "f2"]);
+        compare(pedidos("web_search").length, antes);
+        compare(w.cursor, 1);
+    }
+
+    // Volver a "Todos" con el foco en el campo: las flechas y Enter son del carrusel otra vez.
+    function test_leaving_web_takes_back_the_keyboard() {
+        const s = abrirWeb();
+        resultados(busqueda(), ["t1"]);
+        const campo = hijo(s, "buscar-fondos");
+        campo.forceActiveFocus();
+        keyClick(Qt.Key_L);
+        mouseClick(hijo(s, "opcion-todos"));
+        verify(!campo.activeFocus);
+        verify(s.activeFocus);
+        const sel = s.sel, antes = pedidos("web_search").length;
+        keyClick(Qt.Key_Right);
+        verify(s.sel !== sel);
+        keyClick(Qt.Key_Return);
+        compare(cierres, 1);
+        compare(pedidos("web_search").length, antes);
+    }
+
+    // El marcado con el teclado queda a la vista: el panel se desplaza hasta él.
+    function test_marked_result_stays_visible() {
+        evento({ ev: "display", outputs: [{ name: "DP-1", desc: "", modes: [], mode: { width: 3840, height: 2160, hz: 60 }, scale: 1, transform: 0, vrr: "no", x: 0, y: 0 }], pending: "" });
+        Settings.webQuery = "";
+        Settings.webRes = "";
+        Settings.webDone = "";
+        const f = createTemporaryObject(enPanel, caso);
+        const s = hijo(f, "selector");
+        s.panel = { close: () => caso.cierres++ };
+        wait(30);
+        mouseClick(hijo(s, "opcion-web"));
+        const ids = [];
+        for (let i = 0; i < 30; i++)
+            ids.push("v" + i);
+        resultados(busqueda(), ids);
+        s.forceActiveFocus();
+        const w = hijo(s, "web");
+        const visible = () => {
+            const t = hijo(s, "resultado-wallhaven-" + ids[w.cursor]);
+            const y = t.mapToItem(f.contentItem, 0, 0).y;
+            return y >= f.contentY && y + t.height <= f.contentY + f.height;
+        };
+        for (let i = 0; i < 6; i++)
+            keyClick(Qt.Key_Down);
+        verify(w.cursor > 20);
+        verify(f.contentY > 0);
+        verify(visible());
+        for (let i = 0; i < 6; i++)
+            keyClick(Qt.Key_Up);
+        compare(w.cursor, w.cursor % w.columns);
+        verify(visible());
+    }
+
+    // "Usar" en el selector es elegir, aunque sea el fondo de ahora o solo su color: una bajada
+    // de la web que estaba esperando ya no se pone.
+    function test_use_drops_a_pending_web_pick() {
+        const s = abrirWeb();
+        resultados(busqueda(), ["p1"]);
+        mouseClick(hijo(s, "resultado-wallhaven-p1"));
+        mouseClick(hijo(s, "opcion-todos"));
+        // El de ahora, con otro color.
+        while (s.sel !== s.actual)
+            keyClick(Qt.Key_Left);
+        s.seed = 1;
+        s.use();
+        compare(espia.count, 0);
+        evento({ ev: "web_download", source: "wallhaven", id: "p1", state: "listo", progress: 1, path: "/f/wallhaven-p1.png", msg: "" });
+        compare(Config.c.fondoPropio, "");
     }
 }

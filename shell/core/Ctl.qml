@@ -20,6 +20,10 @@ Singleton {
     // El próximo cambio de fondo del monitor `screen` crece desde (x, y): donde se eligió.
     signal wallFrom(string screen, real x, real y)
 
+    // Todo lo que pone un fondo avisa antes con `wallFrom`: si había un fondo de la web bajando,
+    // ya no es el último elegido y no se pone al terminar.
+    onWallFrom: Core.webDropPick()
+
     // Bloquea la sesión: antes cierra el panel abierto y la captura que se estaba eligiendo.
     function lock() {
         if (locked)
@@ -42,9 +46,18 @@ Singleton {
         }
     }
 
-    // El núcleo dice si de verdad se graba; al guardar el archivo, se avisa.
+    // El núcleo dice si de verdad se graba; al guardar el archivo, se avisa. También pone el fondo
+    // de la web que se tocó, desde su miniatura o, sin ella, desde el centro del monitor.
     Connections {
         target: Core
+
+        function onWebChosen(screen, point, path) {
+            const s = Quickshell.screens.find(x => x.name === screen);
+            const p = point || { x: s ? s.width / 2 : 0, y: s ? s.height / 2 : 0 };
+            root.wallFrom(screen, p.x, p.y);
+            Config.set("fondoPropio", path);
+            Config.set("semilla", 0);
+        }
 
         function onRecChanged() {
             if (Core.rec.on) {

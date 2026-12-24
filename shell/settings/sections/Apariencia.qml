@@ -30,17 +30,52 @@ Column {
         return r ? K.shown(r) : "";
     }
     property bool _mirando: false
+    // La pestaña del fondo: `mis` (Mis fondos) o `web`.
+    property string pestana: "mis"
+    // Cuántos de los bajados en esta sesión ya se vieron en Mis fondos: los demás se cuentan en
+    // la pestaña mientras se mira la Web.
+    property int _vistos: 0
+    readonly property int nuevos: pestana === "web" ? Math.max(0, Core.webNew.length - _vistos) : 0
 
     spacing: 1.4 * Config.em
 
     onCarpetaChanged: if (_mirando) Core.wallpaperDir(carpeta)
+    onPestanaChanged: {
+        if (pestana === "mis")
+            _vistos = Core.webNew.length;
+    }
+
+    // "Fondos de la web" en la búsqueda de Ajustes lleva a la pestaña Web.
+    function _salto() {
+        if (Settings.jump === "mc-web")
+            pestana = "web";
+    }
 
     Component.onCompleted: {
         Core.watch("wallpapers");
         Core.wallpaperDir(carpeta);
         _mirando = true;
+        _vistos = Core.webNew.length;
+        _salto();
     }
     Component.onDestruction: Core.unwatch("wallpapers")
+
+    Connections {
+        target: Settings
+
+        function onJumpChanged() {
+            seccion._salto();
+        }
+    }
+
+    Connections {
+        target: Core
+
+        function onWebNewChanged() {
+            if (seccion.pestana === "mis")
+                seccion._vistos = Core.webNew.length;
+        }
+    }
 
     Chooser {
         id: chooser
@@ -71,7 +106,21 @@ Column {
         }
 
         W.SetRow {
+            objectName: "mc-web"
             full: true
+
+            Pestanas {
+                width: parent.width
+                iconos: seccion.iconos
+                options: [["mis", I18n.t("Mis fondos"), "photo_library", seccion.nuevos], ["web", I18n.t("Web"), "travel_explore", 0]]
+                current: seccion.pestana
+                onPicked: v => seccion.pestana = v
+            }
+        }
+
+        W.SetRow {
+            full: true
+            visible: seccion.pestana === "mis"
 
             Thumbs {
                 objectName: "miniaturas"
@@ -80,8 +129,16 @@ Column {
             }
         }
 
+        WebWalls {
+            objectName: "web"
+            width: parent.width
+            visible: seccion.pestana === "web"
+            iconos: seccion.iconos
+        }
+
         W.SetRow {
             objectName: "carpeta"
+            visible: seccion.pestana === "mis"
             label: I18n.t("Carpeta de fondos")
             desc: D.relHome(Core.wallpapers.dir, Config.home)
                 + (seccion.sinSelector ? "\n" + I18n.t("Para cambiarla hace falta zenity o kdialog") : "")
@@ -104,7 +161,7 @@ Column {
 
         W.SetRow {
             objectName: "otros"
-            visible: seccion.otros.length > 0
+            visible: seccion.pestana === "mis" && seccion.otros.length > 0
             icon: seccion.iconos ? "warning" : ""
             label: I18n.t("Hay otro programa de fondo corriendo: {0}", seccion.otros.join(", "))
             desc: I18n.t("Smooty pinta su propio fondo. Sacalo del arranque en tu archivo personal.")

@@ -67,7 +67,13 @@ function initial() {
         nvim: { state: '', backup: '', msg: '' },
         cursor: { theme: '', size: 24, preview: '', themes: [], busy: false, msg: '' },
         ruido: { available: false, on: false },
-        wallpapers: { dir: '', files: [] }
+        wallpapers: { dir: '', files: [] },
+        // Fondos de la web: lo de cada fuente para la última búsqueda que se le pidió
+        // ({id, page, items, more, error, loading}), cada bajada por `fuente:id`
+        // ({state, progress, path, msg}) y los bajados en esta sesión.
+        web: {},
+        webDl: {},
+        webNew: []
     };
 }
 
@@ -251,6 +257,10 @@ function reduce(state, event) {
         return Object.assign({}, state, { binds: event.actions });
     case 'themes':
         return Object.assign({}, state, { themes: event.apps });
+    case 'web_results':
+        return withWebResults(state, event);
+    case 'web_download':
+        return withWebDownload(state, event);
     // `logind` no es estado: Core lo avisa con una señal.
     default:
         return state;
@@ -263,6 +273,70 @@ function withEvent(state, key, event) {
     delete v.ev;
     next[key] = v;
     return next;
+}
+
+// `web` con la búsqueda `id` pedida a `sources`: la página 1 empieza de cero, las siguientes
+// se suman a lo que ya estaba. Las otras fuentes no se tocan.
+function webSearching(web, id, sources, page) {
+    const next = Object.assign({}, web);
+    for (const s of sources) {
+        const old = web[s];
+        next[s] = { id: id, page: page, items: page > 1 && old ? old.items : [], more: false, error: '', loading: true };
+    }
+    return next;
+}
+
+// Los resultados de una fuente, solo si son de la última búsqueda que se le pidió.
+function withWebResults(state, event) {
+    const old = state.web[event.source];
+    if (!old || old.id !== event.id)
+        return state;
+    const items = Array.isArray(event.items) ? event.items : [];
+    const error = event.error || '';
+    const web = Object.assign({}, state.web);
+    web[event.source] = {
+        id: event.id,
+        page: event.page,
+        items: event.page > 1 ? old.items.concat(items) : items,
+        more: !!event.more && !error,
+        error: error,
+        loading: false
+    };
+    return Object.assign({}, state, { web: web });
+}
+
+// `webDl` con la bajada de `item` recién pedida.
+function webDownloading(webDl, item) {
+    const next = Object.assign({}, webDl);
+    next[item.source + ':' + item.id] = { state: 'bajando', progress: 0, path: '', msg: '' };
+    return next;
+}
+
+// Cómo va una bajada; la que terminó queda entre las nuevas de la sesión.
+function withWebDownload(state, event) {
+    const webDl = Object.assign({}, state.webDl);
+    webDl[event.source + ':' + event.id] = { state: event.state, progress: event.progress || 0, path: event.path || '', msg: event.msg || '' };
+    const nuevo = event.state === 'listo' && !!event.path && state.webNew.indexOf(event.path) < 0;
+    return Object.assign({}, state, { webDl: webDl, webNew: nuevo ? state.webNew.concat([event.path]) : state.webNew });
+}
+
+// Las búsquedas y bajadas que esperaban respuesta, con el error `msg` (el núcleo se reinició y
+// no las va a contestar). Sin nada pendiente, el mismo estado.
+function webAbort(state, msg) {
+    let web = state.web, webDl = state.webDl;
+    for (const s in state.web) {
+        if (state.web[s].loading) {
+            web = web === state.web ? Object.assign({}, web) : web;
+            web[s] = Object.assign({}, state.web[s], { loading: false, more: false, error: msg });
+        }
+    }
+    for (const k in state.webDl) {
+        if (state.webDl[k].state === 'bajando') {
+            webDl = webDl === state.webDl ? Object.assign({}, webDl) : webDl;
+            webDl[k] = { state: 'error', progress: 0, path: '', msg: msg };
+        }
+    }
+    return web === state.web && webDl === state.webDl ? state : Object.assign({}, state, { web: web, webDl: webDl });
 }
 
 function outputFor(outputs, screenName) {

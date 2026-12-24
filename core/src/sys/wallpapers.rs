@@ -79,7 +79,7 @@ pub fn list(dir: &Path) -> Vec<String> {
 }
 
 /// La carpeta que nombra `chosen`: `""` es la de fábrica y `~/` es `home`.
-fn resolve(home: &Path, chosen: &str) -> PathBuf {
+pub(crate) fn resolve(home: &Path, chosen: &str) -> PathBuf {
     if chosen.is_empty() {
         let user_dirs = fs::read_to_string(home.join(".config/user-dirs.dirs"));
         return default_dir(home, &user_dirs.unwrap_or_default());
