@@ -230,7 +230,12 @@ Si tiene cambios tuyos, no lo toca y pregunta. La shell avisa una vez por sesió
 
 Un Hyprland anterior a 0.57 con un `hyprland.lua` no se toca: Smooty avisa que hay que actualizar Hyprland.
 
-**Si pasás de Hyprland 0.56 a 0.57:** volvé a abrir Ajustes (o corré `smooty-core setup`) para que se escriba `hyprland.lua`. Lo que tenías en `personal.conf` no se traduce solo: pasalo a mano a `personal.lua`.
+**Si pasás de Hyprland 0.56 a 0.57:** 0.57 ya no lee `hyprland.conf`. Si no encuentra `hyprland.lua`, crea uno de ejemplo y arranca **sin Smooty**, así que abrir Ajustes después no alcanza: hay que correr `smooty-core setup` para que escriba `hyprland.lua` antes de volver a entrar. Dos formas:
+
+- justo después de actualizar, sin cerrar la sesión: `env -u HYPRLAND_INSTANCE_SIGNATURE smooty-core setup` (sin el `env -u`, le pregunta la versión al Hyprland 0.56 que sigue corriendo y escribe otra vez `hyprland.conf`);
+- desde otra consola (Ctrl + Alt + F2), entrando con tu usuario: `smooty-core setup`. También sirve si ya entraste a 0.57 sin Smooty; después cerrá esa sesión y volvé a entrar.
+
+El `hyprland.lua` de ejemplo que creó Hyprland se reconoce como de fábrica y se reemplaza sin preguntar. Lo que tenías en `personal.conf` no se traduce solo: pasalo a mano a `personal.lua`.
 
 ### La clave `generar`
 
@@ -467,7 +472,7 @@ Lo de la etapa 4, en cada compositor:
 - **Las rutas de fábrica** de la tabla de "Si ya estaba modificado": que un archivo recién instalado se reconozca como de fábrica y no pregunte. En Hyprland 0.57, también el `hyprland.lua` que crea solo.
 - **Niri y `include`:** que la 25.11 lo admita, y que antes el personal pegado al final funcione.
 - **Wi-Fi con clave:** la clave le llega a `nmcli --ask` por su entrada, no en la línea de órdenes. Que conecte a una red nueva con clave, que una clave mala dé el error en la fila, y que mientras conecta `ps aux | grep nmcli` no muestre la clave.
-- **Hyprland 0.56 → 0.57:** que después de actualizar, al abrir Ajustes, se escriba `hyprland.lua`.
+- **Hyprland 0.56 → 0.57:** que después de actualizar, `smooty-core setup` (con `env -u HYPRLAND_INSTANCE_SIGNATURE` en la sesión de 0.56, o desde otra consola) escriba `hyprland.lua` y la sesión siguiente arranque con Smooty.
 - **La sintaxis de Mango:** `exec_once`, `monitor_rule`, `source=`, el desenfoque (`blur`, `blur_layer`, `layer_rule=no_blur:0,layer_name:smooty-barra`) y la recarga (`dispatch reload_config` por su socket).
 - **Atajos:** las combinaciones de la tabla en cada compositor, Mayús + número en un teclado latino, los atajos de los espacios en una distribución sin los números en el nivel de base (AZERTY), y que `XF86Launch9` (con que se sale del modo de captura) no choque con una tecla real.
 - **Pantalla en vivo:** las órdenes de cada compositor (sobre todo la acción `Output` de Niri y `wlr-randr` en Mango), que vuelva atrás sola a los 15 s y también al cerrar la shell (`qs kill -c smooty`), y el sentido de la rotación de 90° en Sway y en Hyprland.
