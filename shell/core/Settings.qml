@@ -11,7 +11,7 @@ Singleton {
     // Nombre del monitor donde se ve.
     property string screen: ""
     // Clave de la sección, de `SEC`.
-    property string tab: "barra"
+    property string tab: "apariencia"
     // `objectName` de la parte de la sección a la que hay que bajar; vacío si ninguna.
     property string jump: ""
     property bool max: false

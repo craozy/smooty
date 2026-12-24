@@ -6,19 +6,26 @@
 
 var VERSION = '0.4';
 
-// [clave, título, ícono], como `SEC` del prototipo, más Mouse y Terminal.
+// Los grupos de la columna, como `SG` del prototipo: [título, [claves]].
+var GROUPS = [
+    ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
+    ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
+    ['Sistema', ['avisos', 'atajos', 'energia', 'apps', 'terminal', 'sistema']]
+];
+
+// [clave, título, ícono], como `SEC` del prototipo, más Mouse y Terminal. En el orden de `GROUPS`.
 var SEC = [
-    ['pantalla', 'Pantalla', 'desktop_windows'],
-    ['sonido', 'Sonido', 'volume_up'],
+    ['apariencia', 'Apariencia', 'palette'],
     ['barra', 'Barra superior', 'toolbar'],
     ['modulos', 'Módulos', 'widgets'],
-    ['apariencia', 'Apariencia', 'palette'],
     ['movimiento', 'Movimiento', 'animation'],
+    ['pantalla', 'Pantalla', 'desktop_windows'],
+    ['sonido', 'Sonido', 'volume_up'],
+    ['mouse', 'Mouse', 'mouse'],
     ['red', 'Red', 'wifi'],
     ['bluetooth', 'Bluetooth', 'bluetooth'],
     ['avisos', 'Notificaciones', 'notifications'],
     ['atajos', 'Atajos', 'keyboard'],
-    ['mouse', 'Mouse', 'mouse'],
     ['energia', 'Energía y bloqueo', 'lock_clock'],
     ['apps', 'Apps', 'apps'],
     ['terminal', 'Terminal', 'terminal'],

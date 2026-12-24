@@ -68,6 +68,20 @@ TestCase {
         return out;
     }
 
+    // Los títulos de grupo y las filas, en el orden en que se ven.
+    function columna() {
+        const lista = hijo("nav-lista");
+        lista.forceLayout();
+        const out = [];
+        for (let i = 0; i < lista.children.length; i++) {
+            const c = lista.children[i];
+            if (c.objectName === "nav-fila" || c.objectName === "nav-titulo")
+                out.push(c);
+        }
+        out.sort((a, b) => a.y - b.y);
+        return out.map(c => c.objectName === "nav-titulo" ? "# " + c.modelData.title : c.modelData.tab);
+    }
+
     // Arrastra la cabecera (dx, dy). Se mide contra la pantalla: mouseDrag mediría contra la
     // cabecera, que se mueve con la ventana.
     function arrastrar(dx, dy) {
@@ -194,6 +208,19 @@ TestCase {
         verify(!hijo("nav-nada").visible);
     }
 
+    function test_nav_titles_each_group() {
+        Settings.open("", "DP-1");
+        const esperado = [];
+        for (const g of S.GROUPS)
+            esperado.push("# " + g[0], ...g[1]);
+        compare(columna(), esperado);
+        // Buscando no hay títulos.
+        hijo("buscar").text = "resolucion";
+        compare(columna(), ["pantalla"]);
+        hijo("buscar").text = "";
+        compare(columna(), esperado);
+    }
+
     function test_search_goes_down_to_the_card() {
         const original = S.FILES.modulos;
         S.FILES.modulos = "../tests/fixtures/SeccionTarjetas.qml";
@@ -266,7 +293,7 @@ TestCase {
     function test_open_scrolls_nav_to_selected() {
         // Un monitor bajo: la lista no entra y se desplaza.
         host.height = 500;
-        Settings.open("pantalla", "DP-1");
+        Settings.open("apariencia", "DP-1");
         const nav = hijo("nav");
         const vista = () => {
             const f = filas().find(c => c.current);

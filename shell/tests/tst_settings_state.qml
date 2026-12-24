@@ -37,6 +37,12 @@ TestCase {
         Quickshell.screens = [];
     }
 
+    // El primero en correr: todavía nadie eligió una sección.
+    function test_abre_en_apariencia() {
+        Settings.open("", "DP-1");
+        compare(Settings.tab, "apariencia");
+    }
+
     function test_open_fondo_va_a_apariencia_y_cierra_el_panel() {
         Panels.toggle("ctl", "DP-1");
         compare(Panels.current, "ctl");
