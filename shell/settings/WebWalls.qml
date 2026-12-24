@@ -6,8 +6,7 @@ import "../core/core.js" as K
 import "../widgets" as W
 import "webwall.js" as WW
 
-// Ajustes → Apariencia → Fondo, pestaña Web: busca fondos en Wallhaven y Wallhalla (lo hace el
-// núcleo) y baja a la carpeta de fondos el que se toca. Busca por primera vez al verse, y las
+// Ajustes → Apariencia → Fondo, pestaña Web: busca fondos en Wallhaven (lo hace el núcleo) y baja a la carpeta de fondos el que se toca. Busca por primera vez al verse, y las
 // miniaturas de la web se cargan solo mientras se ve.
 Column {
     id: web
@@ -17,8 +16,8 @@ Column {
 
     // Lo escrito en "Buscar fondos".
     property string query: ""
-    // Las fuentes prendidas, en el orden de `WW.SOURCES`.
-    property var sources: WW.SOURCES.map(s => s[0])
+    // Las fuentes donde se busca: por ahora solo Wallhaven.
+    readonly property var sources: WW.SOURCES.map(s => s[0])
     // La resolución que se eligió; vacía, la del monitor.
     property string _res: ""
 
@@ -58,19 +57,6 @@ Column {
     function cargarMas() {
         for (const g of WW.morePages(Core.web, sources))
             Core.webSearch(WW.request(query, g.sources, res, g.page));
-    }
-
-    // Apagar solo deja de mostrar; prender busca en esa fuente. La última no se apaga: tiembla.
-    function fuente(key, chip) {
-        const next = WW.toggle(sources, key);
-        if (!next) {
-            chip.temblar();
-            return;
-        }
-        const prende = next.length > sources.length;
-        sources = next;
-        if (prende && _buscado)
-            Core.webSearch(WW.request(query, [key], res, 1));
     }
 
     // Uno ya bajado se pone enseguida; si no, se baja y se pone al terminar.
@@ -140,113 +126,6 @@ Column {
         onTriggered: web.buscar()
     }
 
-    // Un botón de fuente, como `.fch`: con la tilde y su marca cuando está prendida.
-    component Chip: Item {
-        id: chip
-
-        property string key: ""
-        property string name: ""
-        property string mark: ""
-        readonly property bool on: web.sources.indexOf(key) >= 0
-        readonly property bool temblando: sacudida.running
-        property real dx: 0
-        property color fg: on ? Theme.onpric : Theme.on
-
-        function temblar() {
-            if (!Motion.still)
-                sacudida.restart();
-        }
-
-        objectName: "fuente-" + key
-        width: fila.implicitWidth + (on ? 1.75 : 2) * web.em
-        height: 2.75 * web.em
-        transform: Translate {
-            x: chip.dx
-        }
-
-        Behavior on fg {
-            ColorAnimation { duration: Motion.still ? 0 : 200 }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: radio.value
-            color: chip.on ? Theme.pric : "transparent"
-            border.width: chip.on ? 0 : 1.5
-            border.color: Theme.s3
-
-            Behavior on color {
-                ColorAnimation { duration: Motion.still ? 0 : 200 }
-            }
-        }
-
-        Row {
-            id: fila
-            x: (chip.on ? .75 : 1) * web.em
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: .5 * web.em
-
-            Loader {
-                active: web.iconos && chip.on
-                visible: active
-                anchors.verticalCenter: parent.verticalCenter
-                source: "../bar/Icon.qml"
-                onLoaded: {
-                    item.text = "check";
-                    item.color = Qt.binding(() => chip.fg);
-                    item.size = Qt.binding(() => 1.15 * web.em);
-                }
-            }
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: marca.implicitWidth + .8 * web.em
-                height: marca.implicitHeight + .1 * web.em
-                radius: .5 * web.em
-                color: chip.on ? Theme.onpric : Theme.s3
-
-                W.Label {
-                    id: marca
-                    anchors.centerIn: parent
-                    text: chip.mark
-                    color: chip.on ? Theme.pric : Theme.on
-                    size: .8
-                    weight: 750
-                }
-            }
-
-            W.Label {
-                anchors.verticalCenter: parent.verticalCenter
-                text: chip.name
-                color: chip.fg
-                size: .92
-                weight: 650
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: web.fuente(chip.key, chip)
-        }
-
-        W.Ease {
-            id: radio
-            kind: "sp"
-            goal: .9 * web.rk * web.em
-        }
-
-        // translate: 0, -.45rem, .35rem, -.15rem, 0 en 320 ms.
-        SequentialAnimation {
-            id: sacudida
-
-            NumberAnimation { target: chip; property: "dx"; to: -.45 * web.em; duration: 80 }
-            NumberAnimation { target: chip; property: "dx"; to: .35 * web.em; duration: 80 }
-            NumberAnimation { target: chip; property: "dx"; to: -.15 * web.em; duration: 80 }
-            NumberAnimation { target: chip; property: "dx"; to: 0; duration: 80 }
-        }
-    }
-
     // Un resultado, como `.wr`: 16:9, la resolución abajo a la izquierda, la marca de la fuente
     // arriba a la derecha, la tilde si ya está en la carpeta y el aro mientras baja.
     component Resultado: Item {
@@ -296,17 +175,11 @@ Column {
             }
 
             Insignia {
+                objectName: "medida"
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
                 anchors.margins: .35 * web.em
                 text: WW.size(tile.item)
-            }
-
-            Insignia {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: .35 * web.em
-                text: (WW.SOURCES.find(s => s[0] === tile.item.source) || ["", "", "?"])[2]
             }
 
             // `.ok`
@@ -417,7 +290,7 @@ Column {
         }
     }
 
-    // `.rz` y `.mk` de un resultado.
+    // `.rz` de un resultado.
     component Insignia: Rectangle {
         property alias text: texto.text
 
@@ -503,27 +376,6 @@ Column {
         }
 
         W.SetRow {
-            label: I18n.t("Fuentes")
-            desc: I18n.t("Al menos una encendida")
-
-            Row {
-                spacing: .4 * web.em
-
-                Repeater {
-                    model: WW.SOURCES
-
-                    Chip {
-                        required property var modelData
-
-                        key: modelData[0]
-                        name: modelData[1]
-                        mark: modelData[2]
-                    }
-                }
-            }
-        }
-
-        W.SetRow {
             objectName: "fila-resolucion"
             label: I18n.t("Resolución")
             desc: web.mon ? I18n.t("Tu monitor es de {0}", web.mon.w + " × " + web.mon.h) : ""
@@ -555,8 +407,9 @@ Column {
         }
 
         W.Label {
+            objectName: "nota"
             width: parent.width - (web.iconos ? 1.6 * web.em : 0)
-            text: I18n.t("Solo fondos aptos para todo público. Se guardan en tu carpeta de fondos.")
+            text: I18n.t("Fondos de Wallhaven, solo aptos para todo público. Se guardan en tu carpeta de fondos.")
             dim: true
             size: .86
             wrapMode: Text.Wrap

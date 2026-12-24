@@ -58,7 +58,9 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
         ['Notch', 'barra'], ['Ancho mínimo del notch', 'barra'], ['Selector de fondos', 'apariencia']
     ];
     // El tercer dato del prototipo es la tarjeta de Módulos (o la pestaña Web) a la que salta.
-    assert.deepEqual(plain(S.IDX), [...IDX, ...extra]);
+    // Por ahora solo Wallhaven: "Wallhaven y Wallhalla" del prototipo es "Wallhaven".
+    const idx = IDX.map(x => x[0] === 'Wallhaven y Wallhalla' ? ['Wallhaven', ...x.slice(1)] : x);
+    assert.deepEqual(plain(S.IDX), [...idx, ...extra]);
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
@@ -136,11 +138,13 @@ test('search_takes_the_module_styles_to_modulos', () => {
 });
 
 test('search_takes_web_wallpapers_to_the_web_tab', () => {
-    for (const q of ['fondos de la web', 'wallhaven', 'wallhalla']) {
+    for (const q of ['fondos de la web', 'wallhaven']) {
         const r = plain(S.search(q));
         assert.deepEqual(r[0], { label: r[0].label, tab: 'apariencia', icon: 'palette', short: 'Apariencia', jump: 'mc-web' }, q);
     }
-    assert.equal(S.search('wallhalla')[0].label, 'Wallhaven y Wallhalla');
+    // Por ahora solo Wallhaven.
+    assert.equal(S.search('wallhaven')[0].label, 'Wallhaven');
+    assert.deepEqual(plain(S.search('wallhalla')), []);
     assert.equal(S.search('fondo de pantalla')[0].jump, '');
 });
 

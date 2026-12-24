@@ -140,7 +140,7 @@ TestCase {
         verify(!hijo(s, "miniaturas").visible);
         const b = busquedas();
         compare(b.length, 1);
-        compare(b[0], { cmd: "web_search", id: b[0].id, query: "", sources: ["wallhaven", "wallhalla"], min_w: 3840, min_h: 2160, page: 1 });
+        compare(b[0], { cmd: "web_search", id: b[0].id, query: "", sources: ["wallhaven"], min_w: 3840, min_h: 2160, page: 1 });
         mouseClick(hijo(s, "pestana-mis"));
         compare(s.pestana, "mis");
         verify(hijo(s, "miniaturas").visible);
@@ -193,37 +193,18 @@ TestCase {
         compare(pedidos().filter(p => p.cmd === "display_query").length, 1);
     }
 
-    function test_last_source_cannot_be_turned_off() {
+    function test_only_wallhaven_for_now() {
         const s = abrir();
         const w = web(s);
-        Stub.proceso.escrito = [];
-        mouseClick(hijo(s, "fuente-wallhalla"));
         compare(w.sources, ["wallhaven"]);
-        // Apagar no busca: se deja de mostrar.
-        compare(busquedas().length, 0);
-        mouseClick(hijo(s, "fuente-wallhaven"));
-        compare(w.sources, ["wallhaven"]);
-        compare(busquedas().length, 0);
-        // Prender busca solo en esa.
-        mouseClick(hijo(s, "fuente-wallhalla"));
-        compare(w.sources, ["wallhaven", "wallhalla"]);
-        compare(busquedas().length, 1);
-        compare(ultima().sources, ["wallhalla"]);
-    }
-
-    function test_shake_when_turning_off_the_last() {
-        const s = abrir();
-        const w = web(s);
-        mouseClick(hijo(s, "fuente-wallhalla"));
-        Motion.still = false;
-        const chip = hijo(s, "fuente-wallhaven");
-        mouseClick(chip);
-        verify(chip.temblando);
-        tryCompare(chip, "temblando", false, 1000);
-        compare(w.sources, ["wallhaven"]);
-        Motion.still = true;
-        mouseClick(chip);
-        verify(!chip.temblando);
+        compare(ultima().sources, ["wallhaven"]);
+        // Sin botones de fuente.
+        compare(findChild(s, "fuente-wallhaven"), null);
+        compare(findChild(s, "fuente-wallhalla"), null);
+        compare(hijo(s, "nota").text, "Fondos de Wallhaven, solo aptos para todo público. Se guardan en tu carpeta de fondos.");
+        resultados(ultima(), "wallhaven", [item("wallhaven", "a")]);
+        compare(findChild(hijo(s, "resultado-wallhaven-a"), "marca"), null);
+        compare(hijo(hijo(s, "resultado-wallhaven-a"), "medida").text, "3840×2160");
     }
 
     function test_old_results_are_ignored() {
@@ -237,11 +218,10 @@ TestCase {
         const nueva = ultima();
         resultados(vieja, "wallhaven", [item("wallhaven", "viejo")]);
         compare(tiles(s).length, 0);
-        resultados(nueva, "wallhaven", [item("wallhaven", "a"), item("wallhaven", "b")]);
-        resultados(nueva, "wallhalla", [item("wallhalla", "1", caso.magenta)]);
-        compare(tiles(s).map(t => t.item.id), ["a", "1", "b"]);
+        resultados(nueva, "wallhaven", [item("wallhaven", "a"), item("wallhaven", "b", caso.magenta)]);
+        compare(tiles(s).map(t => t.item.id), ["a", "b"]);
         compare(hijo(s, "encabezado").label, "Resultados para «ciudad»");
-        compare(hijo(s, "encabezado").desc, "3 fondos de 4K o más");
+        compare(hijo(s, "encabezado").desc, "2 fondos de 4K o más");
     }
 
     function test_loading_skeletons_are_still() {
@@ -252,39 +232,36 @@ TestCase {
         compare(esqueletos(s), 12);
         verify(!hijo(s, "esqueleto").moving);
         resultados(ultima(), "wallhaven", [item("wallhaven", "a")]);
-        resultados(ultima(), "wallhalla", []);
         compare(esqueletos(s), 0);
         compare(hijo(s, "encabezado").desc, "1 fondo de 4K o más");
     }
 
-    function test_a_failing_source_keeps_the_other() {
+    function test_a_failing_search_can_be_retried() {
         const s = abrir();
         web(s);
         const b = ultima();
-        resultados(b, "wallhaven", [item("wallhaven", "a"), item("wallhaven", "b")]);
-        resultados(b, "wallhalla", [], false, "El sitio no respondió.");
-        const fila = hijo(s, "error-wallhalla");
+        resultados(b, "wallhaven", [], false, "Sin conexión.");
+        const fila = hijo(s, "error-wallhaven");
         verify(fila.visible);
-        compare(fila.label, "No se pudo buscar en Wallhalla");
-        compare(fila.desc, "El sitio no respondió.");
-        verify(!hijo(s, "error-wallhaven").visible);
-        compare(tiles(s).length, 2);
+        compare(fila.label, "No se pudo buscar en Wallhaven");
+        compare(fila.desc, "Sin conexión.");
+        compare(hijo(s, "encabezado").desc, "");
+        verify(!hijo(s, "vacio").visible);
         Stub.proceso.escrito = [];
-        mouseClick(hijo(s, "reintentar-wallhalla"));
+        mouseClick(hijo(s, "reintentar-wallhaven"));
         compare(busquedas().length, 1);
-        compare(ultima().sources, ["wallhalla"]);
+        compare(ultima().sources, ["wallhaven"]);
+        compare(ultima().page, 1);
         verify(ultima().id > b.id);
-        compare(tiles(s).length, 2);
-        resultados(ultima(), "wallhalla", [item("wallhalla", "1")]);
-        verify(!hijo(s, "error-wallhalla").visible);
-        compare(tiles(s).length, 3);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "a")]);
+        verify(!fila.visible);
+        compare(tiles(s).length, 1);
     }
 
     function test_empty_states() {
         const s = abrir();
         const w = web(s);
         resultados(ultima(), "wallhaven", []);
-        resultados(ultima(), "wallhalla", []);
         const vacio = hijo(s, "vacio");
         verify(vacio.visible);
         compare(vacio.title, "No hay fondos de 4K por ahora");
@@ -295,7 +272,6 @@ TestCase {
         compare(ultima().min_w, 2560);
         mouseClick(hijo(s, "opcion-1080p"));
         resultados(ultima(), "wallhaven", []);
-        resultados(ultima(), "wallhalla", []);
         compare(vacio.title, "No se encontró nada");
         verify(!hijo(s, "ver-mas-baja").visible);
         // Con texto.
@@ -305,23 +281,13 @@ TestCase {
         campo.forceActiveFocus();
         keyClick(Qt.Key_Return);
         resultados(ultima(), "wallhaven", []);
-        resultados(ultima(), "wallhalla", []);
         compare(vacio.title, "No hay fondos de 4K para «selva»");
-        // Con las dos fuentes caídas, solo los errores.
-        mouseClick(hijo(s, "opcion-1440p"));
-        resultados(ultima(), "wallhaven", [], false, "Sin conexión.");
-        resultados(ultima(), "wallhalla", [], false, "Sin conexión.");
-        verify(!vacio.visible);
-        verify(hijo(s, "error-wallhaven").visible);
-        verify(hijo(s, "error-wallhalla").visible);
-        compare(hijo(s, "encabezado").desc, "");
     }
 
     function test_download_ring_and_new_wallpaper() {
         const s = abrir();
         web(s);
         resultados(ultima(), "wallhaven", [item("wallhaven", "k7")]);
-        resultados(ultima(), "wallhalla", []);
         const tile = hijo(s, "resultado-wallhaven-k7");
         verify(!hijo(tile, "aro").visible);
         verify(!hijo(tile, "tilde").visible);
@@ -410,7 +376,6 @@ TestCase {
         web(s);
         const b = ultima();
         resultados(b, "wallhaven", [item("wallhaven", "a")], true);
-        resultados(b, "wallhalla", [item("wallhalla", "1")], false);
         const mas = hijo(s, "cargar-mas");
         verify(mas.visible);
         Stub.proceso.escrito = [];
@@ -421,7 +386,7 @@ TestCase {
         verify(!mas.visible);
         compare(esqueletos(s), 6);
         resultados(p2, "wallhaven", [item("wallhaven", "b")], false);
-        compare(tiles(s).map(t => t.item.id), ["a", "1", "b"]);
+        compare(tiles(s).map(t => t.item.id), ["a", "b"]);
         verify(!mas.visible);
         compare(esqueletos(s), 0);
     }

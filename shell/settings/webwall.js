@@ -4,8 +4,8 @@
 // cada búsqueda. Lo de cada fuente llega del núcleo como `Core.web[fuente]`
 // ({id, page, items, more, error, loading}).
 
-// [clave, nombre, marca], en el orden en que se piden y se intercalan.
-var SOURCES = [['wallhaven', 'Wallhaven', 'WH'], ['wallhalla', 'Wallhalla', 'WL']];
+// [clave, nombre], en el orden en que se piden y se intercalan. Por ahora solo Wallhaven.
+var SOURCES = [['wallhaven', 'Wallhaven']];
 
 // [clave, ancho, alto, nombre]: al menos ese ancho y ese alto. De la más alta a la más baja.
 var RES = [['4k', 3840, 2160, '4K'], ['1440p', 2560, 1440, '1440p'], ['1080p', 1920, 1080, '1080p']];
@@ -21,11 +21,6 @@ function label(key) {
     return res(key)[3];
 }
 
-function sourceName(key) {
-    const s = SOURCES.find(x => x[0] === key);
-    return s ? s[1] : key;
-}
-
 // La resolución que le corresponde a un monitor de w × h: la más alta que entra, también girado.
 function forMonitor(w, h) {
     const a = Math.max(w, h), b = Math.min(w, h);
@@ -37,13 +32,6 @@ function forMonitor(w, h) {
 function monitor(outputs, screen) {
     const o = outputs.find(x => x.name === screen) || outputs[0];
     return o && o.mode ? { w: o.mode.width, h: o.mode.height } : null;
-}
-
-// Las fuentes con `key` prendida o apagada, en su orden; null si era la última prendida.
-function toggle(sources, key) {
-    if (sources.indexOf(key) >= 0)
-        return sources.length < 2 ? null : sources.filter(s => s !== key);
-    return SOURCES.map(s => s[0]).filter(s => s === key || sources.indexOf(s) >= 0);
 }
 
 // Lo que se le pide al núcleo, sin `cmd` ni `id` (los pone Core).

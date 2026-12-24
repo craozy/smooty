@@ -6,10 +6,11 @@ const W = load(new URL('../settings/webwall.js', import.meta.url));
 
 const item = (source, id, w = 3840, h = 2160) => ({ source, id, title: id, thumb: 'https://x/' + id + '.jpg', full: 'https://x/' + id + '.png', w, h, ext: 'png' });
 const src = (items, extra) => Object.assign({ id: 1, page: 1, items, more: false, error: '', loading: false }, extra);
-const AMBAS = ['wallhaven', 'wallhalla'];
+const WH = ['wallhaven'];
 
 test('sources_and_resolutions_like_the_prototype', () => {
-    assert.deepEqual(plain(W.SOURCES), [['wallhaven', 'Wallhaven', 'WH'], ['wallhalla', 'Wallhalla', 'WL']]);
+    // Por ahora solo Wallhaven.
+    assert.deepEqual(plain(W.SOURCES), [['wallhaven', 'Wallhaven']]);
     assert.deepEqual(plain(W.RES), [['4k', 3840, 2160, '4K'], ['1440p', 2560, 1440, '1440p'], ['1080p', 1920, 1080, '1080p']]);
     assert.equal(W.WAIT, 350);
 });
@@ -39,70 +40,51 @@ test('monitor_of_the_screen', () => {
     assert.equal(W.monitor([{ name: 'DP-1', mode: null }], 'DP-1'), null);
 });
 
-test('the_last_source_cannot_be_turned_off', () => {
-    assert.deepEqual(plain(W.toggle(AMBAS, 'wallhaven')), ['wallhalla']);
-    assert.deepEqual(plain(W.toggle(['wallhalla'], 'wallhaven')), AMBAS);
-    assert.equal(W.toggle(['wallhalla'], 'wallhalla'), null);
-});
-
 test('search_request', () => {
-    assert.deepEqual(plain(W.request('  montañas ', ['wallhalla', 'wallhaven'], '4k', 1)),
-        { query: 'montañas', sources: AMBAS, min_w: 3840, min_h: 2160, page: 1 });
-    assert.deepEqual(plain(W.request('', ['wallhalla'], '1080p', 3)),
-        { query: '', sources: ['wallhalla'], min_w: 1920, min_h: 1080, page: 3 });
+    assert.deepEqual(plain(W.request('  montañas ', WH, '4k', 1)),
+        { query: 'montañas', sources: WH, min_w: 3840, min_h: 2160, page: 1 });
+    assert.deepEqual(plain(W.request('', WH, '1080p', 3)),
+        { query: '', sources: WH, min_w: 1920, min_h: 1080, page: 3 });
+    // Una fuente que no está no se pide.
+    assert.deepEqual(plain(W.request('', ['wallhalla', 'wallhaven'], '1080p', 1)).sources, WH);
 });
 
-test('items_interleave_the_sources_that_are_on', () => {
+test('items_of_the_resolution_without_repeats', () => {
     const web = {
-        wallhaven: src([item('wallhaven', 'a'), item('wallhaven', 'b'), item('wallhaven', 'c')]),
+        wallhaven: src([item('wallhaven', 'a'), item('wallhaven', 'b'), item('wallhaven', 'chico', 2560, 1440), item('wallhaven', 'a')]),
         wallhalla: src([item('wallhalla', '1')])
     };
-    assert.deepEqual(plain(W.items(web, AMBAS, '4k')).map(x => x.id), ['a', '1', 'b', 'c']);
-    assert.deepEqual(plain(W.items(web, ['wallhalla'], '4k')).map(x => x.id), ['1']);
-    // Lo que no llega a la resolución no se muestra, y uno repetido, una sola vez.
-    web.wallhaven.items.push(item('wallhaven', 'chico', 2560, 1440), item('wallhaven', 'a'));
-    assert.deepEqual(plain(W.items(web, ['wallhaven'], '4k')).map(x => x.id), ['a', 'b', 'c']);
-    assert.deepEqual(plain(W.items(web, ['wallhaven'], '1440p')).map(x => x.id), ['a', 'b', 'c', 'chico']);
-    assert.deepEqual(plain(W.items({}, AMBAS, '4k')), []);
+    assert.deepEqual(plain(W.items(web, WH, '4k')).map(x => x.id), ['a', 'b']);
+    assert.deepEqual(plain(W.items(web, WH, '1440p')).map(x => x.id), ['a', 'b', 'chico']);
+    // Lo de una fuente que no está no se muestra.
+    assert.deepEqual(plain(W.items(web, ['wallhaven', 'wallhalla'], '4k')).map(x => x.id), ['a', 'b']);
+    assert.deepEqual(plain(W.items({}, WH, '4k')), []);
 });
 
 test('state_of_the_search', () => {
     // Recién pedida: buscando.
-    let web = { wallhaven: src([], { loading: true }), wallhalla: src([], { loading: true }) };
-    assert.deepEqual(plain(W.status(web, AMBAS)), { loading: true, loadingMore: false, errors: [], failed: false, more: false });
-    // Llegó una fuente.
+    let web = { wallhaven: src([], { loading: true }) };
+    assert.deepEqual(plain(W.status(web, WH)), { loading: true, loadingMore: false, errors: [], failed: false, more: false });
     web.wallhaven = src([item('wallhaven', 'a')], { more: true });
-    assert.equal(W.status(web, AMBAS).loading, true);
-    assert.equal(W.status(web, ['wallhaven']).loading, false);
-    assert.equal(W.status(web, ['wallhaven']).more, true);
-    // La otra falló.
-    web.wallhalla = src([], { error: 'El sitio no respondió.' });
-    assert.deepEqual(plain(W.status(web, AMBAS)), {
-        loading: false, loadingMore: false, errors: [['wallhalla', 'Wallhalla', 'El sitio no respondió.']], failed: false, more: true
-    });
-    // Las dos.
+    assert.deepEqual(plain(W.status(web, WH)), { loading: false, loadingMore: false, errors: [], failed: false, more: true });
+    // Falló.
     web.wallhaven = src([], { error: 'Sin conexión.' });
-    assert.equal(W.status(web, AMBAS).failed, true);
-    assert.equal(W.status(web, AMBAS).errors.length, 2);
+    assert.deepEqual(plain(W.status(web, WH)), {
+        loading: false, loadingMore: false, errors: [['wallhaven', 'Wallhaven', 'Sin conexión.']], failed: true, more: false
+    });
     // Cargando más.
     web = { wallhaven: src([item('wallhaven', 'a')], { page: 2, loading: true }) };
-    assert.deepEqual(plain(W.status(web, ['wallhaven'])), { loading: false, loadingMore: true, errors: [], failed: false, more: false });
+    assert.deepEqual(plain(W.status(web, WH)), { loading: false, loadingMore: true, errors: [], failed: false, more: false });
     // Sin pedir nada todavía.
-    assert.deepEqual(plain(W.status({}, AMBAS)), { loading: false, loadingMore: false, errors: [], failed: false, more: false });
+    assert.deepEqual(plain(W.status({}, WH)), { loading: false, loadingMore: false, errors: [], failed: false, more: false });
 });
 
-test('more_asks_the_next_page_of_each_source', () => {
-    const web = {
-        wallhaven: src([item('wallhaven', 'a')], { page: 2, more: true }),
-        wallhalla: src([item('wallhalla', '1')], { page: 2, more: true })
-    };
-    assert.deepEqual(plain(W.morePages(web, AMBAS)), [{ page: 3, sources: AMBAS }]);
-    web.wallhalla.more = false;
-    assert.deepEqual(plain(W.morePages(web, AMBAS)), [{ page: 3, sources: ['wallhaven'] }]);
-    web.wallhalla = src([item('wallhalla', '1')], { page: 1, more: true });
-    assert.deepEqual(plain(W.morePages(web, AMBAS)), [{ page: 3, sources: ['wallhaven'] }, { page: 2, sources: ['wallhalla'] }]);
-    assert.deepEqual(plain(W.morePages(web, ['wallhalla'])), [{ page: 2, sources: ['wallhalla'] }]);
-    assert.deepEqual(plain(W.morePages({}, AMBAS)), []);
+test('more_asks_the_next_page', () => {
+    const web = { wallhaven: src([item('wallhaven', 'a')], { page: 2, more: true }) };
+    assert.deepEqual(plain(W.morePages(web, WH)), [{ page: 3, sources: WH }]);
+    web.wallhaven.more = false;
+    assert.deepEqual(plain(W.morePages(web, WH)), []);
+    assert.deepEqual(plain(W.morePages({}, WH)), []);
 });
 
 test('lower_resolution_for_the_empty_state', () => {

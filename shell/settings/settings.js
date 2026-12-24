@@ -70,7 +70,7 @@ var IDX = [
     ['Estilo de Ajustes', 'modulos', 'set'],
     ['Alto de la barra', 'barra'], ['Barra arriba o abajo', 'barra'],
     ['Reloj, fecha y segundos', 'modulos', 'clock'], ['Espacios, números', 'modulos', 'tags'],
-    ['Fondo de pantalla', 'apariencia'], ['Fondos de la web', 'apariencia', 'web'], ['Wallhaven y Wallhalla', 'apariencia', 'web'],
+    ['Fondo de pantalla', 'apariencia'], ['Fondos de la web', 'apariencia', 'web'], ['Wallhaven', 'apariencia', 'web'],
     ['Colores y tema', 'apariencia'], ['Modo claro u oscuro', 'apariencia'],
     ['Redondez', 'apariencia'], ['Opacidad', 'apariencia'], ['Desenfoque', 'apariencia'], ['Letra', 'apariencia'],
     ['Tamaño general', 'apariencia'],
