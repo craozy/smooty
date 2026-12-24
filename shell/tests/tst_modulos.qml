@@ -35,6 +35,11 @@ TestCase {
         }
     }
 
+    SignalSpy {
+        id: latidos
+        signalName: "triggered"
+    }
+
     Component {
         id: cVentana
 
@@ -325,11 +330,17 @@ TestCase {
         const s = conIconos(() => cModulos.createObject(caso));
         const tic = pieza(s, "pv-tic");
         verify(tic.running);
+        latidos.target = tic;
+        tryVerify(() => latidos.count > 0, 1000);
         // Las vistas previas no vigilan nada del núcleo.
         compare(JSON.stringify(Core._vistas), antes);
         s.destroy();
         wait(50);
-        verify(!tic || !tic.running);
+        verify(!findChild(caso, "pv-tic"));
+        // El reloj ya no late.
+        const n = latidos.count;
+        wait(350);
+        compare(latidos.count, n);
         compare(JSON.stringify(Core._vistas), antes);
     }
 
@@ -345,7 +356,6 @@ TestCase {
         Settings.close();
         compare(carga.item, null);
         wait(50);
-        verify(!tic || !tic.running);
         verify(!findChild(host, "pv-tic"));
     }
 
@@ -355,6 +365,16 @@ TestCase {
         compare(c.scale, 1);
         Settings.jump = "mc-clock";
         verify(c.scale < 1);
+        tryCompare(c, "scale", 1, 3000);
+    }
+
+    // "Ver en Módulos" pone `jump` antes de que la sección exista: la tarjeta salta al crearse.
+    function test_la_tarjeta_salta_si_el_salto_llega_antes() {
+        Motion.still = false;
+        Settings.jump = "mc-tray";
+        const s = crear(), c = tarjeta(s, "tray");
+        verify(c.scale < 1);
+        compare(tarjeta(s, "clock").scale, 1);
         tryCompare(c, "scale", 1, 3000);
     }
 
