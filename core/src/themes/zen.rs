@@ -183,6 +183,71 @@ pub fn find_profile(home: &Path) -> Option<(PathBuf, Install)> {
     })
 }
 
+/// Un nombre al azar para la carpeta de un perfil: 8 letras minúsculas y números, como
+/// los que arma Firefox.
+pub fn profile_name() -> String {
+    const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut bytes = [0u8; 8];
+    let random = fs::File::open("/dev/urandom")
+        .and_then(|mut file| io::Read::read_exact(&mut file, &mut bytes));
+    if random.is_err() {
+        // Sin `/dev/urandom`, la hora y el proceso alcanzan para no repetir.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let seed = nanos ^ (u128::from(std::process::id()) << 64);
+        bytes = (seed as u64).to_le_bytes();
+    }
+    bytes
+        .iter()
+        .map(|b| CHARS[usize::from(*b) % CHARS.len()] as char)
+        .collect()
+}
+
+/// Crea el perfil de Zen antes de su primer arranque, si no tiene ninguno (ni
+/// `~/.zen/profiles.ini` ni `~/.config/zen/profiles.ini`): `profiles.ini` con un solo
+/// perfil, `<name>.default`, y en su carpeta un `compatibility.ini` sin `LastPlatformDir`,
+/// así Zen lo toma como suyo en vez de crear otro. Va en `~/.zen` si esa carpeta existe
+/// (Zen la usa antes que la de XDG) y si no en `~/.config/zen`. Devuelve el perfil
+/// creado, o `None` si ya había uno.
+pub fn create_profile(home: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    let (xdg, old) = (home.join(".config/zen"), home.join(".zen"));
+    if [&xdg, &old]
+        .iter()
+        .any(|root| root.join("profiles.ini").exists())
+    {
+        return Ok(None);
+    }
+    let root = if old.is_dir() { old } else { xdg };
+    let dir = format!("{name}.default");
+    let profile = root.join(&dir);
+    let fail = |path: &Path, e: io::Error| failed(path, e);
+    fs::create_dir_all(&profile).map_err(|e| fail(&profile, e))?;
+    let compat = profile.join("compatibility.ini");
+    write_atomic(&compat, b"[Compatibility]\n").map_err(|e| fail(&compat, e))?;
+    let ini = format!(
+        "[Profile0]\nName=default\nIsRelative=1\nPath={dir}\nDefault=1\n\n\
+         [General]\nStartWithLastProfile=1\nVersion=2\n"
+    );
+    let path = root.join("profiles.ini");
+    write_atomic(&path, ini.as_bytes()).map_err(|e| fail(&path, e))?;
+    Ok(Some(profile))
+}
+
+/// Prepara sin `sudo` el perfil de Zen que haya, nativo o flatpak (ver [`prepare_profile`];
+/// en flatpak, con los colores dentro del perfil). Devuelve el perfil, o `None` si no hay.
+pub fn prepare_found(home: &Path, date: &str) -> Result<Option<PathBuf>, String> {
+    let Some((profile, install)) = find_profile(home) else {
+        return Ok(None);
+    };
+    let colors = match install {
+        Install::Native(_) => Colors::Themes(colors_dir(home)),
+        Install::Flatpak => Colors::Profile,
+    };
+    prepare(&profile, &colors, date)?;
+    Ok(Some(profile))
+}
+
 /// Si `dir` es la carpeta de instalación de Zen: tiene su `application.ini` y es de
 /// `root` (`owner`) sin permiso de escritura para los demás. Una carpeta de Zen que
 /// es de la persona (Zen bajado a su carpeta personal) no se acepta: con `sudo`
@@ -948,6 +1013,102 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    const PROFILES_INI: &str = "[Profile0]\nName=default\nIsRelative=1\nPath=abc123xy.default\nDefault=1\n\n\
+                                [General]\nStartWithLastProfile=1\nVersion=2\n";
+
+    /// Antes del primer arranque, un perfil que Zen toma como suyo: sin `LastPlatformDir`
+    /// en `compatibility.ini`, Firefox lo reclama en vez de crear otro.
+    #[test]
+    fn profile_created_before_the_first_run() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let root = home.join(".config/zen");
+        let profile = root.join("abc123xy.default");
+
+        assert_eq!(create_profile(home, "abc123xy"), Ok(Some(profile.clone())));
+
+        assert_eq!(read(&root.join("profiles.ini")), PROFILES_INI);
+        assert_eq!(
+            read(&profile.join("compatibility.ini")),
+            "[Compatibility]\n"
+        );
+        assert_eq!(
+            find_profile(home),
+            Some((profile.clone(), Install::Native(root.clone())))
+        );
+        // Ya hay uno: no se crea otro.
+        assert_eq!(create_profile(home, "otro0000"), Ok(None));
+        assert!(!root.join("otro0000.default").exists());
+        assert_eq!(read(&root.join("profiles.ini")), PROFILES_INI);
+    }
+
+    #[test]
+    fn profile_not_created_over_an_existing_one() {
+        for ini in [".zen/profiles.ini", ".config/zen/profiles.ini"] {
+            let home = tempfile::tempdir().unwrap();
+            let home = home.path();
+            // Aunque el perfil al que apunta no exista: es de la persona.
+            write(&home.join(ini), "[Install1]\nDefault=Profiles/borrado\n");
+            assert_eq!(create_profile(home, "abc123xy"), Ok(None), "{ini}");
+            assert_eq!(
+                read(&home.join(ini)),
+                "[Install1]\nDefault=Profiles/borrado\n"
+            );
+            assert!(!home.join(".config/zen/abc123xy.default").exists(), "{ini}");
+            assert!(!home.join(".zen/abc123xy.default").exists(), "{ini}");
+        }
+    }
+
+    /// Zen usa `~/.zen` si existe; si no, `~/.config/zen`.
+    #[test]
+    fn profile_created_in_dot_zen_if_it_exists() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        fs::create_dir_all(home.join(".zen")).unwrap();
+        let profile = home.join(".zen/abc123xy.default");
+        assert_eq!(create_profile(home, "abc123xy"), Ok(Some(profile.clone())));
+        assert_eq!(read(&home.join(".zen/profiles.ini")), PROFILES_INI);
+        assert!(!home.join(".config/zen").exists());
+        assert_eq!(find_profile(home).map(|found| found.0), Some(profile));
+    }
+
+    #[test]
+    fn profile_names_are_random_and_plain() {
+        let (a, b) = (profile_name(), profile_name());
+        assert_ne!(a, b);
+        for name in [a, b] {
+            assert_eq!(name.len(), 8, "{name}");
+            assert!(
+                name.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
+                "{name}"
+            );
+        }
+    }
+
+    /// Prepara el perfil que encuentre, nativo o flatpak, sin `sudo`.
+    #[test]
+    fn prepare_found_profile() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        assert_eq!(prepare_found(home, DATE), Ok(None));
+
+        let profile = native_profile(home);
+        assert_eq!(prepare_found(home, DATE), Ok(Some(profile.clone())));
+        assert!(prepared(&profile, &Colors::Themes(colors_dir(home))));
+
+        let other = tempfile::tempdir().unwrap();
+        let root = other.path().join(".var/app/app.zen_browser.zen/.zen");
+        write(
+            &root.join("profiles.ini"),
+            "[Install1]\nDefault=x.default\n",
+        );
+        fs::create_dir_all(root.join("x.default")).unwrap();
+        let flatpak = root.join("x.default");
+        assert_eq!(prepare_found(other.path(), DATE), Ok(Some(flatpak.clone())));
+        assert!(prepared(&flatpak, &Colors::Profile));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! `smooty-core setup`: escribe la configuración de cada compositor instalado, con
-//! los ajustes de fábrica.
+//! los ajustes de fábrica, y deja Zen Browser listo para su primer arranque.
 //!
 //! Las reglas son las del trabajador de la configuración (`config::write`): un archivo
 //! con cambios de la persona no se pisa sin permiso, lo que se reemplaza se copia antes y
@@ -17,6 +17,7 @@ use crate::compositor::{Env, Kind};
 use crate::config::write::{self, LUA_NOT_SUPPORTED};
 use crate::config::{Apps, Gen};
 use crate::sys::{cmd, date};
+use crate::themes::zen;
 
 /// Los compositores, en el orden en que se configuran, con su programa.
 const COMPOSITORS: [(Kind, &str); 4] = [
@@ -64,6 +65,38 @@ fn declined(home: &Path) -> bool {
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .is_some_and(|config| config["generar"] == "no")
+}
+
+/// Si en `~/.config/smooty/config.json` la persona apagó los colores de Zen
+/// (`temas.zen: 0`). Sin el archivo, o sin decir nada, están prendidos.
+fn zen_off(home: &Path) -> bool {
+    fs::read_to_string(home.join(".config/smooty/config.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .is_some_and(|config| config["temas"]["zen"] == 0)
+}
+
+/// Zen Browser listo para el primer arranque: si está instalado (`native`) y todavía no
+/// tiene perfil, se lo crea (`name` es la carpeta); después se prepara el perfil que haya
+/// (los colores de Smooty, sin la bienvenida). Sin Zen, o con sus colores apagados, nada.
+/// Devuelve la línea que se muestra.
+fn zen_browser(home: &Path, native: bool, date: &str, name: &str) -> Option<String> {
+    if zen_off(home) {
+        return None;
+    }
+    let created = match native {
+        true => zen::create_profile(home, name),
+        false => Ok(None),
+    };
+    let line = match created.and_then(|new| Ok((new, zen::prepare_found(home, date)?))) {
+        Ok((_, None)) => return None,
+        Ok((Some(_), Some(profile))) => {
+            format!("perfil creado y preparado en {}", profile.display())
+        }
+        Ok((None, Some(profile))) => format!("perfil preparado en {}", profile.display()),
+        Err(msg) => format!("no se pudo preparar: {msg}"),
+    };
+    Some(format!("Zen Browser: {line}"))
 }
 
 /// Si la persona contestó que sí. Sin respuesta, no.
@@ -180,9 +213,104 @@ pub fn run(
         });
         let _ = writeln!(out, "{}: {line}", write::pretty(kind));
     }
+    let native = zen::install_dir(&|prog| cmd::which(prog, env.get("PATH").map(String::as_str)));
+    if let Some(line) = zen_browser(home, native.is_some(), &date::today(), &zen::profile_name()) {
+        let _ = writeln!(out, "{line}");
+    }
     if failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DATE: &str = "2026-12-24";
+
+    fn user_js(profile: &Path) -> String {
+        fs::read_to_string(profile.join("user.js")).unwrap_or_default()
+    }
+
+    #[test]
+    fn zen_profile_created_and_prepared_before_the_first_run() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let line = zen_browser(home, true, DATE, "abc123xy").unwrap();
+        let profile = home.join(".config/zen/abc123xy.default");
+        assert_eq!(
+            line,
+            format!(
+                "Zen Browser: perfil creado y preparado en {}",
+                profile.display()
+            )
+        );
+        assert!(user_js(&profile).contains("zen.welcome-screen.seen"));
+        assert!(profile.join("chrome/userChrome.css").is_file());
+        // La segunda vez, el mismo perfil.
+        let line = zen_browser(home, true, DATE, "otro0000").unwrap();
+        assert_eq!(
+            line,
+            format!("Zen Browser: perfil preparado en {}", profile.display())
+        );
+        assert!(!home.join(".config/zen/otro0000.default").exists());
+    }
+
+    #[test]
+    fn zen_existing_profile_is_only_prepared() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let profile = home.join(".zen/Profiles/mio");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(
+            home.join(".zen/profiles.ini"),
+            "[Profile0]\nName=mio\nIsRelative=1\nPath=Profiles/mio\nDefault=1\n",
+        )
+        .unwrap();
+        let line = zen_browser(home, true, DATE, "abc123xy").unwrap();
+        assert_eq!(
+            line,
+            format!("Zen Browser: perfil preparado en {}", profile.display())
+        );
+        assert!(user_js(&profile).contains("toolkit.legacyUserProfileCustomizations"));
+        assert!(!home.join(".config/zen").exists());
+    }
+
+    #[test]
+    fn zen_nothing_without_zen() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(zen_browser(home.path(), false, DATE, "abc123xy"), None);
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+    }
+
+    /// Si la persona apagó los colores de Zen en Ajustes → Apps, no se toca.
+    #[test]
+    fn zen_untouched_when_turned_off() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let config = home.join(".config/smooty/config.json");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, r#"{"temas": {"zen": 0}}"#).unwrap();
+        assert_eq!(zen_browser(home, true, DATE, "abc123xy"), None);
+        assert!(!home.join(".config/zen").exists());
+        // Prendido (o sin decir nada), sí.
+        fs::write(&config, r#"{"temas": {"zen": 1}}"#).unwrap();
+        assert!(zen_browser(home, true, DATE, "abc123xy").is_some());
+    }
+
+    #[test]
+    fn zen_errors_are_reported() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        // Donde va la carpeta de datos de Zen hay un archivo.
+        fs::create_dir_all(home.join(".config")).unwrap();
+        fs::write(home.join(".config/zen"), "").unwrap();
+        let line = zen_browser(home, true, DATE, "abc123xy").unwrap();
+        assert!(
+            line.starts_with("Zen Browser: no se pudo preparar: "),
+            "{line}"
+        );
     }
 }
