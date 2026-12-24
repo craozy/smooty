@@ -213,7 +213,8 @@ var T = {
     'No se encontró nada en {0}': 'Nada encontrado em {0}',
     'Probá con otra palabra, como montañas, mar o ciudad.': 'Tente outra palavra, como montanhas, mar ou cidade.',
     'Ver en {0}': 'Ver em {0}',
-    'Cargar más': 'Carregar mais',
+    'No se pudieron cargar más': 'Não deu para carregar mais',
+    'Seguir buscando': 'Continuar buscando',
     'El núcleo de Smooty no está corriendo.': 'O núcleo do Smooty não está rodando.',
     'Se reinició el núcleo de Smooty. Probá de nuevo.': 'O núcleo do Smooty reiniciou. Tente de novo.',
     // Lo que avisa el núcleo de los fondos de la web

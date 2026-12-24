@@ -88,8 +88,8 @@ function status(web, sources) {
     };
 }
 
-// Lo que pide "Cargar más": la página siguiente de cada fuente que tiene más, juntas las que van
-// por la misma.
+// Lo que se pide al llegar cerca del final de los resultados: la página siguiente de cada fuente
+// que tiene más, juntas las que van por la misma.
 function morePages(web, sources) {
     const out = [];
     for (const [s] of SOURCES) {
@@ -103,6 +103,12 @@ function morePages(web, sources) {
             out.push({ page: w.page + 1, sources: [s] });
     }
     return out;
+}
+
+// Las fuentes a las que les falló la página siguiente (no la primera): eso se avisa al final de
+// los resultados, con lo de antes a la vista.
+function failedMore(web, sources) {
+    return SOURCES.map(s => s[0]).filter(s => sources.indexOf(s) >= 0 && web[s] && !web[s].loading && web[s].error && web[s].page > 1);
 }
 
 // La resolución que sigue para abajo, o vacío si es la más baja.

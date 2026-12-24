@@ -87,6 +87,22 @@ test('more_asks_the_next_page', () => {
     assert.deepEqual(plain(W.morePages({}, WH)), []);
 });
 
+// La página siguiente que falló se avisa al final de los resultados, no arriba.
+test('failed_next_page', () => {
+    const web = { wallhaven: src([item('wallhaven', 'a')], { page: 2, error: 'Sin conexión.' }) };
+    assert.deepEqual(plain(W.failedMore(web, WH)), WH);
+    // Mientras se vuelve a pedir, no.
+    web.wallhaven.loading = true;
+    assert.deepEqual(plain(W.failedMore(web, WH)), []);
+    // La primera página que falla se avisa arriba.
+    web.wallhaven = src([], { page: 1, error: 'Sin conexión.' });
+    assert.deepEqual(plain(W.failedMore(web, WH)), []);
+    web.wallhaven = src([item('wallhaven', 'a')], { page: 2 });
+    assert.deepEqual(plain(W.failedMore(web, WH)), []);
+    assert.deepEqual(plain(W.failedMore({}, WH)), []);
+    assert.deepEqual(plain(W.failedMore(web, [])), []);
+});
+
 test('lower_resolution_for_the_empty_state', () => {
     assert.equal(W.lower('4k'), '1440p');
     assert.equal(W.lower('1440p'), '1080p');

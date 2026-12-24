@@ -7,7 +7,8 @@ import "../widgets" as W
 import "webwall.js" as WW
 
 // Ajustes → Apariencia → Fondo, pestaña Web: busca fondos en Wallhaven (lo hace el núcleo) y baja a la carpeta de fondos el que se toca. Busca por primera vez al verse, y las
-// miniaturas de la web se cargan solo mientras se ve.
+// miniaturas de la web se cargan solo mientras se ve. Cerca del final de los resultados pide la
+// página siguiente (scroll infinito).
 Column {
     id: web
 
@@ -25,6 +26,9 @@ Column {
     property string screen: Settings.screen
     // El resultado marcado con el teclado (el selector lo mueve con las flechas); -1, ninguno.
     property int cursor: -1
+    // El alto fijo de los resultados, que se desplazan adentro (el selector); 0, crecen con lo que
+    // llega y se desplaza lo que contiene a la búsqueda (el cuerpo de Ajustes).
+    property real alto: 0
     readonly property int columns: grilla.cols
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
@@ -54,6 +58,15 @@ Column {
     readonly property string lowerRes: WW.lower(res)
     readonly property bool empty: Settings.webDone !== "" && !status.loading && !status.loadingMore && !status.failed && list.length === 0
     readonly property bool more: status.more && !status.loading && !status.loadingMore && list.length > 0
+    // Las fuentes a las que les falló la página siguiente: se avisa al final, no arriba.
+    readonly property var fallaMas: WW.failedMore(Core.web, sources)
+    // Lo que se desplaza con los resultados (ver `_desplazable`).
+    property Item _flick: null
+    // Cuántos había al pedir la página siguiente (-1, ninguna pedida) y cuántas páginas seguidas
+    // no sumaron nada: con tres, deja de pedir solo y ofrece "Seguir buscando".
+    property int _antes: -1
+    property int _vacias: 0
+    readonly property bool parado: _vacias >= 3
     // El fondo que se ve ahora.
     readonly property string actual: K.wallpaperPath(Config.c, Core.fondosDir, Config.home)
 
@@ -65,6 +78,8 @@ Column {
 
     function buscar() {
         espera.stop();
+        _antes = -1;
+        _vacias = 0;
         Settings.webDone = _pedido();
         Core.webSearch(WW.request(Settings.webQuery, sources, _resolucion(), 1));
     }
@@ -78,10 +93,13 @@ Column {
     // La página que falló, con lo de antes a la vista.
     function reintentar(source) {
         const w = Core.web[source];
+        if (w && w.page > 1)
+            _antes = list.length;
         Core.webSearch(WW.request(Settings.webQuery, [source], _resolucion(), w ? w.page : 1));
     }
 
     function cargarMas() {
+        _antes = list.length;
         for (const g of WW.morePages(Core.web, sources))
             Core.webSearch(WW.request(Settings.webQuery, g.sources, _resolucion(), g.page));
     }
@@ -145,44 +163,110 @@ Column {
         if (!igual) {
             modelo.clear();
             cursor = -1;
+            lista.contentY = 0;
         }
         for (let i = modelo.count; i < claves.length; i++)
             modelo.append({ key: claves[i] });
     }
 
-    // Deja a la vista el marcado con el teclado: desplaza lo que contiene a la búsqueda (el
-    // panel del selector o el cuerpo de Ajustes).
+    function _esFlick(f) {
+        return !!f.contentItem && typeof f.contentY === "number" && typeof f.contentHeight === "number";
+    }
+
+    // Lo que se desplaza con los resultados: su propia lista, si tienen alto fijo; si no, lo que
+    // contiene a la búsqueda (el cuerpo de Ajustes). null si nada se desplaza.
+    function _desplazable() {
+        if (alto > 0)
+            return lista;
+        let f = web.parent;
+        while (f && !_esFlick(f))
+            f = f.parent;
+        return f;
+    }
+
+    // Deja a la vista el marcado con el teclado: desplaza todo lo que lo contiene (la lista de
+    // resultados y el panel del selector, o el cuerpo de Ajustes).
     function _verMarcado() {
         const tile = cursor >= 0 ? resultadosRep.itemAt(cursor) : null;
-        let f = web.parent;
-        while (f && !(f.contentItem && typeof f.contentY === "number" && typeof f.contentHeight === "number"))
-            f = f.parent;
-        if (!tile || !f)
+        for (let f = tile ? tile.parent : null; f; f = f.parent) {
+            if (!_esFlick(f) || !f.interactive)
+                continue;
+            const y = tile.mapToItem(f.contentItem, 0, 0).y, m = .5 * em;
+            if (y - m < f.contentY)
+                f.contentY = Math.max(0, y - m);
+            else if (y + tile.height + m > f.contentY + f.height)
+                f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, y + tile.height + m - f.height));
+        }
+        _quizasMas();
+    }
+
+    // Llegó la página siguiente que se pidió: si no sumó nada, cuenta (una que falló, no).
+    function _contarVacias() {
+        if (_antes < 0 || WW.status(Core.web, sources).loadingMore)
             return;
-        const y = tile.mapToItem(f.contentItem, 0, 0).y, m = .5 * em;
-        if (y - m < f.contentY)
-            f.contentY = Math.max(0, y - m);
-        else if (y + tile.height + m > f.contentY + f.height)
-            f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, y + tile.height + m - f.height));
+        if (WW.failedMore(Core.web, sources).length === 0)
+            _vacias = list.length > _antes ? 0 : _vacias + 1;
+        _antes = -1;
+    }
+
+    // "Seguir buscando": pide la siguiente y vuelve a pedir solo.
+    function seguir() {
+        _vacias = 0;
+        cargarMas();
+    }
+
+    // Scroll infinito: a menos de fila y media del final, pide la página siguiente. Al pedirla,
+    // `more` queda en falso hasta que llega o falla: no se pide dos veces. Si nada se desplaza,
+    // el final ya está a la vista. Después de tres páginas seguidas vacías, para.
+    function _quizasMas() {
+        _flick = _desplazable();
+        // Mientras espera para buscar lo que se escribe, lo de antes ya no importa.
+        if (!shown || !more || parado || espera.running)
+            return;
+        const f = _flick;
+        if (f && grilla.mapToItem(f.contentItem, 0, grilla.height).y - (f.contentY + f.height) > 1.5 * (grilla.tileH + grilla.gap))
+            return;
+        cargarMas();
     }
 
     onCursorChanged: Qt.callLater(_verMarcado)
     onListChanged: {
         _sincronizar();
-        Qt.callLater(_verMarcado);
+        _contarVacias();
+        Qt.callLater(_quizasMas);
     }
-    onShownChanged: _alVerse()
+    onMoreChanged: Qt.callLater(_quizasMas)
+    onShownChanged: {
+        _alVerse();
+        Qt.callLater(_quizasMas);
+    }
     onResChanged: _alVerse()
     onMonChanged: _alVerse()
     Component.onCompleted: {
         _sincronizar();
         _alVerse();
+        _flick = _desplazable();
     }
     // Sin la miniatura, lo que falta bajar crece desde el centro del monitor.
     Component.onDestruction: Core.webForgetPoint(web)
 
     ListModel {
         id: modelo
+    }
+
+    // Al desplazarse, o al cambiar lo que mide, puede quedar cerca del final.
+    Connections {
+        target: web._flick
+
+        function onContentYChanged() {
+            Qt.callLater(web._quizasMas);
+        }
+        function onHeightChanged() {
+            Qt.callLater(web._quizasMas);
+        }
+        function onContentHeightChanged() {
+            Qt.callLater(web._quizasMas);
+        }
     }
 
     Timer {
@@ -212,6 +296,7 @@ Column {
         readonly property var dl: Core.webDl[WW.key(item)] || null
         readonly property string path: WW.downloaded(Core.wallpapers.files, item) || (dl && dl.state === "listo" ? dl.path : "")
         readonly property bool busy: dl !== null && dl.state === "bajando"
+        readonly property string falla: dl !== null && dl.state === "error" ? dl.msg : ""
         readonly property real progress: dl ? dl.progress : 0
         readonly property bool chosen: path !== "" && web.actual === path
         readonly property bool focused: web.cursor === index
@@ -303,6 +388,43 @@ Column {
                     text: "✓"
                     color: Theme.onpri
                     weight: 700
+                }
+            }
+
+            // No se pudo bajar: lo dice el resultado mismo. Tocarlo lo vuelve a pedir.
+            Rectangle {
+                objectName: "fallo-bajada"
+                anchors.fill: parent
+                visible: tile.dl !== null && tile.dl.state === "error"
+                color: "#bb000000"
+
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width - 1.2 * web.em
+                    spacing: .15 * web.em
+
+                    W.Label {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: I18n.t("No se pudo bajar el fondo")
+                        color: "white"
+                        size: .85
+                        weight: 700
+                        wrapMode: Text.Wrap
+                    }
+
+                    W.Label {
+                        objectName: "fallo-bajada-texto"
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        text: I18n.msg(tile.falla)
+                        color: "#ddffffff"
+                        size: .75
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
                 }
             }
 
@@ -558,170 +680,214 @@ Column {
         }
     }
 
-    W.Group {
+    // Los resultados. Con `alto`, en un lugar fijo que se desplaza adentro; si no, crece y no se
+    // desplaza (la rueda sigue de largo a lo que la contiene).
+    Flickable {
+        id: lista
+        objectName: "lista-web"
         width: web.width
+        height: web.alto > 0 ? web.alto : contentHeight
+        contentWidth: width
+        contentHeight: resultadosGrupo.height
+        interactive: web.alto > 0
+        clip: web.alto > 0
+        boundsBehavior: Flickable.StopAtBounds
 
-        W.SetRow {
-            objectName: "encabezado"
-            textFormat: Text.PlainText
-            label: web.buscada !== "" ? I18n.t("Resultados para «{0}»", web.buscada) : I18n.t("Populares")
-            desc: web.status.loading ? I18n.t("Buscando…")
-                : web.status.failed || web.list.length === 0 ? ""
-                : web.list.length === 1 ? I18n.t("1 fondo de {0} o más", WW.label(web.res))
-                : I18n.t("{0} fondos de {1} o más", web.list.length, WW.label(web.res))
-        }
-
-        Repeater {
-            model: WW.SOURCES
+        W.Group {
+            id: resultadosGrupo
+            width: web.width
 
             W.SetRow {
-                id: falla
-
-                required property var modelData
-                readonly property var error: web.status.errors.find(e => e[0] === modelData[0]) || null
-
-                objectName: "error-" + modelData[0]
+                objectName: "encabezado"
                 textFormat: Text.PlainText
-                visible: error !== null && !web.status.loading
-                icon: web.iconos ? "cloud_off" : ""
-                label: I18n.t("No se pudo buscar en {0}", modelData[1])
-                desc: error ? I18n.msg(error[2]) : ""
+                label: web.buscada !== "" ? I18n.t("Resultados para «{0}»", web.buscada) : I18n.t("Populares")
+                desc: web.status.loading ? I18n.t("Buscando…")
+                    : web.list.length === 0 ? ""
+                    : web.list.length === 1 ? I18n.t("1 fondo de {0} o más", WW.label(web.res))
+                    : I18n.t("{0} fondos de {1} o más", web.list.length, WW.label(web.res))
+            }
 
-                W.Btn {
-                    objectName: "reintentar-" + falla.modelData[0]
-                    icon: web.iconos ? "refresh" : ""
-                    text: I18n.t("Reintentar")
-                    onClicked: web.reintentar(falla.modelData[0])
+            Repeater {
+                model: WW.SOURCES
+
+                W.SetRow {
+                    id: falla
+
+                    required property var modelData
+                    // La página siguiente que falla se avisa al final.
+                    readonly property var error: web.fallaMas.indexOf(modelData[0]) < 0 && web.status.errors.find(e => e[0] === modelData[0]) || null
+
+                    objectName: "error-" + modelData[0]
+                    textFormat: Text.PlainText
+                    visible: error !== null && !web.status.loading
+                    icon: web.iconos ? "cloud_off" : ""
+                    label: I18n.t("No se pudo buscar en {0}", modelData[1])
+                    desc: error ? I18n.msg(error[2]) : ""
+
+                    W.Btn {
+                        objectName: "reintentar-" + falla.modelData[0]
+                        icon: web.iconos ? "refresh" : ""
+                        text: I18n.t("Reintentar")
+                        onClicked: web.reintentar(falla.modelData[0])
+                    }
                 }
             }
-        }
 
-        W.SetRow {
-            objectName: "error-bajada"
-            textFormat: Text.PlainText
-            visible: web._falla !== ""
-            icon: web.iconos ? "cloud_off" : ""
-            label: I18n.t("No se pudo bajar el fondo")
-            desc: I18n.msg(web._falla)
-        }
+            W.SetRow {
+                objectName: "error-bajada"
+                textFormat: Text.PlainText
+                // Con alto fijo (el selector) lo dice el resultado: así no queda escondido en la
+                // lista ni la agranda.
+                visible: web._falla !== "" && web.alto <= 0
+                icon: web.iconos ? "cloud_off" : ""
+                label: I18n.t("No se pudo bajar el fondo")
+                desc: I18n.msg(web._falla)
+            }
 
-        W.SetRow {
-            full: true
-            visible: grilla.total > 0 || web.empty || web.more
+            W.SetRow {
+                full: true
+                visible: grilla.total > 0 || web.empty || web.fallaMas.length > 0 || web.parado && web.more
 
-            Column {
-                width: parent.width
-                spacing: .3 * web.em
-
-                Item {
-                    id: grilla
-
-                    readonly property real gap: .4 * web.em
-                    readonly property int cols: WW.columns(width, web.em)
-                    readonly property real tileW: (width - (cols - 1) * gap) / cols
-                    readonly property real tileH: tileW * 9 / 16
-                    readonly property int total: web.list.length + web.skeletons
-
-                    function place(i) {
-                        return { x: (i % cols) * (tileW + gap), y: Math.floor(i / cols) * (tileH + gap) };
-                    }
-
-                    objectName: "resultados"
-                    visible: total > 0
-                    width: parent.width
-                    height: Math.ceil(total / cols) * (tileH + gap) - gap
-
-                    Repeater {
-                        id: resultadosRep
-                        model: modelo
-
-                        Resultado {
-                            x: grilla.place(index).x
-                            y: grilla.place(index).y
-                            width: grilla.tileW
-                            height: grilla.tileH
-                        }
-                    }
-
-                    Repeater {
-                        model: web.skeletons
-
-                        // Sin propiedades `required`: `index` llega del Repeater.
-                        Esqueleto {
-                            x: grilla.place(web.list.length + index).x
-                            y: grilla.place(web.list.length + index).y
-                            width: grilla.tileW
-                            height: grilla.tileH
-                        }
-                    }
-                }
-
-                // `.wempty`
                 Column {
-                    id: vacio
-
-                    // El núcleo ya filtra por resolución: no se sabe si en otra hay, así que no
-                    // se dice nada de eso; solo se ofrece probar con la que sigue.
-                    readonly property string title: web.lowerRes === "" ? I18n.t("No se encontró nada")
-                        : I18n.t("No se encontró nada en {0}", WW.label(web.res))
-
-                    objectName: "vacio"
-                    visible: web.empty
                     width: parent.width
-                    topPadding: 1.6 * web.em
-                    bottomPadding: 1.6 * web.em
-                    spacing: .35 * web.em
-
-                    Loader {
-                        active: web.iconos
-                        visible: active
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        source: "../bar/Icon.qml"
-                        onLoaded: {
-                            item.text = "image_search";
-                            item.color = Qt.binding(() => Theme.pri);
-                            item.size = Qt.binding(() => 2.2 * web.em);
-                        }
-                    }
-
-                    W.Label {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: vacio.title
-                        weight: 700
-                        wrapMode: Text.Wrap
-                    }
-
-                    W.Label {
-                        objectName: "vacio-texto"
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: I18n.t("Probá con otra palabra, como montañas, mar o ciudad.")
-                        dim: true
-                        wrapMode: Text.Wrap
-                    }
+                    spacing: .3 * web.em
 
                     Item {
-                        width: 1
-                        height: .05 * web.em
+                        id: grilla
+
+                        readonly property real gap: .4 * web.em
+                        readonly property int cols: WW.columns(width, web.em)
+                        readonly property real tileW: (width - (cols - 1) * gap) / cols
+                        readonly property real tileH: tileW * 9 / 16
+                        readonly property int total: web.list.length + web.skeletons
+
+                        function place(i) {
+                            return { x: (i % cols) * (tileW + gap), y: Math.floor(i / cols) * (tileH + gap) };
+                        }
+
+                        objectName: "resultados"
+                        visible: total > 0
+                        width: parent.width
+                        height: Math.ceil(total / cols) * (tileH + gap) - gap
+
+                        Repeater {
+                            id: resultadosRep
+                            model: modelo
+
+                            Resultado {
+                                x: grilla.place(index).x
+                                y: grilla.place(index).y
+                                width: grilla.tileW
+                                height: grilla.tileH
+                            }
+                        }
+
+                        Repeater {
+                            model: web.skeletons
+
+                            // Sin propiedades `required`: `index` llega del Repeater.
+                            Esqueleto {
+                                x: grilla.place(web.list.length + index).x
+                                y: grilla.place(web.list.length + index).y
+                                width: grilla.tileW
+                                height: grilla.tileH
+                            }
+                        }
+                    }
+
+                    // `.wempty`
+                    Column {
+                        id: vacio
+
+                        // El núcleo ya filtra por resolución: no se sabe si en otra hay, así que no
+                        // se dice nada de eso; solo se ofrece probar con la que sigue.
+                        readonly property string title: web.lowerRes === "" ? I18n.t("No se encontró nada")
+                            : I18n.t("No se encontró nada en {0}", WW.label(web.res))
+
+                        objectName: "vacio"
+                        visible: web.empty
+                        width: parent.width
+                        topPadding: 1.6 * web.em
+                        bottomPadding: 1.6 * web.em
+                        spacing: .35 * web.em
+
+                        Loader {
+                            active: web.iconos
+                            visible: active
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            source: "../bar/Icon.qml"
+                            onLoaded: {
+                                item.text = "image_search";
+                                item.color = Qt.binding(() => Theme.pri);
+                                item.size = Qt.binding(() => 2.2 * web.em);
+                            }
+                        }
+
+                        W.Label {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: vacio.title
+                            weight: 700
+                            wrapMode: Text.Wrap
+                        }
+
+                        W.Label {
+                            objectName: "vacio-texto"
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: I18n.t("Probá con otra palabra, como montañas, mar o ciudad.")
+                            dim: true
+                            wrapMode: Text.Wrap
+                        }
+
+                        Item {
+                            width: 1
+                            height: .05 * web.em
+                        }
+
+                        W.Btn {
+                            objectName: "ver-mas-baja"
+                            visible: web.lowerRes !== ""
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            kind: "t"
+                            text: web.lowerRes !== "" ? I18n.t("Ver en {0}", WW.label(web.lowerRes)) : ""
+                            onClicked: Settings.webRes = web.lowerRes
+                        }
                     }
 
                     W.Btn {
-                        objectName: "ver-mas-baja"
-                        visible: web.lowerRes !== ""
+                        objectName: "seguir-buscando"
+                        visible: web.parado && web.more
                         anchors.horizontalCenter: parent.horizontalCenter
-                        kind: "t"
-                        text: web.lowerRes !== "" ? I18n.t("Ver en {0}", WW.label(web.lowerRes)) : ""
-                        onClicked: Settings.webRes = web.lowerRes
+                        icon: web.iconos ? "search" : ""
+                        text: I18n.t("Seguir buscando")
+                        onClicked: web.seguir()
                     }
-                }
 
-                W.Btn {
-                    objectName: "cargar-mas"
-                    visible: web.more
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: I18n.t("Cargar más")
-                    onClicked: web.cargarMas()
+                    // La página siguiente no llegó: se pide de nuevo, con lo de antes a la vista.
+                    Row {
+                        objectName: "fallo-mas"
+                        visible: web.fallaMas.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: .7 * web.em
+
+                        W.Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.t("No se pudieron cargar más")
+                            dim: true
+                            size: .9
+                        }
+
+                        W.Btn {
+                            objectName: "reintentar-mas"
+                            icon: web.iconos ? "refresh" : ""
+                            text: I18n.t("Reintentar")
+                            onClicked: {
+                                for (const s of web.fallaMas)
+                                    web.reintentar(s);
+                            }
+                        }
+                    }
                 }
             }
         }

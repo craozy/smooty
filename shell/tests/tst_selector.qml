@@ -377,9 +377,34 @@ TestCase {
         return b[b.length - 1];
     }
 
-    function resultados(b, ids) {
-        evento({ ev: "web_results", id: b.id, source: "wallhaven", page: b.page, more: false, error: "",
+    function resultados(b, ids, more, error) {
+        evento({ ev: "web_results", id: b.id, source: "wallhaven", page: b.page, more: !!more, error: error || "",
             items: ids.map(id => ({ source: "wallhaven", id: id, title: "", thumb: Qt.resolvedUrl("fixtures/cian.png").toString(), full: "https://w.wallhaven.cc/full/" + id + ".png", w: 3840, h: 2160, ext: "png" })) });
+    }
+
+    // `n` claves que empiezan con `pre`.
+    function claves(pre, n) {
+        const out = [];
+        for (let i = 0; i < n; i++)
+            out.push(pre + i);
+        return out;
+    }
+
+    function esqueletos(s) {
+        const grilla = hijo(s, "resultados");
+        let n = 0;
+        for (let i = 0; i < grilla.children.length; i++) {
+            if (grilla.children[i].objectName === "esqueleto" && grilla.children[i].visible)
+                n++;
+        }
+        return n;
+    }
+
+    // Desplaza los resultados de la Web hasta el final.
+    function alFinal(s) {
+        const lista = hijo(s, "lista-web");
+        lista.contentY = Math.max(0, lista.contentHeight - lista.height);
+        wait(30);
     }
 
     function test_web_tab_searches_inside_the_selector() {
@@ -513,21 +538,173 @@ TestCase {
             ids.push("v" + i);
         resultados(busqueda(), ids);
         s.forceActiveFocus();
-        const w = hijo(s, "web");
+        const w = hijo(s, "web"), lista = hijo(s, "lista-web");
+        // A la vista en los resultados, que se desplazan adentro, y en el panel.
+        const dentro = (t, d) => {
+            const y = t.mapToItem(d.contentItem, 0, 0).y;
+            return y >= d.contentY && y + t.height <= d.contentY + d.height;
+        };
         const visible = () => {
             const t = hijo(s, "resultado-wallhaven-" + ids[w.cursor]);
-            const y = t.mapToItem(f.contentItem, 0, 0).y;
-            return y >= f.contentY && y + t.height <= f.contentY + f.height;
+            return dentro(t, lista) && dentro(t, f);
         };
         for (let i = 0; i < 6; i++)
             keyClick(Qt.Key_Down);
         verify(w.cursor > 20);
-        verify(f.contentY > 0);
+        verify(lista.contentY > 0);
         verify(visible());
         for (let i = 0; i < 6; i++)
             keyClick(Qt.Key_Up);
         compare(w.cursor, w.cursor % w.columns);
         verify(visible());
+    }
+
+    // En el selector, los resultados tienen un alto fijo y se desplazan adentro: el panel no
+    // crece cuando llegan, ni con la página siguiente, ni si esa falla.
+    function test_web_keeps_its_height() {
+        const s = abrirWeb();
+        wait(30);
+        const alto = s.height, lista = hijo(s, "lista-web");
+        compare(esqueletos(s), 12);
+        resultados(busqueda(), claves("a", 30), true);
+        wait(30);
+        compare(s.height, alto);
+        verify(lista.contentHeight > lista.height);
+        alFinal(s);
+        compare(busqueda().page, 2);
+        compare(s.height, alto);
+        resultados(busqueda(), claves("b", 30), true);
+        wait(30);
+        compare(s.height, alto);
+        alFinal(s);
+        compare(busqueda().page, 3);
+        resultados(busqueda(), [], false, "Sin conexión.");
+        wait(30);
+        compare(s.height, alto);
+    }
+
+    // Scroll infinito: cerca del final pide la página siguiente, una sola vez, con esqueletos al
+    // final mientras llega. Las miniaturas de antes siguen siendo las mismas.
+    function test_web_scroll_near_the_end_loads_more() {
+        const s = abrirWeb();
+        const b = busqueda();
+        resultados(b, claves("a", 30), true);
+        wait(30);
+        compare(pedidos("web_search").length, 1);
+        compare(findChild(s, "cargar-mas"), null);
+        compare(esqueletos(s), 0);
+        const primera = hijo(s, "resultado-wallhaven-a0");
+        alFinal(s);
+        compare(pedidos("web_search").length, 2);
+        const p2 = busqueda();
+        compare(p2, { cmd: "web_search", id: p2.id, query: "", sources: ["wallhaven"], min_w: 3840, min_h: 2160, page: 2 });
+        verify(esqueletos(s) > 0);
+        // Mientras llega, desplazarse no pide de nuevo.
+        const lista = hijo(s, "lista-web");
+        lista.contentY -= 20;
+        wait(30);
+        alFinal(s);
+        compare(pedidos("web_search").length, 2);
+        resultados(p2, claves("b", 30), false);
+        wait(30);
+        compare(esqueletos(s), 0);
+        verify(hijo(s, "resultado-wallhaven-a0") === primera);
+        verify(hijo(s, "resultado-wallhaven-b29"));
+        // Sin más, no pide.
+        alFinal(s);
+        compare(pedidos("web_search").length, 2);
+    }
+
+    // Si la página siguiente falla, al final queda "Reintentar", que pide esa página.
+    function test_web_next_page_failure_can_be_retried() {
+        const s = abrirWeb();
+        resultados(busqueda(), claves("a", 30), true);
+        wait(30);
+        alFinal(s);
+        const p2 = busqueda();
+        compare(p2.page, 2);
+        resultados(p2, [], false, "Sin conexión.");
+        wait(30);
+        // El aviso de arriba es para la primera página: lo de antes sigue a la vista.
+        verify(!hijo(s, "error-wallhaven").visible);
+        verify(hijo(s, "fallo-mas").visible);
+        verify(hijo(s, "resultado-wallhaven-a29"));
+        // No reintenta solo.
+        alFinal(s);
+        compare(pedidos("web_search").length, 2);
+        mouseClick(hijo(s, "reintentar-mas"));
+        compare(pedidos("web_search").length, 3);
+        compare(busqueda().page, 2);
+        verify(!hijo(s, "fallo-mas").visible);
+        resultados(busqueda(), claves("b", 5), false);
+        wait(30);
+        verify(hijo(s, "resultado-wallhaven-b4"));
+        verify(!hijo(s, "fallo-mas").visible);
+    }
+
+    // Con uno marcado, desplazarse hasta el final y que llegue la página siguiente no vuelve a
+    // llevar la vista al marcado.
+    function test_web_next_page_keeps_the_scroll() {
+        const s = abrirWeb();
+        resultados(busqueda(), claves("a", 30), true);
+        wait(30);
+        s.forceActiveFocus();
+        keyClick(Qt.Key_Right);
+        wait(30);
+        compare(hijo(s, "web").cursor, 0);
+        const lista = hijo(s, "lista-web");
+        const y = lista.contentHeight - lista.height;
+        verify(y > 0);
+        lista.contentY = y;
+        wait(30);
+        compare(busqueda().page, 2);
+        fuzzyCompare(lista.contentY, y, 1);
+        resultados(busqueda(), claves("b", 30), true);
+        wait(30);
+        fuzzyCompare(lista.contentY, y, 1);
+    }
+
+    // Si no se puede bajar, lo dice el resultado mismo: el aviso no va adentro de la lista y el
+    // panel no crece. Tocarlo de nuevo lo vuelve a pedir.
+    function test_web_download_error_on_the_tile() {
+        const s = abrirWeb();
+        resultados(busqueda(), claves("e", 3));
+        wait(30);
+        const alto = s.height, tile = hijo(s, "resultado-wallhaven-e1");
+        verify(!hijo(tile, "fallo-bajada").visible);
+        mouseClick(tile);
+        evento({ ev: "web_download", source: "wallhaven", id: "e1", state: "error", progress: 0, path: "", msg: "se cortó la bajada" });
+        wait(30);
+        verify(hijo(tile, "fallo-bajada").visible);
+        compare(hijo(tile, "fallo-bajada-texto").text, "se cortó la bajada");
+        verify(!hijo(s, "error-bajada").visible);
+        compare(s.height, alto);
+        mouseClick(tile);
+        compare(pedidos("web_download").map(p => p.id), ["e1", "e1"]);
+        verify(!hijo(tile, "fallo-bajada").visible);
+    }
+
+    // Con el teclado: marcar uno cerca del final también pide más, y el marcado queda a la vista.
+    function test_web_keyboard_near_the_end_loads_more() {
+        const s = abrirWeb();
+        resultados(busqueda(), claves("a", 30), true);
+        s.forceActiveFocus();
+        const w = hijo(s, "web"), lista = hijo(s, "lista-web");
+        for (let i = 0; i < 12 && pedidos("web_search").length === 1; i++) {
+            keyClick(Qt.Key_Down);
+            wait(10);
+        }
+        compare(pedidos("web_search").length, 2);
+        compare(busqueda().page, 2);
+        verify(w.cursor < 30);
+        const t = hijo(s, "resultado-wallhaven-a" + w.cursor);
+        const y = t.mapToItem(lista.contentItem, 0, 0).y;
+        verify(y >= lista.contentY && y + t.height <= lista.contentY + lista.height);
+        // Seguir bajando mientras llega no pide de nuevo.
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Down);
+        wait(30);
+        compare(pedidos("web_search").length, 2);
     }
 
     // "Usar" en el selector es elegir, aunque sea el fondo de ahora o solo su color: una bajada

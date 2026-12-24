@@ -390,6 +390,9 @@ Column {
         objectName: "web"
         width: view.width
         visible: view.web
+        // Los resultados se desplazan adentro, con el alto máximo de la cuadrícula de la carpeta:
+        // el panel no crece cuando llegan más.
+        alto: 22.5 * view.em
         iconos: view.iconos
         screen: Panels.shown ? Panels.shown.screen : ""
     }

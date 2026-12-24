@@ -26,6 +26,27 @@ TestCase {
         }
     }
 
+    // La sección adentro de algo que se desplaza, como el cuerpo de Ajustes.
+    Component {
+        id: enCuerpo
+
+        Flickable {
+            property alias carga: cargaCuerpo
+
+            width: 800
+            height: 500
+            contentWidth: width
+            contentHeight: cargaCuerpo.height
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            Loader {
+                id: cargaCuerpo
+                width: 800
+            }
+        }
+    }
+
     SignalSpy {
         id: espia
         target: Ctl
@@ -548,46 +569,143 @@ TestCase {
         compare(String(imagen.source), caso.cian);
     }
 
-    function test_load_more_asks_the_next_page() {
+    function muchos(pre, n) {
+        const out = [];
+        for (let i = 0; i < n; i++)
+            out.push(item("wallhaven", pre + i));
+        return out;
+    }
+
+    // Scroll infinito: cerca del final del cuerpo de Ajustes pide la página siguiente, una sola
+    // vez, con esqueletos al final mientras llega (ya no hay "Cargar más").
+    function test_scrolling_near_the_end_loads_more() {
+        const f = createTemporaryObject(enCuerpo, caso);
+        f.carga.setSource(Qt.resolvedUrl("../settings/sections/Apariencia.qml"));
+        wait(30);
+        const s = f.carga.item;
+        web(s);
+        const b = ultima();
+        resultados(b, "wallhaven", muchos("a", 30), true);
+        wait(30);
+        compare(busquedas().length, 1);
+        compare(findChild(s, "cargar-mas"), null);
+        verify(f.contentHeight > f.height + 400);
+        // La rueda sobre los resultados desplaza el cuerpo.
+        const lista = hijo(s, "lista-web");
+        const arriba = Math.max(0, lista.mapToItem(f, 0, 0).y) + 20;
+        verify(arriba < f.height);
+        mouseWheel(f, 200, arriba, 0, -120);
+        tryVerify(() => f.contentY > 0, 1000);
+        compare(busquedas().length, 1);
+        const primera = hijo(s, "resultado-wallhaven-a0");
+        Stub.proceso.escrito = [];
+        f.contentY = f.contentHeight - f.height;
+        tryVerify(() => busquedas().length === 1, 1000);
+        const p2 = ultima();
+        compare(p2, { cmd: "web_search", id: p2.id, query: "", sources: ["wallhaven"], min_w: 3840, min_h: 2160, page: 2 });
+        compare(esqueletos(s), 6);
+        verify(!hijo(s, "esqueleto").moving);
+        // Mientras llega, no pide de nuevo.
+        f.contentY -= 20;
+        wait(30);
+        f.contentY = f.contentHeight - f.height;
+        wait(30);
+        compare(busquedas().length, 1);
+        resultados(p2, "wallhaven", muchos("b", 3), false);
+        compare(tiles(s).length, 33);
+        verify(hijo(s, "resultado-wallhaven-a0") === primera);
+        compare(esqueletos(s), 0);
+        // Sin más, no pide.
+        f.contentY = f.contentHeight - f.height;
+        wait(30);
+        compare(busquedas().length, 1);
+    }
+
+    // Lejos del final no pide; sin nada que se desplace, el final está a la vista y pide enseguida.
+    function test_far_from_the_end_does_not_load() {
+        const f = createTemporaryObject(enCuerpo, caso);
+        f.carga.setSource(Qt.resolvedUrl("../settings/sections/Apariencia.qml"));
+        wait(30);
+        web(f.carga.item);
+        resultados(ultima(), "wallhaven", muchos("a", 30), true);
+        wait(50);
+        compare(busquedas().length, 1);
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "a")], true);
+        tryVerify(() => busquedas().length === 2, 1000);
+        compare(ultima().page, 2);
+    }
+
+    // Si tres páginas seguidas no suman nada, deja de pedir solo: "Seguir buscando" sigue.
+    function test_empty_pages_stop_the_chain() {
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "a")], true);
+        tryVerify(() => busquedas().length === 2, 1000);
+        // Una que suma vuelve a contar desde cero.
+        resultados(ultima(), "wallhaven", [item("wallhaven", "b")], true);
+        tryVerify(() => busquedas().length === 3, 1000);
+        for (let n = 4; n <= 6; n++) {
+            resultados(ultima(), "wallhaven", [], true);
+            if (n < 6)
+                tryVerify(() => busquedas().length === n, 1000);
+        }
+        wait(50);
+        compare(busquedas().length, 5);
+        compare(ultima().page, 5);
+        const seguir = hijo(s, "seguir-buscando");
+        verify(seguir.visible);
+        compare(esqueletos(s), 0);
+        mouseClick(seguir);
+        compare(busquedas().length, 6);
+        compare(ultima().page, 6);
+        verify(!seguir.visible);
+        // Vuelve a pedir solo, y la cuenta empieza de nuevo.
+        resultados(ultima(), "wallhaven", [item("wallhaven", "c")], true);
+        tryVerify(() => busquedas().length === 7, 1000);
+        compare(ultima().page, 7);
+    }
+
+    // Mientras espera para buscar lo que se está escribiendo, no pide la página siguiente de lo
+    // de antes.
+    function test_no_next_page_while_typing() {
         const s = abrir();
         web(s);
         const b = ultima();
+        hijo(s, "buscar-fondos").text = "dunas";
         resultados(b, "wallhaven", [item("wallhaven", "a")], true);
-        const mas = hijo(s, "cargar-mas");
-        verify(mas.visible);
-        // La miniatura de antes sigue siendo la misma: no se vuelve a crear ni a cargar.
-        const primera = hijo(s, "resultado-wallhaven-a");
-        Stub.proceso.escrito = [];
-        mouseClick(mas);
-        verify(hijo(s, "resultado-wallhaven-a") === primera);
+        wait(100);
         compare(busquedas().length, 1);
-        const p2 = ultima();
-        compare(p2, { cmd: "web_search", id: p2.id, query: "", sources: ["wallhaven"], min_w: 3840, min_h: 2160, page: 2 });
-        verify(!mas.visible);
-        compare(esqueletos(s), 6);
-        resultados(p2, "wallhaven", [item("wallhaven", "b")], false);
-        compare(tiles(s).map(t => t.item.id), ["a", "b"]);
-        verify(hijo(s, "resultado-wallhaven-a") === primera);
-        verify(!mas.visible);
-        compare(esqueletos(s), 0);
+        tryVerify(() => busquedas().length === 2, 1000);
+        compare(ultima().query, "dunas");
+        compare(ultima().page, 1);
     }
 
+    // Si la página siguiente falla, al final queda "Reintentar", que pide esa página.
     function test_retry_asks_the_page_that_failed() {
         const s = abrir();
         web(s);
         resultados(ultima(), "wallhaven", [item("wallhaven", "r1")], true);
-        mouseClick(hijo(s, "cargar-mas"));
+        tryVerify(() => busquedas().length === 2, 1000);
         const p2 = ultima();
         compare(p2.page, 2);
         resultados(p2, "wallhaven", [], false, "Sin conexión.");
-        verify(hijo(s, "error-wallhaven").visible);
+        // El aviso de arriba es para la primera página; lo de antes sigue a la vista.
+        verify(!hijo(s, "error-wallhaven").visible);
+        verify(hijo(s, "fallo-mas").visible);
         compare(tiles(s).length, 1);
+        compare(hijo(s, "encabezado").desc, "1 fondo de 4K o más");
+        // No reintenta solo.
+        wait(50);
+        compare(busquedas().length, 2);
         Stub.proceso.escrito = [];
-        mouseClick(hijo(s, "reintentar-wallhaven"));
+        mouseClick(hijo(s, "reintentar-mas"));
         compare(busquedas().length, 1);
         compare(ultima().page, 2);
         resultados(ultima(), "wallhaven", [item("wallhaven", "r2")]);
         compare(tiles(s).map(t => t.item.id), ["r1", "r2"]);
+        verify(!hijo(s, "fallo-mas").visible);
     }
 
     // Si el núcleo se reinicia, lo que esperaba respuesta queda con error y se puede reintentar.
