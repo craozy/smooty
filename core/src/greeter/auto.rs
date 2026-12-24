@@ -118,7 +118,10 @@ fn temp_file(runtime: Option<&Path>) -> io::Result<PathBuf> {
     Ok(private_dir_in(base, "greetd", uid)?.join(TMP_NAME))
 }
 
-/// Con `sudo`, copia `config` la primera vez y pone `tmp` en su lugar.
+/// Con `sudo`, copia `config` la primera vez y pone `tmp` en su lugar, de forma atómica:
+/// primero al lado (`<config>.smooty-new`, en la misma carpeta) y después `mv`, como el
+/// instalador. `install` solo, que borra y escribe el destino, podría dejar un
+/// `config.toml` vacío o a medias con un corte de luz, y greetd no arrancaría.
 fn install(
     config: &Path,
     tmp: &Path,
@@ -139,7 +142,11 @@ fn install(
         let backup = backup_name(config, date);
         run(&["cp", "-p", &config_text, &backup.to_string_lossy()])?;
     }
-    run(&["install", "-m644", &tmp.to_string_lossy(), &config_text])
+    let staged = format!("{config_text}.smooty-new");
+    run(&["install", "-m644", &tmp.to_string_lossy(), &staged])?;
+    run(&["mv", "-f", &staged, &config_text]).inspect_err(|_| {
+        let _ = run(&["rm", "-f", &staged]);
+    })
 }
 
 /// Si ya hay alguna copia fechada (`<nombre>.bak-*`) de `path`.

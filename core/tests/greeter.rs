@@ -629,6 +629,9 @@ fn set_backs_up_once_and_installs() {
     let config = paths.greetd.to_string_lossy().into_owned();
     let backup = format!("{config}.bak-{DATE}");
     let tmp = temp_file(&paths).to_string_lossy().into_owned();
+    // Atómico: al lado del destino y después `mv` (un corte a mitad nunca deja un
+    // `config.toml` a medias, con el que greetd no arrancaría).
+    let staged = format!("{config}.smooty-new");
     let input = format!("{PASSWORD}\n").into_bytes();
     assert_eq!(
         *calls.borrow(),
@@ -640,13 +643,20 @@ fn set_backs_up_once_and_installs() {
                 input.clone()
             ),
             (
-                ["-S", "-k", "-p", "", "install", "-m644", &tmp, &config]
+                ["-S", "-k", "-p", "", "install", "-m644", &tmp, &staged]
+                    .map(String::from)
+                    .to_vec(),
+                input.clone()
+            ),
+            (
+                ["-S", "-k", "-p", "", "mv", "-f", &staged, &config]
                     .map(String::from)
                     .to_vec(),
                 input.clone()
             ),
         ]
     );
+    assert!(!Path::new(&staged).exists());
     assert_eq!(fs::read_to_string(&backup).unwrap(), STOCK);
     assert_eq!(
         fs::read_to_string(&paths.greetd).unwrap(),
@@ -655,12 +665,12 @@ fn set_backs_up_once_and_installs() {
     assert_eq!(mode(&paths.greetd), 0o644);
     assert!(!Path::new(&tmp).exists(), "el temporal se borra");
 
-    // La segunda vez ya hay copia: solo `install`.
+    // La segunda vez ya hay copia: solo `install` y `mv`.
     calls.borrow_mut().clear();
     let event = auto::set(false, "ana", "Niri", &password, &paths, &sudo, DATE);
     assert_eq!(greeter_event(&event)["auto_user"], "");
-    assert_eq!(calls.borrow().len(), 1);
-    assert_eq!(calls.borrow()[0].0[4], "install");
+    let programs: Vec<String> = calls.borrow().iter().map(|c| c.0[4].clone()).collect();
+    assert_eq!(programs, ["install", "mv"]);
     assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
     let backups = fs::read_dir(paths.greetd.parent().unwrap())
         .unwrap()
@@ -837,6 +847,41 @@ fn set_wrong_password_message() {
     assert_eq!(*called.borrow(), 1, "después de la copia fallida no sigue");
     assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
     assert!(!temp_file(&paths).exists());
+}
+
+#[test]
+fn set_failed_move_keeps_the_config_and_cleans_up() {
+    let (_root, paths) = root();
+    let calls = Calls::default();
+    let real = fake_sudo(&calls);
+    // Un `sudo` que no puede hacer el `mv`: `config.toml` queda entero y el de al lado no.
+    let sudo = |args: &[&str], input: &[u8]| -> io::Result<Vec<u8>> {
+        if args[4] == "mv" {
+            return Err(io::Error::other("mv: no se puede mover"));
+        }
+        real(args, input)
+    };
+    let event = auto::set(
+        true,
+        "ana",
+        "Niri",
+        &Secret(PASSWORD.into()),
+        &paths,
+        &sudo,
+        DATE,
+    );
+    let event = greeter_event(&event);
+    assert!(
+        event["msg"]
+            .as_str()
+            .unwrap()
+            .starts_with("No se pudo cambiar la configuración de greetd"),
+        "{event}"
+    );
+    assert_eq!(fs::read_to_string(&paths.greetd).unwrap(), STOCK);
+    let staged = format!("{}.smooty-new", paths.greetd.display());
+    assert!(!Path::new(&staged).exists());
+    assert_eq!(calls.borrow().last().unwrap().0[4..], ["rm", "-f", &staged]);
 }
 
 #[test]
@@ -1131,7 +1176,7 @@ fn worker_answers_auto() {
     assert_eq!(events.len(), 1, "{events:?}");
     let event: Value = serde_json::from_str(&events[0]).unwrap();
     assert_eq!(event["auto_user"], "ana", "{event}");
-    assert_eq!(*calls.lock().unwrap(), ["cp", "install"]);
+    assert_eq!(*calls.lock().unwrap(), ["cp", "install", "mv"]);
 }
 
 #[test]
