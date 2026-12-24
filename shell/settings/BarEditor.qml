@@ -1,6 +1,7 @@
 import QtQuick
 import "../core"
 import "../core/config.js" as C
+import "../core/groups.js" as G
 import "../widgets" as W
 import "../bar/bar.js" as B
 import "editor.js" as E
@@ -8,6 +9,8 @@ import "settings.js" as S
 
 // El editor de la barra: las tres zonas y "Sin usar" (`.zones`), con los módulos para
 // arrastrar, y debajo las opciones del elegido (`mopt`). El estilo de cada uno está en Módulos.
+// Soltar un módulo encima de otro los junta en una isla compartida; soltarlo entre dos lo saca
+// de su grupo (salvo que esos dos compartan isla: entra con ellos).
 Item {
     id: editor
 
@@ -19,33 +22,57 @@ Item {
     readonly property var c: Config.c
     readonly property real em: Config.em
     // Icon.qml pide Qt ≥ 6.7: con un Qt más viejo (el de los tests) "Orden" queda sin íconos.
-    readonly property bool _iconos: Qt.createComponent("../bar/Icon.qml").status === Component.Ready
+    readonly property Component _icono: Qt.createComponent("../bar/Icon.qml")
+    readonly property bool _iconos: _icono.status === Component.Ready
     readonly property var zonas: [["izq", "Izquierda"], ["cen", "Centro"], ["der", "Derecha"]]
     // El módulo que se arrastra, o ''; mientras, se dibuja la copia de trabajo `_work`.
     property string _dragged: ""
     property var _work: null
     readonly property var _mods: _dragged !== "" ? _work : c.mods
+    // El módulo encima del que se va a soltar el arrastrado para agruparlos, o ''.
+    property string _target: ""
+    // Los grupos que se dibujan: mientras se arrastra, los que quedarían al soltar ahí.
+    readonly property var _grupos: _dragged !== "" && JSON.stringify(_work) !== JSON.stringify(c.mods) ? _between(_work, _dragged) : c.grupos
+    // Un botón para separar en cada divisor de una isla compartida: {a, b}.
+    readonly property var _cortes: {
+        const out = [];
+        for (const g of _grupos) {
+            for (let j = 1; j < g.length; j++)
+                out.push({ a: g[j - 1], b: g[j] });
+        }
+        return out;
+    }
     // Dónde se apretó (en `area`), y desde qué punto del chip se lo agarró.
     property point _press
     property point _grab
     property real _flyWidth: 0
 
     // Lugar de cada zona y de cada chip, como la grilla del prototipo.
-    readonly property var _geo: _layout(_mods, area.width, em, renglon.implicitHeight)
+    readonly property var _geo: _layout(_mods, _grupos, area.width, em, renglon.implicitHeight)
 
     implicitHeight: columna.implicitHeight
 
-    function _layout(mods, W, rem, th) {
-        const gap = .5 * rem, row = .35 * rem, ch = 2.9 * rem, side = .6 * rem;
+    // Los de una isla compartida van pegados, a 3 px (`.cdv`).
+    function _layout(mods, grupos, W, rem, th) {
+        const gap = .5 * rem, row = .35 * rem, ch = 2.9 * rem, side = .6 * rem, pega = 3;
         const top = .8 * rem + th + row;
         const alto = (rows, min) => Math.max(min, top + rows * (ch + row) - (rows ? row : -row) + side);
         const zw = (W - 2 * gap) / 3, zones = {}, chips = {};
-        const h = Math.max(...zonas.map(z => alto(mods[z[0]].length, 9 * rem)));
+        let h = 9 * rem;
         zonas.forEach((z, i) => {
-            const x = i * (zw + gap);
-            zones[z[0]] = { x: x, y: 0, w: zw, h: h };
-            mods[z[0]].forEach((m, k) => chips[m] = { x: x + side, y: top + k * (ch + row), w: zw - 2 * side });
+            const x = i * (zw + gap), l = mods[z[0]];
+            let y = top;
+            l.forEach((m, k) => {
+                const pegado = k > 0 && _joined(grupos, l[k - 1], m);
+                if (k > 0)
+                    y += (pegado ? pega : row) + ch;
+                if (pegado)
+                    chips[l[k - 1]].bottom = true;
+                chips[m] = { x: x + side, y: y, w: zw - 2 * side, top: pegado, bottom: false };
+            });
+            h = Math.max(h, l.length ? y + ch + side : alto(0, 0));
         });
+        zonas.forEach((z, i) => zones[z[0]] = { x: i * (zw + gap), y: 0, w: zw, h: h });
         const y = h + gap, cw = W - 2 * side, libres = E.free(mods);
         const cols = Math.max(1, Math.floor((cw + row) / (12.5 * rem + row)));
         const col = (cw - (cols - 1) * row) / cols;
@@ -56,6 +83,41 @@ Item {
         });
         zones[""] = { x: 0, y: y, w: W, h: alto(Math.ceil(libres.length / cols), 4.6 * rem) };
         return { zones: zones, chips: chips, height: y + zones[""].h };
+    }
+
+    // `a` y `b` comparten isla.
+    function _joined(grupos, a, b) {
+        const g = G.groupOf(grupos, a);
+        return g >= 0 && grupos[g].indexOf(b) >= 0;
+    }
+
+    // Los grupos si `k` se suelta entre dos módulos, ya puesto en `mods`: sale de su grupo y, si
+    // quedó entre dos que comparten isla, entra con ellos.
+    function _between(mods, k) {
+        const grupos = c.grupos.map(g => g.filter(x => x !== k)), z = E.zoneOf(mods, k);
+        if (z) {
+            const l = mods[z], i = l.indexOf(k);
+            if (i > 0 && i < l.length - 1 && _joined(grupos, l[i - 1], l[i + 1]))
+                grupos[G.groupOf(grupos, l[i - 1])].push(k);
+        }
+        return G.normalize(grupos, mods);
+    }
+
+    // Se soltó `k` encima de `t`: queda justo después, en su isla compartida.
+    function _join(k, t) {
+        const z = E.zoneOf(c.mods, t), sin = E.move(c.mods, k, "");
+        const mods = E.move(c.mods, k, z, sin[z].indexOf(t) + 1);
+        const grupos = c.grupos.map(g => g.filter(x => x !== k));
+        _save(mods, G.join(grupos, mods, t, k));
+    }
+
+    // Guarda `mods` y después los grupos (que se rehacen con cada cambio de `mods`).
+    function _save(mods, grupos) {
+        if (!E.valid(mods))
+            return;
+        _set(mods);
+        if (JSON.stringify(grupos) !== JSON.stringify(Config.c.grupos))
+            Config.set("grupos", grupos);
     }
 
     // Abre Módulos; con `m`, bajando hasta su tarjeta.
@@ -89,7 +151,14 @@ Item {
             const r = _geo.zones[z];
             return p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
         });
-        if (zone === undefined)
+        // Encima del medio de otro de una zona (a menos del 30% de su alto del centro): se agrupan.
+        const ch = 2.9 * em;
+        const t = zone ? _work[zone].find(k => {
+            const r = _geo.chips[k];
+            return k !== m && p.x >= r.x && p.x < r.x + r.w && Math.abs(p.y - r.y - ch / 2) < .3 * ch;
+        }) : undefined;
+        _target = t || "";
+        if (zone === undefined || t)
             return;
         let i = 0;
         if (zone !== "") {
@@ -101,14 +170,19 @@ Item {
             _work = next;
     }
 
-    // Se soltó: el chip queda elegido y, si se arrastró, se guarda donde quedó.
+    // Se soltó: el chip queda elegido y, si se arrastró, se guarda donde quedó (o se agrupa
+    // con el de abajo).
     function _drop(m) {
         sel = m;
         if (_dragged === "")
             return;
-        const mods = _work;
+        const mods = _work, t = _target;
         _dragged = "";
-        _set(mods);
+        _target = "";
+        if (t !== "")
+            _join(m, t);
+        else if (JSON.stringify(mods) !== JSON.stringify(c.mods))
+            _save(mods, _between(mods, m));
     }
 
     Column {
@@ -133,7 +207,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     x: .3 * editor.em
                     width: abrir.x - x - .8 * editor.em
-                    text: "Módulos: arrastralos para ordenarlos; su estilo está en Módulos"
+                    text: "Arrastrá los módulos para ordenarlos. Soltá uno sobre otro para que compartan isla" + (editor.c.barra === "continua" ? " (se ve con la barra en Islas)" : "")
                     size: .92
                     weight: 650
                     dim: true
@@ -218,6 +292,9 @@ Item {
                         selected: editor.sel === modelData
                         hovered: mouse.containsMouse
                         hold: editor._dragged === modelData
+                        target: editor._target === modelData
+                        joinTop: place.top === true
+                        joinBottom: place.bottom === true
 
                         MouseArea {
                             id: mouse
@@ -234,6 +311,72 @@ Item {
                             }
                             onReleased: editor._drop(chip.modelData)
                             onCanceled: editor._drop(chip.modelData)
+                        }
+                    }
+                }
+
+                // En cada divisor de una isla compartida, un botón que la separa ahí (`.cdv`).
+                Repeater {
+                    model: editor._cortes
+
+                    Item {
+                        id: corte
+
+                        required property var modelData
+                        readonly property var r: editor._geo.chips[modelData.b]
+                        readonly property string icon: "link_off"
+
+                        objectName: "separar-" + modelData.a + "-" + modelData.b
+                        width: 1.75 * editor.em
+                        height: width
+                        x: r.x + r.w - 2.2 * editor.em - width
+                        // Centrado en los 3 px que separan a los dos.
+                        y: r.y - 1.5 - height / 2
+                        scale: escala.value
+
+                        // El anillo del color de la zona.
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: width / 2
+                            color: Theme.s1
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: width / 2
+                            color: toque.containsMouse ? Theme.pri : Theme.s1
+
+                            Behavior on color {
+                                ColorAnimation { duration: Motion.still ? 0 : 200 }
+                            }
+                        }
+
+                        // Icon.qml pide Qt ≥ 6.7: con un Qt más viejo (el de los tests) va sin ícono.
+                        Loader {
+                            anchors.centerIn: parent
+                            sourceComponent: editor._iconos ? editor._icono : null
+                            onLoaded: {
+                                item.text = Qt.binding(() => corte.icon);
+                                item.size = Qt.binding(() => editor.em);
+                                item.color = Qt.binding(() => toque.containsMouse ? Theme.onpri : Theme.dim);
+                            }
+                        }
+
+                        MouseArea {
+                            id: toque
+
+                            // Más grande que el botón, como su `::after`.
+                            anchors.fill: parent
+                            anchors.margins: -.45 * editor.em
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Config.set("grupos", G.split(editor.c.grupos, editor.c.mods, corte.modelData.a, corte.modelData.b))
+                        }
+
+                        W.Ease {
+                            id: escala
+                            goal: toque.containsMouse ? 1.12 : 1
                         }
                     }
                 }
@@ -279,6 +422,45 @@ Item {
                         square: true
                         icon: editor._iconos ? "arrow_forward" : ""
                         onClicked: editor._set(E.step(editor.c.mods, editor.sel, 1))
+                    }
+                }
+            }
+
+            // Con quién comparte isla, y los botones para unirlo o separarlo de cada vecino.
+            W.SetRow {
+                id: isla
+
+                readonly property var lista: editor.c.mods[E.zoneOf(editor.c.mods, editor.sel)] || []
+                readonly property int i: lista.indexOf(editor.sel)
+                readonly property string prev: i > 0 ? lista[i - 1] : ""
+                readonly property string next: i >= 0 && i < lista.length - 1 ? lista[i + 1] : ""
+                readonly property var grupo: editor.c.grupos[G.groupOf(editor.c.grupos, editor.sel)] || []
+
+                objectName: "fila-isla"
+                visible: i >= 0
+                label: "Isla compartida"
+                desc: editor.c.barra === "continua" ? "Se ve con la barra en Islas" : grupo.length ? "Comparte isla con " + grupo.filter(x => x !== editor.sel).map(x => B.LABEL[x][0]).join(", ") : "Tiene su propia isla"
+
+                Row {
+                    spacing: .6 * editor.em
+
+                    Repeater {
+                        model: [["anterior", "prev"], ["siguiente", "next"]]
+
+                        W.Btn {
+                            required property var modelData
+                            readonly property string vecino: isla[modelData[1]]
+                            readonly property bool unido: vecino !== "" && isla.grupo.indexOf(vecino) >= 0
+
+                            objectName: "isla-" + modelData[0]
+                            // Sin vecino de ese lado, no hace nada.
+                            enabled: vecino !== ""
+                            opacity: enabled ? 1 : .45
+                            kind: unido ? "" : "t"
+                            icon: editor._iconos ? (unido ? "link_off" : "link") : ""
+                            text: (unido ? "Separar del " : "Unir al ") + modelData[0]
+                            onClicked: Config.set("grupos", (unido ? G.split : G.join)(editor.c.grupos, editor.c.mods, editor.sel, vecino))
+                        }
                     }
                 }
             }
@@ -345,7 +527,9 @@ Item {
             id: copia
 
             anchors.fill: parent
+            objectName: "copia"
             fly: true
+            joining: editor._target !== ""
             mod: editor._dragged
             selected: editor.sel === editor._dragged
         }

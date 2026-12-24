@@ -170,11 +170,15 @@ function clockPads(look, date) {
 }
 
 // Ubica las islas como la grilla `1fr auto 1fr` del prototipo.
-// `zones`: {izq, cen, der}, cada una con [{sel, w, min, cede}]; `min` < `w` si la isla se achica.
+// `zones`: {izq, cen, der}, cada una con [{sel, w, min, cede, g}]; `min` < `w` si la isla se achica.
 // Las que `cede` (la bandeja plegada abierta, que crece de paso) se achican antes que las demás.
-// `gz`: separación entre zonas; `gi`: entre islas. Devuelve [{sel, x, w}] en orden.
-function place(zones, W, gz, gi) {
-    const total = a => a.reduce((s, e) => s + e.w, 0) + gi * Math.max(0, a.length - 1);
+// `g` es el grupo de la isla (-1 o sin `g`: ninguno): pegada a la anterior del mismo grupo, sale
+// con `join` y a `gj` de ella (de fábrica, `gi`).
+// `gz`: separación entre zonas; `gi`: entre islas. Devuelve [{sel, x, w, join}] en orden.
+function place(zones, W, gz, gi, gj) {
+    const pegada = (a, i) => i > 0 && a[i].g >= 0 && a[i].g === a[i - 1].g;
+    const gap = (a, i) => i === 0 ? 0 : pegada(a, i) ? (gj === undefined ? gi : gj) : gi;
+    const total = a => a.reduce((s, e, i) => s + e.w + gap(a, i), 0);
     const C = total(zones.cen), side = Math.max(0, (W - 2 * gz - C) / 2), out = [];
     function lay(items, start, avail, end) {
         let excess = total(items) - avail;
@@ -188,11 +192,15 @@ function place(zones, W, gz, gi) {
                 ws[i] -= cut;
             });
         }
-        const used = ws.reduce((s, w) => s + w, 0) + gi * Math.max(0, items.length - 1);
+        const used = ws.reduce((s, w, i) => s + w + gap(items, i), 0);
         let x = end ? start + avail - used : start;
         items.forEach((e, i) => {
-            out.push({ sel: e.sel, x: x, w: ws[i] });
-            x += ws[i] + gi;
+            x += gap(items, i);
+            const o = { sel: e.sel, x: x, w: ws[i] };
+            if (pegada(items, i))
+                o.join = true;
+            out.push(o);
+            x += ws[i];
         });
     }
     lay(zones.izq, 0, side, false);
@@ -202,16 +210,19 @@ function place(zones, W, gz, gi) {
 }
 
 // La condición de `fit()` del prototipo: islas encimadas, fuera de la barra o un título muy angosto.
+// Las pegadas a la anterior (`join`) pueden estar a menos de 2 px.
 function bad(placed, W) {
     const a = placed.filter(e => e.w > 0), T = a.find(e => e.sel === '#title');
-    return a.some((e, i) => i && e.x < a[i - 1].x + a[i - 1].w + 2) ||
+    return a.some((e, i) => i && e.x < a[i - 1].x + a[i - 1].w + (e.join ? -1 : 2)) ||
         a.length > 0 && (a[0].x < 0 || a[a.length - 1].x + a[a.length - 1].w > W + 1) ||
         !!T && T.w < 64;
 }
 
 // Esconde en el orden de FIT hasta que todo entre. Cada isla puede tener `parts`:
-// {selector: ancho que suma}. Devuelve {hidden, x, w} con lo que queda a la vista.
-function fit(zones, W, gz, gi) {
+// {selector: ancho que suma}, y `g`, su grupo (ver `place`). Devuelve {hidden, x, w, order}
+// con lo que queda a la vista; `order` [{sel, g}], en el orden en que quedaron, con su grupo
+// (-1: ninguno), para `shared()`.
+function fit(zones, W, gz, gi, gj) {
     const hidden = [];
     const present = s => ZONES.some(z => zones[z].some(e => e.sel === s || (e.parts && s in e.parts)));
     function current() {
@@ -223,17 +234,17 @@ function fit(zones, W, gz, gi) {
                     if (hidden.indexOf(p) >= 0)
                         cut += e.parts[p];
                 }
-                return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut), cede: !!e.cede };
+                return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut), cede: !!e.cede, g: e.g };
             });
         }
-        const placed = place(z, W, gz, gi);
+        const placed = place(z, W, gz, gi, gj);
         if (!bad(placed, W))
             return placed;
         // Lo que cede se cierra antes de esconder algo: en el centro, así le devuelve el lugar a
         // los costados.
         for (const k of ZONES)
             z[k] = z[k].map(e => e.cede ? Object.assign({}, e, { w: e.min }) : e);
-        return place(z, W, gz, gi);
+        return place(z, W, gz, gi, gj);
     }
     let placed = current();
     for (const s of FIT) {
@@ -244,12 +255,49 @@ function fit(zones, W, gz, gi) {
             placed = current();
         }
     }
-    const x = {}, w = {};
+    const x = {}, w = {}, g = {};
+    for (const k of ZONES) {
+        for (const e of zones[k])
+            g[e.sel] = e.g >= 0 ? e.g : -1;
+    }
     for (const e of placed) {
         x[e.sel] = e.x;
         w[e.sel] = e.w;
     }
-    return { hidden: hidden, x: x, w: w };
+    return { hidden: hidden, x: x, w: w, order: placed.map(e => ({ sel: e.sel, g: g[e.sel] })) };
+}
+
+// Las islas compartidas a la vista, como `isl()` y `joinUI()` del prototipo: los tramos de
+// módulos vecinos de un mismo grupo en `lay.order` (de `fit()`, que ya no tiene los
+// escondidos: no cortan el tramo). Sale solo de `lay`, así nunca mezcla un orden o unos grupos
+// nuevos con los lugares viejos. Devuelve `runs` [{keys, x, w, w0}] (lo que cubre cada fondo, y
+// `w0`, el ancho del primero, de donde crece uno nuevo), `edge`
+// {clave: 'solo'|'first'|'middle'|'last'} y `grouped`, las claves agrupadas a la vista (las que
+// no tienen fondo propio).
+function shared(lay) {
+    const runs = [], edge = {}, grouped = [];
+    let r = null;
+    for (const e of lay.order || []) {
+        const k = Object.keys(MO).find(m => MO[m][0] === e.sel);
+        if (k === undefined || !(e.g >= 0)) {
+            r = null;
+            continue;
+        }
+        grouped.push(k);
+        const fin = lay.x[e.sel] + lay.w[e.sel];
+        if (r && r.g === e.g) {
+            r.keys.push(k);
+            r.w = fin - r.x;
+        } else {
+            r = { g: e.g, keys: [k], x: lay.x[e.sel], w: lay.w[e.sel], w0: lay.w[e.sel] };
+            runs.push(r);
+        }
+    }
+    for (const r of runs) {
+        r.keys.forEach((k, i) => edge[k] = r.keys.length === 1 ? 'solo' : i === 0 ? 'first' : i === r.keys.length - 1 ? 'last' : 'middle');
+        delete r.g;
+    }
+    return { runs: runs, edge: edge, grouped: grouped };
 }
 
 // Qué hace un clic en un ícono de la bandeja: 'menu', 'activar' o nada ('').

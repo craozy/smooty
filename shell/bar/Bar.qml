@@ -18,12 +18,15 @@ PanelWindow {
     readonly property real sep: c.separacion / 16 * em
     readonly property bool abajo: c.lugar === "abajo"
     // Qué se esconde y dónde va cada isla, según `fit()`.
-    property var lay: ({ hidden: [], x: {}, w: {} })
+    property var lay: ({ hidden: [], x: {}, w: {}, order: [] })
 
     // Clave → Loader de las islas cargadas.
     property var _cargadas: ({})
     // Cambia solo si cambian los módulos, para no reacomodar las islas con cualquier ajuste.
     readonly property string _claves: JSON.stringify(B.ZONES.map(z => c.mods[z]))
+    // Cambian solo si cambian los grupos que se ven (ninguno con la barra continua): los
+    // agrupados quedan más cerca entre sí.
+    readonly property string _juntas: JSON.stringify(compartidas.grupos)
     // Cambia solo si cambia el estilo de un módulo o una opción que cambia su ancho.
     readonly property string _estilos: JSON.stringify(B.looks(c))
     property string _vistos: ""
@@ -78,13 +81,14 @@ PanelWindow {
                 return l && l.item && l.item.shown;
             }).map(k => {
                 const it = _cargadas[k].item;
-                return { sel: B.MO[k][0], w: it.full, min: it.min, parts: it.parts, cede: it.cede === true };
+                return { sel: B.MO[k][0], w: it.full, min: it.min, parts: it.parts, cede: it.cede === true, g: compartidas.g(k) };
             });
         });
         // La grabación va al final del centro y nunca se esconde.
         if (rec.shown)
             zones.cen.push({ sel: "#rec", w: rec.full, min: rec.full });
-        const next = B.fit(zones, fila.width, .5 * em, .4 * em);
+        // Entre los de una isla compartida, .2em: el `margin-left: -.2rem` del prototipo.
+        const next = B.fit(zones, fila.width, .5 * em, .4 * em, .2 * em);
         if (JSON.stringify(next) !== JSON.stringify(lay))
             lay = next;
     }
@@ -102,12 +106,16 @@ PanelWindow {
         return out;
     }
 
-    on_ClavesChanged: {
+    // Cambiaron los módulos o sus grupos: las islas van a su lugar nuevo con el resorte.
+    function _reacomodar() {
         // La primera lectura de config.json no es un cambio: las islas salen en su lugar.
         if (Config.leido && !Motion.still)
             _animar([]);
         relayout();
     }
+
+    on_ClavesChanged: _reacomodar()
+    on_JuntasChanged: _reacomodar()
     // Un estilo nuevo (Ajustes → Módulos) o una opción que cambia el ancho: la barra se acomoda
     // con el resorte y la isla que cambió de estilo hace pop. Las islas toman su ancho nuevo
     // enseguida, pero `lay` se rehace después: acá todavía están en su lugar viejo.
@@ -184,6 +192,13 @@ PanelWindow {
             color: Theme.glass
         }
 
+        // Un fondo por isla compartida, debajo de las islas.
+        Shared {
+            id: compartidas
+            anchors.fill: parent
+            lay: bar.lay
+        }
+
         // Una por módulo, esté o no en la barra: al cambiarlo de lugar, la isla no se recrea.
         Repeater {
             model: Object.keys(B.MO)
@@ -208,6 +223,8 @@ PanelWindow {
                     item.output = Qt.binding(() => bar.screen ? bar.screen.name : "");
                     item.window = bar;
                     item.cut = Qt.binding(() => bar.lay.hidden);
+                    item.grouped = Qt.binding(() => compartidas.grouped(modelData));
+                    item.edge = Qt.binding(() => compartidas.edge(modelData));
                     for (const s of [item.fullChanged, item.minChanged, item.partsChanged, item.shownChanged])
                         s.connect(bar.relayout);
                     const panel = B.OPEN[modelData];

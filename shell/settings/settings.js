@@ -6,19 +6,26 @@
 
 var VERSION = '0.4';
 
-// [clave, título, ícono], como `SEC` del prototipo, más Mouse y Terminal.
+// Los grupos de la columna, como `SG` del prototipo: [título, [claves]].
+var GROUPS = [
+    ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
+    ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
+    ['Sistema', ['avisos', 'atajos', 'energia', 'apps', 'terminal', 'sistema']]
+];
+
+// [clave, título, ícono], como `SEC` del prototipo, más Mouse y Terminal. En el orden de `GROUPS`.
 var SEC = [
-    ['pantalla', 'Pantalla', 'desktop_windows'],
-    ['sonido', 'Sonido', 'volume_up'],
+    ['apariencia', 'Apariencia', 'palette'],
     ['barra', 'Barra superior', 'toolbar'],
     ['modulos', 'Módulos', 'widgets'],
-    ['apariencia', 'Apariencia', 'palette'],
     ['movimiento', 'Movimiento', 'animation'],
+    ['pantalla', 'Pantalla', 'desktop_windows'],
+    ['sonido', 'Sonido', 'volume_up'],
+    ['mouse', 'Mouse', 'mouse'],
     ['red', 'Red', 'wifi'],
     ['bluetooth', 'Bluetooth', 'bluetooth'],
     ['avisos', 'Notificaciones', 'notifications'],
     ['atajos', 'Atajos', 'keyboard'],
-    ['mouse', 'Mouse', 'mouse'],
     ['energia', 'Energía y bloqueo', 'lock_clock'],
     ['apps', 'Apps', 'apps'],
     ['terminal', 'Terminal', 'terminal'],
@@ -50,7 +57,8 @@ var IDX = [
     ['Resolución', 'pantalla'], ['Frecuencia, Hz', 'pantalla'], ['Escala', 'pantalla'], ['Rotación', 'pantalla'],
     ['Frecuencia variable, VRR', 'pantalla'], ['Brillo', 'pantalla'], ['Luz cálida', 'pantalla'],
     ['Salida de audio', 'sonido'], ['Volumen por app', 'sonido'], ['Micrófono', 'sonido'], ['Reducción de ruido', 'sonido'],
-    ['Orden de los módulos', 'barra'], ['Módulos y estilos', 'modulos'], ['Estilo de los espacios', 'modulos', 'tags'],
+    ['Orden de los módulos', 'barra'], ['Agrupar módulos', 'barra'], ['Divisor de las islas compartidas', 'barra'],
+    ['Módulos y estilos', 'modulos'], ['Estilo de los espacios', 'modulos', 'tags'],
     ['Estilo del reloj', 'modulos', 'clock'], ['Estilo de la música', 'modulos', 'mus'],
     ['Red, volumen y batería', 'modulos', 'ctl'], ['Uso del sistema, CPU y GPU', 'modulos', 'sys'],
     ['Estilo del launcher', 'modulos', 'run'], ['Estilo del título', 'modulos', 'title'],

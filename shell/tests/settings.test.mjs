@@ -14,9 +14,6 @@ test('sec_and_files_match_prototype', () => {
     const SEC = proto(html.match(/^const SEC=(\[.*?\]);/m)[1]);
     // Mouse y Terminal no están en el prototipo.
     assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), SEC);
-    assert.deepEqual(plain(S.SEC).map(s => s[0]), [
-        'pantalla', 'sonido', 'barra', 'modulos', 'apariencia', 'movimiento', 'red', 'bluetooth', 'avisos', 'atajos', 'mouse', 'energia', 'apps', 'terminal', 'sistema'
-    ]);
     const files = {
         pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', modulos: 'Modulos', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
         bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
@@ -27,6 +24,25 @@ test('sec_and_files_match_prototype', () => {
         assert.ok(existsSync(new URL(`../settings/sections/${f}.qml`, import.meta.url)), f);
     }
     assert.equal(S.VERSION, '0.4');
+});
+
+test('groups_follow_the_prototype_and_cover_every_section', () => {
+    assert.deepEqual(plain(S.GROUPS), [
+        ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
+        ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
+        ['Sistema', ['avisos', 'atajos', 'energia', 'apps', 'terminal', 'sistema']]
+    ]);
+    const SG = proto(html.match(/^const SG=(\[.*?\]);/m)[1]);
+    // Mouse y Terminal no están en el prototipo.
+    assert.deepEqual(plain(S.GROUPS).map(([t, a]) => [t, a.filter(k => !['mouse', 'terminal'].includes(k))]), SG);
+    // Las secciones van en el orden de los grupos, cada una en uno solo.
+    assert.deepEqual(plain(S.SEC).map(s => s[0]), plain(S.GROUPS).flatMap(g => g[1]));
+    assert.equal(new Set(plain(S.SEC).map(s => s[0])).size, plain(S.SEC).length);
+});
+
+test('search_still_reaches_every_section', () => {
+    for (const [k] of plain(S.SEC))
+        assert.ok(plain(S.IDX).some(x => x[1] === k && plain(S.search(x[0])).some(r => r.tab === k)), k);
 });
 
 test('idx_is_the_prototype_one_plus_stage_four', () => {

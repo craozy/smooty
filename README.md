@@ -338,6 +338,7 @@ Algunas cosas que conviene saber:
 - **Sonido → Reducción de ruido:** un `pipewire` propio (`$XDG_RUNTIME_DIR/smooty/ruido.conf`) con el filtro de `noise-suppression-for-voice`. Crea la entrada "Micrófono sin ruido" y la pone como predeterminada.
 - **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila. Una red con usuario y contraseña (802.1X, la de muchas oficinas) no se conecta desde Smooty: hay que hacerlo desde la configuración de la red.
 - **Errores del núcleo:** cada sección muestra el último error de lo suyo, aunque haya llegado con la sección cerrada: Atajos (la captura de teclas y el cambio de teclado), Pantalla, Apariencia (la carpeta de fondos y los colores), Sonido (la reducción de ruido) y Energía (logind y la pantalla de inicio). Se va con "Cerrar" o cuando se vuelve a pedir lo mismo.
+- **Barra superior → islas compartidas:** con la barra en "Islas", módulos vecinos de una misma zona pueden compartir una isla: un solo fondo, cada módulo con su estilo y, con "Divisor en las islas compartidas" (en Forma, prendido de fábrica), una línea finita entre ellos. Se agrupan soltando un módulo encima de otro (mientras se arrastra, el de destino se resalta), o con "Unir al anterior / siguiente" en la fila "Isla compartida" de sus opciones; se separan con el botón `link_off` de cada divisor entre módulos agrupados, o con "Separar del anterior / siguiente". Soltar un módulo entre otros dos lo reordena y lo saca de su grupo, salvo que esos dos compartan isla: entonces entra con ellos. En `config.json` son `grupos` (listas de claves de módulos, de fábrica ninguna) y `divisor` (`si` o `no`). Los grupos se rehacen desde el orden de las zonas: un módulo que se mueve a otro lugar, se esconde o se quita sale de su grupo, y un grupo de uno desaparece. Si falta lugar, la isla cubre solo los módulos que quedan a la vista. Con la barra "Continua" se ve como siempre, y los grupos vuelven al pasar a "Islas".
 - **Bluetooth:** vincula antes de conectar. Los aparatos que piden un PIN pueden no vincularse (ver "Qué falta").
 - **Apariencia:**
   - la carpeta de fondos es `Wallpapers` dentro de tu carpeta de imágenes (`XDG_PICTURES_DIR`, o `~/Pictures`), y se cambia con "Cambiar";
@@ -533,6 +534,7 @@ Lo de la etapa 4, en cada compositor:
 - **Nautilus:** que no aparezca en el lanzador y que las carpetas se abran con Folio.
 - **Neovim:** que el tema se recargue solo al cambiar los colores.
 - **La ventana de Ajustes** recibe el teclado al hacer clic en un campo.
+- **Islas compartidas:** que el fondo de un grupo se estire con el resorte al juntar, separar o mover módulos, que con el desenfoque se vea igual que una isla sola, y que un panel abierto desde un módulo agrupado salga de ese módulo sin que el fondo salte.
 - **Ajustes → Módulos:** las vistas previas con sus íconos (en los tests no cargan), que se achiquen si no entran en el tile, y que al tocar uno la barra cambie con el resorte.
 - **Fondos:** arrastrar imágenes desde el gestor de archivos a las miniaturas.
 - **La pantalla de inicio:**

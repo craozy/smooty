@@ -56,6 +56,17 @@ Column {
         }
 
         W.SetRow {
+            label: "Divisor en las islas compartidas"
+            desc: "Una línea fina entre los módulos que comparten isla"
+
+            W.Switch {
+                objectName: "sw-divisor"
+                checked: seccion.c.divisor === "si"
+                onToggled: Config.set("divisor", checked ? "no" : "si")
+            }
+        }
+
+        W.SetRow {
             full: true
 
             W.RangeOpt {
