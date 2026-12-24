@@ -150,7 +150,12 @@ pub fn wallhaven_url(query: &str, min_w: u32, min_h: u32, page: u32) -> String {
     )
 }
 
+/// Un fondo de la API de Wallhaven, si es apto para todo público (aunque se pidió
+/// `purity=100`, se mira de nuevo) y sus direcciones son de Wallhaven.
 fn wallhaven_item(v: &Value) -> Option<WebItem> {
+    if v.get("purity")?.as_str()? != "sfw" {
+        return None;
+    }
     let id = safe_id(v.get("id")?.as_str()?)?;
     let full = v.get("path")?.as_str()?;
     let thumb = v.get("thumbs")?.get("large")?.as_str()?;
@@ -751,14 +756,16 @@ mod tests {
     }
 
     #[test]
-    fn wallhaven_drops_items_from_other_hosts() {
+    fn wallhaven_drops_items_from_other_hosts_or_not_for_everyone() {
         let body = r#"{"data":[
-            {"id":"a1","path":"http://w.wallhaven.cc/full/a1.jpg","thumbs":{"large":"https://th.wallhaven.cc/a1.jpg"},"dimension_x":3840,"dimension_y":2160},
-            {"id":"b2","path":"https://malo.example/b2.jpg","thumbs":{"large":"https://th.wallhaven.cc/b2.jpg"},"dimension_x":3840,"dimension_y":2160},
-            {"id":"c3","path":"https://w.wallhaven.cc/full/c3.jpg","thumbs":{"large":"https://th.wallhaven.cc.malo.example/c3.jpg"},"dimension_x":3840,"dimension_y":2160},
-            {"id":"../d4","path":"https://w.wallhaven.cc/full/d4.jpg","thumbs":{"large":"https://th.wallhaven.cc/d4.jpg"},"dimension_x":3840,"dimension_y":2160},
-            {"id":"e5","path":"https://w.wallhaven.cc/full/e5.gif","thumbs":{"large":"https://th.wallhaven.cc/e5.jpg"},"dimension_x":3840,"dimension_y":2160},
-            {"id":"f6","path":"https://w.wallhaven.cc/full/f6.jpeg","thumbs":{"large":"https://th.wallhaven.cc/f6.jpg"},"dimension_x":3840,"dimension_y":2160}
+            {"purity":"sfw","id":"a1","path":"http://w.wallhaven.cc/full/a1.jpg","thumbs":{"large":"https://th.wallhaven.cc/a1.jpg"},"dimension_x":3840,"dimension_y":2160},
+            {"purity":"sfw","id":"b2","path":"https://malo.example/b2.jpg","thumbs":{"large":"https://th.wallhaven.cc/b2.jpg"},"dimension_x":3840,"dimension_y":2160},
+            {"purity":"sfw","id":"c3","path":"https://w.wallhaven.cc/full/c3.jpg","thumbs":{"large":"https://th.wallhaven.cc.malo.example/c3.jpg"},"dimension_x":3840,"dimension_y":2160},
+            {"purity":"sfw","id":"../d4","path":"https://w.wallhaven.cc/full/d4.jpg","thumbs":{"large":"https://th.wallhaven.cc/d4.jpg"},"dimension_x":3840,"dimension_y":2160},
+            {"purity":"sfw","id":"e5","path":"https://w.wallhaven.cc/full/e5.gif","thumbs":{"large":"https://th.wallhaven.cc/e5.jpg"},"dimension_x":3840,"dimension_y":2160},
+            {"purity":"sketchy","id":"g7","path":"https://w.wallhaven.cc/full/g7.jpg","thumbs":{"large":"https://th.wallhaven.cc/g7.jpg"},"dimension_x":3840,"dimension_y":2160},
+            {"id":"h8","path":"https://w.wallhaven.cc/full/h8.jpg","thumbs":{"large":"https://th.wallhaven.cc/h8.jpg"},"dimension_x":3840,"dimension_y":2160},
+            {"purity":"sfw","id":"f6","path":"https://w.wallhaven.cc/full/f6.jpeg","thumbs":{"large":"https://th.wallhaven.cc/f6.jpg"},"dimension_x":3840,"dimension_y":2160}
         ],"meta":{"current_page":1,"last_page":1}}"#;
         let (items, _) = parse_wallhaven(body, 1, 1).unwrap();
         assert_eq!(items.len(), 1, "{items:?}");
