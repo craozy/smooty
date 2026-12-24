@@ -1,6 +1,7 @@
 import QtQuick
 
-// Ajustes: por ahora solo el ícono; el panel llega en la etapa 4.
+// Ajustes: el ícono de la isla. Al tocarla, la barra abre o cierra la ventana de Ajustes en
+// su monitor (Bar.qml, `Settings.toggle`).
 Island {
     Icon {
         text: "tune"

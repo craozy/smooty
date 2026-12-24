@@ -229,8 +229,9 @@ Singleton {
     }
 
     // El núcleo responde a "Conservar" nombrando en `confirmed` los monitores que conservó,
-    // con su estado en `outputs` (también la frecuencia variable "juego" si se pidió y está
-    // prendida). Solo esos se guardan: una vuelta atrás, un error o cualquier otra respuesta
+    // con su estado en `outputs` (la frecuencia variable dice "juego" si es la elegida, aunque
+    // el compositor la dé apagada; también después de reiniciar el núcleo, que la toma de
+    // `pantallas`). Solo esos se guardan: una vuelta atrás, un error o cualquier otra respuesta
     // traen `confirmed` vacío.
     function _pantalla(ev) {
         let pantallas = Config.c.pantallas;
