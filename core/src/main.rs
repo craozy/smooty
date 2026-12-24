@@ -8,11 +8,13 @@ use smooty_core::config::{Gen, write};
 use smooty_core::greeter::{self, Look, auto, host};
 use smooty_core::serve::{chosen_seed, image_seeds, palette_event, serve};
 use smooty_core::setup;
-use smooty_core::themes::Pal;
+use smooty_core::sys::{cmd, files};
+use smooty_core::themes::{Pal, zen};
 
 const USAGE: &str = "uso: smooty-core serve | detect
        smooty-core palette <imagen> [--style vibrante] [--light] [--seed 0]
        smooty-core setup [--yes]
+       smooty-core zen-system
        smooty-core config <compositor> < ajustes.json
        smooty-core greeter-config <compositor> [--layout <xkb>] [--qml <ruta>]
        smooty-core greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]
@@ -223,6 +225,42 @@ fn run_setup(args: &[String]) -> ExitCode {
     )
 }
 
+/// `zen-system`: para el instalador. Si hay un Zen nativo, deja en
+/// `$XDG_RUNTIME_DIR/smooty/zen/` lo que hay que copiar con `sudo` a su carpeta de
+/// instalación (el cargador de los colores y `policies.json`) e imprime una línea
+/// `<temporal>\t<destino>` por archivo. Sin Zen, o con todo en su lugar, nada.
+fn zen_system(args: &[String]) -> ExitCode {
+    if !args.is_empty() {
+        return usage();
+    }
+    let env = process_env();
+    let path = env.get("PATH").map(String::as_str);
+    let Some(dir) = zen::install_dir(&|prog| cmd::which(prog, path)) else {
+        return ExitCode::SUCCESS;
+    };
+    let pairs = files::private_runtime_dir("zen")
+        .map_err(|e| format!("No se pudo preparar lo de Zen: {e}."))
+        .and_then(|tmp| zen::system_files(&dir, &tmp));
+    match pairs {
+        Ok(pairs) => {
+            for (src, dest) in pairs {
+                let (src, dest) = (src.display().to_string(), dest.display().to_string());
+                // Una ruta con un salto o un tabulador rompería la lista.
+                if [&src, &dest].iter().any(|p| p.contains(['\t', '\n'])) {
+                    eprintln!("ruta no válida: {dest:?}");
+                    return ExitCode::FAILURE;
+                }
+                println!("{src}\t{dest}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -241,6 +279,7 @@ fn main() -> ExitCode {
         }
         Some("palette") => palette(&args[1..]),
         Some("setup") => run_setup(&args[1..]),
+        Some("zen-system") => zen_system(&args[1..]),
         Some("config") => print_config(&args[1..]),
         Some("greeter-config") => greeter_config(&args[1..]),
         Some("greeter-sync") => greeter_sync(&args[1..]),

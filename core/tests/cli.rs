@@ -129,3 +129,37 @@ fn setup_needs_home() {
         .unwrap();
     assert!(out.status.success(), "{}", text(&out.stderr));
 }
+
+/// Sin Zen instalado, el instalador no tiene nada que copiar.
+#[test]
+fn zen_system_without_zen_prints_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_smooty-core"))
+        .arg("zen-system")
+        .env_clear()
+        .env("PATH", dir.path())
+        .env("XDG_RUNTIME_DIR", dir.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let out = child.wait().unwrap();
+    let mut stdout = String::new();
+    std::io::Read::read_to_string(child.stdout.as_mut().unwrap(), &mut stdout).unwrap();
+    // En un equipo con Zen en una de las carpetas conocidas sí habría algo.
+    let known = [
+        "/opt/zen-browser-bin",
+        "/usr/lib/zen-browser",
+        "/opt/zen-browser",
+    ];
+    if known.iter().any(|dir| PathBuf::from(dir).exists()) {
+        return;
+    }
+    assert!(out.success());
+    assert_eq!(stdout, "");
+    assert!(!dir.path().join("smooty").exists());
+    assert_eq!(
+        smooty(&["zen-system", "--de-mas"], "").status.code(),
+        Some(2)
+    );
+}

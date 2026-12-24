@@ -596,6 +596,98 @@ fn set_up(
     put_loader(&dir, password, sudo, date, tmp)
 }
 
+/// Dónde van las políticas de Zen, dentro de su carpeta de instalación.
+const POLICIES: &str = "distribution/policies.json";
+
+/// La extensión de Bitwarden en addons.mozilla.org.
+const BITWARDEN_ID: &str = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
+const BITWARDEN_URL: &str =
+    "https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi";
+
+fn bad_policies(why: impl std::fmt::Display) -> String {
+    format!("No se tocó {POLICIES} de Zen: {why}")
+}
+
+/// `policies.json` (su texto es `old`) con las políticas de Smooty: Bitwarden instalado
+/// (la persona lo puede desactivar) y sin las páginas de bienvenida y de novedades. Lo
+/// que ya decía se conserva, también si ya nombraba a Bitwarden o esas páginas. `None` si
+/// no hay nada que cambiar; `Err` si no se entiende (no se toca).
+fn merged_policies(old: Option<&str>) -> Result<Option<String>, String> {
+    use serde_json::{Map, Value, json};
+    let text = old.unwrap_or("").trim();
+    let before: Value = match text {
+        "" => Value::Object(Map::new()),
+        _ => serde_json::from_str(text).map_err(bad_policies)?,
+    };
+    let mut after = before.clone();
+    let object = |value: &mut Value, what: &str| -> Result<(), String> {
+        match value {
+            Value::Object(_) => Ok(()),
+            Value::Null => {
+                *value = Value::Object(Map::new());
+                Ok(())
+            }
+            _ => Err(bad_policies(format!("{what} no es un objeto"))),
+        }
+    };
+    object(&mut after, "el archivo")?;
+    let policies = &mut after["policies"];
+    object(policies, "policies")?;
+    let extensions = &mut policies["ExtensionSettings"];
+    object(extensions, "ExtensionSettings")?;
+    if extensions.get(BITWARDEN_ID).is_none() {
+        extensions[BITWARDEN_ID] = json!({
+            "installation_mode": "normal_installed",
+            "install_url": BITWARDEN_URL,
+        });
+    }
+    for page in ["OverrideFirstRunPage", "OverridePostUpdatePage"] {
+        if policies.get(page).is_none() {
+            policies[page] = json!("");
+        }
+    }
+    if after == before && !text.is_empty() {
+        return Ok(None);
+    }
+    let pretty = serde_json::to_string_pretty(&after).map_err(bad_policies)?;
+    Ok(Some(pretty + "\n"))
+}
+
+/// Para el instalador: lo que hay que copiar con `sudo` a la carpeta de instalación de
+/// Zen `dir` (el cargador de fx-autoconfig y `policies.json` mezclado), solo lo que falta
+/// o es otro. Deja cada archivo en `tmp` (una carpeta solo de la persona) y devuelve
+/// (temporal, destino).
+pub fn system_files(dir: &Path, tmp: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    let policies = match fs::read_to_string(dir.join(POLICIES)) {
+        Ok(text) => merged_policies(Some(&text))?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => merged_policies(None)?,
+        Err(e) => return Err(bad_policies(e)),
+    };
+    let mut files: Vec<(&str, String)> = pending_loader(dir)
+        .into_iter()
+        .map(|(rel, body)| (rel, body.to_string()))
+        .collect();
+    files.extend(policies.map(|body| (POLICIES, body)));
+    files
+        .into_iter()
+        .map(|(rel, body)| {
+            let dest = dir.join(rel);
+            let src = tmp.join(dest.file_name().unwrap_or_default());
+            let fail = |e: io::Error| format!("No se pudo preparar {}: {e}", src.display());
+            write_atomic(&src, body.as_bytes()).map_err(fail)?;
+            Ok((src, dest))
+        })
+        .collect()
+}
+
+/// Los archivos del cargador que faltan en `dir` o son otros (ruta dentro, contenido).
+fn pending_loader(dir: &Path) -> Vec<(&'static str, &'static str)> {
+    LOADER
+        .into_iter()
+        .filter(|(rel, body)| fs::read(dir.join(rel)).ok().as_deref() != Some(body.as_bytes()))
+        .collect()
+}
+
 /// Lo que se le dice a la persona cuando `sudo` falla, sin la contraseña.
 fn explain(err: &str, password: &str) -> String {
     let lower = err.to_lowercase();
@@ -638,10 +730,7 @@ fn put_loader(
     date: &str,
     tmp: TempDir,
 ) -> Result<(), String> {
-    let pending: Vec<_> = LOADER
-        .iter()
-        .filter(|(rel, body)| fs::read(dir.join(rel)).ok().as_deref() != Some(body.as_bytes()))
-        .collect();
+    let pending = pending_loader(dir);
     if pending.is_empty() {
         return Ok(());
     }
@@ -1428,6 +1517,147 @@ mod tests {
                 "No se encontró la carpeta de instalación de Zen."
             )
         );
+    }
+
+    const BITWARDEN: &str = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
+
+    fn json(text: &str) -> serde_json::Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// Las políticas de Smooty, solas.
+    fn smooty_policies() -> serde_json::Value {
+        serde_json::json!({"policies": {
+            "ExtensionSettings": {BITWARDEN: {
+                "installation_mode": "normal_installed",
+                "install_url": "https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi"
+            }},
+            "OverrideFirstRunPage": "",
+            "OverridePostUpdatePage": ""
+        }})
+    }
+
+    #[test]
+    fn policies_from_nothing() {
+        for old in [None, Some(""), Some("  \n")] {
+            let new = merged_policies(old).unwrap().unwrap();
+            assert_eq!(json(&new), smooty_policies(), "{old:?}");
+            assert!(new.ends_with('\n'));
+        }
+    }
+
+    /// Lo que ya tenía `policies.json` (de un paquete, por ejemplo) se conserva.
+    #[test]
+    fn policies_merged_with_what_was_there() {
+        let old = r#"{"policies": {"DisableAppUpdate": true, "OverrideFirstRunPage": "https://zen/hola"}}"#;
+        let new = json(&merged_policies(Some(old)).unwrap().unwrap());
+        let policies = &new["policies"];
+        assert_eq!(policies["DisableAppUpdate"], true);
+        // Lo que eligió el paquete o la persona queda.
+        assert_eq!(policies["OverrideFirstRunPage"], "https://zen/hola");
+        assert_eq!(policies["OverridePostUpdatePage"], "");
+        assert_eq!(
+            policies["ExtensionSettings"][BITWARDEN]["installation_mode"],
+            "normal_installed"
+        );
+    }
+
+    #[test]
+    fn policies_keep_other_extensions() {
+        let old = r#"{"policies": {"ExtensionSettings": {
+            "uBlock0@raymondhill.net": {"installation_mode": "force_installed", "install_url": "u"},
+            "{446900e4-71c2-419f-a6a7-df9c091e268b}": {"installation_mode": "blocked"}
+        }}}"#;
+        let new = json(&merged_policies(Some(old)).unwrap().unwrap());
+        let ext = &new["policies"]["ExtensionSettings"];
+        assert_eq!(
+            ext["uBlock0@raymondhill.net"]["installation_mode"],
+            "force_installed"
+        );
+        // Si ya decía algo de Bitwarden, queda lo suyo.
+        assert_eq!(
+            ext[BITWARDEN],
+            serde_json::json!({"installation_mode": "blocked"})
+        );
+    }
+
+    #[test]
+    fn policies_are_idempotent() {
+        let once = merged_policies(None).unwrap().unwrap();
+        assert_eq!(merged_policies(Some(&once)), Ok(None));
+        // Con otro formato pero lo mismo adentro, tampoco se reescribe.
+        let compact = serde_json::to_string(&smooty_policies()).unwrap();
+        assert_eq!(merged_policies(Some(&compact)), Ok(None));
+    }
+
+    /// Un `policies.json` que no se entiende no se toca.
+    #[test]
+    fn policies_never_replace_what_cannot_be_read() {
+        for old in [
+            "{no es json",
+            "[1, 2]",
+            r#"{"policies": 3}"#,
+            r#"{"policies": {"ExtensionSettings": []}}"#,
+        ] {
+            let err = merged_policies(Some(old)).unwrap_err();
+            assert!(err.contains("policies.json"), "{old}: {err}");
+        }
+    }
+
+    /// Lo que el instalador copia con `sudo` a la carpeta de Zen: deja cada archivo en la
+    /// carpeta temporal y dice adónde va. Solo lo que falta o es otro.
+    #[test]
+    fn system_files_for_the_installer() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = zen_dir(root.path(), false);
+        let tmp = root.path().join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        write(
+            &dir.join("distribution/policies.json"),
+            r#"{"policies": {"DisableAppUpdate": true}}"#,
+        );
+
+        let pairs = system_files(&dir, &tmp).unwrap();
+        assert_eq!(
+            pairs,
+            [
+                (tmp.join("config.js"), dir.join("config.js")),
+                (
+                    tmp.join("config-prefs.js"),
+                    dir.join("defaults/pref/config-prefs.js")
+                ),
+                (
+                    tmp.join("policies.json"),
+                    dir.join("distribution/policies.json")
+                ),
+            ]
+        );
+        for (rel, body) in LOADER {
+            let name = Path::new(rel).file_name().unwrap();
+            assert_eq!(read(&tmp.join(name)), body, "{rel}");
+        }
+        let policies = json(&read(&tmp.join("policies.json")));
+        assert_eq!(policies["policies"]["DisableAppUpdate"], true);
+        assert!(policies["policies"]["ExtensionSettings"][BITWARDEN].is_object());
+
+        // Copiado todo, no queda nada por hacer.
+        for (src, dest) in &pairs {
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::copy(src, dest).unwrap();
+        }
+        assert_eq!(system_files(&dir, &tmp), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn system_files_report_unreadable_policies() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = zen_dir(root.path(), true);
+        let tmp = root.path().join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        write(&dir.join("distribution/policies.json"), "{roto");
+        let err = system_files(&dir, &tmp).unwrap_err();
+        assert!(err.contains("policies.json"), "{err}");
+        assert_eq!(read(&dir.join("distribution/policies.json")), "{roto");
     }
 
     #[test]
