@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
@@ -35,6 +35,9 @@ const DOWNLOAD_SECS: u64 = 120;
 
 /// Margen sobre el `--max-time` antes de matar a curl.
 const MARGIN: Duration = Duration::from_secs(5);
+
+/// Un temporal más viejo que esto ya no es de ninguna bajada (duran 2 min como mucho).
+const STALE: Duration = Duration::from_secs(10 * 60);
 
 /// Ancho de las miniaturas de Wallhalla, si lo tiene; si no, la más chica.
 const THUMB_WIDTH: u64 = 480;
@@ -350,6 +353,37 @@ fn fetch_into(full: &str, part: &Path, dest: &Path, save: &Save) -> Result<(), S
     fs::rename(part, dest).map_err(|e| format!("No se pudo guardar el fondo: {e}"))
 }
 
+/// Borra de `dir` los temporales que dejaron bajadas cortadas: los
+/// `.smooty-<pid>.part` cuyo núcleo ya no está (`alive`) o de hace más de 10 minutos.
+pub fn sweep(dir: &Path, now: SystemTime, alive: &dyn Fn(u32) -> bool) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(".smooty-"))
+            .and_then(|n| n.strip_suffix(".part"))
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > STALE));
+        if old || !alive(pid) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Si el proceso `pid` sigue corriendo.
+fn alive(pid: u32) -> bool {
+    Path::new("/proc").join(pid.to_string()).exists()
+}
+
 /// Baja el fondo `d` a `dir` como `<fuente>-<id>.<ext>`: primero a un temporal oculto
 /// (`.smooty-<pid>.part`, que la lista de fondos no ve) y al final lo renombra. Si ya
 /// está, avisa que está listo sin bajarlo. Un error no deja nada en la carpeta.
@@ -385,6 +419,7 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
     if let Err(e) = fs::create_dir_all(dir) {
         return fail(&format!("No se pudo crear la carpeta de fondos: {e}"));
     }
+    sweep(dir, SystemTime::now(), &alive);
     send("bajando", 0.0, "", "");
     let part = dir.join(format!(".smooty-{}.part", std::process::id()));
     let result = panic::catch_unwind(AssertUnwindSafe(|| fetch_into(&d.full, &part, &dest, save)))
@@ -517,7 +552,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::mpsc::{self, Sender};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     const WALLHAVEN_JSON: &str = include_str!("../../tests/fixtures/webwall/wallhaven-sunset.json");
     const WALLHALLA_BEST: &str = include_str!("../../tests/fixtures/webwall/wallhalla-best.html");
@@ -902,6 +937,49 @@ mod tests {
         }
         assert!(calls.lock().unwrap().is_empty());
         assert_eq!(names(tmp.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn sweep_removes_orphan_temps() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let now = SystemTime::now();
+        let put = |name: &str, age: u64| {
+            let file = fs::File::create(dir.join(name)).unwrap();
+            file.set_modified(now - Duration::from_secs(age)).unwrap();
+        };
+        put(".smooty-11.part", 0); // su núcleo ya no está
+        put(".smooty-22.part", 0); // vivo y reciente: se está bajando
+        put(".smooty-33.part", 11 * 60); // vivo pero viejo
+        put(".smooty-x.part", 3600); // no es de Smooty
+        put("wallhaven-a.jpg", 3600);
+        put(".smooty-11.jpg", 3600);
+        sweep(dir, now, &|pid| pid != 11);
+        assert_eq!(
+            names(dir),
+            [
+                ".smooty-11.jpg",
+                ".smooty-22.part",
+                ".smooty-x.part",
+                "wallhaven-a.jpg"
+            ]
+        );
+    }
+
+    #[test]
+    fn download_sweeps_orphans_of_dead_cores() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Un pid que no puede existir.
+        fs::write(tmp.path().join(".smooty-4294967295.part"), PNG).unwrap();
+        let (_, save) = saver(PNG, false);
+        let (_, emit) = recorder();
+        download(
+            &wanted(WALLHAVEN, "3ll3wd", FULL, "jpg"),
+            tmp.path(),
+            &save,
+            &emit,
+        );
+        assert_eq!(names(tmp.path()), ["wallhaven-3ll3wd.jpg"]);
     }
 
     #[test]
