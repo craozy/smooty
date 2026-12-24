@@ -64,7 +64,8 @@ Column {
     readonly property var _sistema: ({
             cpu: Math.round(_cpu(t)),
             gpu: Math.round(_gpu(t)),
-            history: Array.from({ length: 14 }, (_, j) => _cpu(t - (13 - j) * 240))
+            history: Array.from({ length: 14 }, (_, j) => _cpu(t - (13 - j) * 240)),
+            gpuHistory: Array.from({ length: 14 }, (_, j) => _gpu(t - (13 - j) * 240))
         })
     readonly property var _avisos: ({ count: 2 + _aviso % 3, arrive: _aviso })
     readonly property var _bandeja: ({ items: ["forum", "sports_esports", "cloud_done"] })

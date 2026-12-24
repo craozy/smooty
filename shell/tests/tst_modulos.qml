@@ -303,7 +303,10 @@ TestCase {
         const vol = ctl.sample.volume;
         s.t = 1000;
         verify(ctl.sample.volume !== vol);
+        // Las dos ondas al mismo paso, como `fC`/`fG` del prototipo.
         compare(tile(s, "sys", "onda").preview.sample.history.length, 14);
+        compare(tile(s, "sys", "onda").preview.sample.gpuHistory.length, 14);
+        compare(Math.round(tile(s, "sys", "onda").preview.sample.gpuHistory[13]), tile(s, "sys", "onda").preview.sample.gpu);
         // Corre solo.
         const t0 = s.t;
         tryVerify(() => s.t > t0 + 200, 2000);

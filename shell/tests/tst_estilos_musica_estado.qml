@@ -356,6 +356,9 @@ TestCase {
         s.sample = { cpu: 35, gpu: 70, history: [10, 20, 30, 40, 35] };
         compare(ondaGpu.line, I.spark([50, 70], ondaGpu.width, ondaGpu.height).line);
         compare(onda.line, I.spark([10, 20, 30, 40, 35], onda.width, onda.height).line);
+        // Con la historia de la GPU en la muestra, dibuja esa, al mismo paso que la CPU.
+        s.sample = { cpu: 35, gpu: 70, history: [10, 20, 30, 40, 35], gpuHistory: [60, 65, 70] };
+        compare(ondaGpu.line, I.spark([60, 65, 70], ondaGpu.width, ondaGpu.height).line);
     }
 
     function test_sistema_anillo_y_texto() {

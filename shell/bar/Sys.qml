@@ -11,7 +11,8 @@ Island {
     id: isla
 
     property string look: Config.c.sistema
-    // { cpu, gpu: 0 a 100 o null, history: los últimos valores de la CPU, para Onda }.
+    // { cpu, gpu: 0 a 100 o null, history y gpuHistory: los últimos valores de cada uno, para
+    // Onda }. Sin `gpuHistory`, la GPU dibuja lo que fue llegando.
     property var sample: null
 
     readonly property string style: B.styleOf(C.ENUMS.sistema, look)
@@ -91,6 +92,6 @@ Island {
         icon: isla.conGpu ? isla.lectura[1][0] : ""
         value: isla.conGpu ? isla.datos.gpu : 0
         text: isla.style === "texto" && isla.conGpu ? isla.lectura[1][1] : ""
-        history: isla.style === "onda" ? isla._gpus : null
+        history: isla.style !== "onda" ? null : isla.sample !== null && isla.sample.gpuHistory ? isla.sample.gpuHistory : isla._gpus
     }
 }
