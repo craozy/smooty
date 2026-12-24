@@ -47,6 +47,9 @@ TestCase {
         monitor(3840, 2160);
         Settings.screen = "DP-1";
         Settings.jump = "";
+        Settings.webQuery = "";
+        Settings.webRes = "";
+        Settings.webDone = "";
         Stub.proceso.escrito = [];
         espia.clear();
     }
@@ -525,6 +528,35 @@ TestCase {
         // Y si después llega la bajada, ya no se pone.
         listo("n1", "/f/wallhaven-n1.png");
         compare(Config.c.fondoPropio, "");
+    }
+
+    // Lo buscado queda para la sesión: al volver a abrir Apariencia no se busca de nuevo.
+    function test_reopening_keeps_the_search() {
+        const carga = createTemporaryObject(seccion, caso);
+        carga.setSource(Qt.resolvedUrl("../settings/sections/Apariencia.qml"));
+        wait(30);
+        web(carga.item);
+        const campo = hijo(carga.item, "buscar-fondos");
+        campo.text = "volcán";
+        campo.forceActiveFocus();
+        keyClick(Qt.Key_Return);
+        mouseClick(hijo(carga.item, "opcion-1440p"));
+        resultados(ultima(), "wallhaven", [item("wallhaven", "v1", "", 2560, 1440)]);
+        carga.source = "";
+        wait(30);
+        Stub.proceso.escrito = [];
+        const s = abrir();
+        const w = web(s);
+        compare(busquedas().length, 0);
+        compare(hijo(s, "buscar-fondos").text, "volcán");
+        compare(w.res, "1440p");
+        compare(tiles(s).map(t => t.item.id), ["v1"]);
+        // Otra cosa escrita con la sección cerrada sí se busca.
+        Settings.webQuery = "lava";
+        const otra = abrir();
+        web(otra);
+        compare(busquedas().length, 1);
+        compare(ultima().query, "lava");
     }
 
     function test_settings_search_opens_the_web_tab() {

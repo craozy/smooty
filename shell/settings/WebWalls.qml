@@ -14,18 +14,17 @@ Column {
     // Icon.qml pide Qt ≥ 6.7: sin él, va sin íconos.
     property bool iconos: false
 
-    // Lo escrito en "Buscar fondos".
-    property string query: ""
+    // Lo escrito en "Buscar fondos" y la resolución elegida (vacía, la del monitor) quedan en
+    // Settings para la sesión: al volver a abrir Apariencia siguen ahí.
+    readonly property string query: Settings.webQuery
     // Las fuentes donde se busca: por ahora solo Wallhaven.
     readonly property var sources: WW.SOURCES.map(s => s[0])
-    // La resolución que se eligió; vacía, la del monitor.
-    property string _res: ""
 
     readonly property bool shown: visible
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
     readonly property var mon: WW.monitor(Core.display.outputs, Settings.screen)
-    readonly property string res: _res || (mon ? WW.forMonitor(mon.w, mon.h) : WW.RES[WW.RES.length - 1][0])
+    readonly property string res: Settings.webRes || (mon ? WW.forMonitor(mon.w, mon.h) : WW.RES[WW.RES.length - 1][0])
     readonly property var status: WW.status(Core.web, sources)
     readonly property var list: WW.items(Core.web, sources, res)
     // Cada resultado por su clave, para las miniaturas.
@@ -38,12 +37,11 @@ Column {
     // Esqueletos: una grilla entera mientras no hay nada, unos pocos al final mientras llega más.
     readonly property int skeletons: status.loading && list.length === 0 ? 12 : status.loading || status.loadingMore ? 6 : 0
     readonly property string lowerRes: WW.lower(res)
-    readonly property bool empty: _buscado && !status.loading && !status.loadingMore && !status.failed && list.length === 0
+    readonly property bool empty: Settings.webDone !== "" && !status.loading && !status.loadingMore && !status.failed && list.length === 0
     readonly property bool more: status.more && !status.loading && !status.loadingMore && list.length > 0
     // El fondo que se ve ahora.
     readonly property string actual: K.wallpaperPath(Config.c, Core.fondosDir, Config.home)
 
-    property bool _buscado: false
     // Cómo va la bajada del último que se tocó; su error se muestra.
     readonly property var _ultima: Core.webDl[Core.webLast] || null
     readonly property string _falla: _ultima && _ultima.state === "error" ? _ultima.msg : ""
@@ -52,8 +50,8 @@ Column {
 
     function buscar() {
         espera.stop();
-        _buscado = true;
-        Core.webSearch(WW.request(query, sources, res, 1));
+        Settings.webDone = _pedido();
+        Core.webSearch(WW.request(Settings.webQuery, sources, res, 1));
     }
 
     function borrar() {
@@ -65,12 +63,12 @@ Column {
     // La página que falló, con lo de antes a la vista.
     function reintentar(source) {
         const w = Core.web[source];
-        Core.webSearch(WW.request(query, [source], res, w ? w.page : 1));
+        Core.webSearch(WW.request(Settings.webQuery, [source], res, w ? w.page : 1));
     }
 
     function cargarMas() {
         for (const g of WW.morePages(Core.web, sources))
-            Core.webSearch(WW.request(query, g.sources, res, g.page));
+            Core.webSearch(WW.request(Settings.webQuery, g.sources, res, g.page));
     }
 
     // Lo pone Core: el ya bajado enseguida, si no al terminar de bajar (si sigue siendo el último
@@ -79,10 +77,17 @@ Column {
         Core.webPick(item, path, Settings.screen, punto);
     }
 
+    // La primera página de lo que se ve ahora, como se le pide al núcleo. Se calcula cada vez:
+    // en `onResChanged` una propiedad con esta cuenta podría no estar al día.
+    function _pedido() {
+        return JSON.stringify(WW.request(Settings.webQuery, sources, res, 1));
+    }
+
+    // Al verse, busca si lo que se ve no es lo último que se buscó.
     function _alVerse() {
         if (!shown)
             return;
-        if (!_buscado)
+        if (Settings.webDone !== _pedido())
             buscar();
         if (Core.display.outputs.length === 0)
             Core.queryDisplay();
@@ -103,10 +108,7 @@ Column {
 
     onListChanged: _sincronizar()
     onShownChanged: _alVerse()
-    onResChanged: {
-        if (_buscado)
-            buscar();
-    }
+    onResChanged: _alVerse()
     Component.onCompleted: {
         _sincronizar();
         _alVerse();
@@ -366,8 +368,11 @@ Column {
                     textSize: 1
                     icon: web.iconos ? "search" : ""
                     placeholder: I18n.t("montañas, ciudad de noche…")
+                    text: Settings.webQuery
                     onTextChanged: {
-                        web.query = text;
+                        if (text === Settings.webQuery)
+                            return;
+                        Settings.webQuery = text;
                         espera.restart();
                     }
                     onAccepted: web.buscar()
@@ -422,7 +427,7 @@ Column {
             W.Seg {
                 options: WW.RES.map(r => [r[0], r[3]])
                 current: web.res
-                onPicked: v => web._res = v
+                onPicked: v => Settings.webRes = v
             }
         }
     }
@@ -610,7 +615,7 @@ Column {
                         anchors.horizontalCenter: parent.horizontalCenter
                         kind: "t"
                         text: web.lowerRes !== "" ? I18n.t("Ver en {0}", WW.label(web.lowerRes)) : ""
-                        onClicked: web._res = web.lowerRes
+                        onClicked: Settings.webRes = web.lowerRes
                     }
                 }
 

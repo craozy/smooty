@@ -23,6 +23,11 @@ Singleton {
     property string query: ""
     // Se está capturando una combinación de teclas: la barra toma todo el teclado.
     property bool capturing: false
+    // Fondos de la web, para la sesión: lo escrito, la resolución elegida (vacía, la del monitor)
+    // y la última búsqueda que se pidió (el pedido de la primera página, en JSON).
+    property string webQuery: ""
+    property string webRes: ""
+    property string webDone: ""
 
     // La ventana está por dejar de verse donde estaba: todavía se puede soltar el foco.
     signal closing
