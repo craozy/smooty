@@ -219,8 +219,9 @@ function bad(placed, W) {
 }
 
 // Esconde en el orden de FIT hasta que todo entre. Cada isla puede tener `parts`:
-// {selector: ancho que suma}, y `g`, su grupo (ver `place`). Devuelve {hidden, x, w} con lo
-// que queda a la vista.
+// {selector: ancho que suma}, y `g`, su grupo (ver `place`). Devuelve {hidden, x, w, order}
+// con lo que queda a la vista; `order` [{sel, g}], en el orden en que quedaron, con su grupo
+// (-1: ninguno), para `shared()`.
 function fit(zones, W, gz, gi, gj) {
     const hidden = [];
     const present = s => ZONES.some(z => zones[z].some(e => e.sel === s || (e.parts && s in e.parts)));
@@ -254,45 +255,42 @@ function fit(zones, W, gz, gi, gj) {
             placed = current();
         }
     }
-    const x = {}, w = {};
+    const x = {}, w = {}, g = {};
+    for (const k of ZONES) {
+        for (const e of zones[k])
+            g[e.sel] = e.g >= 0 ? e.g : -1;
+    }
     for (const e of placed) {
         x[e.sel] = e.x;
         w[e.sel] = e.w;
     }
-    return { hidden: hidden, x: x, w: w };
+    return { hidden: hidden, x: x, w: w, order: placed.map(e => ({ sel: e.sel, g: g[e.sel] })) };
 }
 
-// Las islas compartidas a la vista, como `isl()` y `joinUI()` del prototipo: en cada zona, los
-// tramos de módulos visibles (los que tienen lugar en `lay`, de `fit()`) de un mismo grupo; los
-// escondidos no cortan el tramo. `grupos` ya normalizados. Devuelve `runs` [{keys, x, w, w0}]
-// (lo que cubre cada fondo, y `w0`, el ancho del primero, de donde crece uno nuevo), `edge`
-// {clave: 'solo'|'first'|'middle'|'last'} de los agrupados a la vista, y `grouped`, las claves
-// agrupadas (las que no tienen fondo propio).
-function shared(mods, grupos, lay) {
-    const de = new Map(), runs = [], edge = {}, grouped = [];
-    grupos.forEach((g, i) => g.forEach(k => {
-        de.set(k, i);
+// Las islas compartidas a la vista, como `isl()` y `joinUI()` del prototipo: los tramos de
+// módulos vecinos de un mismo grupo en `lay.order` (de `fit()`, que ya no tiene los
+// escondidos: no cortan el tramo). Sale solo de `lay`, así nunca mezcla un orden o unos grupos
+// nuevos con los lugares viejos. Devuelve `runs` [{keys, x, w, w0}] (lo que cubre cada fondo, y
+// `w0`, el ancho del primero, de donde crece uno nuevo), `edge`
+// {clave: 'solo'|'first'|'middle'|'last'} y `grouped`, las claves agrupadas a la vista (las que
+// no tienen fondo propio).
+function shared(lay) {
+    const runs = [], edge = {}, grouped = [];
+    let r = null;
+    for (const e of lay.order || []) {
+        const k = Object.keys(MO).find(m => MO[m][0] === e.sel);
+        if (k === undefined || !(e.g >= 0)) {
+            r = null;
+            continue;
+        }
         grouped.push(k);
-    }));
-    for (const z of ZONES) {
-        let r = null;
-        for (const k of mods[z] || []) {
-            const sel = MO[k] ? MO[k][0] : '';
-            if (lay.x[sel] === undefined)
-                continue;
-            const g = de.has(k) ? de.get(k) : -1;
-            if (g < 0) {
-                r = null;
-                continue;
-            }
-            const fin = lay.x[sel] + lay.w[sel];
-            if (r && r.g === g) {
-                r.keys.push(k);
-                r.w = fin - r.x;
-            } else {
-                r = { g: g, keys: [k], x: lay.x[sel], w: lay.w[sel], w0: lay.w[sel] };
-                runs.push(r);
-            }
+        const fin = lay.x[e.sel] + lay.w[e.sel];
+        if (r && r.g === e.g) {
+            r.keys.push(k);
+            r.w = fin - r.x;
+        } else {
+            r = { g: e.g, keys: [k], x: lay.x[e.sel], w: lay.w[e.sel], w0: lay.w[e.sel] };
+            runs.push(r);
         }
     }
     for (const r of runs) {

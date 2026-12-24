@@ -18,7 +18,7 @@ PanelWindow {
     readonly property real sep: c.separacion / 16 * em
     readonly property bool abajo: c.lugar === "abajo"
     // Qué se esconde y dónde va cada isla, según `fit()`.
-    property var lay: ({ hidden: [], x: {}, w: {} })
+    property var lay: ({ hidden: [], x: {}, w: {}, order: [] })
 
     // Clave → Loader de las islas cargadas.
     property var _cargadas: ({})

@@ -10,12 +10,13 @@ import "bar.js" as B
 Item {
     id: shared
 
-    // Lo asigna Bar: el `fit()` de la barra, {hidden, x, w}.
-    property var lay: ({ hidden: [], x: {}, w: {} })
+    // Lo asigna Bar: el `fit()` de la barra, {hidden, x, w, order}.
+    property var lay: ({ hidden: [], x: {}, w: {}, order: [] })
 
     // Los grupos que se ven: ninguno con la barra continua.
     readonly property var grupos: Config.c.barra === "islas" ? Config.c.grupos : []
-    readonly property var info: B.shared(Config.c.mods, grupos, lay)
+    // Sale solo de `lay`: los grupos llegan con `fit()`, junto con los lugares.
+    readonly property var info: B.shared(lay)
 
     // El grupo de un módulo, para `fit()`; -1 si no tiene.
     function g(key) {
@@ -67,6 +68,7 @@ Item {
     }
 
     onInfoChanged: _sync()
+    Component.onCompleted: _sync()
 
     ListModel {
         id: islas

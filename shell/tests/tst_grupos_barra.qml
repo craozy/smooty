@@ -62,6 +62,17 @@ TestCase {
     }
 
     Component {
+        id: cCompartidas
+
+        // Como en Bar: `lay` atado desde que nace.
+        Shared {
+            width: 1000
+            height: 40
+            lay: compartidas.lay
+        }
+    }
+
+    Component {
         id: sistema
 
         Sistema {
@@ -278,5 +289,38 @@ TestCase {
         mouseClick(boton[0]);
         compare(Config.c.grupos, []);
         compare(Config.c.divisor, "si");
+    }
+
+    // Los fondos salen solo de `lay`: cambiar los módulos o los grupos no hace nada hasta que
+    // Bar los vuelve a acomodar, así nunca se mezcla el orden nuevo con los lugares viejos.
+    function test_un_modulo_soltado_en_otra_zona_crece_desde_su_lugar_nuevo() {
+        Config.set("mods", { izq: ["mus", "tray"], cen: [], der: ["ctl", "bell", "set"] });
+        Config.set("grupos", []);
+        acomodar(1000);
+        compare(fondos().length, 0);
+        Config.set("calma", "no");
+        // Como soltar la bandeja encima de Red en el editor de Barra.
+        Config.set("mods", { izq: ["mus"], cen: [], der: ["ctl", "tray", "bell", "set"] });
+        Config.set("grupos", [["ctl", "tray"]]);
+        compare(fondos().length, 0);
+        verify(!isla("tray").grouped);
+        acomodar(1000);
+        const f = fondos();
+        compare(f.length, 1);
+        compare(f[0].x, compartidas.lay.x["#p-ctl"]);
+        compare(f[0].width, compartidas.lay.w["#p-ctl"]);
+        verify(isla("tray").grouped);
+        tryCompare(f[0], "width", derecha("tray") - compartidas.lay.x["#p-ctl"], 3000);
+        compare(f[0].x, compartidas.lay.x["#p-ctl"]);
+    }
+
+    // Uno nuevo con `lay` ya puesto dibuja sus fondos de entrada.
+    function test_nace_con_sus_fondos() {
+        const otro = createTemporaryObject(cCompartidas, caso);
+        verify(otro);
+        const f = todos(otro, "compartida");
+        compare(f.length, 1);
+        compare(f[0].x, compartidas.lay.x["#p-ctl"]);
+        compare(f[0].x + f[0].width, derecha("set"));
     }
 }

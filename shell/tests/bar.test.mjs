@@ -402,13 +402,30 @@ test('fit_joins_across_hidden_modules_and_lets_joined_ones_be_close', () => {
     assert.equal(B.bad([{ sel: '#a', x: 0, w: 50 }, { sel: '#b', x: 51, w: 50, join: true }], 1000), false);
 });
 
+test('fit_returns_the_order_it_placed_with_each_group', () => {
+    // El título escondido no está; el centro y la derecha siguen en su orden.
+    const z = zones([pill('#p-run', 40, { g: 0 }), pill('#title', 200, { min: 27, g: 0 }), pill('#tags', 100, { g: 0 })], [pill('#p-clock', 190)], [pill('#p-ctl', 50, { g: 1 }), pill('#p-bell', 50, { g: -1 })]);
+    const r = plain(B.fit(z, 560, GZ, GI, GJ));
+    assert.deepEqual(r.hidden, ['#title']);
+    assert.deepEqual(r.order, [
+        { sel: '#p-run', g: 0 }, { sel: '#tags', g: 0 }, { sel: '#p-clock', g: -1 }, { sel: '#p-ctl', g: 1 }, { sel: '#p-bell', g: -1 }
+    ]);
+});
+
+// Un `lay` como el de `fit()`: [selector, x, w, grupo] en orden.
+const lay = (items, hidden = []) => ({
+    hidden: hidden,
+    x: Object.fromEntries(items.map(e => [e[0], e[1]])),
+    w: Object.fromEntries(items.map(e => [e[0], e[2]])),
+    order: items.map(e => ({ sel: e[0], g: e[3] }))
+});
+
 test('shared_islands_cover_the_visible_modules_of_each_group', () => {
-    const mods = { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] };
-    const lay = {
-        hidden: [], x: { '#p-run': 0, '#tags': 46, '#title': 152, '#p-clock': 440, '#mus': 700, '#p-tray': 786, '#p-ctl': 852, '#p-bell': 914, '#p-set': 958 },
-        w: { '#p-run': 40, '#tags': 100, '#title': 200, '#p-clock': 120, '#mus': 80, '#p-tray': 60, '#p-ctl': 60, '#p-bell': 42, '#p-set': 42 }
-    };
-    const s = plain(B.shared(mods, [['run', 'tags'], ['ctl', 'bell', 'set']], lay));
+    const l = lay([
+        ['#p-run', 0, 40, 0], ['#tags', 46, 100, 0], ['#title', 152, 200, -1], ['#p-clock', 440, 120, -1], ['#mus', 700, 80, -1],
+        ['#p-tray', 786, 60, -1], ['#p-ctl', 852, 60, 1], ['#p-bell', 914, 42, 1], ['#p-set', 958, 42, 1]
+    ]);
+    const s = plain(B.shared(l));
     assert.deepEqual(s.runs, [
         { keys: ['run', 'tags'], x: 0, w: 146, w0: 40 },
         { keys: ['ctl', 'bell', 'set'], x: 852, w: 148, w0: 60 }
@@ -416,22 +433,27 @@ test('shared_islands_cover_the_visible_modules_of_each_group', () => {
     assert.deepEqual(s.edge, { run: 'first', tags: 'last', ctl: 'first', bell: 'middle', set: 'last' });
     assert.deepEqual(s.grouped, ['run', 'tags', 'ctl', 'bell', 'set']);
     // Sin grupos, nada.
-    assert.deepEqual(plain(B.shared(mods, [], lay)), { runs: [], edge: {}, grouped: [] });
+    const sin = lay([['#p-run', 0, 40, -1], ['#tags', 46, 100, -1]]);
+    assert.deepEqual(plain(B.shared(sin)), { runs: [], edge: {}, grouped: [] });
+    // Uno que no es un módulo (la grabación) corta el tramo.
+    const rec = lay([['#p-clock', 400, 100, 0], ['#rec', 502, 30], ['#p-wea', 534, 60, 0]]);
+    assert.deepEqual(plain(B.shared(rec)).runs, [
+        { keys: ['clock'], x: 400, w: 100, w0: 100 }, { keys: ['wea'], x: 534, w: 60, w0: 60 }
+    ]);
 });
 
 test('shared_islands_skip_hidden_modules', () => {
-    const mods = { izq: [], cen: [], der: ['tray', 'ctl', 'bell', 'set'] };
-    // La bandeja y la campanita escondidas por falta de lugar (o porque no se muestran).
-    const lay = { hidden: ['#p-tray'], x: { '#p-ctl': 800, '#p-set': 902 }, w: { '#p-ctl': 100, '#p-set': 98 } };
-    const s = plain(B.shared(mods, [['tray', 'ctl', 'bell', 'set']], lay));
+    // La bandeja y la campanita escondidas por falta de lugar (o porque no se muestran): no
+    // están en el orden de `fit()`.
+    const s = plain(B.shared(lay([['#p-ctl', 800, 100, 0], ['#p-set', 902, 98, 0]], ['#p-tray'])));
     assert.deepEqual(s.runs, [{ keys: ['ctl', 'set'], x: 800, w: 200, w0: 100 }]);
     assert.deepEqual(s.edge, { ctl: 'first', set: 'last' });
     // Uno solo a la vista: su isla es la compartida, sin divisores.
-    const uno = { hidden: [], x: { '#p-ctl': 800 }, w: { '#p-ctl': 100 } };
-    const t = plain(B.shared(mods, [['tray', 'ctl', 'bell', 'set']], uno));
+    const t = plain(B.shared(lay([['#p-ctl', 800, 100, 0]])));
     assert.deepEqual(t.runs, [{ keys: ['ctl'], x: 800, w: 100, w0: 100 }]);
     assert.deepEqual(t.edge, { ctl: 'solo' });
-    assert.deepEqual(t.grouped, ['tray', 'ctl', 'bell', 'set']);
-    // Ninguno a la vista: ningún fondo.
-    assert.deepEqual(plain(B.shared(mods, [['tray', 'ctl']], { hidden: [], x: {}, w: {} })).runs, []);
+    assert.deepEqual(t.grouped, ['ctl']);
+    // Ninguno a la vista, o un `lay` todavía sin orden: ningún fondo.
+    assert.deepEqual(plain(B.shared(lay([]))).runs, []);
+    assert.deepEqual(plain(B.shared({ hidden: [], x: {}, w: {} })).runs, []);
 });
