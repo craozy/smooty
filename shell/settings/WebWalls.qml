@@ -62,6 +62,11 @@ Column {
     readonly property var fallaMas: WW.failedMore(Core.web, sources)
     // Lo que se desplaza con los resultados (ver `_desplazable`).
     property Item _flick: null
+    // Cuántos había al pedir la página siguiente (-1, ninguna pedida) y cuántas páginas seguidas
+    // no sumaron nada: con tres, deja de pedir solo y ofrece "Seguir buscando".
+    property int _antes: -1
+    property int _vacias: 0
+    readonly property bool parado: _vacias >= 3
     // El fondo que se ve ahora.
     readonly property string actual: K.wallpaperPath(Config.c, Core.fondosDir, Config.home)
 
@@ -73,6 +78,8 @@ Column {
 
     function buscar() {
         espera.stop();
+        _antes = -1;
+        _vacias = 0;
         Settings.webDone = _pedido();
         Core.webSearch(WW.request(Settings.webQuery, sources, _resolucion(), 1));
     }
@@ -86,10 +93,13 @@ Column {
     // La página que falló, con lo de antes a la vista.
     function reintentar(source) {
         const w = Core.web[source];
+        if (w && w.page > 1)
+            _antes = list.length;
         Core.webSearch(WW.request(Settings.webQuery, [source], _resolucion(), w ? w.page : 1));
     }
 
     function cargarMas() {
+        _antes = list.length;
         for (const g of WW.morePages(Core.web, sources))
             Core.webSearch(WW.request(Settings.webQuery, g.sources, _resolucion(), g.page));
     }
@@ -190,12 +200,28 @@ Column {
         _quizasMas();
     }
 
+    // Llegó la página siguiente que se pidió: si no sumó nada, cuenta (una que falló, no).
+    function _contarVacias() {
+        if (_antes < 0 || WW.status(Core.web, sources).loadingMore)
+            return;
+        if (WW.failedMore(Core.web, sources).length === 0)
+            _vacias = list.length > _antes ? 0 : _vacias + 1;
+        _antes = -1;
+    }
+
+    // "Seguir buscando": pide la siguiente y vuelve a pedir solo.
+    function seguir() {
+        _vacias = 0;
+        cargarMas();
+    }
+
     // Scroll infinito: a menos de fila y media del final, pide la página siguiente. Al pedirla,
     // `more` queda en falso hasta que llega o falla: no se pide dos veces. Si nada se desplaza,
-    // el final ya está a la vista.
+    // el final ya está a la vista. Después de tres páginas seguidas vacías, para.
     function _quizasMas() {
         _flick = _desplazable();
-        if (!shown || !more)
+        // Mientras espera para buscar lo que se escribe, lo de antes ya no importa.
+        if (!shown || !more || parado || espera.running)
             return;
         const f = _flick;
         if (f && grilla.mapToItem(f.contentItem, 0, grilla.height).y - (f.contentY + f.height) > 1.5 * (grilla.tileH + grilla.gap))
@@ -206,7 +232,7 @@ Column {
     onCursorChanged: Qt.callLater(_verMarcado)
     onListChanged: {
         _sincronizar();
-        Qt.callLater(_verMarcado);
+        _contarVacias();
         Qt.callLater(_quizasMas);
     }
     onMoreChanged: Qt.callLater(_quizasMas)
@@ -270,6 +296,7 @@ Column {
         readonly property var dl: Core.webDl[WW.key(item)] || null
         readonly property string path: WW.downloaded(Core.wallpapers.files, item) || (dl && dl.state === "listo" ? dl.path : "")
         readonly property bool busy: dl !== null && dl.state === "bajando"
+        readonly property string falla: dl !== null && dl.state === "error" ? dl.msg : ""
         readonly property real progress: dl ? dl.progress : 0
         readonly property bool chosen: path !== "" && web.actual === path
         readonly property bool focused: web.cursor === index
@@ -361,6 +388,43 @@ Column {
                     text: "✓"
                     color: Theme.onpri
                     weight: 700
+                }
+            }
+
+            // No se pudo bajar: lo dice el resultado mismo. Tocarlo lo vuelve a pedir.
+            Rectangle {
+                objectName: "fallo-bajada"
+                anchors.fill: parent
+                visible: tile.dl !== null && tile.dl.state === "error"
+                color: "#bb000000"
+
+                Column {
+                    anchors.centerIn: parent
+                    width: parent.width - 1.2 * web.em
+                    spacing: .15 * web.em
+
+                    W.Label {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: I18n.t("No se pudo bajar el fondo")
+                        color: "white"
+                        size: .85
+                        weight: 700
+                        wrapMode: Text.Wrap
+                    }
+
+                    W.Label {
+                        objectName: "fallo-bajada-texto"
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        text: I18n.msg(tile.falla)
+                        color: "#ddffffff"
+                        size: .75
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
                 }
             }
 
@@ -672,7 +736,9 @@ Column {
             W.SetRow {
                 objectName: "error-bajada"
                 textFormat: Text.PlainText
-                visible: web._falla !== ""
+                // Con alto fijo (el selector) lo dice el resultado: así no queda escondido en la
+                // lista ni la agranda.
+                visible: web._falla !== "" && web.alto <= 0
                 icon: web.iconos ? "cloud_off" : ""
                 label: I18n.t("No se pudo bajar el fondo")
                 desc: I18n.msg(web._falla)
@@ -680,7 +746,7 @@ Column {
 
             W.SetRow {
                 full: true
-                visible: grilla.total > 0 || web.empty || web.fallaMas.length > 0
+                visible: grilla.total > 0 || web.empty || web.fallaMas.length > 0 || web.parado && web.more
 
                 Column {
                     width: parent.width
@@ -787,6 +853,15 @@ Column {
                             text: web.lowerRes !== "" ? I18n.t("Ver en {0}", WW.label(web.lowerRes)) : ""
                             onClicked: Settings.webRes = web.lowerRes
                         }
+                    }
+
+                    W.Btn {
+                        objectName: "seguir-buscando"
+                        visible: web.parado && web.more
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        icon: web.iconos ? "search" : ""
+                        text: I18n.t("Seguir buscando")
+                        onClicked: web.seguir()
                     }
 
                     // La página siguiente no llegó: se pide de nuevo, con lo de antes a la vista.

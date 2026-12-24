@@ -637,6 +637,51 @@ TestCase {
         compare(ultima().page, 2);
     }
 
+    // Si tres páginas seguidas no suman nada, deja de pedir solo: "Seguir buscando" sigue.
+    function test_empty_pages_stop_the_chain() {
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "a")], true);
+        tryVerify(() => busquedas().length === 2, 1000);
+        // Una que suma vuelve a contar desde cero.
+        resultados(ultima(), "wallhaven", [item("wallhaven", "b")], true);
+        tryVerify(() => busquedas().length === 3, 1000);
+        for (let n = 4; n <= 6; n++) {
+            resultados(ultima(), "wallhaven", [], true);
+            if (n < 6)
+                tryVerify(() => busquedas().length === n, 1000);
+        }
+        wait(50);
+        compare(busquedas().length, 5);
+        compare(ultima().page, 5);
+        const seguir = hijo(s, "seguir-buscando");
+        verify(seguir.visible);
+        compare(esqueletos(s), 0);
+        mouseClick(seguir);
+        compare(busquedas().length, 6);
+        compare(ultima().page, 6);
+        verify(!seguir.visible);
+        // Vuelve a pedir solo, y la cuenta empieza de nuevo.
+        resultados(ultima(), "wallhaven", [item("wallhaven", "c")], true);
+        tryVerify(() => busquedas().length === 7, 1000);
+        compare(ultima().page, 7);
+    }
+
+    // Mientras espera para buscar lo que se está escribiendo, no pide la página siguiente de lo
+    // de antes.
+    function test_no_next_page_while_typing() {
+        const s = abrir();
+        web(s);
+        const b = ultima();
+        hijo(s, "buscar-fondos").text = "dunas";
+        resultados(b, "wallhaven", [item("wallhaven", "a")], true);
+        wait(100);
+        compare(busquedas().length, 1);
+        tryVerify(() => busquedas().length === 2, 1000);
+        compare(ultima().query, "dunas");
+        compare(ultima().page, 1);
+    }
+
     // Si la página siguiente falla, al final queda "Reintentar", que pide esa página.
     function test_retry_asks_the_page_that_failed() {
         const s = abrir();

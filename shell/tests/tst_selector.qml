@@ -642,6 +642,48 @@ TestCase {
         verify(!hijo(s, "fallo-mas").visible);
     }
 
+    // Con uno marcado, desplazarse hasta el final y que llegue la página siguiente no vuelve a
+    // llevar la vista al marcado.
+    function test_web_next_page_keeps_the_scroll() {
+        const s = abrirWeb();
+        resultados(busqueda(), claves("a", 30), true);
+        wait(30);
+        s.forceActiveFocus();
+        keyClick(Qt.Key_Right);
+        wait(30);
+        compare(hijo(s, "web").cursor, 0);
+        const lista = hijo(s, "lista-web");
+        const y = lista.contentHeight - lista.height;
+        verify(y > 0);
+        lista.contentY = y;
+        wait(30);
+        compare(busqueda().page, 2);
+        fuzzyCompare(lista.contentY, y, 1);
+        resultados(busqueda(), claves("b", 30), true);
+        wait(30);
+        fuzzyCompare(lista.contentY, y, 1);
+    }
+
+    // Si no se puede bajar, lo dice el resultado mismo: el aviso no va adentro de la lista y el
+    // panel no crece. Tocarlo de nuevo lo vuelve a pedir.
+    function test_web_download_error_on_the_tile() {
+        const s = abrirWeb();
+        resultados(busqueda(), claves("e", 3));
+        wait(30);
+        const alto = s.height, tile = hijo(s, "resultado-wallhaven-e1");
+        verify(!hijo(tile, "fallo-bajada").visible);
+        mouseClick(tile);
+        evento({ ev: "web_download", source: "wallhaven", id: "e1", state: "error", progress: 0, path: "", msg: "se cortó la bajada" });
+        wait(30);
+        verify(hijo(tile, "fallo-bajada").visible);
+        compare(hijo(tile, "fallo-bajada-texto").text, "se cortó la bajada");
+        verify(!hijo(s, "error-bajada").visible);
+        compare(s.height, alto);
+        mouseClick(tile);
+        compare(pedidos("web_download").map(p => p.id), ["e1", "e1"]);
+        verify(!hijo(tile, "fallo-bajada").visible);
+    }
+
     // Con el teclado: marcar uno cerca del final también pide más, y el marcado queda a la vista.
     function test_web_keyboard_near_the_end_loads_more() {
         const s = abrirWeb();
