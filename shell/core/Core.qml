@@ -51,6 +51,13 @@ Singleton {
     property var cursor: K.initial().cursor
     property var ruido: K.initial().ruido
     property var wallpapers: K.initial().wallpapers
+    // Fondos de la web: lo de cada fuente, cada bajada (por `fuente:id`) y los bajados en esta
+    // sesión. Ver core.js.
+    property var web: K.initial().web
+    property var webDl: K.initial().webDl
+    property var webNew: K.initial().webNew
+    // `fuente:id` del último resultado que se tocó.
+    property string webLast: ""
 
     // El núcleo avisa que se bloqueó la sesión, que se va a suspender o que se despertó:
     // `lock`, `sleep` o `wake`.
@@ -68,6 +75,11 @@ Singleton {
     readonly property string fondosDir: K.localPath(Qt.resolvedUrl("../assets/fondos/"))
 
     property var _estado: K.initial()
+    // El `id` de la última búsqueda de fondos en la web.
+    property int _webId: 0
+    // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
+    // no está su miniatura. Al terminar se pone de fondo; uno anterior, no.
+    property var _eleccion: null
     // Espera hasta el próximo intento de lanzar el núcleo. Vuelve a la primera cuando el
     // núcleo dice algo: `sh` arranca siempre, aunque no esté smooty-core.
     property int _espera: K.FIRST_RETRY
@@ -81,7 +93,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -262,6 +274,78 @@ Singleton {
         send({ cmd: "wallpaper_dir", path: path });
     }
 
+    // Busca fondos en la web: `request` es el de `webwall.js`. Cada búsqueda lleva un `id` nuevo, y
+    // lo que llegue de una anterior no pisa esta. Sin núcleo, esas fuentes dan error.
+    function webSearch(request) {
+        const id = ++_webId;
+        _setWeb({ web: K.webSearching(_estado.web, id, request.sources, request.page) });
+        if (send(Object.assign({ cmd: "web_search", id: id }, request)))
+            return;
+        for (const source of request.sources)
+            _recibir(JSON.stringify({ ev: "web_results", id: id, source: source, page: request.page, items: [], more: false, error: I18n.t("El núcleo de Smooty no está corriendo.") }));
+    }
+
+    // Baja un resultado de `webSearch` a la carpeta de fondos.
+    function webDownload(item) {
+        _setWeb({ webDl: K.webDownloading(_estado.webDl, item) });
+        if (!send({ cmd: "web_download", source: item.source, id: item.id, full: item.full, ext: item.ext }))
+            _recibir(JSON.stringify({ ev: "web_download", source: item.source, id: item.id, state: "error", progress: 0, path: "", msg: I18n.t("El núcleo de Smooty no está corriendo.") }));
+    }
+
+    // Pone de fondo un resultado de `webSearch` que se tocó en el monitor `screen`, en `punto`: si
+    // ya está en la carpeta (`path`), enseguida; si no, cuando termina de bajar, y solo si sigue
+    // siendo el último que se tocó.
+    function webPick(item, path, screen, punto) {
+        const key = item.source + ":" + item.id;
+        webLast = key;
+        if (path !== "") {
+            _eleccion = null;
+            _ponerWeb(screen, punto, path);
+            return;
+        }
+        _eleccion = { key: key, screen: screen, punto: punto ? { x: punto.x, y: punto.y } : null };
+        const d = webDl[key];
+        if (!d || d.state !== "bajando")
+            webDownload(item);
+    }
+
+    // Se cerró lo que mostraba la miniatura.
+    function webForgetPoint() {
+        if (_eleccion)
+            _eleccion = Object.assign({}, _eleccion, { punto: null });
+    }
+
+    function _ponerWeb(screen, punto, path) {
+        const s = Quickshell.screens.find(x => x.name === screen);
+        const p = punto || { x: s ? s.width / 2 : 0, y: s ? s.height / 2 : 0 };
+        Ctl.wallFrom(screen, p.x, p.y);
+        Config.set("fondoPropio", path);
+        Config.set("semilla", 0);
+    }
+
+    function _webBajada(ev) {
+        const e = _eleccion;
+        if (!e || e.key !== ev.source + ":" + ev.id || ev.state === "bajando")
+            return;
+        _eleccion = null;
+        if (ev.state === "listo" && ev.path)
+            _ponerWeb(e.screen, e.punto, ev.path);
+    }
+
+    function _webCortado() {
+        const s = K.webAbort(_estado, I18n.t("Se reinició el núcleo de Smooty. Probá de nuevo."));
+        if (s === _estado)
+            return;
+        _eleccion = null;
+        _setWeb({ web: s.web, webDl: s.webDl });
+    }
+
+    function _setWeb(cambios) {
+        _estado = Object.assign({}, _estado, cambios);
+        for (const k in cambios)
+            root[k] = _estado[k];
+    }
+
     // Pantalla de inicio: el aspecto, y "Entrar sin contraseña" (la contraseña no se guarda).
     function greeterSync(look) {
         send({ cmd: "greeter_sync", look: look });
@@ -327,6 +411,8 @@ Singleton {
         }
         if (ev.ev === "palette" && _esperando)
             endPreview();
+        if (ev.ev === "web_download")
+            _webBajada(ev);
     }
 
     on_PaletaChanged: {
@@ -352,6 +438,8 @@ Singleton {
             onRead: line => root._recibir(line)
         }
         onStarted: {
+            // Lo que se le pidió al núcleo anterior ya no va a llegar: queda con error.
+            root._webCortado();
             // Las fuentes que se miran no dependen de config.json.
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);

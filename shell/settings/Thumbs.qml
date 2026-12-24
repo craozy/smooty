@@ -6,7 +6,7 @@ import "../wallpapers"
 import "../widgets"
 
 // Las miniaturas de los fondos, como `.thumbs`: los incluidos, los de la carpeta y el "+".
-// También se le puede soltar una imagen encima.
+// También se le puede soltar una imagen encima. Los bajados de la web en esta sesión dicen "Nuevo".
 Item {
     id: thumbs
 
@@ -49,6 +49,7 @@ Item {
 
         property bool chosen: false
         property string path: ""
+        property bool nuevo: false
 
         signal picked(point punto)
 
@@ -86,6 +87,28 @@ Item {
                 sourceSize: Qt.size(200, 200)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+            }
+        }
+
+        // `.nu`: abajo, en el medio.
+        Rectangle {
+            objectName: "nuevo"
+            visible: tile.nuevo
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: .35 * thumbs.em
+            width: nuevo.implicitWidth + thumbs.em
+            height: nuevo.implicitHeight + .1 * thumbs.em
+            radius: height / 2
+            color: Theme.ter
+
+            Label {
+                id: nuevo
+                anchors.centerIn: parent
+                text: I18n.t("Nuevo")
+                color: Theme.onter
+                size: .8
+                weight: 750
             }
         }
 
@@ -132,6 +155,7 @@ Item {
                 objectName: "miniatura-" + (K.FONDOS.length + index)
                 path: modelData
                 chosen: thumbs.actual === path
+                nuevo: Core.webNew.indexOf(path) >= 0
                 onPicked: punto => thumbs._elegir(punto, [["fondoPropio", path], ["semilla", 0]])
             }
         }
