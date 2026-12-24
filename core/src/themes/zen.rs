@@ -630,8 +630,14 @@ fn set_up(
     put_loader(&dir, password, sudo, date, tmp)
 }
 
-/// Dónde van las políticas de Zen, dentro de su carpeta de instalación.
+/// Las políticas que trae el paquete de Zen, dentro de su carpeta de instalación.
 const POLICIES: &str = "distribution/policies.json";
+
+/// La carpeta de configuración del sistema de Zen (`SysConfD`: `/etc/` y el nombre de la
+/// app en minúsculas). Si existe `policies/policies.json` ahí, Zen lee ese en vez del de
+/// su carpeta de instalación, y una actualización del paquete no lo pisa.
+pub const SYSTEM_CONFIG: &str = "/etc/zen";
+const SYSTEM_POLICIES: &str = "policies/policies.json";
 
 /// La extensión de Bitwarden en addons.mozilla.org.
 const BITWARDEN_ID: &str = "{446900e4-71c2-419f-a6a7-df9c091e268b}";
@@ -639,7 +645,7 @@ const BITWARDEN_URL: &str =
     "https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi";
 
 fn bad_policies(why: impl std::fmt::Display) -> String {
-    format!("No se tocó {POLICIES} de Zen: {why}")
+    format!("No se tocaron las políticas de Zen (policies.json): {why}")
 }
 
 /// `policies.json` (su texto es `old`) con las políticas de Smooty: Bitwarden instalado
@@ -687,25 +693,42 @@ fn merged_policies(old: Option<&str>) -> Result<Option<String>, String> {
     Ok(Some(pretty + "\n"))
 }
 
-/// Para el instalador: lo que hay que copiar con `sudo` a la carpeta de instalación de
-/// Zen `dir` (el cargador de fx-autoconfig y `policies.json` mezclado), solo lo que falta
-/// o es otro. Deja cada archivo en `tmp` (una carpeta solo de la persona) y devuelve
-/// (temporal, destino).
-pub fn system_files(dir: &Path, tmp: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
-    let policies = match fs::read_to_string(dir.join(POLICIES)) {
-        Ok(text) => merged_policies(Some(&text))?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => merged_policies(None)?,
-        Err(e) => return Err(bad_policies(e)),
+/// El texto de `path`, o `None` si no existe.
+fn read_optional(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(bad_policies(format!("{}: {e}", path.display()))),
+    }
+}
+
+/// Para el instalador: lo que hay que copiar con `sudo` (el cargador de fx-autoconfig a
+/// la carpeta de instalación de Zen `dir`, y las políticas a `<etc>/policies/policies.json`,
+/// ver [`SYSTEM_CONFIG`]), solo lo que falta o es otro. Las políticas se mezclan con las que
+/// ya haya en `etc` o, si todavía no hay, con las del paquete (que Zen deja de leer). Deja
+/// cada archivo en `tmp` (una carpeta solo de la persona) y devuelve (temporal, destino).
+pub fn system_files(dir: &Path, etc: &Path, tmp: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    let target = etc.join(SYSTEM_POLICIES);
+    let policies = match read_optional(&target)? {
+        Some(text) => merged_policies(Some(&text))?,
+        None => {
+            let package = read_optional(&dir.join(POLICIES))?;
+            // Aunque el del paquete ya tenga las de Smooty, va en `etc`: ahí no lo pisa
+            // una actualización.
+            match merged_policies(package.as_deref())? {
+                Some(text) => Some(text),
+                None => package,
+            }
+        }
     };
-    let mut files: Vec<(&str, String)> = pending_loader(dir)
+    let mut files: Vec<(PathBuf, String)> = pending_loader(dir)
         .into_iter()
-        .map(|(rel, body)| (rel, body.to_string()))
+        .map(|(rel, body)| (dir.join(rel), body.to_string()))
         .collect();
-    files.extend(policies.map(|body| (POLICIES, body)));
+    files.extend(policies.map(|body| (target, body)));
     files
         .into_iter()
-        .map(|(rel, body)| {
-            let dest = dir.join(rel);
+        .map(|(dest, body)| {
             let src = tmp.join(dest.file_name().unwrap_or_default());
             let fail = |e: io::Error| format!("No se pudo preparar {}: {e}", src.display());
             write_atomic(&src, body.as_bytes()).map_err(fail)?;
@@ -1756,20 +1779,23 @@ mod tests {
         }
     }
 
-    /// Lo que el instalador copia con `sudo` a la carpeta de Zen: deja cada archivo en la
-    /// carpeta temporal y dice adónde va. Solo lo que falta o es otro.
+    /// Lo que el instalador copia con `sudo`: el cargador a la carpeta de Zen y las
+    /// políticas a `/etc/zen/policies/` (Zen la lee antes que la de su carpeta, y no la
+    /// pisa una actualización). Deja cada archivo en la carpeta temporal y dice adónde va.
+    /// Solo lo que falta o es otro.
     #[test]
     fn system_files_for_the_installer() {
         let root = tempfile::tempdir().unwrap();
         let dir = zen_dir(root.path(), false);
+        let etc = root.path().join("etc/zen");
         let tmp = root.path().join("tmp");
         fs::create_dir(&tmp).unwrap();
-        write(
-            &dir.join("distribution/policies.json"),
-            r#"{"policies": {"DisableAppUpdate": true}}"#,
-        );
+        // Las del paquete: con `/etc/zen/policies/policies.json` Zen ya no las lee, así
+        // que van también en el de Smooty.
+        let package = r#"{"policies": {"DisableAppUpdate": true}}"#;
+        write(&dir.join("distribution/policies.json"), package);
 
-        let pairs = system_files(&dir, &tmp).unwrap();
+        let pairs = system_files(&dir, &etc, &tmp).unwrap();
         assert_eq!(
             pairs,
             [
@@ -1780,7 +1806,7 @@ mod tests {
                 ),
                 (
                     tmp.join("policies.json"),
-                    dir.join("distribution/policies.json")
+                    etc.join("policies/policies.json")
                 ),
             ]
         );
@@ -1791,25 +1817,78 @@ mod tests {
         let policies = json(&read(&tmp.join("policies.json")));
         assert_eq!(policies["policies"]["DisableAppUpdate"], true);
         assert!(policies["policies"]["ExtensionSettings"][BITWARDEN].is_object());
+        // La de la carpeta de Zen no se toca.
+        assert_eq!(read(&dir.join("distribution/policies.json")), package);
 
         // Copiado todo, no queda nada por hacer.
         for (src, dest) in &pairs {
             fs::create_dir_all(dest.parent().unwrap()).unwrap();
             fs::copy(src, dest).unwrap();
         }
-        assert_eq!(system_files(&dir, &tmp), Ok(Vec::new()));
+        assert_eq!(system_files(&dir, &etc, &tmp), Ok(Vec::new()));
+    }
+
+    /// Si ya hay políticas en `/etc/zen`, se mezcla con esas (las del paquete no cuentan,
+    /// Zen no las lee).
+    #[test]
+    fn system_policies_merge_with_etc() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = zen_dir(root.path(), true);
+        let etc = root.path().join("etc/zen");
+        let tmp = root.path().join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        write(
+            &dir.join("distribution/policies.json"),
+            r#"{"policies": {"DisableAppUpdate": true}}"#,
+        );
+        write(
+            &etc.join("policies/policies.json"),
+            r#"{"policies": {"DisableTelemetry": true}}"#,
+        );
+        let pairs = system_files(&dir, &etc, &tmp).unwrap();
+        assert_eq!(
+            pairs,
+            [(
+                tmp.join("policies.json"),
+                etc.join("policies/policies.json")
+            )]
+        );
+        let policies = json(&read(&tmp.join("policies.json")));
+        assert_eq!(policies["policies"]["DisableTelemetry"], true);
+        assert!(policies["policies"].get("DisableAppUpdate").is_none());
+
+        // Sin políticas en ningún lado, las de Smooty solas.
+        let other = tempfile::tempdir().unwrap();
+        let dir = zen_dir(other.path(), true);
+        let tmp = other.path().join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        let etc = other.path().join("etc/zen");
+        let pairs = system_files(&dir, &etc, &tmp).unwrap();
+        assert_eq!(
+            pairs,
+            [(
+                tmp.join("policies.json"),
+                etc.join("policies/policies.json")
+            )]
+        );
+        assert_eq!(json(&read(&tmp.join("policies.json"))), smooty_policies());
     }
 
     #[test]
     fn system_files_report_unreadable_policies() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = zen_dir(root.path(), true);
-        let tmp = root.path().join("tmp");
-        fs::create_dir(&tmp).unwrap();
-        write(&dir.join("distribution/policies.json"), "{roto");
-        let err = system_files(&dir, &tmp).unwrap_err();
-        assert!(err.contains("policies.json"), "{err}");
-        assert_eq!(read(&dir.join("distribution/policies.json")), "{roto");
+        for file in [
+            "etc/zen/policies/policies.json",
+            "zen-browser/distribution/policies.json",
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let dir = zen_dir(root.path(), true);
+            let tmp = root.path().join("tmp");
+            fs::create_dir(&tmp).unwrap();
+            write(&root.path().join(file), "{roto");
+            let err = system_files(&dir, &root.path().join("etc/zen"), &tmp).unwrap_err();
+            assert!(err.contains("policies.json"), "{file}: {err}");
+            assert_eq!(read(&root.path().join(file)), "{roto");
+        }
     }
 
     #[test]

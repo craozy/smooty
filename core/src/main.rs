@@ -226,9 +226,9 @@ fn run_setup(args: &[String]) -> ExitCode {
 }
 
 /// `zen-system`: para el instalador. Si hay un Zen nativo, deja en
-/// `$XDG_RUNTIME_DIR/smooty/zen/` lo que hay que copiar con `sudo` a su carpeta de
-/// instalación (el cargador de los colores y `policies.json`) e imprime una línea
-/// `<temporal>\t<destino>` por archivo. Sin Zen, o con todo en su lugar, nada.
+/// `$XDG_RUNTIME_DIR/smooty/zen/` lo que hay que copiar con `sudo` (el cargador de los
+/// colores a su carpeta de instalación y las políticas a `/etc/zen/policies/`) e imprime
+/// una línea `<temporal>\t<destino>` por archivo. Sin Zen, o con todo en su lugar, nada.
 fn zen_system(args: &[String]) -> ExitCode {
     if !args.is_empty() {
         return usage();
@@ -240,7 +240,7 @@ fn zen_system(args: &[String]) -> ExitCode {
     };
     let pairs = files::private_runtime_dir("zen")
         .map_err(|e| format!("No se pudo preparar lo de Zen: {e}."))
-        .and_then(|tmp| zen::system_files(&dir, &tmp));
+        .and_then(|tmp| zen::system_files(&dir, Path::new(zen::SYSTEM_CONFIG), &tmp));
     match pairs {
         Ok(pairs) => {
             for (src, dest) in pairs {
