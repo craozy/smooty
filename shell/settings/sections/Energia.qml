@@ -158,7 +158,7 @@ Column {
                 opacity: enabled ? 1 : .45
                 kind: "p"
                 text: "Vista previa"
-                onClicked: Quickshell.execDetached(["env", "SMOOTY_GREETER_PREVIEW=1", "qs", "-p", "/usr/local/share/smooty/shell/greeter/shell.qml"])
+                onClicked: Quickshell.execDetached(["env", "SMOOTY_GREETER_PREVIEW=1", "qs", "-p", "/usr/local/share/smooty/shell/greeter.qml"])
             }
         }
 

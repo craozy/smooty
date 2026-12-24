@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load, plain } from './run.mjs';
 
@@ -263,10 +263,33 @@ function reach(start) {
 
 const GREETER = fileURLToPath(new URL('../greeter/', import.meta.url));
 const CORE = fileURLToPath(new URL('../core', import.meta.url));
+// El archivo que abre `qs -p`: sale del guion que lo arranca.
+const SHELL = fileURLToPath(new URL('..', import.meta.url));
+const GUION = readFileSync(new URL('../../tools/smooty-greeter', import.meta.url), 'utf8');
+const ENTRADA = join(SHELL, GUION.match(/^qml=\$root\/usr\/local\/share\/smooty\/shell\/(\S+)$/m)[1]);
+
+test('greeter_stays_inside_its_quickshell_root', () => {
+    // Quickshell toma como raíz la carpeta del archivo que abre y no deja importar nada de
+    // afuera (`qrc:/qs-blackhole`): la pantalla no carga y se abre tuigreet.
+    assert.ok(existsSync(ENTRADA), ENTRADA);
+    const raiz = dirname(ENTRADA) + sep;
+    const archivos = reach([ENTRADA, GREETER]);
+    for (const f of archivos)
+        for (const i of statSync(f).isDirectory() ? [] : imports(f, false))
+            assert.ok((i + sep).startsWith(raiz), `${f} importa ${i}, fuera de ${raiz}`);
+});
+
+test('greeter_entry_has_no_self_bindings', () => {
+    // `st: st` en un objeto que tiene la propiedad `st` se lee a sí mismo, no al id: queda vacío.
+    const text = readFileSync(ENTRADA, 'utf8');
+    assert.doesNotMatch(text, /^\s*(?:property\s+\w+\s+)?(\w+):\s*\1\s*$/m);
+});
 
 test('greeter_never_imports_core', () => {
     const files = readdirSync(GREETER).filter(n => /\.(qml|js)$/.test(n)).map(n => join(GREETER, n));
     assert.ok(files.length >= 5);
+    if (!files.includes(ENTRADA))
+        files.push(ENTRADA);
     for (const f of files)
         for (const i of imports(f, true))
             assert.ok(i !== CORE && !i.startsWith(CORE + '/'), `${f} importa ${i}`);

@@ -201,13 +201,14 @@ pub fn owner(kind: Kind, lua: bool, existing: Option<&str>, factory: &[String]) 
     }
 }
 
-/// La `X11 Layout` de la salida de `localectl status`, o `us`.
+/// La `X11 Layout` de la salida de `localectl status`, o `us`. Sin teclado de X11,
+/// `localectl` escribe `(unset)` o `n/a`: tampoco es un teclado.
 pub fn system_layout(localectl: &str) -> String {
     localectl
         .lines()
         .find_map(|line| line.trim().strip_prefix("X11 Layout:"))
         .map(str::trim)
-        .filter(|layout| !layout.is_empty())
+        .filter(|layout| !matches!(*layout, "" | "(unset)" | "n/a"))
         .unwrap_or("us")
         .to_string()
 }
@@ -1212,6 +1213,9 @@ mod tests {
         );
         assert_eq!(system_layout("   System Locale: LANG=C\n"), "us");
         assert_eq!(system_layout(""), "us");
+        // Sin teclado de X11, localectl lo dice así.
+        assert_eq!(system_layout("   X11 Layout: (unset)\n"), "us");
+        assert_eq!(system_layout("   X11 Layout: n/a\n"), "us");
     }
 
     #[test]

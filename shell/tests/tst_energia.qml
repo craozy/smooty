@@ -231,7 +231,7 @@ TestCase {
     function test_a_vista_previa() {
         Quickshell.ejecutado = [];
         mouseClick(control("vistaPrevia"));
-        compare(Quickshell.ejecutado, [["env", "SMOOTY_GREETER_PREVIEW=1", "qs", "-p", "/usr/local/share/smooty/shell/greeter/shell.qml"]]);
+        compare(Quickshell.ejecutado, [["env", "SMOOTY_GREETER_PREVIEW=1", "qs", "-p", "/usr/local/share/smooty/shell/greeter.qml"]]);
     }
 
     function test_b_sesion_predeterminada() {
