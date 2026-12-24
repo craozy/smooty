@@ -62,8 +62,10 @@ Column {
         campo.forceActiveFocus();
     }
 
+    // La página que falló, con lo de antes a la vista.
     function reintentar(source) {
-        Core.webSearch(WW.request(query, [source], res, 1));
+        const w = Core.web[source];
+        Core.webSearch(WW.request(query, [source], res, w ? w.page : 1));
     }
 
     function cargarMas() {

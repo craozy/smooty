@@ -488,6 +488,45 @@ TestCase {
         compare(esqueletos(s), 0);
     }
 
+    function test_retry_asks_the_page_that_failed() {
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "r1")], true);
+        mouseClick(hijo(s, "cargar-mas"));
+        const p2 = ultima();
+        compare(p2.page, 2);
+        resultados(p2, "wallhaven", [], false, "Sin conexión.");
+        verify(hijo(s, "error-wallhaven").visible);
+        compare(tiles(s).length, 1);
+        Stub.proceso.escrito = [];
+        mouseClick(hijo(s, "reintentar-wallhaven"));
+        compare(busquedas().length, 1);
+        compare(ultima().page, 2);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "r2")]);
+        compare(tiles(s).map(t => t.item.id), ["r1", "r2"]);
+    }
+
+    // Si el núcleo se reinicia, lo que esperaba respuesta queda con error y se puede reintentar.
+    function test_core_restart_fails_what_was_pending() {
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "n1")]);
+        mouseClick(hijo(s, "resultado-wallhaven-n1"));
+        const campo = hijo(s, "buscar-fondos");
+        campo.text = "rio";
+        campo.forceActiveFocus();
+        keyClick(Qt.Key_Return);
+        Stub.proceso.started();
+        const fila = hijo(s, "error-wallhaven");
+        verify(fila.visible);
+        compare(fila.desc, "Se reinició el núcleo de Smooty. Probá de nuevo.");
+        verify(hijo(s, "error-bajada").visible);
+        compare(Core.webDl["wallhaven:n1"].state, "error");
+        // Y si después llega la bajada, ya no se pone.
+        listo("n1", "/f/wallhaven-n1.png");
+        compare(Config.c.fondoPropio, "");
+    }
+
     function test_settings_search_opens_the_web_tab() {
         const s = abrir();
         compare(s.pestana, "mis");

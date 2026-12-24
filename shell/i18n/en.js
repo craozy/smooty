@@ -215,6 +215,7 @@ var T = {
     'Ver en {0}': 'See in {0}',
     'Cargar más': 'Load more',
     'El núcleo de Smooty no está corriendo.': 'The Smooty core is not running.',
+    'Se reinició el núcleo de Smooty. Probá de nuevo.': 'The Smooty core restarted. Try again.',
     'Colores y tema': 'Colors and theme',
     'Modo claro u oscuro': 'Light or dark mode',
     'Redondez': 'Roundness',

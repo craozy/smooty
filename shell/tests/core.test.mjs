@@ -488,3 +488,18 @@ test('reduce_web_download_marks_the_new_ones', () => {
     assert.deepEqual(plain(s.webDl['wallhalla:7']), { state: 'error', progress: 0, path: '', msg: 'se cortó' });
     assert.deepEqual(plain(s.webNew), ['/f/wallhaven-a.png']);
 });
+
+test('web_abort_turns_pending_into_errors', () => {
+    const listo = { id: 1, page: 1, items: [item('wallhaven', 'a')], more: true, error: '', loading: false };
+    let s = Object.assign(K.initial(), {
+        web: Object.assign(K.webSearching({}, 2, ['wallhalla'], 1), { wallhaven: listo }),
+        webDl: Object.assign(K.webDownloading({}, item('wallhaven', 'b')), { 'wallhaven:c': { state: 'listo', progress: 1, path: '/f/c.png', msg: '' } })
+    });
+    s = K.webAbort(s, 'se cortó');
+    assert.deepEqual(plain(s.web.wallhalla), { id: 2, page: 1, items: [], more: false, error: 'se cortó', loading: false });
+    assert.deepEqual(plain(s.web.wallhaven), listo);
+    assert.deepEqual(plain(s.webDl['wallhaven:b']), { state: 'error', progress: 0, path: '', msg: 'se cortó' });
+    assert.deepEqual(plain(s.webDl['wallhaven:c']), { state: 'listo', progress: 1, path: '/f/c.png', msg: '' });
+    // Sin nada pendiente, el mismo estado.
+    assert.equal(K.webAbort(s, 'x'), s);
+});

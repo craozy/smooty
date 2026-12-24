@@ -320,6 +320,25 @@ function withWebDownload(state, event) {
     return Object.assign({}, state, { webDl: webDl, webNew: nuevo ? state.webNew.concat([event.path]) : state.webNew });
 }
 
+// Las búsquedas y bajadas que esperaban respuesta, con el error `msg` (el núcleo se reinició y
+// no las va a contestar). Sin nada pendiente, el mismo estado.
+function webAbort(state, msg) {
+    let web = state.web, webDl = state.webDl;
+    for (const s in state.web) {
+        if (state.web[s].loading) {
+            web = web === state.web ? Object.assign({}, web) : web;
+            web[s] = Object.assign({}, state.web[s], { loading: false, more: false, error: msg });
+        }
+    }
+    for (const k in state.webDl) {
+        if (state.webDl[k].state === 'bajando') {
+            webDl = webDl === state.webDl ? Object.assign({}, webDl) : webDl;
+            webDl[k] = { state: 'error', progress: 0, path: '', msg: msg };
+        }
+    }
+    return web === state.web && webDl === state.webDl ? state : Object.assign({}, state, { web: web, webDl: webDl });
+}
+
 function outputFor(outputs, screenName) {
     return outputs.find(o => o.output === screenName) || null;
 }

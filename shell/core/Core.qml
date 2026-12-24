@@ -332,6 +332,14 @@ Singleton {
             _ponerWeb(e.screen, e.punto, ev.path);
     }
 
+    function _webCortado() {
+        const s = K.webAbort(_estado, I18n.t("Se reinició el núcleo de Smooty. Probá de nuevo."));
+        if (s === _estado)
+            return;
+        _eleccion = null;
+        _setWeb({ web: s.web, webDl: s.webDl });
+    }
+
     function _setWeb(cambios) {
         _estado = Object.assign({}, _estado, cambios);
         for (const k in cambios)
@@ -430,6 +438,8 @@ Singleton {
             onRead: line => root._recibir(line)
         }
         onStarted: {
+            // Lo que se le pidió al núcleo anterior ya no va a llegar: queda con error.
+            root._webCortado();
             // Las fuentes que se miran no dependen de config.json.
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);
