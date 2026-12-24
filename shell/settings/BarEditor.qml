@@ -4,9 +4,10 @@ import "../core/config.js" as C
 import "../widgets" as W
 import "../bar/bar.js" as B
 import "editor.js" as E
+import "settings.js" as S
 
 // El editor de la barra: las tres zonas y "Sin usar" (`.zones`), con los módulos para
-// arrastrar, y debajo las opciones del elegido (`mopt`).
+// arrastrar, y debajo las opciones del elegido (`mopt`). El estilo de cada uno está en Módulos.
 Item {
     id: editor
 
@@ -30,7 +31,7 @@ Item {
     property real _flyWidth: 0
 
     // Lugar de cada zona y de cada chip, como la grilla del prototipo.
-    readonly property var _geo: _layout(_mods, area.width, em, titulo.implicitHeight)
+    readonly property var _geo: _layout(_mods, area.width, em, renglon.implicitHeight)
 
     implicitHeight: columna.implicitHeight
 
@@ -55,6 +56,13 @@ Item {
         });
         zones[""] = { x: 0, y: y, w: W, h: alto(Math.ceil(libres.length / cols), 4.6 * rem) };
         return { zones: zones, chips: chips, height: y + zones[""].h };
+    }
+
+    // Abre Módulos; con `m`, bajando hasta su tarjeta.
+    function _modulos(m) {
+        // Antes que la sección: la ventana baja cuando ya cargó Módulos.
+        Settings.jump = m ? "mc-" + m : "";
+        Settings.tab = "modulos";
     }
 
     // Guarda `mods`, salvo que la barra quede vacía.
@@ -114,15 +122,42 @@ Item {
             width: parent.width
             spacing: .5 * editor.em
 
+            // `.mtop`: el texto y "Abrir Módulos".
+            Item {
+                width: parent.width
+                height: Math.max(titulo.implicitHeight, abrir.height)
+
+                W.Label {
+                    id: titulo
+                    objectName: "modulos-texto"
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: .3 * editor.em
+                    width: abrir.x - x - .8 * editor.em
+                    text: "Módulos: arrastralos para ordenarlos; su estilo está en Módulos"
+                    size: .92
+                    weight: 650
+                    dim: true
+                    wrapMode: Text.WordWrap
+                }
+
+                W.Btn {
+                    id: abrir
+                    objectName: "abrir-modulos"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: editor._iconos ? "widgets" : ""
+                    text: "Abrir Módulos"
+                    onClicked: editor._modulos("")
+                }
+            }
+
+            // Mide un renglón de los títulos de las zonas.
             W.Label {
-                id: titulo
-                x: .3 * editor.em
-                width: parent.width - x
-                text: "Módulos: arrastralos, o tocá uno para ver sus opciones"
+                id: renglon
+                visible: false
+                text: "Sin usar"
                 size: .92
                 weight: 650
-                dim: true
-                wrapMode: Text.WordWrap
             }
 
             Item {
@@ -249,49 +284,22 @@ Item {
             }
 
             W.SetRow {
-                objectName: "extra-fecha"
-                visible: editor.sel === "clock"
-                label: "Mostrar la fecha"
-
-                W.Switch {
-                    objectName: "sw-fecha"
-                    checked: editor.c.fecha === "si"
-                    onToggled: Config.set("fecha", checked ? "no" : "si")
+                objectName: "extra-estilo"
+                visible: editor.sel in S.ST
+                label: "Estilo y opciones"
+                desc: {
+                    const st = S.ST[editor.sel];
+                    if (!st)
+                        return "";
+                    const v = B.styleOf(st[1].map(x => x[0]), editor.c[st[0]]);
+                    return st[1].find(x => x[0] === v)[1];
                 }
-            }
 
-            W.SetRow {
-                objectName: "extra-segundos"
-                visible: editor.sel === "clock"
-                label: "Mostrar los segundos"
-
-                W.Switch {
-                    checked: editor.c.segundos === "si"
-                    onToggled: Config.set("segundos", checked ? "no" : "si")
-                }
-            }
-
-            W.SetRow {
-                objectName: "extra-formato"
-                visible: editor.sel === "clock"
-                label: "Formato"
-
-                W.Seg {
-                    options: [["24", "24 h"], ["12", "12 h"]]
-                    current: editor.c.formato
-                    onPicked: v => Config.set("formato", v)
-                }
-            }
-
-            W.SetRow {
-                objectName: "extra-tags"
-                visible: editor.sel === "tags"
-                label: "Se muestran como"
-
-                W.Seg {
-                    options: [["formas", "Puntos"], ["numeros", "Números"]]
-                    current: editor.c.tags
-                    onPicked: v => Config.set("tags", v)
+                W.Btn {
+                    objectName: "ver-en-modulos"
+                    icon: editor._iconos ? "widgets" : ""
+                    text: "Ver en Módulos"
+                    onClicked: editor._modulos(editor.sel)
                 }
             }
 
@@ -306,28 +314,6 @@ Item {
                     key: "espacios"
                     min: 1
                     max: 10
-                }
-            }
-
-            W.SetRow {
-                objectName: "extra-cancion"
-                visible: editor.sel === "mus"
-                label: "Mostrar el nombre de la canción"
-
-                W.Switch {
-                    checked: editor.c.cancion === "si"
-                    onToggled: Config.set("cancion", checked ? "no" : "si")
-                }
-            }
-
-            W.SetRow {
-                objectName: "extra-volnum"
-                visible: editor.sel === "ctl"
-                label: "Mostrar el volumen en número"
-
-                W.Switch {
-                    checked: editor.c.volnum === "si"
-                    onToggled: Config.set("volnum", checked ? "no" : "si")
                 }
             }
         }

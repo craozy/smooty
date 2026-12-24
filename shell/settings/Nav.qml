@@ -11,7 +11,7 @@ Flickable {
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
     readonly property bool buscando: Settings.query.trim() !== ""
-    readonly property var filas: buscando ? S.search(Settings.query) : S.SEC.map(s => ({ label: s[1], tab: s[0], icon: s[2], short: "" }))
+    readonly property var filas: buscando ? S.search(Settings.query) : S.SEC.map(s => ({ label: s[1], tab: s[0], icon: s[2], short: "", jump: "" }))
 
     // Si Icon.qml se puede cargar.
     property bool iconos: false
@@ -108,8 +108,9 @@ Flickable {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        const tab = fila.modelData.tab;
-                        Settings.tab = tab;
+                        Settings.tab = fila.modelData.tab;
+                        // Un ajuste de Módulos baja hasta la tarjeta de su módulo.
+                        Settings.jump = fila.modelData.jump;
                         nav.picked();
                     }
                 }

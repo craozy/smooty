@@ -1,5 +1,6 @@
 .pragma library
 .import "../panels/tools.js" as T
+.import "../core/config.js" as C
 
 // La ventana de Ajustes: secciones, búsqueda, tamaño y lugar, como el prototipo.
 
@@ -43,15 +44,22 @@ var FILES = {
     sistema: 'sections/Sistema.qml'
 };
 
-// Lo que encuentra la búsqueda: [texto, sección]. El `IDX` del prototipo y lo nuevo de la etapa 4.
+// Lo que encuentra la búsqueda: [texto, sección, tarjeta de Módulos a la que baja (opcional)].
+// El `IDX` del prototipo y lo nuevo de la etapa 4.
 var IDX = [
     ['Resolución', 'pantalla'], ['Frecuencia, Hz', 'pantalla'], ['Escala', 'pantalla'], ['Rotación', 'pantalla'],
     ['Frecuencia variable, VRR', 'pantalla'], ['Brillo', 'pantalla'], ['Luz cálida', 'pantalla'],
     ['Salida de audio', 'sonido'], ['Volumen por app', 'sonido'], ['Micrófono', 'sonido'], ['Reducción de ruido', 'sonido'],
-    ['Orden de los módulos', 'barra'], ['Módulos y estilos', 'modulos'], ['Estilo de los espacios', 'modulos'],
-    ['Estilo del reloj', 'modulos'], ['Estilo de la música', 'modulos'], ['Red, volumen y batería', 'modulos'],
-    ['Uso del sistema, CPU y GPU', 'modulos'], ['Alto de la barra', 'barra'], ['Barra arriba o abajo', 'barra'],
-    ['Reloj, fecha y segundos', 'modulos'], ['Espacios, números', 'modulos'],
+    ['Orden de los módulos', 'barra'], ['Módulos y estilos', 'modulos'], ['Estilo de los espacios', 'modulos', 'tags'],
+    ['Estilo del reloj', 'modulos', 'clock'], ['Estilo de la música', 'modulos', 'mus'],
+    ['Red, volumen y batería', 'modulos', 'ctl'], ['Uso del sistema, CPU y GPU', 'modulos', 'sys'],
+    ['Estilo del launcher', 'modulos', 'run'], ['Estilo del título', 'modulos', 'title'],
+    ['Estilo del clima', 'modulos', 'wea'], ['Estilo de las notificaciones', 'modulos', 'bell'],
+    ['Campanita animada', 'modulos', 'bell'], ['Estilo del botón de apagar', 'modulos', 'pow'],
+    ['Estilo de la bandeja', 'modulos', 'tray'], ['Estilo del idioma', 'modulos', 'lang'],
+    ['Estilo de Ajustes', 'modulos', 'set'],
+    ['Alto de la barra', 'barra'], ['Barra arriba o abajo', 'barra'],
+    ['Reloj, fecha y segundos', 'modulos', 'clock'], ['Espacios, números', 'modulos', 'tags'],
     ['Fondo de pantalla', 'apariencia'], ['Colores y tema', 'apariencia'], ['Modo claro u oscuro', 'apariencia'],
     ['Redondez', 'apariencia'], ['Opacidad', 'apariencia'], ['Desenfoque', 'apariencia'], ['Letra', 'apariencia'],
     ['Tamaño general', 'apariencia'],
@@ -71,6 +79,58 @@ var IDX = [
     ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse']
 ];
 
+// Ajustes → Módulos, como `ST` del prototipo: módulo → [clave de la config, [[estilo, nombre]],
+// título de la tarjeta]. El de fábrica es el primer estilo.
+var ST = {
+    tags: ['tags', [['formas', 'Formas'], ['pildoras', 'Píldoras'], ['numeros', 'Números'], ['rastro', 'Rastro']], 'Espacios'],
+    clock: ['reloj', [['clasico', 'Clásico'], ['pildora', 'Píldora'], ['insignia', 'Insignia']], 'Reloj'],
+    mus: ['musica', [['clasico', 'Clásico'], ['mini', 'Mini'], ['ambiente', 'Ambiente']], 'Música'],
+    ctl: ['estado', [['iconos', 'Íconos'], ['texto', 'Texto'], ['anillo', 'Anillo']], 'Estado: red, volumen y batería'],
+    sys: ['sistema', [['texto', 'Texto'], ['anillo', 'Anillo'], ['onda', 'Onda']], 'Sistema: CPU y GPU'],
+    run: ['lanzador', [['icono', 'Ícono'], ['texto', 'Texto'], ['puntos', 'Puntos']], 'Launcher'],
+    title: ['titulo', [['texto', 'Texto'], ['icono', 'Con ícono'], ['pildora', 'Píldora']], 'Título de ventana'],
+    wea: ['clima', [['clasico', 'Clásico'], ['pildora', 'Píldora'], ['detalle', 'Detalle']], 'Clima'],
+    bell: ['avisos', [['insignia', 'Insignia'], ['punto', 'Punto'], ['contador', 'Contador']], 'Notificaciones'],
+    pow: ['apagar', [['icono', 'Ícono'], ['acento', 'Acento'], ['texto', 'Texto']], 'Apagar'],
+    tray: ['bandeja', [['iconos', 'Íconos'], ['recuadros', 'Recuadros'], ['plegada', 'Plegada']], 'Bandeja'],
+    lang: ['idioma', [['texto', 'Texto'], ['icono', 'Con ícono'], ['pildora', 'Píldora']], 'Idioma del teclado'],
+    set: ['ajustes', [['icono', 'Ícono'], ['giro', 'Giro'], ['texto', 'Texto']], 'Ajustes']
+};
+
+// Las opciones de cada tarjeta, debajo de los estilos, como `mrows` del prototipo: interruptores
+// de una clave 'si'/'no', o botones segmentados con `options`.
+var OPTS = {
+    clock: [
+        { key: 'fecha', label: 'Mostrar la fecha' },
+        { key: 'segundos', label: 'Mostrar los segundos' },
+        { key: 'formato', label: 'Formato', options: [['24', '24 h'], ['12', '12 h']] }
+    ],
+    mus: [{ key: 'cancion', label: 'Mostrar el nombre de la canción' }],
+    ctl: [
+        { key: 'volnum', label: 'Mostrar el volumen en número' },
+        { key: 'bateria', label: 'Mostrar la batería' }
+    ],
+    bell: [{ key: 'campana', label: 'Animar la campanita', desc: 'Se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto' }]
+};
+
+// Si la opción `key` se ve con el estilo `style`: Mini no muestra la canción y el número del
+// volumen es solo de Íconos.
+function optShown(key, style) {
+    return !(key === 'cancion' && style === 'mini') && !(key === 'volnum' && style !== 'iconos');
+}
+
+// La descripción de la opción `o` con el estilo `style`.
+function optDesc(o, style) {
+    return o.key === 'fecha' && style === 'insignia' ? 'Va en la etiqueta' : o.desc || '';
+}
+
+// Las tarjetas de Módulos: primero las de la barra, en su orden; después las demás, en el
+// orden de `MO_KEYS`.
+function cards(mods) {
+    const enBarra = C.ZONES.reduce((a, z) => a.concat(mods[z] || []), []);
+    return enBarra.concat(C.MO_KEYS).filter((m, i, a) => m in ST && a.indexOf(m) === i);
+}
+
 function section(key) {
     return SEC.find(s => s[0] === key) || null;
 }
@@ -82,13 +142,13 @@ function resolve(name) {
     return section(name) ? { tab: name, jump: '' } : null;
 }
 
-// Los ajustes que coinciden con `q`, sin mayúsculas ni tildes; hasta 10. `short` es la primera
-// palabra del título de la sección.
+// Los ajustes que coinciden con `q`, sin mayúsculas ni tildes; hasta 12. `short` es la primera
+// palabra del título de la sección; `jump`, la tarjeta de Módulos a la que baja, o ''.
 function search(q) {
     const n = T.nrm(q.trim());
-    return IDX.filter(x => T.nrm(x[0]).includes(n)).slice(0, 10).map(x => {
+    return IDX.filter(x => T.nrm(x[0]).includes(n)).slice(0, 12).map(x => {
         const s = section(x[1]);
-        return { label: x[0], tab: x[1], icon: s[2], short: s[1].split(' ')[0] };
+        return { label: x[0], tab: x[1], icon: s[2], short: s[1].split(' ')[0], jump: x[2] ? 'mc-' + x[2] : '' };
     });
 }
 

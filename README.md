@@ -324,11 +324,11 @@ Llamadas por IPC:
 
 - `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
-- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
+- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
 ## Ajustes
 
-Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 14 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
+Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 15 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
 
 Algunas cosas que conviene saber:
 
@@ -349,6 +349,19 @@ Algunas cosas que conviene saber:
 - **Energía y bloqueo:** bloquear, apagar la pantalla y suspender por inactividad, salvo con "Sin suspender" prendido. Antes de suspender siempre se bloquea (por inactividad, suspende recién cuando el compositor confirma que el bloqueo cubre todas las pantallas, o a los 300 ms), y `loginctl lock-session` también bloquea.
 - **Apps:** las apps predeterminadas. La terminal se guarda solo en Smooty (no hay un estándar) y la usan el atajo, el lanzador y las apps de terminal. El navegador, los archivos y el editor se cambian también en el sistema (`xdg-mime`, `xdg-settings`).
   - **Nautilus** llega como dependencia de `xdg-desktop-portal-gnome` (el portal que usa Niri) y no se puede desinstalar sin romperlo: si lo trajo una dependencia y está Folio, `smooty-core setup` lo saca del lanzador (una copia de su entrada con `NoDisplay=true` en `~/.local/share/applications/`) y deja Folio para abrir carpetas, si no había otra app elegida. Si instalaste Nautilus vos, queda.
+
+### Módulos
+
+En Ajustes → Módulos se elige cómo se ve cada módulo de la barra. Cada tarjeta muestra el módulo con cada uno de sus estilos, en vivo y sobre tu fondo de pantalla (con movimiento reducido, quietos); tocás uno y la barra cambia en el momento. Las tarjetas van en el orden de la barra y al final las de los módulos que no están, con "Sumar" para ponerlos a la derecha. El orden se cambia en Barra superior, donde "Ver en Módulos" lleva a la tarjeta del módulo elegido; la búsqueda también ("Estilo del reloj", "Campanita animada"…).
+
+- **Espacios:** Formas, Píldoras (el activo se estira), Números y Rastro (una línea que va al activo).
+- **Reloj:** Clásico, Píldora e Insignia (la hora y una burbuja con el día). Debajo, la fecha, los segundos y 24 o 12 h.
+- **Música:** Clásico, Mini (la portada en un anillo con el avance) y Ambiente (un tinte con los colores de la portada). "Mostrar el nombre de la canción", salvo en Mini.
+- **Estado (red, volumen y batería):** Íconos, Texto (cada ícono con su porcentaje) y Anillo. El número del volumen, solo en Íconos, y "Mostrar la batería": el ícono con el porcentaje según el estilo, solo si hay una batería (la da UPower). En una PC de escritorio no aparece nada.
+- **Sistema (CPU y GPU):** Texto, Anillo y Onda (un gráfico chico de lo último).
+- **Los demás:** Launcher (Ícono, Texto, Puntos), Título de ventana (Texto, Con ícono, Píldora), Clima (Clásico, Píldora, Detalle), Notificaciones (Insignia, Punto, Contador), Apagar (Ícono, Acento, Texto), Bandeja (Íconos, Recuadros, Plegada), Idioma del teclado (Texto, Con ícono, Píldora) y Ajustes (Ícono, Giro, Texto). En Notificaciones, "Animar la campanita": se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto.
+
+En `config.json` son `tags`, `reloj`, `musica`, `estado`, `sistema`, `lanzador`, `titulo`, `clima`, `avisos`, `apagar`, `bandeja`, `idioma` y `ajustes` (de fábrica, el primero de cada lista, que es como se veía antes), y `bateria` y `campana` (`si` o `no`). Un valor desconocido vuelve al de fábrica, así que una configuración vieja se ve igual que antes.
 
 ## Temas para otras apps
 
@@ -519,6 +532,7 @@ Lo de la etapa 4, en cada compositor:
 - **Nautilus:** que no aparezca en el lanzador y que las carpetas se abran con Folio.
 - **Neovim:** que el tema se recargue solo al cambiar los colores.
 - **La ventana de Ajustes** recibe el teclado al hacer clic en un campo.
+- **Ajustes → Módulos:** las vistas previas con sus íconos (en los tests no cargan), que se achiquen si no entran en el tile, y que al tocar uno la barra cambie con el resorte.
 - **Fondos:** arrastrar imágenes desde el gestor de archivos a las miniaturas.
 - **La pantalla de inicio:**
   - que aparezca en cada compositor mínimo y que el compositor salga solo al iniciar la sesión;
