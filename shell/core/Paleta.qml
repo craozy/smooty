@@ -1,5 +1,4 @@
 import QtQuick
-import "."
 
 // Una paleta: los 12 colores que manda el núcleo, que cambian de a poco, y las superficies que
 // salen de ellos. Con `black` va sobre negro y sin transparencia.
