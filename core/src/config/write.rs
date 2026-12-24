@@ -364,7 +364,7 @@ pub fn render(kind: Kind, settings: &Gen, env: &Env, home: &Path) -> (String, Ct
 
 /// Los nombres de los nodos de primer nivel de un archivo KDL, en orden. Saltea lo que
 /// está entre comillas y los comentarios `//` (alcanza para los archivos de Niri).
-fn top_level_nodes(kdl: &str) -> Vec<String> {
+pub(crate) fn top_level_nodes(kdl: &str) -> Vec<String> {
     let mut nodes = Vec::new();
     let mut depth = 0usize;
     for line in kdl.lines() {

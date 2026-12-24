@@ -2,6 +2,10 @@
 // ventanas y los atajos los arma Smooty aparte. Mover y redimensionar con Super y el
 // mouse ya vienen incluidos en Niri.
 
+// Las ventanas sin la barra de título que dibujan ellas (cerrar, minimizar…): las que
+// lo admiten dejan que Niri las muestre solas, con el anillo de foco.
+prefer-no-csd
+
 // WezTerm no dibuja hasta que elige su propio ancho.
 window-rule {
     match app-id=r#"^org\.wezfurlong\.wezterm$"#
