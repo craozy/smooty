@@ -169,6 +169,7 @@ fn wallhaven_item(v: &Value) -> Option<WebItem> {
         w: dim(v, "dimension_x")?,
         h: dim(v, "dimension_y")?,
         ext: ext_of(full.rsplit_once('.')?.1)?.into(),
+        have: String::new(),
     })
 }
 
@@ -201,16 +202,34 @@ fn search_wallhaven(s: &Search, get: &Get) -> Result<(Vec<WebItem>, bool), Strin
     }
 }
 
-/// Si `s` pide Wallhaven, lo busca y emite su `web_results`: con los fondos, o con el
-/// error (también si entra en pánico). Las otras fuentes no se contestan.
-pub fn search(s: &Search, get: &Get, emit: &dyn Fn(Event)) {
+/// El fondo `<source>-<id>` si ya está en `dir`, con la extensión `ext` o con cualquiera de
+/// las que se guardan.
+fn existing(dir: &Path, source: &str, id: &str, ext: &str) -> Option<PathBuf> {
+    let stem = dir.join(format!("{source}-{id}"));
+    [ext, "jpg", "png", "webp"]
+        .iter()
+        .map(|ext| stem.with_extension(ext))
+        .find(|path| path.is_file())
+}
+
+/// Si `s` pide Wallhaven, lo busca y emite su `web_results`: con los fondos (los que ya
+/// están en `dir`, con su ruta en `have`), o con el error (también si entra en pánico). Las
+/// otras fuentes no se contestan.
+pub fn search(s: &Search, dir: &Path, get: &Get, emit: &dyn Fn(Event)) {
     if !s.sources.iter().any(|source| source == WALLHAVEN) {
         return;
     }
     let result = panic::catch_unwind(AssertUnwindSafe(|| search_wallhaven(s, get)))
         .unwrap_or_else(|payload| Err(format!("Falló la búsqueda: {}", panic_text(&*payload))));
     let (items, more, error) = match result {
-        Ok((items, more)) => (items, more, String::new()),
+        Ok((mut items, more)) => {
+            for item in &mut items {
+                if let Some(path) = existing(dir, &item.source, &item.id, &item.ext) {
+                    item.have = path.to_string_lossy().into_owned();
+                }
+            }
+            (items, more, String::new())
+        }
         Err(error) => (Vec::new(), false, error),
     };
     emit(Event::WebResults {
@@ -313,11 +332,7 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
     // Se guarda con la extensión de lo que llegó, que puede no ser la anunciada: ya
     // está si existe con cualquiera, empezando por la anunciada.
     let stem = dir.join(format!("{}-{id}", d.source));
-    let have = [ext, "jpg", "png", "webp"]
-        .iter()
-        .map(|ext| stem.with_extension(ext))
-        .find(|path| path.is_file());
-    if let Some(path) = have {
+    if let Some(path) = existing(dir, &d.source, id, ext) {
         return send("listo", 1.0, &path.to_string_lossy(), "");
     }
     if let Err(e) = fs::create_dir_all(dir) {
@@ -341,15 +356,16 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
 /// en hilos propios: una bajada larga no frena una búsqueda. De las búsquedas que se
 /// juntan mientras se contesta una, solo importa la última.
 pub fn run(home: &Path, rx: Receiver<WebMsg>, emit: Emit, get: Get, save: Save) {
-    let (searches, pending) = mpsc::channel::<Search>();
+    let (searches, pending) = mpsc::channel::<(Search, PathBuf)>();
     {
         let emit = emit.clone();
         thread::spawn(move || {
-            while let Ok(mut s) = pending.recv() {
+            while let Ok(mut next) = pending.recv() {
                 while let Ok(newer) = pending.try_recv() {
-                    s = newer;
+                    next = newer;
                 }
-                search(&s, &get, &*emit);
+                let (s, dir) = next;
+                search(&s, &dir, &get, &*emit);
             }
         });
     }
@@ -365,7 +381,7 @@ pub fn run(home: &Path, rx: Receiver<WebMsg>, emit: Emit, get: Get, save: Save) 
         match msg {
             WebMsg::Dir(chosen) => dir = wallpapers::resolve(home, &chosen),
             WebMsg::Search(s) => {
-                let _ = searches.send(s);
+                let _ = searches.send((s, dir.clone()));
             }
             WebMsg::Download(d) => {
                 let _ = downloads.send((d, dir.clone()));
@@ -512,6 +528,7 @@ mod tests {
                 w: 3840,
                 h: 2160,
                 ext: "jpg".into(),
+                have: String::new(),
             }
         );
         assert!(items.iter().any(|i| i.ext == "png"), "{items:?}");
@@ -891,7 +908,7 @@ mod tests {
     #[test]
     fn search_answers_only_for_wallhaven() {
         let (seen, emit) = recorder();
-        search(&popular(7), &getter(fixture), &emit);
+        search(&popular(7), Path::new("/nada"), &getter(fixture), &emit);
         assert_eq!(
             results(&seen),
             [("wallhaven".into(), 7, 24, true, String::new())]
@@ -902,8 +919,28 @@ mod tests {
             sources: vec!["wallhalla".into()],
             ..popular(8)
         };
-        search(&none, &getter(|| panic!("no tenía que buscar")), &emit);
+        search(
+            &none,
+            Path::new("/nada"),
+            &getter(|| panic!("no tenía que buscar")),
+            &emit,
+        );
         assert!(seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn search_marks_what_is_already_in_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let have = tmp.path().join("wallhaven-3ll3wd.webp");
+        fs::write(&have, b"RIFF").unwrap();
+        let (seen, emit) = recorder();
+        search(&popular(7), tmp.path(), &getter(fixture), &emit);
+        let Event::WebResults { items, .. } = &seen.lock().unwrap()[0] else {
+            panic!("esperaba resultados");
+        };
+        assert_eq!(items[0].id, "3ll3wd");
+        assert_eq!(items[0].have, have.to_str().unwrap());
+        assert!(items[1..].iter().all(|i| i.have.is_empty()));
     }
 
     #[test]
@@ -919,7 +956,7 @@ mod tests {
         ];
         for (answer, error) in cases {
             let (seen, emit) = recorder();
-            search(&popular(1), &getter(answer), &emit);
+            search(&popular(1), Path::new("/nada"), &getter(answer), &emit);
             assert_eq!(results(&seen), [("wallhaven".into(), 1, 0, false, error)]);
         }
     }
@@ -927,7 +964,12 @@ mod tests {
     #[test]
     fn search_survives_a_panic() {
         let (seen, emit) = recorder();
-        search(&popular(1), &getter(|| panic!("se rompió")), &emit);
+        search(
+            &popular(1),
+            Path::new("/nada"),
+            &getter(|| panic!("se rompió")),
+            &emit,
+        );
         let got = results(&seen);
         assert_eq!(got.len(), 1);
         assert!(got[0].4.contains("se rompió"), "{got:?}");

@@ -153,6 +153,8 @@ pub struct WebItem {
     pub w: u32,
     pub h: u32,
     pub ext: String,
+    /// La ruta si ya está en la carpeta de fondos; vacía si no.
+    pub have: String,
 }
 
 /// Lo que el núcleo le manda a la shell.
@@ -909,6 +911,7 @@ mod tests {
             w: 3840,
             h: 2160,
             ext: "jpg".into(),
+            have: String::new(),
         };
         assert_eq!(
             serde_json::to_string(&Event::WebResults {
@@ -920,7 +923,7 @@ mod tests {
                 error: String::new(),
             })
             .unwrap(),
-            r#"{"ev":"web_results","id":3,"source":"wallhaven","page":1,"items":[{"source":"wallhaven","id":"3ll3wd","title":"","thumb":"https://th.wallhaven.cc/lg/3l/3ll3wd.jpg","full":"https://w.wallhaven.cc/full/3l/wallhaven-3ll3wd.jpg","w":3840,"h":2160,"ext":"jpg"}],"more":false,"error":""}"#
+            r#"{"ev":"web_results","id":3,"source":"wallhaven","page":1,"items":[{"source":"wallhaven","id":"3ll3wd","title":"","thumb":"https://th.wallhaven.cc/lg/3l/3ll3wd.jpg","full":"https://w.wallhaven.cc/full/3l/wallhaven-3ll3wd.jpg","w":3840,"h":2160,"ext":"jpg","have":""}],"more":false,"error":""}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::WebDownload {

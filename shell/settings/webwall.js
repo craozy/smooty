@@ -111,8 +111,12 @@ function lower(resKey) {
     return i >= 0 && i < RES.length - 1 ? RES[i + 1][0] : '';
 }
 
-// Si ya está en la carpeta de fondos (`wallhaven-<id>.<ext>`), su ruta; si no, vacío.
+// Si ya está en la carpeta de fondos (`wallhaven-<id>.<ext>`), su ruta; si no, vacío. El
+// núcleo lo dice en `have` al buscar; la lista de fondos (solo los más nuevos) lo ve si se bajó
+// después.
 function downloaded(files, item) {
+    if (item.have)
+        return item.have;
     const name = item.source + '-' + item.id + '.';
     return files.find(f => f.slice(f.lastIndexOf('/') + 1).indexOf(name) === 0) || '';
 }

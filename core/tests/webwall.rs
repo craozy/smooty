@@ -137,6 +137,27 @@ fn search_answers_only_for_wallhaven() {
     serve.close();
 }
 
+/// Lo que ya está en la carpeta de fondos viene marcado con su ruta, aunque sea de hace
+/// mucho (la lista de fondos de la shell solo tiene los más nuevos).
+#[test]
+fn search_marks_what_is_already_in_the_folder() {
+    let (dir, env) = session();
+    let walls = walls(dir.path());
+    fs::create_dir_all(&walls).unwrap();
+    let have = walls.join("wallhaven-3ll3wd.png");
+    fs::write(&have, b"\x89PNG").unwrap();
+    let mut serve = Serve::start(env);
+    serve.send(
+        r#"{"cmd":"web_search","id":1,"query":"","sources":["wallhaven"],"min_w":3840,"min_h":2160,"page":1}"#,
+    );
+    let (results, _) = serve.until("web_results");
+    let items = results["items"].as_array().unwrap();
+    assert_eq!(items[0]["id"], "3ll3wd");
+    assert_eq!(items[0]["have"], have.to_str().unwrap());
+    assert!(items[1..].iter().all(|i| i["have"] == ""), "{items:?}");
+    serve.close();
+}
+
 #[test]
 fn download_lands_in_the_wallpaper_folder() {
     let (dir, env) = session();

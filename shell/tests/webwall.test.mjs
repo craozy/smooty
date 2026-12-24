@@ -101,6 +101,9 @@ test('already_downloaded_is_in_the_folder', () => {
     assert.equal(W.downloaded(files, item('wallhalla', '77')), '/f/wallhalla-77.webp');
     assert.equal(W.downloaded(files, item('wallhalla', '7')), '');
     assert.equal(W.downloaded([], item('wallhaven', 'a')), '');
+    // El núcleo marca lo que ya está, aunque no esté entre los más nuevos de la lista.
+    assert.equal(W.downloaded([], Object.assign(item('wallhaven', 'viejo'), { have: '/f/wallhaven-viejo.jpg' })), '/f/wallhaven-viejo.jpg');
+    assert.equal(W.downloaded(files, Object.assign(item('wallhaven', 'a'), { have: '' })), '/f/wallhaven-a.png');
     assert.equal(W.key(item('wallhaven', 'a')), 'wallhaven:a');
     assert.equal(W.size(item('wallhaven', 'a')), '3840×2160');
 });
