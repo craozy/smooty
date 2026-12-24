@@ -147,6 +147,16 @@ TestCase {
 
     // La contraseña entra por un TextInput invisible: así llegan las tildes con tecla muerta,
     // compose y los métodos de entrada. Lo que recibe pasa a `st.pw` y no queda en él.
+    function test_shapes_stay_in_one_row() {
+        for (let n = 1; n <= 8; n++) {
+            tipear("a");
+            tryVerify(() => formas() === n);
+            wait(20);
+            const y = todos(vista, Blob).map(f => f.y);
+            verify(y.every(v => v === y[0]), n + " formas: " + y);
+        }
+    }
+
     function test_password_goes_through_a_hidden_text_input() {
         const entrada = findChild(vista, "entrada");
         verify(entrada instanceof TextInput);

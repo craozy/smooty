@@ -15,7 +15,11 @@ var DEF = {
     motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [],
     lk: '10', so: '12', su: 'nunca',
     nav: '', ter: '', arc: '', ed: '',
-    temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 }, sinLinea: [], plantillas: [],
+    temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 }, sinLinea: [], plantillas: [],
+    // Terminal: vacía o 0, lo que diga kitty.conf.
+    promptEstilo: 'pildoras', terLetra: '', terTam: 0,
+    // Mouse: de fábrica no se toca el cursor.
+    cursor: 'sistema', curTema: '', curColor: 'oscuro', curSombra: 1, curTam: 24,
     atajos: {}, teclado: '', generar: '', pantallas: {},
     ses: '', dmw: 1, dmu: 1
 };
@@ -31,7 +35,7 @@ var ZONES = ['izq', 'cen', 'der'];
 var RANGES = {
     rebote: [0, 90], velocidad: [40, 200], redondez: [0, 150], alto: [30, 56],
     separacion: [2, 20], opacidad: [35, 100], escala: [80, 130], espacios: [1, 10],
-    warm: [0, 100]
+    warm: [0, 100], terTam: [0, 24], curTam: [16, 64]
 };
 
 // Temas fijos: [nombre, tono, croma].
@@ -45,8 +49,8 @@ var TH = {
 
 // Claves de texto libre (fondoPropio: ruta de una imagen propia, o vacío; city: ciudad del clima;
 // carpeta: la de fondos, vacía = la de fábrica; nav, ter, arc, ed: apps predeterminadas;
-// teclado: distribución XKB; ses: sesión de la pantalla de inicio, vacía = la del compositor).
-var STRINGS = ['fondoPropio', 'city', 'carpeta', 'nav', 'ter', 'arc', 'ed', 'teclado', 'ses'];
+// terLetra: la letra de kitty; curTema: el tema de cursor instalado que se eligió; teclado: distribución XKB; ses: sesión de la pantalla de inicio, vacía = la del compositor).
+var STRINGS = ['fondoPropio', 'city', 'carpeta', 'nav', 'ter', 'arc', 'ed', 'teclado', 'ses', 'terLetra', 'curTema'];
 
 // Claves con opciones fijas.
 var ENUMS = {
@@ -81,6 +85,10 @@ var ENUMS = {
     lk: MINUTOS,
     so: MINUTOS,
     su: MINUTOS,
+    promptEstilo: ['pildoras', 'simple', 'bloques', 'corchetes', 'minimo'],
+    cursor: ['sistema', 'smooty', 'tema'],
+    curColor: ['oscuro', 'claro', 'acento'],
+    curSombra: [0, 1],
     generar: ['', 'si', 'no'],
     dmw: [0, 1],
     dmu: [0, 1]
@@ -192,6 +200,9 @@ function sanitize(raw) {
     // La cantidad de espacios y la luz cálida son enteras (el núcleo espera enteros).
     c.espacios = Math.round(c.espacios);
     c.warm = Math.round(c.warm);
+    c.curTam = Math.round(c.curTam);
+    // El tamaño de la terminal también; 0 es sin elegir, y con menos de 7 no se lee.
+    c.terTam = c.terTam > 0 ? Math.max(7, Math.round(c.terTam)) : 0;
     for (const k in ENUMS) {
         if (ENUMS[k].indexOf(c[k]) < 0)
             c[k] = DEF[k];

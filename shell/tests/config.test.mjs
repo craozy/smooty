@@ -133,7 +133,8 @@ test('sanitize_rounds_warm', () => {
 test('stage_four_defaults', () => {
     const want = {
         motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [], lk: '10', so: '12', su: 'nunca',
-        nav: '', ter: '', arc: '', ed: '', temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 },
+        nav: '', ter: '', arc: '', ed: '', temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 }, promptEstilo: 'pildoras', terLetra: '', terTam: 0,
+        cursor: 'sistema', curTema: '', curColor: 'oscuro', curSombra: 1, curTam: 24,
         sinLinea: [], plantillas: [], atajos: {}, teclado: '', generar: '', pantallas: {}, ses: '', dmw: 1, dmu: 1
     };
     for (const [k, v] of Object.entries(want)) assert.deepEqual(def[k], v, k);
@@ -164,7 +165,7 @@ test('sanitize_compound_keys', () => {
     }
 
     assert.deepEqual(clean({ temas: { kitty: 5, otro: 1 } }).temas, def.temas);
-    assert.deepEqual(clean({ temas: { qt: 1, zen: 1, gtk: 0 } }).temas, { kitty: 1, gtk: 0, qt: 1, bordes: 1, nvim: 0, zen: 1 });
+    assert.deepEqual(clean({ temas: { qt: 1, zen: 1, gtk: 0 } }).temas, { kitty: 1, gtk: 0, qt: 1, bordes: 1, nvim: 0, zen: 1, prompt: 0 });
     for (const bad of [null, [1], 'x']) assert.deepEqual(clean({ temas: bad }).temas, def.temas);
 
     assert.deepEqual(clean({ atajos: { run: 7 } }).atajos, {});

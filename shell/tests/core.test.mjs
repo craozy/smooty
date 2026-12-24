@@ -256,6 +256,7 @@ test('reduce_stage_four_events', () => {
         keyboard: [{ layouts: ['latam', 'us'], current: 1, short: 'US' }, 'keyboard'],
         zen: [{ state: 'listo', msg: '' }, 'zen'],
         nvim: [{ state: 'preguntar', backup: '', msg: '' }, 'nvim'],
+        cursor: [{ theme: 'Smooty-1', size: 24, preview: '/x', themes: ['Adwaita'], busy: false, msg: '' }, 'cursor'],
         ruido: [{ available: true, on: true }, 'ruido'],
         wallpapers: [{ dir: '/h/Pictures/Wallpapers', files: ['a.jpg'] }, 'wallpapers']
     };
@@ -283,13 +284,15 @@ test('night_request_city', () => {
 });
 
 test('themes_request', () => {
-    assert.deepEqual(plain(K.themesRequest(C.sanitize({}))), { cmd: 'themes', apps: ['kitty', 'gtk'], custom: [] });
+    assert.deepEqual(plain(K.themesRequest(C.sanitize({}))), { cmd: 'themes', apps: ['kitty', 'gtk'], custom: [], terminal: { prompt: 'pildoras', font: '', size: 0 } });
+    const t = C.sanitize({ promptEstilo: 'simple', terLetra: 'Hack', terTam: 9 });
+    assert.deepEqual(plain(K.themesRequest(t)).terminal, { prompt: 'simple', font: 'Hack', size: 9 });
     const c = C.sanitize({
         temas: { kitty: 0, gtk: 1, qt: 1, bordes: 1, nvim: 1, zen: 1 },
         plantillas: [{ entrada: '/t/a.txt', salida: '/o/a.txt' }]
     });
     assert.deepEqual(plain(K.themesRequest(c)), {
-        cmd: 'themes', apps: ['gtk', 'qt', 'nvim', 'zen'], custom: [{ input: '/t/a.txt', output: '/o/a.txt' }]
+        cmd: 'themes', apps: ['gtk', 'qt', 'nvim', 'zen'], custom: [{ input: '/t/a.txt', output: '/o/a.txt' }], terminal: { prompt: 'pildoras', font: '', size: 0 }
     });
 });
 
@@ -302,6 +305,12 @@ test('start_commands_stage_four', () => {
     assert.deepEqual(cmds.find(p => p.cmd === 'greeter_sync').look.session, 'Sway');
     const sin = plain(K.startCommands(C.sanitize({}), DIR, C.TH, HOME, 'hyprland'));
     assert.equal(sin.filter(p => p.cmd === 'ruido').length, 0);
+});
+
+test('cursor_request', () => {
+    assert.deepEqual(plain(K.cursorRequest(C.sanitize({}))), { cmd: 'cursor', mode: 'sistema', theme: '', style: 'oscuro', shadow: true, size: 24 });
+    const c = C.sanitize({ cursor: 'tema', curTema: 'Adwaita', curColor: 'otro', curSombra: 0, curTam: 99.4 });
+    assert.deepEqual(plain(K.cursorRequest(c)), { cmd: 'cursor', mode: 'tema', theme: 'Adwaita', style: 'oscuro', shadow: false, size: 64 });
 });
 
 test('session_name', () => {

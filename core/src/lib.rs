@@ -3,6 +3,7 @@
 pub mod color;
 pub mod compositor;
 pub mod config;
+pub mod cursor;
 pub mod greeter;
 pub mod proto;
 pub mod serve;

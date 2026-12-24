@@ -85,6 +85,12 @@
     --zen-main-browser-background-toolbar-old: var(--smooty-frame) !important;
   }
 
+  /* el centro de la pestaña vacía: Zen lo pinta de blanco traslúcido, claro aunque Smooty
+     esté en oscuro. Solo ahí: una página sin fondo propio podría quedar ilegible */
+  &[zen-has-empty-tab="true"] .browserSidebarContainer {
+    --zen-transparent-browser-background: {{colors.surface.default.hex}} !important;
+  }
+
   & zen-workspace,
   & .tabbrowser-tab[zen-essential="true"] {
     --tab-background-color-selected: var(--smooty-raised) !important;

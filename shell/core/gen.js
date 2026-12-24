@@ -19,7 +19,8 @@ function blurSupported(compositor) {
 }
 
 // `apps` es {terminal, browser, files}, cada una la app elegida o null.
-function settings(c, colors, apps, compositor) {
+// `cursor` es el evento del núcleo: hasta que el tema existe, no se escribe.
+function settings(c, colors, apps, compositor, cursor) {
     const command = a => a ? a.command : '';
     const outputs = {};
     for (const name in c.pantallas) {
@@ -32,6 +33,7 @@ function settings(c, colors, apps, compositor) {
         outputs: outputs,
         keyboard: c.teclado,
         blur: c.blur === 'si' && blurSupported(compositor),
-        borders: c.temas.bordes ? { active: colors.pri, inactive: colors.s3, text: colors.on } : null
+        borders: c.temas.bordes ? { active: colors.pri, inactive: colors.s3, text: colors.on } : null,
+        cursor: c.cursor !== 'sistema' && cursor.theme !== '' ? { theme: cursor.theme, size: cursor.size } : null
     };
 }

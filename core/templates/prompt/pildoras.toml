@@ -1,0 +1,67 @@
+# El prompt de Smooty: una píldora por dato, como las islas de la barra. Smooty lo vuelve
+# a escribir: para cambiarlo, apagalo en Ajustes → Terminal y usá tu propio starship.toml.
+#
+# Los colores son los de la terminal (en kitty, los de Smooty): siguen al fondo.
+# \ue0b6 y \ue0b4 son los bordes redondeados.
+"$schema" = "https://starship.rs/config-schema.json"
+
+# En una sola línea, sin un renglón en blanco antes.
+add_newline = false
+format = """
+$username\
+$hostname\
+$directory\
+$git_branch\
+$git_status\
+$cmd_duration\
+$character"""
+
+# Solo por SSH (y el usuario, también si es root).
+[username]
+format = "[\ue0b6](fg:purple)[$user]($style)[\ue0b4](fg:purple) "
+style_user = "fg:black bg:purple"
+style_root = "bold fg:black bg:red"
+
+[hostname]
+ssh_only = true
+format = "[\ue0b6](fg:purple)[$hostname]($style)[\ue0b4](fg:purple) "
+style = "fg:black bg:purple"
+
+[directory]
+format = "[\ue0b6](fg:green)[$path]($style)[$read_only]($read_only_style)[\ue0b4](fg:green) "
+style = "bold fg:black bg:green"
+read_only = " (solo lectura)"
+read_only_style = "fg:black bg:green"
+truncation_length = 3
+truncate_to_repo = false
+truncation_symbol = "…/"
+
+# La píldora de Git la abre git_branch y la cierra git_status (que no corre en un repo bare).
+[git_branch]
+format = "[\ue0b6](fg:bright-black)[$branch]($style)"
+style = "fg:white bg:bright-black"
+
+[git_status]
+format = "[$all_status$ahead_behind]($style)[\ue0b4](fg:bright-black) "
+style = "fg:yellow bg:bright-black"
+conflicted = " =${count}"
+stashed = ""
+deleted = " -${count}"
+renamed = " »${count}"
+modified = " ✱${count}"
+typechanged = " ✱${count}"
+staged = " +${count}"
+untracked = " ?${count}"
+ahead = " ⇡${count}"
+behind = " ⇣${count}"
+diverged = " ⇡${ahead_count} ⇣${behind_count}"
+
+[cmd_duration]
+min_time = 2_000
+format = "[\ue0b6](fg:bright-black)[$duration]($style)[\ue0b4](fg:bright-black) "
+style = "fg:white bg:bright-black"
+
+[character]
+success_symbol = "[❯](bold fg:green)"
+error_symbol = "[❯](bold fg:red)"
+vimcmd_symbol = "[❮](bold fg:green)"

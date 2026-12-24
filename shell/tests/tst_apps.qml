@@ -71,7 +71,7 @@ TestCase {
         ] };
         Stub.archivo.disco = "{}";
         Stub.archivo.loaded();
-        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
+        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
     }
 
     function init() {

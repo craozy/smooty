@@ -236,7 +236,7 @@ FocusScope {
                 readonly property int n: view.lockState ? view.lockState.shapes.length : 0
 
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(.9 * view.width, n * size + Math.max(0, n - 1) * spacing)
+                width: L.rowWidth(n, size, spacing, .9 * view.width)
                 spacing: .45 * view.em
 
                 Repeater {

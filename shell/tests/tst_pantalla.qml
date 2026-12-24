@@ -194,7 +194,7 @@ TestCase {
         compare(hijo("frecuencia").options, [[60, "60 Hz"], [143.97, "144 Hz"]]);
         mostrar(res);
         mouseClick(res, res.width / 2, res.height / 2);
-        const fila = hijo("fila-3", host.region.overlay);
+        const fila = hijo("fila-3", findChild(host, "ventana").overlay);
         mouseClick(fila, fila.width / 2, fila.height / 2);
         compare(pedidos("set_display"), [{
             cmd: "set_display",

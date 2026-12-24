@@ -1,4 +1,4 @@
-//! Las apps con tema (kitty, GTK, Qt, Neovim, Zen y las plantillas propias): dónde
+//! Las apps con tema (kitty, GTK, Qt, Neovim, Zen, el prompt y las plantillas propias): dónde
 //! sale cada una y la línea de importación que se ofrece.
 
 use std::fs;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Pal, template, zen};
 use crate::compositor::Env;
-use crate::proto::{Custom, ThemeApp};
+use crate::proto::{Custom, Terminal, ThemeApp};
 use crate::sys::{date, files};
 
 const KITTY: &str = include_str!("../../templates/kitty.conf");
@@ -16,23 +16,77 @@ const QT: &str = include_str!("../../templates/qt6ct.conf");
 const NVIM: &str = include_str!("../../templates/nvim-theme.lua");
 const ZEN_CHROME: &str = include_str!("../../templates/zen-chrome.css");
 const ZEN_CONTENT: &str = include_str!("../../templates/zen-content.css");
+/// Los estilos del prompt: el de fábrica va primero.
+const PROMPTS: [(&str, &str); 5] = [
+    (
+        "pildoras",
+        include_str!("../../templates/prompt/pildoras.toml"),
+    ),
+    ("simple", include_str!("../../templates/prompt/simple.toml")),
+    (
+        "bloques",
+        include_str!("../../templates/prompt/bloques.toml"),
+    ),
+    (
+        "corchetes",
+        include_str!("../../templates/prompt/corchetes.toml"),
+    ),
+    ("minimo", include_str!("../../templates/prompt/minimo.toml")),
+];
+const PROMPT_SH: &str = include_str!("../../templates/prompt/prompt.sh");
+const PROMPT_FISH: &str = include_str!("../../templates/prompt/prompt.fish");
 
 /// Los destinos conocidos, en el orden de sus filas.
-const APPS: [&str; 5] = ["kitty", "gtk", "qt", "nvim", "zen"];
+const APPS: [&str; 6] = ["kitty", "gtk", "qt", "nvim", "zen", "prompt"];
 
 const GTK_VERSIONS: [&str; 2] = ["3.0", "4.0"];
 
 /// La sección de `qt6ct.conf` donde va la paleta.
 const APPEARANCE: &str = "[Appearance]";
 
+/// La letra de kitty si no se eligió ninguna, que instala `install.sh`. Si no está, kitty
+/// usa otra.
+const KITTY_FONT: &str = "JetBrains Mono";
+
+/// Cuántos `include` de kitty se siguen, uno dentro de otro.
+const KITTY_INCLUDES: usize = 5;
+
+/// La línea del prompt en bash y zsh, y en fish. Con `$HOME`, no hay nada que escapar; sin
+/// el archivo (el prompt apagado), no hace nada.
+const LINE_SH: &str = r#"[ -r "$HOME/.config/smooty/themes/prompt.sh" ] && . "$HOME/.config/smooty/themes/prompt.sh""#;
+const LINE_FISH: &str = r#"test -r "$HOME/.config/smooty/themes/prompt.fish"; and source "$HOME/.config/smooty/themes/prompt.fish""#;
+
 /// Las rutas de plantillas propias que ya escribió Smooty, dentro de `themes`.
 const OWNED: &str = "propias";
+
+/// La configuración de Starship de `style`; si no se conoce, la de fábrica.
+fn prompt_style(style: &str) -> &'static str {
+    let found = PROMPTS.iter().find(|(id, _)| *id == style);
+    found.unwrap_or(&PROMPTS[0]).1
+}
 
 /// Las rutas de los temas.
 pub struct Paths {
     pub home: PathBuf,
     /// `~/.config/smooty/themes`.
     pub themes: PathBuf,
+    /// El archivo que lee la shell de la persona y la línea que carga el prompt; `None`
+    /// si no es bash, zsh ni fish.
+    rc: Option<(PathBuf, &'static str)>,
+}
+
+/// Según `$SHELL`: el archivo que lee al abrirse y la línea que va en él.
+fn shell_rc(env: &Env, home: &Path) -> Option<(PathBuf, &'static str)> {
+    match Path::new(env.get("SHELL")?).file_name()?.to_str()? {
+        "bash" => Some((home.join(".bashrc"), LINE_SH)),
+        "zsh" => {
+            let dir = env.get("ZDOTDIR").map(PathBuf::from);
+            let dir = dir.filter(|dir| dir.is_absolute());
+            Some((dir.unwrap_or_else(|| home.into()).join(".zshrc"), LINE_SH))
+        }
+        "fish" => Some((home.join(".config/fish/config.fish"), LINE_FISH)),
+        _ => None,
+    }
 }
 
 impl Paths {
@@ -41,6 +95,7 @@ impl Paths {
         let home = PathBuf::from(env.get("HOME")?);
         home.is_absolute().then(|| Paths {
             themes: home.join(".config/smooty/themes"),
+            rc: shell_rc(env, &home),
             home,
         })
     }
@@ -51,6 +106,7 @@ impl Paths {
             "kitty" => ".config/kitty/kitty.conf",
             "gtk" => ".config/gtk-3.0/gtk.css",
             "qt" => ".config/qt6ct/qt6ct.conf",
+            "prompt" => return self.rc.as_ref().map(|(file, _)| file.clone()),
             _ => return None,
         };
         Some(self.home.join(file))
@@ -63,7 +119,7 @@ impl Paths {
     }
 
     /// Adónde va cada plantilla de `id`.
-    fn outputs(&self, id: &str) -> Vec<(&'static str, PathBuf)> {
+    fn outputs(&self, id: &str, terminal: &Terminal) -> Vec<(&'static str, PathBuf)> {
         let theme = |name: &str| self.themes.join(name);
         match id {
             "kitty" => vec![(KITTY, theme("kitty.conf"))],
@@ -88,6 +144,11 @@ impl Paths {
                 }
                 out
             }
+            "prompt" => vec![
+                (prompt_style(&terminal.prompt), theme("starship.toml")),
+                (PROMPT_SH, theme("prompt.sh")),
+                (PROMPT_FISH, theme("prompt.fish")),
+            ],
             _ => Vec::new(),
         }
     }
@@ -107,6 +168,60 @@ impl Paths {
         format!("include {}", self.themes.join("kitty.conf").display())
     }
 
+    /// Si la persona ya eligió la letra de kitty, en su `kitty.conf` o en lo que incluye.
+    /// La línea de Smooty suele ir al final y le ganaría.
+    fn kitty_has_font(&self) -> bool {
+        let conf = self.home.join(".config/kitty/kitty.conf");
+        self.sets_font(&conf, KITTY_INCLUDES)
+    }
+
+    fn sets_font(&self, conf: &Path, depth: usize) -> bool {
+        // El tema de Smooty no cuenta: es donde va la letra.
+        if depth == 0 || conf == self.themes.join("kitty.conf") {
+            return false;
+        }
+        let Ok(text) = fs::read_to_string(conf) else {
+            return false;
+        };
+        text.lines().any(|line| {
+            let (key, value) = line
+                .trim()
+                .split_once(char::is_whitespace)
+                .unwrap_or((line.trim(), ""));
+            match key {
+                "font_family" => true,
+                // No se sabe qué traen: por las dudas, no se toca la letra.
+                "globinclude" | "envinclude" | "geninclude" => true,
+                "include" => {
+                    let file = self.expand(value.trim());
+                    let dir = conf.parent().unwrap_or(&self.home);
+                    self.sets_font(&dir.join(file), depth - 1)
+                }
+                _ => false,
+            }
+        })
+    }
+
+    /// La letra y el tamaño que van en el tema de kitty. Lo elegido en Ajustes siempre; sin
+    /// elegir, la de fábrica si la persona no tiene otra, y el tamaño que ya hubiera.
+    fn kitty_font(&self, terminal: &Terminal) -> String {
+        // En una sola línea: el resto sería otra opción de kitty.
+        let chosen: String = terminal.font.chars().filter(|c| !c.is_control()).collect();
+        let font = match chosen.trim() {
+            "" if self.kitty_has_font() => None,
+            "" => Some(KITTY_FONT),
+            font => Some(font),
+        };
+        let mut text = String::new();
+        if let Some(font) = font {
+            text += &format!("\n# Se elige en Ajustes → Terminal.\nfont_family {font}\n");
+        }
+        if terminal.size > 0 {
+            text += &format!("font_size {}\n", terminal.size);
+        }
+        text
+    }
+
     fn qt_keys(&self) -> [(&'static str, String); 2] {
         let scheme = self.themes.join("qt6ct.conf");
         [
@@ -119,7 +234,7 @@ impl Paths {
 /// Escribe los temas prendidos (solo los que cambiaron) y las plantillas propias, y
 /// devuelve una fila por destino conocido y una por plantilla propia (`propia:<salida>`).
 pub fn render_all(p: &Paths, pal: &Pal, on: &[String], custom: &[Custom]) -> Vec<ThemeApp> {
-    render_changed(p, pal, on, custom).0
+    render_changed(p, pal, on, custom, &Terminal::default()).0
 }
 
 /// Como [`render_all`], diciendo además cuáles de los destinos conocidos cambiaron.
@@ -128,17 +243,28 @@ pub(super) fn render_changed(
     pal: &Pal,
     on: &[String],
     custom: &[Custom],
+    terminal: &Terminal,
 ) -> (Vec<ThemeApp>, Vec<&'static str>) {
     let mut rows = status(p, on);
     let mut changed = Vec::new();
     for (row, id) in rows.iter_mut().zip(APPS) {
         if !row.on {
+            // Apagado, el prompt de Smooty se va: la línea de la shell queda sin efecto.
+            if id == "prompt" {
+                row.msg = remove(p.outputs(id, terminal));
+            }
             continue;
         }
         let mut msgs = Vec::new();
-        for (tpl, out) in p.outputs(id) {
-            let (text, unknown) = template::render(tpl, pal);
+        if id == "prompt" && p.rc.is_none() {
+            msgs.push("el prompt anda en bash, zsh y fish, y tu shell es otra".into());
+        }
+        for (tpl, out) in p.outputs(id, terminal) {
+            let (mut text, unknown) = template::render(tpl, pal);
             note_unknown(&mut msgs, unknown);
+            if id == "kitty" {
+                text += &p.kitty_font(terminal);
+            }
             match write_if_changed(&out, text.as_bytes()) {
                 Ok(true) if !changed.contains(&id) => changed.push(id),
                 Ok(_) => {}
@@ -149,6 +275,19 @@ pub(super) fn render_changed(
     }
     rows.extend(render_custom(p, pal, custom));
     (rows, changed)
+}
+
+/// Borra las salidas que haya; devuelve los errores.
+fn remove(outputs: Vec<(&str, PathBuf)>) -> String {
+    let errors = outputs
+        .iter()
+        .filter_map(|(_, out)| match fs::remove_file(out) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                Some(format!("no se pudo borrar {}: {e}", out.display()))
+            }
+            _ => None,
+        });
+    errors.collect::<Vec<_>>().join("; ")
 }
 
 /// Las filas de los destinos conocidos, sin escribir nada.
@@ -272,6 +411,7 @@ pub fn is_linked(id: &str, p: &Paths) -> bool {
         "qt" => p.import_file(id).is_some_and(|file| {
             fs::read_to_string(file).is_ok_and(|text| qt_with_keys(&text, &p.qt_keys()) == text)
         }),
+        "prompt" => p.rc.as_ref().is_some_and(|(file, line)| has(file, line)),
         _ => false,
     }
 }
@@ -282,8 +422,11 @@ pub fn link(id: &str, p: &Paths, date: &str) -> Result<(), String> {
     let no_line = || format!("{id} no usa una línea de importación");
     let file = p.import_file(id).ok_or_else(no_line)?;
     match id {
-        "kitty" => {
-            let line = p.kitty_line();
+        "kitty" | "prompt" => {
+            let line = match &p.rc {
+                Some((_, line)) if id == "prompt" => line.to_string(),
+                _ => p.kitty_line(),
+            };
             edit(&file, date, |old| {
                 if old.lines().any(|l| l.trim() == line) {
                     return old.to_string();
@@ -426,7 +569,7 @@ mod tests {
         assert!(!p.themes.join("qt6ct.conf").exists());
         assert!(!p.themes.join("zen").exists());
         let listed: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-        assert_eq!(listed, ["kitty", "gtk", "qt", "nvim", "zen"]);
+        assert_eq!(listed, ["kitty", "gtk", "qt", "nvim", "zen", "prompt"]);
         let kitty = row(&rows, "kitty");
         assert!(kitty.on && !kitty.linked);
         let conf = p.home.join(".config/kitty/kitty.conf");
@@ -590,6 +733,213 @@ mod tests {
         let dir = conf.parent().unwrap();
         assert_eq!(read(&dir.join("kitty.conf.bak-2026-12-23")), "font_size 12");
         assert!(!dir.join("kitty.conf.bak-2026-12-23-2").exists());
+    }
+
+    /// Como `setup`, con `vars` además de HOME.
+    fn setup_with(vars: &[(&str, &str)]) -> (tempfile::TempDir, Paths) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = Env::from([("HOME".into(), dir.path().display().to_string())]);
+        for (key, value) in vars {
+            env.insert(key.to_string(), value.to_string());
+        }
+        let paths = Paths::from_env(&env).unwrap();
+        (dir, paths)
+    }
+
+    #[test]
+    fn prompt_fits_in_one_line() {
+        for (id, text) in PROMPTS {
+            assert!(!text.contains("line_break"), "{id}");
+            assert!(text.contains("\nadd_newline = false\n"), "{id}");
+        }
+    }
+
+    #[test]
+    fn prompt_goes_away_when_turned_off() {
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/bash")]);
+        let files = ["starship.toml", "prompt.sh", "prompt.fish"].map(|f| p.themes.join(f));
+        let rows = render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+        assert!(files.iter().all(|f| f.is_file()));
+        assert_eq!(row(&rows, "prompt").msg, "");
+        render_all(&p, &pal(), &[], &[]);
+        assert!(files.iter().all(|f| !f.exists()));
+        // Otra vez apagado, sin nada que borrar.
+        let rows = render_all(&p, &pal(), &[], &[]);
+        assert_eq!(row(&rows, "prompt").msg, "");
+    }
+
+    #[test]
+    fn prompt_line_goes_in_the_file_of_the_shell() {
+        let sh = r#"[ -r "$HOME/.config/smooty/themes/prompt.sh" ] && . "$HOME/.config/smooty/themes/prompt.sh""#;
+        let fish = r#"test -r "$HOME/.config/smooty/themes/prompt.fish"; and source "$HOME/.config/smooty/themes/prompt.fish""#;
+        for (shell, file, line) in [
+            ("/bin/bash", ".bashrc", sh),
+            ("/usr/bin/zsh", ".zshrc", sh),
+            ("/usr/bin/fish", ".config/fish/config.fish", fish),
+        ] {
+            let (_dir, p) = setup_with(&[("SHELL", shell)]);
+            let rc = p.home.join(file);
+            put(&rc, "alias ll='ls -l'\n");
+            assert!(!is_linked("prompt", &p), "{shell}");
+            link("prompt", &p, DATE).unwrap();
+            link("prompt", &p, DATE).unwrap();
+            assert_eq!(read(&rc), format!("alias ll='ls -l'\n{line}\n"), "{shell}");
+            assert!(is_linked("prompt", &p), "{shell}");
+            let copy = p.home.join(format!("{file}.bak-{DATE}"));
+            assert_eq!(read(&copy), "alias ll='ls -l'\n", "{shell}");
+            let rows = render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+            assert_eq!(row(&rows, "prompt").file, rc.display().to_string());
+        }
+    }
+
+    #[test]
+    fn prompt_respects_zdotdir() {
+        let zdot = tempfile::tempdir().unwrap();
+        let dir = zdot.path().display().to_string();
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/zsh"), ("ZDOTDIR", &dir)]);
+        link("prompt", &p, DATE).unwrap();
+        assert!(zdot.path().join(".zshrc").is_file());
+        assert!(!p.home.join(".zshrc").exists());
+    }
+
+    #[test]
+    fn prompt_says_when_the_shell_is_unknown() {
+        for vars in [&[][..], &[("SHELL", "/usr/bin/nu")]] {
+            let (_dir, p) = setup_with(vars);
+            let rows = render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+            let prompt = row(&rows, "prompt");
+            assert_eq!(prompt.file, "");
+            assert!(prompt.msg.contains("bash, zsh y fish"), "{}", prompt.msg);
+            assert!(link("prompt", &p, DATE).is_err());
+        }
+    }
+
+    /// La línea, en un bash de verdad con un `starship` de mentira: solo hace algo en una
+    /// terminal interactiva que no sea la consola, y nunca falla.
+    #[test]
+    fn prompt_line_never_breaks_bash() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/bash")]);
+        link("prompt", &p, DATE).unwrap();
+        let bin = p.home.join("bin");
+        let starship = bin.join("starship");
+        put(&starship, "#!/bin/sh\necho 'PS1=smooty'\n");
+        fs::set_permissions(&starship, fs::Permissions::from_mode(0o755)).unwrap();
+        // Con `setsid`: un bash interactivo en segundo plano se pelea por la terminal y
+        // dejaría detenidas las pruebas.
+        let shell = |term: &str, path: &Path, args: &[&str]| {
+            let out = Command::new("/usr/bin/setsid")
+                .args(["-w", "/bin/bash"])
+                .args(args)
+                .env_clear()
+                .env("HOME", &p.home)
+                .env("TERM", term)
+                .env("PATH", path)
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!err.contains("prompt.sh"), "{err}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let show = "echo \"$PS1|$STARSHIP_CONFIG\"";
+        let rc = p.home.join(".bashrc").display().to_string();
+        let inter = ["--rcfile", &rc, "-i", "-c", show];
+        // Sin los archivos (apagado), nada.
+        assert!(shell("xterm-kitty", &bin, &inter).ends_with('|'));
+        render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+        let config = p.themes.join("starship.toml").display().to_string();
+        assert_eq!(
+            shell("xterm-kitty", &bin, &inter),
+            format!("smooty|{config}")
+        );
+        // En la consola, en un guion que lee el .bashrc y sin starship, tampoco.
+        assert!(shell("linux", &bin, &inter).ends_with('|'));
+        let script = format!(". '{rc}'; {show}");
+        assert_eq!(shell("xterm-kitty", &bin, &["-c", &script]), "|");
+        assert!(shell("xterm-kitty", &p.home, &inter).ends_with('|'));
+    }
+
+    #[test]
+    fn kitty_font_unless_the_person_chose_one() {
+        const FONT: &str = "\nfont_family JetBrains Mono\n";
+        let theme = |conf: Option<&str>, other: &str| {
+            let (_dir, p) = setup();
+            if let Some(conf) = conf {
+                put(&p.home.join(".config/kitty/kitty.conf"), conf);
+            }
+            put(&p.home.join(".config/kitty/letras.conf"), other);
+            link("kitty", &p, DATE).unwrap();
+            // Dos veces: la segunda ya hay un tema con la letra, que no cuenta como elegida.
+            render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+            render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+            read(&p.themes.join("kitty.conf"))
+        };
+        for conf in [
+            None,
+            Some("font_size 12\n"),
+            Some("# font_family Hack\n"),
+            Some("include letras.conf\n"),
+            Some("include no-esta.conf\n"),
+        ] {
+            assert!(theme(conf, "font_size 12\n").contains(FONT), "{conf:?}");
+        }
+        for conf in [
+            "font_family Hack\n",
+            "  font_family\tfamily=\"Fira Code\"\n",
+            "include letras.conf\n",
+            "include ~/.config/kitty/letras.conf\n",
+            // No se sabe qué traen: por las dudas, no se toca.
+            "globinclude kitty.d/*.conf\n",
+            "envinclude KITTY_*\n",
+            "geninclude letra.py\n",
+        ] {
+            let text = theme(Some(conf), "font_family Hack\n");
+            assert!(!text.contains("font_family"), "{conf:?}");
+            assert!(text.contains("\nforeground "), "{conf:?}");
+        }
+    }
+
+    /// El tema de kitty y el prompt con lo elegido en Ajustes → Terminal.
+    fn chosen(p: &Paths, prompt: &str, font: &str, size: u32) -> (String, String) {
+        let terminal = Terminal {
+            prompt: prompt.into(),
+            font: font.into(),
+            size,
+        };
+        render_changed(p, &pal(), &ids(&["kitty", "prompt"]), &[], &terminal);
+        let file = |name: &str| read(&p.themes.join(name));
+        (file("kitty.conf"), file("starship.toml"))
+    }
+
+    #[test]
+    fn terminal_choices_reach_the_files() {
+        let (_dir, p) = setup();
+        let conf = p.home.join(".config/kitty/kitty.conf");
+        put(&conf, "font_family Hack\nfont_size 14\n");
+        let (kitty, prompt) = chosen(&p, "", "", 0);
+        assert!(!kitty.contains("font_family") && !kitty.contains("font_size"));
+        assert_eq!(prompt, PROMPTS[0].1);
+        // Lo elegido le gana a lo que diga kitty.conf.
+        let (kitty, _) = chosen(&p, "", "Fira Code", 9);
+        assert!(kitty.contains("\nfont_family Fira Code\nfont_size 9\n"));
+        for (id, text) in PROMPTS {
+            assert_eq!(chosen(&p, id, "", 0).1, text, "{id}");
+        }
+        assert_eq!(chosen(&p, "no-existe", "", 0).1, PROMPTS[0].1);
+        // Un nombre con un salto de línea no agrega otra opción.
+        let (kitty, _) = chosen(&p, "", "Hack\nshell /bin/malo", 0);
+        assert!(kitty.contains("\nfont_family Hackshell /bin/malo\n"));
+        assert!(!kitty.contains("\nshell"));
+    }
+
+    #[test]
+    fn kitty_includes_in_a_loop_do_not_hang() {
+        let (_dir, p) = setup();
+        let conf = p.home.join(".config/kitty/kitty.conf");
+        put(&conf, "include kitty.conf\n");
+        render_all(&p, &pal(), &ids(&["kitty"]), &[]);
+        assert!(read(&p.themes.join("kitty.conf")).contains("font_family"));
     }
 
     #[test]

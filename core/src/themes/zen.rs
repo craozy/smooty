@@ -1321,6 +1321,22 @@ mod tests {
         }
     }
 
+    /// La pestaña vacía de Zen es transparente, con un blanco traslúcido: sin esto queda
+    /// gris en el modo oscuro. Solo en ella, para no oscurecer páginas sin fondo propio.
+    #[test]
+    fn empty_tab_uses_the_palette_and_pages_do_not() {
+        let css = plain(include_str!("../../templates/zen-chrome.css"));
+        let found: Vec<_> = declarations(&css)
+            .into_iter()
+            .filter(|(_, decl)| decl.starts_with("--zen-transparent-browser-background:"))
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].0.iter().any(|b| b.contains("zen-has-empty-tab")),
+            "{found:?}"
+        );
+    }
+
     #[test]
     fn template_checker_catches_mistakes() {
         let css = plain("/* a; */ :root { --a: {{colors.x}} !important; --b: red; }");

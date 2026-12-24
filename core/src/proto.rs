@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::compositor::Output;
 use crate::config::{Gen, OutputCfg};
+use crate::cursor::Choice;
 use crate::greeter::Look;
 
 /// Una red wifi a la vista.
@@ -77,6 +78,18 @@ pub struct ThemeApp {
     /// El archivo donde iría la línea, o `""` si la app no la usa.
     pub file: String,
     pub msg: String,
+}
+
+/// Lo elegido en Ajustes → Terminal. Vacío o 0: lo decide Smooty.
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Terminal {
+    /// El estilo del prompt.
+    pub prompt: String,
+    /// La letra de kitty.
+    pub font: String,
+    /// El tamaño de la letra de kitty, en puntos.
+    pub size: u32,
 }
 
 /// Una plantilla propia: el archivo elegido y dónde va el resultado.
@@ -174,15 +187,28 @@ pub enum Event {
         tool: String,
     },
     /// Lo que hay instalado. `zen` es `""`, `"nativo"` o `"flatpak"`; `chooser`, `""`,
-    /// `"zenity"` o `"kdialog"`; `others`, los programas de fondo ajenos que corren.
+    /// `"zenity"` o `"kdialog"`; `others`, los programas de fondo ajenos que corren;
+    /// `fonts`, las letras de ancho fijo.
     Caps {
         os: String,
         matugen: bool,
         rnnoise: bool,
         nvim: bool,
+        starship: bool,
         zen: String,
         others: Vec<String>,
         chooser: String,
+        fonts: Vec<String>,
+    },
+    /// El cursor. `theme` es el tema en uso (vacío: el que ya hubiera); `preview`, la carpeta
+    /// de la muestra; `themes`, los instalados; `busy`, que se está dibujando.
+    Cursor {
+        theme: String,
+        size: u32,
+        preview: String,
+        themes: Vec<String>,
+        busy: bool,
+        msg: String,
     },
     /// Los monitores; `pending` es el que espera confirmación, o `""`. `confirmed` son los
     /// monitores que acaba de conservar un `confirm_display` (con su estado en `outputs`);
@@ -367,6 +393,13 @@ pub enum Command {
         apps: Vec<String>,
         #[serde(default)]
         custom: Vec<Custom>,
+        #[serde(default)]
+        terminal: Terminal,
+    },
+    /// Lo elegido en Ajustes → Mouse.
+    Cursor {
+        #[serde(flatten)]
+        choice: Choice,
     },
     /// Agrega la línea de importación en el archivo de la app `id`.
     ThemeLink {
@@ -619,7 +652,22 @@ mod tests {
             parse(r#"{"cmd":"themes","apps":["kitty"]}"#),
             Command::Themes {
                 apps: vec!["kitty".into()],
-                custom: vec![]
+                custom: vec![],
+                terminal: Terminal::default()
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"themes","apps":[],"terminal":{"prompt":"simple","font":"Hack","size":9}}"#
+            ),
+            Command::Themes {
+                apps: vec![],
+                custom: vec![],
+                terminal: Terminal {
+                    prompt: "simple".into(),
+                    font: "Hack".into(),
+                    size: 9
+                }
             }
         );
     }

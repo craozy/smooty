@@ -50,6 +50,7 @@ function initial() {
         themes: [],
         zen: { state: '', msg: '' },
         nvim: { state: '', backup: '', msg: '' },
+        cursor: { theme: '', size: 24, preview: '', themes: [], busy: false, msg: '' },
         ruido: { available: false, on: false },
         wallpapers: { dir: '', files: [] }
     };
@@ -83,13 +84,19 @@ function nightRequest(c) {
 }
 
 // Temas para otras apps: las prendidas (los bordes los escribe la configuración del
-// compositor) y las plantillas propias.
+// compositor), las plantillas propias y lo de Ajustes → Terminal.
 function themesRequest(c) {
     return {
         cmd: 'themes',
         apps: Object.keys(c.temas).filter(k => c.temas[k] === 1 && k !== 'bordes'),
-        custom: c.plantillas.map(p => ({ input: p.entrada, output: p.salida }))
+        custom: c.plantillas.map(p => ({ input: p.entrada, output: p.salida })),
+        terminal: { prompt: c.promptEstilo, font: c.terLetra, size: c.terTam }
     };
+}
+
+// El cursor que se eligió en Ajustes → Mouse.
+function cursorRequest(c) {
+    return { cmd: 'cursor', mode: c.cursor, theme: c.curTema, style: c.curColor, shadow: c.curSombra === 1, size: c.curTam };
 }
 
 // Nombre de la sesión del compositor, como el `Name` de su `.desktop`.
@@ -209,6 +216,7 @@ function reduce(state, event) {
     case 'keyboard':
     case 'zen':
     case 'nvim':
+    case 'cursor':
     case 'ruido':
     case 'wallpapers':
         return withEvent(state, event.ev, event);

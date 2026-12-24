@@ -1,8 +1,9 @@
-//! Lo que hay instalado: el sistema, matugen, el filtro de ruido, Neovim, Zen, los
-//! programas de fondo ajenos y el selector de archivos.
+//! Lo que hay instalado: el sistema, matugen, el filtro de ruido, Neovim, Starship,
+//! Zen, los programas de fondo ajenos y el selector de archivos.
 
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::compositor::Env;
 use crate::proto::Event;
@@ -18,6 +19,9 @@ const WALLPAPERS: [&str; 6] = [
     "wpaperd",
     "mpvpaper",
 ];
+
+/// Cuánto se espera a `fc-list`: la primera vez puede armar su caché.
+const FONTS: Duration = Duration::from_secs(20);
 
 /// El nombre del sistema según `os-release` (`PRETTY_NAME`), o `Linux`.
 pub fn os_name(os_release: &str) -> String {
@@ -37,6 +41,29 @@ pub fn others(comms: &[String]) -> Vec<String> {
         .filter(|name| comms.iter().any(|comm| comm == *name))
         .map(|name| name.to_string())
         .collect()
+}
+
+/// Las familias de `fc-list`, una por línea (`Hack,Hack Nerd Font`: vale la primera), en
+/// orden y sin repetir. Los emojis también son de ancho fijo, pero no sirven para escribir.
+pub fn families(list: &str) -> Vec<String> {
+    let mut names: Vec<String> = list
+        .lines()
+        .filter_map(|line| line.split(',').next())
+        .map(|name| name.replace('\\', "").trim().to_string())
+        .filter(|name| !name.is_empty() && !name.contains("Emoji"))
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
+/// Las letras de ancho fijo instaladas; ninguna, sin `fc-list`.
+fn fonts(path: Option<&str>) -> Vec<String> {
+    let Some(prog) = cmd::which("fc-list", path) else {
+        return Vec::new();
+    };
+    let list = cmd::run(prog, &[":spacing=100", "family"], FONTS);
+    families(&list.unwrap_or_default())
 }
 
 /// El nombre de cada proceso que corre, según `/proc/<pid>/comm`.
@@ -68,9 +95,11 @@ pub fn caps(env: &Env) -> Event {
         matugen: has("matugen"),
         rnnoise: ruido::installed_plugin().is_some(),
         nvim: has("nvim"),
+        starship: has("starship"),
         zen: zen.into(),
         others: others(&running()),
         chooser: chooser.unwrap_or_default().into(),
+        fonts: fonts(path),
     }
 }
 
@@ -88,6 +117,23 @@ mod tests {
         assert_eq!(os_name("PRETTY_NAME=Gentoo"), "Gentoo");
         assert_eq!(os_name("ID=arch\n"), "Linux");
         assert_eq!(os_name("PRETTY_NAME=\"\""), "Linux");
+    }
+
+    #[test]
+    fn families_are_sorted_once_and_without_emoji() {
+        let list = "JetBrains Mono,JetBrains Mono Light\nHack\nadwaita mono\n\
+                    Noto Color Emoji\nJetBrains Mono\n\nDejaVu Sans Mono\nM+ 1 Code\\-x\n";
+        assert_eq!(
+            families(list),
+            [
+                "adwaita mono",
+                "DejaVu Sans Mono",
+                "Hack",
+                "JetBrains Mono",
+                "M+ 1 Code-x"
+            ]
+        );
+        assert_eq!(families(""), Vec::<String>::new());
     }
 
     #[test]
@@ -120,6 +166,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn caps_says_if_starship_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::from([("PATH".to_string(), dir.path().display().to_string())]);
+        let there = |env: &Env| matches!(caps(env), Event::Caps { starship: true, .. });
+        assert!(!there(&env));
+        let path = dir.path().join("starship");
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(there(&env));
     }
 
     #[test]

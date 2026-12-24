@@ -13,8 +13,10 @@ Item {
     property var bar
     // Abierta en este monitor, o cerrándose acá.
     readonly property bool visibleHere: here || _vivo
-    // Lo que entra en la máscara de la barra mientras se ve.
-    readonly property Item region: ventana
+    // Lo que entra en la máscara de la barra mientras se ve: el lugar final, no la ventana.
+    // Quickshell no rehace la máscara cuando cambian `scale` o `transform`: con la ventana
+    // quedaría la del principio de la animación, chica y en el botón, y no recibiría clics.
+    readonly property Item region: lugar
 
     readonly property bool here: Settings.shown && !!bar && !!bar.screen && Settings.screen === bar.screen.name
     readonly property var _curva: Sp.easeCurve("sp", Motion.rebote, Motion.velocidad, false)
@@ -113,6 +115,14 @@ Item {
             if (host._cerrando)
                 host._vivo = false;
         }
+    }
+
+    Item {
+        id: lugar
+        x: ventana.x
+        y: ventana.y
+        width: ventana.width
+        height: ventana.height
     }
 
     SettingsWindow {

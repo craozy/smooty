@@ -1,0 +1,29 @@
+# El prompt de Smooty: la carpeta y nada más. Smooty lo vuelve a escribir: para cambiarlo, apagalo en
+# Ajustes → Terminal y usá tu propio starship.toml.
+# Los colores son los de la terminal (en kitty, los de Smooty): siguen al fondo.
+"$schema" = "https://starship.rs/config-schema.json"
+
+add_newline = false
+format = "$username$hostname$directory$character"
+
+# Solo por SSH (y el usuario, también si es root).
+[username]
+format = "[$user]($style) "
+style_user = "fg:purple"
+style_root = "bold fg:red"
+
+[hostname]
+ssh_only = true
+format = "[$hostname]($style) "
+style = "fg:purple"
+
+[directory]
+format = "[$path]($style) "
+style = "bold fg:green"
+truncation_length = 1
+truncate_to_repo = false
+
+[character]
+success_symbol = "[❯](bold fg:green)"
+error_symbol = "[❯](bold fg:red)"
+vimcmd_symbol = "[❮](bold fg:green)"

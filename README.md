@@ -9,8 +9,8 @@ Una shell de escritorio para Wayland: un núcleo en Rust (`core/`) y una interfa
 - la barra de islas en cada monitor, el fondo de pantalla con su transición y los colores sacados del fondo (etapa 1);
 - los paneles que nacen de su isla: Dashboard, Música, Centro de control, OSD de volumen, Notificaciones con sus avisos en pantalla, y Apagar (etapa 2);
 - las herramientas: lanzador con calculadora, portapapeles con historial y fijados, captura de área y de pantalla, grabación y pantalla de bloqueo (etapa 3);
-- la ventana de Ajustes con sus 12 secciones, y Smooty genera la configuración del compositor: atajos, monitores, teclado, bordes y desenfoque (etapa 4);
-- los temas para otras apps (kitty, GTK, Qt, Neovim y Zen), la pantalla de inicio de sesión y el instalador (etapa 4).
+- la ventana de Ajustes con sus 14 secciones, y Smooty genera la configuración del compositor: atajos, monitores, teclado, bordes y desenfoque (etapa 4);
+- los temas para otras apps (kitty, GTK, Qt, Neovim, Zen y el prompt de la terminal), la pantalla de inicio de sesión y el instalador (etapa 4).
 
 Lo que queda pendiente o tiene límites conocidos está en "Qué falta".
 
@@ -56,6 +56,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `zenity` o `kdialog` (opcional) | elegir una imagen, la carpeta de fondos o una plantilla propia | el "+" de los fondos abre la carpeta con el gestor de archivos; "Cambiar" la carpeta y "Sumar una plantilla propia" dicen "Hace falta zenity o kdialog" |
 | `wlr-randr` (Mango) | cambiar la pantalla en vivo en Mango | el núcleo avisa "no está instalado wlr-randr" |
 | `wlopm` (Mango) | apagar la pantalla por inactividad en Mango | el núcleo avisa "no está instalado wlopm" |
+| `starship` (opcional) | el prompt de Smooty en la terminal | Ajustes → Terminal no ofrece los estilos de prompt |
 | `sudo` | instalar el cargador de Zen y "Entrar sin contraseña" | esas dos opciones no se pueden aplicar |
 | `nvim` (0.11.2 o más nuevo) y `git` (opcional) | Neovim con los colores de Smooty | sin `nvim`, la fila de Neovim no aparece; sin `git` o sin red, Neovim no puede bajar sus plugins |
 | `greetd`, `greetd-tuigreet` y `systemd-run` | la pantalla de inicio de sesión, su respaldo y el final del instalador | sin `tuigreet`, la pantalla de inicio cae a `agreety` |
@@ -94,7 +95,7 @@ Qué hace, en orden:
    - `wlr-randr` y `wlopm`, solo si está Mango;
    - Quickshell de los repos o, si no está ahí, de AUR (hace falta `paru` o `yay`). Si ya hay `qs`, no lo toca;
    - `ttf-rubik-vf` de AUR. Si no se puede, sigue con un aviso;
-   - pregunta por los opcionales: `matugen`, `noise-suppression-for-voice`, `cava` y `ddcutil`.
+   - pregunta por los opcionales: `matugen`, `noise-suppression-for-voice`, `cava`, `ddcutil` y `starship`.
 3. **Compila el núcleo** (`cargo build --release`). Si falla, no toca nada del sistema.
 4. **Copia Smooty:**
    - `smooty-core` y `smooty-greeter` en `/usr/local/bin/`;
@@ -321,11 +322,11 @@ Llamadas por IPC:
 
 - `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
-- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `energia`, `apps`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
+- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
 ## Ajustes
 
-Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 12 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
+Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 14 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
 
 Algunas cosas que conviene saber:
 
@@ -339,6 +340,10 @@ Algunas cosas que conviene saber:
   - la carpeta de fondos es `Wallpapers` dentro de tu carpeta de imágenes (`XDG_PICTURES_DIR`, o `~/Pictures`), y se cambia con "Cambiar";
   - para sumar un fondo, arrastrá la imagen sobre las miniaturas o usá el "+". Smooty la **copia** a la carpeta (si ya hay otra con el mismo nombre, como `nombre-2`) y la elige;
   - con el motor "Matugen", los colores los calcula `matugen` y se esconde "Color principal". Si `matugen` falla, avisa "matugen: <motivo>" y vuelve a los colores de Smooty.
+- **Mouse:** el cursor. De fábrica no se toca el que ya tengas.
+  - "Smooty" es Bibata Modern con los colores del tema (oscuro, claro o acento), con o sin sombra. La primera vez baja sus dibujos de GitHub con `curl`, en una versión fija que se verifica, a `~/.cache/smooty/`. El tema queda en `~/.local/share/icons/Smooty-…` y se vuelve a dibujar cuando cambian los colores.
+  - "Otro instalado" usa un tema de cursor de tu carpeta de íconos o del sistema.
+  - Se pone en el compositor (en Hyprland, con `hyprctl setcursor`) y en GTK (`gsettings`). Las apps abiertas pueden seguir con el de antes hasta reabrirlas.
 - **Energía y bloqueo:** bloquear, apagar la pantalla y suspender por inactividad, salvo con "Sin suspender" prendido. Antes de suspender siempre se bloquea (por inactividad, suspende recién cuando el compositor confirma que el bloqueo cubre todas las pantallas, o a los 300 ms), y `loginctl lock-session` también bloquea.
 - **Apps:** las apps predeterminadas. La terminal se guarda solo en Smooty (no hay un estándar) y la usan el atajo, el lanzador y las apps de terminal. El navegador, los archivos y el editor se cambian también en el sistema (`xdg-mime`, `xdg-settings`).
 
@@ -352,9 +357,29 @@ En Ajustes → Apps → "Usar los colores de la shell en". Smooty llena plantill
 | GTK | `themes/gtk-3.0.css` y `themes/gtk-4.0.css` | `@import url("file://…");` al principio de `~/.config/gtk-3.0/gtk.css` y `~/.config/gtk-4.0/gtk.css` | al reabrir la app; el modo claro u oscuro, con `gsettings` |
 | Qt | `themes/qt6ct.conf` | `color_scheme_path` y `custom_palette=true` en `[Appearance]` de `~/.config/qt6ct/qt6ct.conf` | al reabrir la app |
 
+- **La letra y el tamaño de kitty** se eligen en Ajustes → Terminal y van en el mismo archivo del tema. Sin elegir, la letra es JetBrains Mono, salvo que ya tengas una con `font_family` en tu `kitty.conf` o en un archivo que incluya, y el tamaño es el de tu `kitty.conf`.
 - La línea se agrega solo si decís que sí ("¿Agregar la línea en <archivo>?"). Antes del primer cambio se guarda una copia fechada del archivo.
 - **Bordes de ventanas** usa los colores en el archivo del compositor (ver "Configuración del compositor").
 - **Plantilla propia** (hasta 20): elegís un archivo con la sintaxis de matugen y dónde va el resultado. Si el archivo de salida no es de Smooty, se copia antes de reemplazarlo.
+
+### Prompt de la terminal
+
+En Ajustes → Terminal se elige entre el prompt de tu shell y cinco estilos de una línea. Los dibuja [Starship](https://starship.rs) y andan en bash, zsh y fish.
+
+| Estilo | Cómo es |
+|---|---|
+| Píldoras | un dato por píldora, como las islas de la barra |
+| Texto simple | los mismos datos, solo con colores |
+| Bloques | bloques pegados, con punta |
+| Corchetes | `[~/proyecto main]$`, como el clásico |
+| Mínimo | la última carpeta y nada más |
+
+Todos menos Mínimo muestran la carpeta, la rama de Git con sus cambios y cuánto tardó el último comando, si pasó los 2 segundos. El final se pone rojo si el comando falló. Por SSH suman el usuario y el equipo.
+
+- Usan los colores de la terminal: en kitty son los de Smooty y siguen al fondo.
+- Al elegir uno se ofrece agregar una línea en el archivo de tu shell (`~/.bashrc`, `.zshrc` o `~/.config/fish/config.fish`). Al volver a "El de mi shell", la línea queda sin efecto y las terminales nuevas usan tu prompt de antes.
+- La configuración es `~/.config/smooty/themes/starship.toml` y Smooty la vuelve a escribir. Para usar la tuya, elegí "El de mi shell".
+- En la consola (Ctrl + Alt + F2) queda el prompt de siempre: no tiene las letras de los bordes. Kitty los dibuja solo; otra terminal puede necesitar una letra Nerd Font.
 
 ### Neovim
 
@@ -523,7 +548,8 @@ Smooty incluye, con cambios donde se indica, partes de estos proyectos. Cada lic
 
 | Proyecto | Qué se usa | Licencia |
 |---|---|---|
-| [lucid](https://github.com/Sn3akyy1/lucid) | las plantillas de kitty, GTK, Qt y Zen (`core/templates/`) | MIT |
+| [lucid](https://github.com/Sn3akyy1/lucid) | las plantillas de kitty, GTK, Qt y Zen (`core/templates/`); cómo se pinta el cursor (`core/src/cursor/`) | MIT |
+| [Bibata Cursor](https://github.com/ful1e5/Bibata_Cursor) | los dibujos del cursor. No vienen con Smooty: se bajan si elegís ese cursor | GPL-3.0 |
 | [omarchy-nvim](https://github.com/omacom-io/omarchy-pkgs) | la configuración de Neovim (`core/assets/nvim/`) | MIT |
 | [Omarchy](https://github.com/basecamp/omarchy) | cómo se arma el tema de Neovim (`core/templates/nvim-theme.lua`) | MIT |
 | [LazyVim starter](https://github.com/LazyVim/starter) | la base de la configuración de Neovim | Apache-2.0 |

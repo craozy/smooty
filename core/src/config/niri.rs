@@ -23,6 +23,7 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
         None => FOCUS_RING,
     };
     parts.push(layout(active, inactive));
+    parts.extend(settings.cursor_line(Kind::Niri));
     let lines: String = binds.iter().map(|line| format!("    {line}\n")).collect();
     parts.push(format!("binds {{\n{lines}}}"));
     parts.push(if ctx.include {

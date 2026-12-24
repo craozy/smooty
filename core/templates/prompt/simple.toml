@@ -1,0 +1,56 @@
+# El prompt de Smooty: solo texto, sin fondos. Smooty lo vuelve a escribir: para cambiarlo, apagalo en
+# Ajustes → Terminal y usá tu propio starship.toml.
+# Los colores son los de la terminal (en kitty, los de Smooty): siguen al fondo.
+"$schema" = "https://starship.rs/config-schema.json"
+
+add_newline = false
+format = "$username$hostname$directory$git_branch$git_status$cmd_duration$character"
+
+# Solo por SSH (y el usuario, también si es root).
+[username]
+format = "[$user]($style) "
+style_user = "fg:purple"
+style_root = "bold fg:red"
+
+[hostname]
+ssh_only = true
+format = "[$hostname]($style) "
+style = "fg:purple"
+
+[directory]
+format = "[$path]($style)[$read_only]($read_only_style) "
+style = "bold fg:green"
+read_only = " (solo lectura)"
+read_only_style = "fg:yellow"
+truncation_length = 3
+truncate_to_repo = false
+truncation_symbol = "…/"
+
+[git_branch]
+format = "[$branch]($style)"
+style = "fg:blue"
+
+[git_status]
+format = "[$all_status$ahead_behind]($style) "
+style = "fg:yellow"
+conflicted = " =${count}"
+stashed = ""
+deleted = " -${count}"
+renamed = " »${count}"
+modified = " ✱${count}"
+typechanged = " ✱${count}"
+staged = " +${count}"
+untracked = " ?${count}"
+ahead = " ⇡${count}"
+behind = " ⇣${count}"
+diverged = " ⇡${ahead_count} ⇣${behind_count}"
+
+[cmd_duration]
+min_time = 2_000
+format = "[$duration]($style) "
+style = "fg:bright-white"
+
+[character]
+success_symbol = "[❯](bold fg:green)"
+error_symbol = "[❯](bold fg:red)"
+vimcmd_symbol = "[❮](bold fg:green)"

@@ -52,7 +52,7 @@ PAQUETES_MANGO=(wlr-randr wlopm)
 # Las letras que no están en los repos (se instalan con paru o yay, si hay).
 LETRAS_AUR=(ttf-rubik-vf)
 # Los opcionales: se ofrecen.
-OPCIONALES=(matugen noise-suppression-for-voice cava ddcutil)
+OPCIONALES=(matugen noise-suppression-for-voice cava ddcutil starship)
 
 YES=0
 DRY=0
@@ -251,7 +251,7 @@ fi
 for letra in "${LETRAS_AUR[@]}"; do
     pacman -Q "$letra" >/dev/null 2>&1 || aur "$letra" || aviso "No se pudo instalar $letra (está en AUR): instalalo a mano para tener esa letra."
 done
-if pregunta "¿Instalar también los opcionales? matugen (colores con Matugen), noise-suppression-for-voice (reducción de ruido del micrófono), cava (visualizador de Música) y ddcutil (brillo de monitores externos) [s/N]" n; then
+if pregunta "¿Instalar también los opcionales? matugen (colores con Matugen), noise-suppression-for-voice (reducción de ruido del micrófono), cava (visualizador de Música), ddcutil (brillo de monitores externos) y starship (el prompt de la terminal) [s/N]" n; then
     run "${PACMAN[@]}" "${OPCIONALES[@]}" || aviso "No se pudieron instalar los opcionales: Smooty anda igual, esas opciones quedan desactivadas."
 fi
 HECHO+=("Paquetes instalados")
