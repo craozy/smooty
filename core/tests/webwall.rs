@@ -14,7 +14,7 @@ use smooty_core::compositor::Env;
 /// en `args.log` (separados por 0x1f, cada llamada cerrada por 0x1e), y contesta según
 /// cuál sea.
 /// Wallhaven, con la fixture; Wallhalla, sin conexión; una imagen de Wallhaven, con el
-/// comienzo de un PNG; una que se llama `corta`, con un pedazo y una falla.
+/// comienzo de un JPEG; una que se llama `corta`, con un pedazo y una falla.
 const FAKE_CURL: &str = r#"#!/bin/sh
 line=$(printf '%s\037' "$@")
 printf '%s\036' "$line" >> "@DIR@/args.log"
@@ -44,7 +44,7 @@ case "$url" in
         exit 18
         ;;
     https://w.wallhaven.cc/*)
-        printf '\211PNG\r\n\032\n' > "$out"
+        printf '\377\330\377\340' > "$out"
         printf 200
         ;;
     *) exit 3 ;;
@@ -173,7 +173,7 @@ fn download_lands_in_the_wallpaper_folder() {
     assert_eq!(done["path"], path.to_str().unwrap());
     assert_eq!(done["source"], "wallhaven");
     assert_eq!(done["id"], "3ll3wd");
-    assert_eq!(&fs::read(&path).unwrap()[..4], b"\x89PNG");
+    assert_eq!(&fs::read(&path).unwrap()[..3], b"\xff\xd8\xff");
 
     // Otra vez: ya está, no se baja.
     serve.send(&ask);

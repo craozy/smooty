@@ -442,22 +442,32 @@ pub fn search(s: &Search, get: &Get, emit: &(dyn Fn(Event) + Sync)) {
     });
 }
 
-/// Si el archivo empieza como un PNG, un JPEG o un WebP.
-fn is_image(file: &Path) -> io::Result<bool> {
+/// La extensión de lo que hay en `file` según cómo empieza: PNG, JPEG o WebP; `None` si
+/// no es ninguna.
+fn image_ext(file: &Path) -> io::Result<Option<&'static str>> {
     let mut head = Vec::with_capacity(12);
     fs::File::open(file)?.take(12).read_to_end(&mut head)?;
-    Ok(head.starts_with(b"\x89PNG\r\n\x1a\n")
-        || head.starts_with(b"\xff\xd8\xff")
-        || (head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP")))
+    Ok(if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if head.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else {
+        None
+    })
 }
 
-/// Baja `full` a `part` con `save`, se asegura de que sea una imagen y lo pone en `dest`.
-fn fetch_into(full: &str, part: &Path, dest: &Path, save: &Save) -> Result<(), String> {
+/// Baja `full` a `part` con `save`, se asegura de que sea una imagen y la guarda como
+/// `<stem>.<extensión según su contenido>`, que devuelve.
+fn fetch_into(full: &str, part: &Path, stem: &Path, save: &Save) -> Result<PathBuf, String> {
     save(full, part)?;
-    if !is_image(part).map_err(|e| format!("No se pudo leer lo que se bajó: {e}"))? {
-        return Err("Lo que se bajó no es una imagen.".into());
-    }
-    fs::rename(part, dest).map_err(|e| format!("No se pudo guardar el fondo: {e}"))
+    let ext = image_ext(part)
+        .map_err(|e| format!("No se pudo leer lo que se bajó: {e}"))?
+        .ok_or("Lo que se bajó no es una imagen.")?;
+    let dest = stem.with_extension(ext);
+    fs::rename(part, &dest).map_err(|e| format!("No se pudo guardar el fondo: {e}"))?;
+    Ok(dest)
 }
 
 /// Borra de `dir` los temporales que dejaron bajadas cortadas: los
@@ -491,9 +501,10 @@ fn alive(pid: u32) -> bool {
     Path::new("/proc").join(pid.to_string()).exists()
 }
 
-/// Baja el fondo `d` a `dir` como `<fuente>-<id>.<ext>`: primero a un temporal oculto
-/// (`.smooty-<pid>.part`, que la lista de fondos no ve) y al final lo renombra. Si ya
-/// está, avisa que está listo sin bajarlo. Un error no deja nada en la carpeta.
+/// Baja el fondo `d` a `dir` como `<fuente>-<id>.<ext>` (la extensión sale de lo que
+/// llegó): primero a un temporal oculto (`.smooty-<pid>.part`, que la lista de fondos no
+/// ve) y al final lo renombra. Si ya está, avisa que está listo sin bajarlo. Un error no
+/// deja nada en la carpeta.
 pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
     let send = |state: &str, progress: f64, path: &str, msg: &str| {
         emit(Event::WebDownload {
@@ -518,10 +529,15 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
     if !allowed(&d.source, &d.full) {
         return fail("La dirección del fondo no es de su sitio.");
     }
-    let dest = dir.join(format!("{}-{id}.{ext}", d.source));
-    let shown = dest.to_string_lossy();
-    if dest.is_file() {
-        return send("listo", 1.0, &shown, "");
+    // Se guarda con la extensión de lo que llegó, que puede no ser la anunciada: ya
+    // está si existe con cualquiera, empezando por la anunciada.
+    let stem = dir.join(format!("{}-{id}", d.source));
+    let have = [ext, "jpg", "png", "webp"]
+        .iter()
+        .map(|ext| stem.with_extension(ext))
+        .find(|path| path.is_file());
+    if let Some(path) = have {
+        return send("listo", 1.0, &path.to_string_lossy(), "");
     }
     if let Err(e) = fs::create_dir_all(dir) {
         return fail(&format!("No se pudo crear la carpeta de fondos: {e}"));
@@ -529,10 +545,10 @@ pub fn download(d: &Download, dir: &Path, save: &Save, emit: &dyn Fn(Event)) {
     sweep(dir, SystemTime::now(), &alive);
     send("bajando", 0.0, "", "");
     let part = dir.join(format!(".smooty-{}.part", std::process::id()));
-    let result = panic::catch_unwind(AssertUnwindSafe(|| fetch_into(&d.full, &part, &dest, save)))
+    let result = panic::catch_unwind(AssertUnwindSafe(|| fetch_into(&d.full, &part, &stem, save)))
         .unwrap_or_else(|payload| Err(format!("Falló la bajada: {}", panic_text(&*payload))));
     match result {
-        Ok(()) => send("listo", 1.0, &shown, ""),
+        Ok(dest) => send("listo", 1.0, &dest.to_string_lossy(), ""),
         Err(msg) => {
             let _ = fs::remove_file(&part);
             fail(&msg);
@@ -686,8 +702,9 @@ mod tests {
         include_str!("../../tests/fixtures/webwall/wallhalla-sunset.html");
     const WALLHALLA_404: &str = include_str!("../../tests/fixtures/webwall/wallhalla-404.html");
 
-    /// El comienzo de un PNG: lo que se baja tiene que ser una imagen.
+    /// El comienzo de un PNG y de un JPEG: lo que se baja tiene que ser una imagen.
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    const JPG: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF\0";
 
     #[test]
     fn curl_errors_in_words() {
@@ -1070,7 +1087,7 @@ mod tests {
     fn download_writes_a_temp_and_renames_it() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("fondos");
-        let (calls, save) = saver(PNG, false);
+        let (calls, save) = saver(JPG, false);
         let (seen, emit) = recorder();
         download(
             &wanted(WALLHAVEN, "3ll3wd", FULL, "jpg"),
@@ -1092,7 +1109,7 @@ mod tests {
             ]
         );
         assert_eq!(*calls.lock().unwrap(), [FULL]);
-        assert_eq!(fs::read(&path).unwrap(), PNG);
+        assert_eq!(fs::read(&path).unwrap(), JPG);
         assert_eq!(names(&dir), ["wallhaven-3ll3wd.jpg"]);
 
         // Ya está: listo enseguida, sin bajar de nuevo.
@@ -1113,6 +1130,37 @@ mod tests {
             )]
         );
         assert_eq!(calls.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn download_names_the_file_by_what_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // Wallhaven dijo jpg, pero llegó un PNG: se guarda como PNG.
+        let (calls, save) = saver(PNG, false);
+        let (seen, emit) = recorder();
+        download(&wanted(WALLHAVEN, "3ll3wd", FULL, "jpg"), dir, &save, &emit);
+        let path = dir.join("wallhaven-3ll3wd.png");
+        assert_eq!(states(&seen)[1].2, path.to_str().unwrap());
+        assert_eq!(names(dir), ["wallhaven-3ll3wd.png"]);
+        // Y se lo encuentra aunque se lo vuelva a pedir como jpg.
+        seen.lock().unwrap().clear();
+        download(&wanted(WALLHAVEN, "3ll3wd", FULL, "jpg"), dir, &save, &emit);
+        assert_eq!(
+            states(&seen),
+            [(
+                "listo".into(),
+                1.0,
+                path.to_str().unwrap().into(),
+                String::new()
+            )]
+        );
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        // Un WebP también se reconoce.
+        let (_, save) = saver(b"RIFF\x10\0\0\0WEBPVP8 ", false);
+        let (_, emit) = recorder();
+        download(&wanted(WALLHAVEN, "4ab", FULL, "jpg"), dir, &save, &emit);
+        assert!(dir.join("wallhaven-4ab.webp").is_file());
     }
 
     #[test]
@@ -1202,7 +1250,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // Un pid que no puede existir.
         fs::write(tmp.path().join(".smooty-4294967295.part"), PNG).unwrap();
-        let (_, save) = saver(PNG, false);
+        let (_, save) = saver(JPG, false);
         let (_, emit) = recorder();
         download(
             &wanted(WALLHAVEN, "3ll3wd", FULL, "jpg"),
@@ -1395,7 +1443,7 @@ mod tests {
     #[test]
     fn worker_searches_and_downloads_into_the_chosen_dir() {
         let tmp = tempfile::tempdir().unwrap();
-        let (_, save) = saver(PNG, false);
+        let (_, save) = saver(JPG, false);
         let calls = Arc::new(Mutex::new(0));
         let count = calls.clone();
         // La primera vez Wallhalla entra en pánico; después contesta.
