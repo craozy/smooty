@@ -420,6 +420,32 @@ TestCase {
         compare(espia.count, 1);
     }
 
+    // Uno elegido después por otro camino (Mis fondos, el selector, Restablecer) gana a una
+    // bajada que todavía no terminó.
+    function test_another_wallpaper_cancels_the_pending_one() {
+        const s = abrir();
+        web(s);
+        resultados(ultima(), "wallhaven", [item("wallhaven", "d1")]);
+        mouseClick(hijo(s, "resultado-wallhaven-d1"));
+        mouseClick(hijo(s, "pestana-mis"));
+        mouseClick(hijo(s, "miniatura-2"));
+        compare(Config.c.fondo, 2);
+        compare(espia.count, 1);
+        listo("d1", "/f/wallhaven-d1.png");
+        compare(Config.c.fondoPropio, "");
+        compare(Config.c.fondo, 2);
+        compare(espia.count, 1);
+        // También desde cualquier lado que avise con `wallFrom`.
+        web(s);
+        mouseClick(hijo(s, "resultado-wallhaven-d1"));
+        compare(Config.c.fondoPropio, "/f/wallhaven-d1.png");
+        resultados(ultima(), "wallhaven", [item("wallhaven", "d2")]);
+        mouseClick(hijo(s, "resultado-wallhaven-d2"));
+        Ctl.wallFrom("DP-1", 0, 0);
+        listo("d2", "/f/wallhaven-d2.png");
+        compare(Config.c.fondoPropio, "/f/wallhaven-d1.png");
+    }
+
     // Con Apariencia cerrada se pone igual, desde el centro del monitor.
     function test_choice_applies_after_closing() {
         const pantallas = Quickshell.screens;

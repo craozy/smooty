@@ -313,6 +313,11 @@ Singleton {
             webDownload(item);
     }
 
+    // Se eligió otro fondo por otro camino: la bajada pendiente ya no se pone al terminar.
+    function webDropPick() {
+        _eleccion = null;
+    }
+
     // Se cerró lo que mostraba la miniatura.
     function webForgetPoint() {
         if (_eleccion)

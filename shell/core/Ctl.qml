@@ -20,6 +20,10 @@ Singleton {
     // El próximo cambio de fondo del monitor `screen` crece desde (x, y): donde se eligió.
     signal wallFrom(string screen, real x, real y)
 
+    // Todo lo que pone un fondo avisa antes con `wallFrom`: si había un fondo de la web bajando,
+    // ya no es el último elegido y no se pone al terminar.
+    onWallFrom: Core.webDropPick()
+
     // Bloquea la sesión: antes cierra el panel abierto y la captura que se estaba eligiendo.
     function lock() {
         if (locked)
