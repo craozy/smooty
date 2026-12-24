@@ -123,7 +123,7 @@ Island {
         interval: 2400
         repeat: true
         triggeredOnStart: true
-        running: isla.sample !== null && isla.puntos && !Motion.still
+        running: isla.sample !== null && isla.puntos && !Motion.still && isla.visible
         onTriggered: isla.ola(192, 336)
     }
 }

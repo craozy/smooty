@@ -1,9 +1,11 @@
 import QtQuick
 import QtTest
+import Quickshell
 import Quickshell.Io
 import Quickshell.Services.SystemTray
 import "../core"
 import "../bar"
+import "../bar/bar.js" as B
 
 // Los estilos de Launcher, Título, Clima, Notificaciones (y la campanita), Apagar, Bandeja,
 // Idioma y Ajustes.
@@ -198,6 +200,11 @@ TestCase {
         verify(ola.running);
         compare(ola.interval, 2400);
         tryVerify(() => todos(r, "punto")[4].a > .5, 1000);
+        // Solo mientras se ve.
+        r.visible = false;
+        verify(!ola.running);
+        r.visible = true;
+        verify(ola.running);
         iconos(1);
         r.look = "icono";
         verify(!ola.running);
@@ -268,10 +275,32 @@ TestCase {
         const t = createTemporaryObject(cTitulo, caso, { look: "icono" });
         compare(hijo(t, "texto").text, "Escritorio vacío");
         compare(hijo(t, "icono").text, "desktop_windows");
+        // El ícono sale de las categorías de la app de la ventana.
+        DesktopEntries.applications = { values: [{ id: "firefox", categories: ["Network", "WebBrowser"] }, { id: "kitty", categories: ["System", "TerminalEmulator"] }] };
+        Core.windowApp = "firefox";
         Core.windowTitle = "Navegador";
         compare(hijo(t, "texto").text, "Navegador");
+        compare(hijo(t, "icono").text, "public");
+        Core.windowApp = "kitty";
+        compare(hijo(t, "icono").text, "terminal");
+        // Una app que no está instalada, o sin app id: el de ventana.
+        Core.windowApp = "rara";
         compare(hijo(t, "icono").text, "web_asset");
+        Core.windowApp = "";
+        compare(hijo(t, "icono").text, "web_asset");
+        // Las apps se cargan después: se vuelve a buscar.
+        Core.windowApp = "zed";
+        compare(hijo(t, "icono").text, "web_asset");
+        DesktopEntries.applications = { values: [{ id: "zed", categories: ["Development"] }] };
+        compare(hijo(t, "icono").text, "code");
+        // Con muestra no se mira la ventana.
+        iconos(1);
+        const m = createTemporaryObject(cTitulo, caso, { look: "icono", sample: ventana });
+        compare(m.entrada, null);
+        compare(hijo(m, "icono").text, "terminal");
         Core.windowTitle = "";
+        Core.windowApp = "";
+        DesktopEntries.applications = { values: [] };
     }
 
     // Clima.
@@ -324,16 +353,16 @@ TestCase {
         compare(pedidos(["weather"]), []);
     }
 
-    function test_clima_de_verdad_sin_minima() {
+    function test_clima_de_verdad_con_maxima_y_minima() {
         Config.set("city", "Salta");
         Motion.still = true;
         const w = createTemporaryObject(cClima, caso, { look: "detalle" });
         verify(!w.shown);
         iconos(1);
-        evento({ ev: "weather", city: "Salta", temp: 20, max: 24, icon: "sunny", desc: "x" });
+        evento({ ev: "weather", city: "Salta", temp: 20, max: 24, min: 13, icon: "sunny", desc: "x" });
         verify(w.shown);
         compare(hijo(w, "temperatura").text, "20°");
-        compare(hijo(w, "detalle").text, "máx 24°");
+        compare(hijo(w, "detalle").text, "máx 24° · mín 13°");
         Config.set("city", "");
         Motion.still = true;
     }
@@ -430,6 +459,16 @@ TestCase {
         b.morphed = false;
         verify(b.swinging);
         tryVerify(() => !b.swinging, 3000);
+        // Con un panel abierto desde la campana no sale el globo: se mece enseguida.
+        Panels.shown = { name: "notes", screen: "" };
+        b.morphed = true;
+        Notifs.push({ id: 5, summary: "Con el panel" }, null);
+        tryVerify(() => b.swinging, 500);
+        tryVerify(() => !b.swinging, 3000);
+        b.morphed = false;
+        wait(20);
+        verify(!b.swinging);
+        Panels.close();
         // Con el globo aparte (desprende), se mece enseguida.
         Config.set("abrir", "desprende");
         Motion.still = false;
@@ -456,6 +495,11 @@ TestCase {
         }, 3000);
         // La suave llega a menos de 6 grados.
         verify(mayor > 1 && mayor <= 6);
+        // Solo mientras se ve.
+        b.visible = false;
+        verify(!cadaTanto.running);
+        b.visible = true;
+        verify(cadaTanto.running);
         // Sin avisos, no.
         b.sample = { count: 0, arrive: 0 };
         verify(!cadaTanto.running);
@@ -568,6 +612,8 @@ TestCase {
         verify(t.open);
         sola.triggered();
         verify(!t.open);
+        t.visible = false;
+        verify(!sola.running);
     }
 
     function test_bandeja_de_verdad_y_con_muestra() {
@@ -669,6 +715,8 @@ TestCase {
         verify(vuelta.running);
         vuelta.triggered();
         tryVerify(() => Math.abs(a.angle - 90) < .5, 3000);
+        a.visible = false;
+        verify(!vuelta.running);
     }
 
     // Todos.
@@ -727,5 +775,69 @@ TestCase {
             else
                 verify(anchos[1] !== anchos[0] || anchos[2] !== anchos[0], clave);
         }
+    }
+
+    // La barra con `isla` (selector `sel`) en la derecha, entre islas fijas, en un ancho `W`.
+    function acomodar(isla, sel, W, conTitulo) {
+        const fija = (s, w) => ({ sel: s, w: w, min: w });
+        const der = [fija("#p-ctl", 90), { sel: sel, w: isla.full, min: isla.min, parts: isla.parts, cede: isla.cede === true }, fija("#rec", 60)];
+        if (conTitulo)
+            der.unshift({ sel: "#title", w: 16 * em, min: 2 * .85 * em });
+        const z = { izq: [fija("#tags", 120)], cen: [fija("#p-clock", 110)], der: der };
+        return B.fit(z, W, .5 * em, .4 * em);
+    }
+
+    // Lo que quedó a la vista no se encima ni se sale de la barra.
+    function enOrden(r, W) {
+        const a = Object.keys(r.x).map(s => [r.x[s], r.w[s]]).filter(e => e[1] > 0).sort((p, q) => p[0] - q[0]);
+        return a.every((e, i) => e[0] >= -.01 && e[0] + e[1] <= W + 1 && (i === 0 || e[0] >= a[i - 1][0] + a[i - 1][1] - .01));
+    }
+
+    function test_la_barra_acomoda_cada_estilo() {
+        const sel = { lanzador: "#p-run", titulo: "#title", clima: "#p-wea", avisos: "#p-bell", apagar: "#p-pow", bandeja: "#p-tray", idioma: "#p-lang", ajustes: "#p-set" };
+        for (const [c, clave, estilos, muestra, n] of modulos) {
+            for (let i = 0; i < estilos.length; i++) {
+                iconos(n[i]);
+                const m = createTemporaryObject(c, caso, { look: estilos[i], sample: muestra });
+                for (let W = 700; W <= 1400; W += 25) {
+                    const r = acomodar(m, sel[clave], W, false);
+                    verify(enOrden(r, W), clave + " " + estilos[i] + " " + W);
+                    // Si se ve, entre lo mínimo y lo entero.
+                    const w = r.w[sel[clave]];
+                    if (w !== undefined)
+                        verify(w >= m.min - .01 && w <= m.full + .01, clave + " " + estilos[i] + " " + W);
+                }
+            }
+        }
+    }
+
+    function test_bandeja_plegada_abierta_no_esconde_nada() {
+        iconos(4);
+        const t = createTemporaryObject(cBandeja, caso, { look: "plegada", sample: bandeja });
+        const cerrada = t.full;
+        for (const conTitulo of [false, true]) {
+            const antes = [];
+            for (let W = 500; W <= 1400; W += 10)
+                antes.push(acomodar(t, "#p-tray", W, conTitulo));
+            mouseMove(t, t.width - 2, t.height / 2);
+            verify(t.open);
+            verify(t.full > cerrada);
+            compare(t.min, cerrada);
+            for (let W = 500, i = 0; W <= 1400; W += 10, i++) {
+                const r = acomodar(t, "#p-tray", W, conTitulo);
+                // Lo escondido es lo mismo que con la bandeja cerrada.
+                compare(r.hidden, antes[i].hidden, W + (conTitulo ? " con título" : ""));
+                verify(enOrden(r, W), W);
+                verify(r.w["#p-tray"] >= cerrada - .01, W);
+            }
+            mouseMove(caso, caso.width - 1, caso.height - 1);
+            verify(!t.open);
+        }
+        // Con menos lugar que lo abierto, los íconos se recortan a lo que entra.
+        mouseMove(t, t.width - 2, t.height / 2);
+        const abierta = t.full;
+        t.width = (cerrada + abierta) / 2;
+        compare(hijo(t, "iconos").width, t.width - 2 * t.pad - hijo(t, "flecha").width);
+        mouseMove(caso, caso.width - 1, caso.height - 1);
     }
 }

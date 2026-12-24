@@ -1,7 +1,9 @@
 import QtQuick
+import Quickshell
 import "../core"
 import "../core/config.js" as C
 import "bar.js" as B
+import "islands.js" as I
 
 // Título de la ventana activa ("Ajustes" con esa ventana abierta acá), en el estilo elegido:
 // Texto, Con ícono o Píldora (el ícono y el título en una píldora). Se achica hasta lo que
@@ -19,8 +21,16 @@ Island {
     readonly property bool conIcono: style !== "texto"
     readonly property bool ajustes: Settings.shown && Settings.screen === isla.output
     readonly property string titulo: sample !== null ? sample.title : ajustes ? "Ajustes" : Core.windowTitle || "Escritorio vacío"
-    // El ícono, un Material Symbol: el de Ajustes, el del escritorio vacío o uno de ventana.
-    readonly property string icono: sample !== null ? sample.icon : ajustes ? "tune" : Core.windowTitle ? "web_asset" : "desktop_windows"
+    // La app de la ventana activa (su .desktop), o null. Se vuelve a buscar si cambian las apps.
+    readonly property var entrada: {
+        if (sample !== null || Core.windowApp === "")
+            return null;
+        DesktopEntries.applications.values;
+        return DesktopEntries.heuristicLookup(Core.windowApp);
+    }
+    // El ícono, un Material Symbol: el de Ajustes, el del escritorio vacío o el que corresponde
+    // a las categorías de la app.
+    readonly property string icono: sample !== null ? sample.icon : ajustes ? "tune" : Core.windowTitle ? I.appSymbol(entrada ? entrada.categories : null) : "desktop_windows"
     // Tamaño del ícono y separación hasta el texto.
     readonly property real _icono: (pildora ? .95 : 1.1) * em
     readonly property real _sep: pildora ? .35 * em : .45 * em

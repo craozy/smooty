@@ -170,18 +170,24 @@ function clockPads(look, date) {
 }
 
 // Ubica las islas como la grilla `1fr auto 1fr` del prototipo.
-// `zones`: {izq, cen, der}, cada una con [{sel, w, min}]; `min` < `w` si la isla se achica.
+// `zones`: {izq, cen, der}, cada una con [{sel, w, min, cede}]; `min` < `w` si la isla se achica.
+// Las que `cede` (la bandeja plegada abierta, que crece de paso) se achican antes que las demás.
 // `gz`: separación entre zonas; `gi`: entre islas. Devuelve [{sel, x, w}] en orden.
 function place(zones, W, gz, gi) {
     const total = a => a.reduce((s, e) => s + e.w, 0) + gi * Math.max(0, a.length - 1);
     const C = total(zones.cen), side = Math.max(0, (W - 2 * gz - C) / 2), out = [];
     function lay(items, start, avail, end) {
         let excess = total(items) - avail;
-        const ws = items.map(e => {
-            const cut = Math.max(0, Math.min(excess, e.w - e.min));
-            excess -= cut;
-            return e.w - cut;
-        });
+        const ws = items.map(e => e.w);
+        for (const first of [true, false]) {
+            items.forEach((e, i) => {
+                if (!!e.cede !== first)
+                    return;
+                const cut = Math.max(0, Math.min(excess, e.w - e.min));
+                excess -= cut;
+                ws[i] -= cut;
+            });
+        }
         const used = ws.reduce((s, w) => s + w, 0) + gi * Math.max(0, items.length - 1);
         let x = end ? start + avail - used : start;
         items.forEach((e, i) => {
@@ -217,7 +223,7 @@ function fit(zones, W, gz, gi) {
                     if (hidden.indexOf(p) >= 0)
                         cut += e.parts[p];
                 }
-                return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut) };
+                return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut), cede: !!e.cede };
             });
         }
         return place(z, W, gz, gi);

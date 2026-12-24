@@ -27,6 +27,8 @@ function initial() {
         compositor: '',
         outputs: [],
         windowTitle: '',
+        // El app id de la ventana activa (la clase en Hyprland).
+        windowApp: '',
         seeds: [],
         colors: {
             surface: '#15121a', s1: '#1e1a24', s2: '#2a2531', s3: '#37313f',
@@ -201,7 +203,7 @@ function reduce(state, event) {
     case 'workspaces':
         return Object.assign({}, state, { outputs: event.outputs });
     case 'window':
-        return Object.assign({}, state, { windowTitle: event.title });
+        return Object.assign({}, state, { windowTitle: event.title, windowApp: event.app_id || '' });
     case 'palette':
         return Object.assign({}, state, { seeds: event.seeds, colors: event.colors });
     case 'sys':

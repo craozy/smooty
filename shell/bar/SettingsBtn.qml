@@ -51,7 +51,7 @@ Island {
         objectName: "vuelta"
         interval: 1500
         repeat: true
-        running: isla.sample !== null && isla.giro && !Motion.still
+        running: isla.sample !== null && isla.giro && !Motion.still && isla.visible
         onTriggered: isla._vuelta = !isla._vuelta
         onRunningChanged: isla._vuelta = false
     }

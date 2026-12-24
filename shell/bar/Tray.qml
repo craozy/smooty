@@ -32,7 +32,14 @@ Island {
     readonly property real _lado: recuadros ? implicitHeight - .6 * em : 1.2 * em
     readonly property real _sep: recuadros ? .25 * em : .5 * em
     readonly property real _todos: items.length * _lado + Math.max(0, items.length - 1) * _sep
-    full: natural([caja.width, plegada ? flecha.width : null])
+    // Lo que ocupan los íconos: en Plegada, lo abierto (6 em como mucho, y su margen).
+    readonly property real _iconos: plegada ? Math.max(0, abrir.value) * (Math.min(6 * em, _todos) + .45 * em) : _todos
+    full: natural([_iconos, plegada ? flecha.width : null])
+    // Plegada se puede achicar hasta cerrada, y antes que las demás islas (`cede`, ver
+    // `B.place`): abrirla nunca hace que la barra esconda otra isla (ni a esta, que se cerraría
+    // y volvería a abrir).
+    min: plegada ? natural([0, flecha.width]) : full
+    readonly property bool cede: plegada
 
     Island.Ease {
         id: abrir
@@ -56,7 +63,8 @@ Island {
         objectName: "iconos"
         anchors.verticalCenter: parent.verticalCenter
         clip: isla.plegada
-        width: isla.plegada ? Math.max(0, abrir.value) * (Math.min(6 * isla.em, isla._todos) + .45 * isla.em) : isla._todos
+        // Si la barra le da menos lugar que lo abierto, se recorta hasta lo que entre.
+        width: isla.plegada ? Math.max(0, Math.min(isla._iconos, isla.width - 2 * isla.pad - flecha.width)) : isla._todos
         height: isla._lado
         opacity: isla.plegada ? Math.min(1, Math.max(0, abrir.value)) : 1
 
@@ -134,7 +142,7 @@ Island {
         objectName: "abrirSola"
         interval: 2200
         repeat: true
-        running: isla.sample !== null && isla.plegada && !Motion.still
+        running: isla.sample !== null && isla.plegada && !Motion.still && isla.visible
         onTriggered: isla._abierta = !isla._abierta
         onRunningChanged: isla._abierta = false
     }

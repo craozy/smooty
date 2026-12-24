@@ -33,7 +33,8 @@ Island {
     // El aviso más nuevo que ya se vio, para notar los que llegan de verdad.
     property real _visto: Date.now()
     property string _ultimo: ""
-    // Llegó un aviso mientras su globo sale de esta isla: se mece cuando el globo vuelve.
+    // Llegó un aviso mientras su globo sale de esta isla: se mece cuando el globo vuelve. Con
+    // un panel abierto (por ejemplo, las notificaciones desde la campana), se mece enseguida.
     property bool _pendiente: false
     readonly property var _primero: sample === null && Notifs.list.length > 0 ? Notifs.list[0] : null
 
@@ -71,8 +72,9 @@ Island {
             Qt.callLater(_trasLlegar);
     }
 
+    // Lo que sale de la campana sin un panel abierto es el globo del aviso.
     function _trasLlegar() {
-        if (morphed && Config.c.abrir === "transforma")
+        if (morphed && Config.c.abrir === "transforma" && Panels.current === "")
             _pendiente = true;
         else
             mecer(false);

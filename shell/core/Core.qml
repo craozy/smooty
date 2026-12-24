@@ -12,6 +12,7 @@ Singleton {
     readonly property string compositor: _estado.compositor
     property var outputs: []
     property string windowTitle: ""
+    property string windowApp: ""
     property var seeds: []
     // Colores del último evento `palette`; los usa Theme.
     property var colors: K.initial().colors
@@ -67,7 +68,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
