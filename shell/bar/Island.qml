@@ -13,6 +13,10 @@ Item {
     property var cut: []
     // Lo asigna PanelHost: hay un panel que salió de esta isla.
     property bool morphed: false
+    // Los asigna Bar: comparte isla con sus vecinos (el fondo lo pone Shared, debajo) y dónde
+    // está en ella: 'solo', 'first', 'middle' o 'last'. Si se pega a la anterior, lleva el divisor.
+    property bool grouped: false
+    property string edge: "solo"
 
     // Los define cada isla.
     property bool shown: true
@@ -24,8 +28,8 @@ Item {
     property real min: full
     // Partes que `fit()` puede esconder: {selector: ancho que suman}.
     property var parts: ({})
-    // Color del fondo. En la barra continua, el fondo lo pone Bar.
-    property color tint: Config.c.barra === "continua" ? "transparent" : Theme.glass
+    // Color del fondo. En la barra continua, el fondo lo pone Bar; en una isla compartida, Shared.
+    property color tint: Config.c.barra === "continua" || grouped ? "transparent" : Theme.glass
 
     readonly property real em: Config.em
     readonly property string family: Theme.family
@@ -72,6 +76,17 @@ Item {
         x: pill.pad
         anchors.verticalCenter: parent.verticalCenter
         spacing: pill.gap
+    }
+
+    // La línea finita entre dos módulos de una isla compartida, como `.jl::after` del prototipo.
+    Rectangle {
+        objectName: "divisor"
+        visible: (pill.edge === "middle" || pill.edge === "last") && Config.c.divisor === "si" && Config.c.barra !== "continua"
+        y: parent.height * .28
+        width: 1
+        height: parent.height * .44
+        radius: .5
+        color: Qt.rgba(Theme.dim.r, Theme.dim.g, Theme.dim.b, .45)
     }
 
     MouseArea {

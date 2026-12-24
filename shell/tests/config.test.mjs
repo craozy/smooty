@@ -86,7 +86,7 @@ test('sanitize_fondo_propio_is_a_string', () => {
 });
 
 test('every_key_is_validated', () => {
-    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), ...Object.keys(C.COMPOUND), 'mods'].sort();
+    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), ...Object.keys(C.COMPOUND), 'mods', 'grupos'].sort();
     assert.deepEqual(checked, Object.keys(def).sort());
 });
 
@@ -269,4 +269,36 @@ test('other_module_styles_keys', () => {
     }
     assert.equal(clean({ bandeja: 'plegada', campana: 'no' }).bandeja, 'plegada');
     assert.equal(clean({ campana: 'no' }).campana, 'no');
+});
+
+test('groups_keys', () => {
+    // De fábrica no hay grupos y el divisor está prendido, como el prototipo.
+    assert.deepEqual(def.grupos, []);
+    assert.equal(def.divisor, 'si');
+    assert.deepEqual(plain(C.ENUMS.divisor), ['si', 'no']);
+    assert.equal(clean({ divisor: 'no' }).divisor, 'no');
+    for (const divisor of ['x', 1, null, true])
+        assert.equal(clean({ divisor }).divisor, 'si', JSON.stringify(divisor));
+    // Un config.json viejo, sin grupos, o con algo que no es una lista.
+    for (const grupos of [undefined, null, 'ctl', 7, {}, [null], [['ctl']]])
+        assert.deepEqual(clean({ grupos }).grupos, [], JSON.stringify(grupos));
+});
+
+test('sanitize_rebuilds_groups_from_the_zones', () => {
+    assert.deepEqual(clean({ grupos: [['set', 'bell', 'ctl']] }).grupos, [['ctl', 'bell', 'set']]);
+    // Claves desconocidas, repetidas, de zonas distintas o no vecinas.
+    assert.deepEqual(clean({ grupos: [['ctl', 'foo', 'bell'], ['bell', 'set'], ['clock', 'mus'], ['run', 'title']] }).grupos, [['ctl', 'bell']]);
+    // Con los módulos de ese mismo config.json: el que no está en la barra sale de su grupo.
+    const mods = { izq: ['run', 'tags'], cen: ['clock', 'pow'], der: ['ctl', 'set'] };
+    assert.deepEqual(clean({ mods, grupos: [['clock', 'pow'], ['ctl', 'bell', 'set']] }).grupos, [['clock', 'pow'], ['ctl', 'set']]);
+    assert.deepEqual(clean({ mods, grupos: [['run', 'bell'], ['ctl', 'bell']] }).grupos, []);
+    // Si los módulos se rompen y vuelven los de fábrica, los grupos se rehacen con ellos.
+    assert.deepEqual(clean({ mods: null, grupos: [['ctl', 'bell']] }).grupos, [['ctl', 'bell']]);
+});
+
+test('leer_rebuilds_groups_after_changing_mods', () => {
+    const disco = JSON.stringify({ grupos: [['ctl', 'bell', 'set']] });
+    // Un módulo que se movió de zona sale de su grupo.
+    const mods = { izq: ['run', 'tags', 'title', 'bell'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'set'] };
+    assert.deepEqual(plain(C.leer(disco, { mods })).c.grupos, [['ctl', 'set']]);
 });

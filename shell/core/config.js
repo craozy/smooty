@@ -1,4 +1,5 @@
 .pragma library
+.import "groups.js" as G
 
 // Configuración: valores por defecto y limpieza de config.json.
 var DEF = {
@@ -7,6 +8,8 @@ var DEF = {
     fuente: 'wallpaper', fondo: 0, fondoPropio: '', semilla: 0, estilo: 'vibrante', modo: 'oscuro', tema: 'jacaranda',
     calma: 'no',
     mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
+    // Módulos vecinos que comparten isla (ver groups.js) y la línea entre ellos.
+    grupos: [], divisor: 'si',
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
     espacios: 5,
     // Estilo de cada módulo de la barra (Ajustes → Módulos).
@@ -66,6 +69,7 @@ var STRINGS = ['fondoPropio', 'city', 'carpeta', 'nav', 'ter', 'arc', 'ed', 'tec
 var ENUMS = {
     zenDef: [1],
     barra: ['islas', 'continua'],
+    divisor: ['si', 'no'],
     lugar: ['arriba', 'abajo'],
     abrir: ['transforma', 'desprende'],
     blur: ['si', 'no'],
@@ -243,6 +247,8 @@ function sanitize(raw) {
     if (zenOld)
         c.temas.zen = 1;
     c.mods = cleanMods(c.mods);
+    // Después de cada cambio, los grupos se rehacen desde el orden de las zonas.
+    c.grupos = G.normalize(c.grupos, c.mods);
     return c;
 }
 

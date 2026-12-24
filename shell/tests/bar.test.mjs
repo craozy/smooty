@@ -366,3 +366,72 @@ test('pop_grows_from_small_and_transparent', () => {
     assert.ok(p.scale > 1);
     assert.equal(p.opacity, 1);
 });
+
+// Islas compartidas: entre módulos de un mismo grupo hay 2 px, como el `margin-left: -.2rem`.
+const GJ = 2;
+
+test('place_joins_neighbours_of_the_same_group', () => {
+    const z = zones([], [], [pill('#mus', 80), pill('#p-ctl', 100, { g: 0 }), pill('#p-bell', 40, { g: 0 }), pill('#p-set', 40, { g: 0 })]);
+    assert.deepEqual(plain(B.place(z, 1000, GZ, GI, GJ)), [
+        { sel: '#mus', x: 730, w: 80 }, { sel: '#p-ctl', x: 816, w: 100 },
+        { sel: '#p-bell', x: 918, w: 40, join: true }, { sel: '#p-set', x: 960, w: 40, join: true }
+    ]);
+    // Dos grupos vecinos no se pegan entre sí; sin grupo (-1) tampoco.
+    const dos = zones([pill('#p-run', 40, { g: 0 }), pill('#tags', 100, { g: 1 }), pill('#title', 50, { g: -1 }), pill('#p-sys', 50, { g: -1 })], [], []);
+    assert.deepEqual(plain(B.place(dos, 1000, GZ, GI, GJ)).map(e => e.x), [0, 46, 152, 208]);
+    // Sin `gj`, como antes.
+    assert.deepEqual(plain(B.place(z, 1000, GZ, GI)).map(e => e.x), [722, 808, 914, 960]);
+});
+
+test('place_centers_a_joined_center_zone', () => {
+    const z = zones([], [pill('#p-clock', 100, { g: 0 }), pill('#p-wea', 60, { g: 0 })], []);
+    // Ancho del centro: 100 + 2 + 60 = 162.
+    assert.deepEqual(plain(B.place(z, 1000, GZ, GI, GJ)).map(e => e.x), [419, 521]);
+});
+
+test('fit_joins_across_hidden_modules_and_lets_joined_ones_be_close', () => {
+    // El título escondido en el medio no corta la isla compartida.
+    const z = zones([pill('#p-run', 40, { g: 0 }), pill('#title', 200, { min: 27, g: 0 }), pill('#tags', 100, { g: 0 })], [pill('#p-clock', 190)], []);
+    // Lado: (480 - 16 - 190) / 2 = 137. Con 6 px entre el launcher y los espacios no entraría.
+    const r = plain(B.fit(z, 480, GZ, GI, GJ));
+    assert.deepEqual(r.hidden, ['#title']);
+    assert.deepEqual(r.x, { '#p-run': 0, '#tags': 42, '#p-clock': 145 });
+    // 2 px entre los pegados no cuenta como encimados.
+    assert.equal(B.bad(plain(B.place(zones([pill('#p-ctl', 50, { g: 0 }), pill('#p-bell', 50, { g: 0 })], [], []), 1000, GZ, GI, GJ)), 1000), false);
+    assert.equal(B.bad([{ sel: '#a', x: 0, w: 50 }, { sel: '#b', x: 51, w: 50 }], 1000), true);
+    assert.equal(B.bad([{ sel: '#a', x: 0, w: 50 }, { sel: '#b', x: 51, w: 50, join: true }], 1000), false);
+});
+
+test('shared_islands_cover_the_visible_modules_of_each_group', () => {
+    const mods = { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] };
+    const lay = {
+        hidden: [], x: { '#p-run': 0, '#tags': 46, '#title': 152, '#p-clock': 440, '#mus': 700, '#p-tray': 786, '#p-ctl': 852, '#p-bell': 914, '#p-set': 958 },
+        w: { '#p-run': 40, '#tags': 100, '#title': 200, '#p-clock': 120, '#mus': 80, '#p-tray': 60, '#p-ctl': 60, '#p-bell': 42, '#p-set': 42 }
+    };
+    const s = plain(B.shared(mods, [['run', 'tags'], ['ctl', 'bell', 'set']], lay));
+    assert.deepEqual(s.runs, [
+        { keys: ['run', 'tags'], x: 0, w: 146, w0: 40 },
+        { keys: ['ctl', 'bell', 'set'], x: 852, w: 148, w0: 60 }
+    ]);
+    assert.deepEqual(s.edge, { run: 'first', tags: 'last', ctl: 'first', bell: 'middle', set: 'last' });
+    assert.deepEqual(s.grouped, ['run', 'tags', 'ctl', 'bell', 'set']);
+    // Sin grupos, nada.
+    assert.deepEqual(plain(B.shared(mods, [], lay)), { runs: [], edge: {}, grouped: [] });
+});
+
+test('shared_islands_skip_hidden_modules', () => {
+    const mods = { izq: [], cen: [], der: ['tray', 'ctl', 'bell', 'set'] };
+    // La bandeja y la campanita escondidas por falta de lugar (o porque no se muestran).
+    const lay = { hidden: ['#p-tray'], x: { '#p-ctl': 800, '#p-set': 902 }, w: { '#p-ctl': 100, '#p-set': 98 } };
+    const s = plain(B.shared(mods, [['tray', 'ctl', 'bell', 'set']], lay));
+    assert.deepEqual(s.runs, [{ keys: ['ctl', 'set'], x: 800, w: 200, w0: 100 }]);
+    assert.deepEqual(s.edge, { ctl: 'first', set: 'last' });
+    // Uno solo a la vista: su isla es la compartida, sin divisores.
+    const uno = { hidden: [], x: { '#p-ctl': 800 }, w: { '#p-ctl': 100 } };
+    const t = plain(B.shared(mods, [['tray', 'ctl', 'bell', 'set']], uno));
+    assert.deepEqual(t.runs, [{ keys: ['ctl'], x: 800, w: 100, w0: 100 }]);
+    assert.deepEqual(t.edge, { ctl: 'solo' });
+    assert.deepEqual(t.grouped, ['tray', 'ctl', 'bell', 'set']);
+    // Ninguno a la vista: ningún fondo.
+    assert.deepEqual(plain(B.shared(mods, [['tray', 'ctl']], { hidden: [], x: {}, w: {} })).runs, []);
+});
