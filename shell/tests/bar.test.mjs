@@ -313,6 +313,25 @@ test('fit_shrinks_the_island_that_gives_way_first', () => {
     assert.deepEqual(plain(B.fit(sinCeder, 476, GZ, GI)).hidden, ['#title']);
 });
 
+test('fit_the_tray_that_gives_way_in_the_center_does_not_hide_the_sides', () => {
+    // Plegada en el centro: al abrirse le saca lugar a los costados. Antes de esconder algo de
+    // otra zona, se cierra.
+    const barra = tray => zones(
+        [pill('#p-run', 40), pill('#tags', 100), pill('#title', 200, { min: 27 })],
+        [pill('#p-clock', 160, { parts: { '#cdate': 70 } }), tray],
+        [pill('#mus', 150, { parts: { '#song': 80 } }), pill('#p-ctl', 110), pill('#p-bell', 60)]);
+    const cerrada = barra(pill('#p-tray', 40)), abierta = barra(pill('#p-tray', 120, { min: 40, cede: true }));
+    for (const W of [760, 800, 850, 880, 900]) {
+        const a = plain(B.fit(abierta, W, GZ, GI)), c = plain(B.fit(cerrada, W, GZ, GI));
+        assert.deepEqual(a.hidden, c.hidden, String(W));
+        assert.equal(a.w['#title'], c.w['#title'], String(W));
+    }
+    assert.deepEqual(plain(B.fit(abierta, 900, GZ, GI)).hidden, []);
+    assert.equal(plain(B.fit(abierta, 900, GZ, GI)).w['#p-tray'], 40);
+    // Con lugar, entera.
+    assert.equal(plain(B.fit(abierta, 1200, GZ, GI)).w['#p-tray'], 120);
+});
+
 test('looks_are_each_module_style_and_the_options_that_change_its_width', () => {
     const c = plain(C.sanitize(null));
     const l = plain(B.looks(c));

@@ -226,6 +226,13 @@ function fit(zones, W, gz, gi) {
                 return { sel: e.sel, w: e.w - cut, min: Math.min(e.min, e.w - cut), cede: !!e.cede };
             });
         }
+        const placed = place(z, W, gz, gi);
+        if (!bad(placed, W))
+            return placed;
+        // Lo que cede se cierra antes de esconder algo: en el centro, así le devuelve el lugar a
+        // los costados.
+        for (const k of ZONES)
+            z[k] = z[k].map(e => e.cede ? Object.assign({}, e, { w: e.min }) : e);
         return place(z, W, gz, gi);
     }
     let placed = current();

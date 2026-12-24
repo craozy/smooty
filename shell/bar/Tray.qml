@@ -36,8 +36,8 @@ Island {
     readonly property real _iconos: plegada ? Math.max(0, abrir.value) * (Math.min(6 * em, _todos) + .45 * em) : _todos
     full: natural([_iconos, plegada ? flecha.width : null])
     // Plegada se puede achicar hasta cerrada, y antes que las demás islas (`cede`, ver
-    // `B.place`): abrirla nunca hace que la barra esconda otra isla (ni a esta, que se cerraría
-    // y volvería a abrir).
+    // `B.place` y `B.fit`, también desde el centro): abrirla nunca hace que la barra esconda otra
+    // isla (ni a esta, que se cerraría y volvería a abrir).
     min: plegada ? natural([0, flecha.width]) : full
     readonly property bool cede: plegada
 
