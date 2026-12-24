@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::sys::files;
 
@@ -116,40 +116,38 @@ pub fn buttons(home: &Path, on: bool, gsettings: Gsettings, date: &str) -> Resul
     }
 }
 
-/// Lo que hay que esconder, cada vez: lo de antes se anota solo la primera (mientras no
-/// haya nota). Si algo falla, se sigue con lo demás y la próxima vez se vuelve a probar.
+/// Lo que hay que esconder, cada vez. Lo de antes se anota apenas se conoce: la primera
+/// vez y, si entonces no se pudo leer (`gsettings` no contestó, un `settings.ini` ilegible),
+/// la primera vez que se pueda. Si algo falla, se sigue con lo demás y la próxima vez se
+/// vuelve a probar.
 fn hide(home: &Path, gsettings: Gsettings, date: &str) -> Result<(), String> {
-    let mut texts = Vec::new();
-    for path in ini_files(home) {
-        let text = read(&path)?;
-        texts.push((path, text));
-    }
+    let mut errors = Vec::new();
+    // Los `settings.ini` y su texto; `None` si no se pudo leer (no se toca).
+    let texts: Vec<(PathBuf, Option<String>)> = ini_files(home)
+        .into_iter()
+        .map(|path| match read(&path) {
+            Ok(text) => (path, Some(text)),
+            Err(e) => {
+                errors.push(e);
+                (path, None)
+            }
+        })
+        .collect();
     let layout = gsettings(&["get", SCHEMA, LAYOUT])
         .ok()
         .map(|out| out.trim().to_string())
         .filter(|out| !out.is_empty());
-    let state = state_file(home);
-    if !state.exists() {
-        // Primero se anota: si algo se corta después, igual se puede volver atrás.
-        let before: Map<String, Value> = texts
-            .iter()
-            .map(|(path, text)| {
-                let was = json!({ "existed": path.exists(), "value": current(text) });
-                (path.display().to_string(), was)
-            })
-            .collect();
-        let note = json!({ "layout": layout, "ini": before });
-        files::write_atomic(&state, format!("{note}\n").as_bytes())
-            .map_err(|e| cannot(&state, e))?;
-    }
-    let mut errors = Vec::new();
-    for (path, old) in texts {
-        let new = with_value(&old, Some(""));
-        if new != old {
+    noted(home, layout.as_deref(), &texts)?;
+    for (path, old) in &texts {
+        let Some(old) = old else {
+            continue;
+        };
+        let new = with_value(old, Some(""));
+        if &new != old {
             let written =
-                files::backup(&path, date).and_then(|_| files::write_atomic(&path, new.as_bytes()));
+                files::backup(path, date).and_then(|_| files::write_atomic(path, new.as_bytes()));
             if let Err(e) = written {
-                errors.push(cannot(&path, e));
+                errors.push(cannot(path, e));
             }
         }
     }
@@ -162,6 +160,42 @@ fn hide(home: &Path, gsettings: Gsettings, date: &str) -> Result<(), String> {
         true => Ok(()),
         false => Err(errors.join("; ")),
     }
+}
+
+/// Anota en la nota lo de antes que todavía no está: `button-layout` (si ahora se conoce) y
+/// cada `settings.ini` que se pudo leer. Primero se anota: si algo se corta después, igual
+/// se puede volver atrás. Una nota que no se entiende no se pisa (y no se esconde nada).
+fn noted(
+    home: &Path,
+    layout: Option<&str>,
+    texts: &[(PathBuf, Option<String>)],
+) -> Result<(), String> {
+    let state = state_file(home);
+    let broken = || cannot(&state, "no se entiende; quedó como estaba");
+    let mut note = match fs::read_to_string(&state) {
+        Ok(text) => serde_json::from_str::<Value>(&text).map_err(|_| broken())?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({ "layout": null, "ini": {} }),
+        Err(e) => return Err(cannot(&state, e)),
+    };
+    if !note["ini"].is_object() || !(note["layout"].is_null() || note["layout"].is_string()) {
+        return Err(broken());
+    }
+    let before = note.clone();
+    if let (Value::Null, Some(layout)) = (&note["layout"], layout) {
+        note["layout"] = json!(layout);
+    }
+    for (path, text) in texts {
+        let key = path.display().to_string();
+        if let Some(text) = text
+            && note["ini"].get(&key).is_none()
+        {
+            note["ini"][key] = json!({ "existed": path.exists(), "value": current(text) });
+        }
+    }
+    if note == before && state.exists() {
+        return Ok(());
+    }
+    files::write_atomic(&state, format!("{note}\n").as_bytes()).map_err(|e| cannot(&state, e))
 }
 
 /// Lo anotado de un `settings.ini`: si existía y el valor de la clave (o `None`).
@@ -244,6 +278,8 @@ mod tests {
         calls: RefCell<Vec<String>>,
         value: RefCell<Option<String>>,
         fail: Cell<usize>,
+        /// Los primeros `fail_get` `get` fallan.
+        fail_get: Cell<usize>,
     }
 
     impl Fake {
@@ -253,6 +289,7 @@ mod tests {
                 calls: RefCell::new(Vec::new()),
                 value: RefCell::new(layout.map(String::from)),
                 fail: Cell::new(0),
+                fail_get: Cell::new(0),
             }
         }
 
@@ -262,6 +299,10 @@ mod tests {
             };
             self.calls.borrow_mut().push(args.join(" "));
             match args[0] {
+                "get" if self.fail_get.get() > 0 => {
+                    self.fail_get.set(self.fail_get.get() - 1);
+                    Err(io::Error::other("dbus: no responde"))
+                }
                 "get" => Ok(format!("{value}\n")),
                 _ if self.fail.get() > 0 => {
                     self.fail.set(self.fail.get() - 1);
@@ -420,6 +461,11 @@ mod tests {
             "[Settings]\ngtk-decoration-layout=\n"
         );
         assert!(fake.calls().is_empty());
+        // Prendido, tampoco se pisa ni se esconde nada.
+        let err = buttons(home, true, &|args| fake.run(args), DATE).unwrap_err();
+        assert!(err.contains("gtk-botones.json"), "{err}");
+        assert_eq!(read(&note(home)), "{roto");
+        assert!(!fake.calls().iter().any(|call| call.starts_with("set")));
     }
 
     #[test]
@@ -467,6 +513,24 @@ mod tests {
         assert_eq!(fs::read_dir(home).unwrap().count(), 0);
     }
 
+    /// Si el primer `get` falla, lo de antes se anota cuando por fin contesta: al apagar,
+    /// vuelve.
+    #[test]
+    fn the_layout_is_noted_when_gsettings_answers_later() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let fake = Fake::new(Some(LAYOUT));
+        fake.fail_get.set(1);
+        buttons(home, true, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(fake.value().as_deref(), Some(LAYOUT));
+        buttons(home, true, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(fake.value().as_deref(), Some("''"));
+        buttons(home, false, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(fake.value().as_deref(), Some(LAYOUT));
+    }
+
+    /// Un archivo que no se puede leer no se toca, pero lo demás (el otro archivo y
+    /// `gsettings`) sí. Cuando se puede leer, se anota y se cambia.
     #[test]
     fn a_file_that_cannot_be_read_is_not_replaced() {
         let home = tempfile::tempdir().unwrap();
@@ -478,5 +542,20 @@ mod tests {
         let err = buttons(home, true, &|args| fake.run(args), DATE).unwrap_err();
         assert!(err.contains("settings.ini"), "{err}");
         assert_eq!(fs::read(&path).unwrap(), b"\xff\xfe");
+        assert_eq!(fake.value().as_deref(), Some("''"));
+        assert_eq!(
+            read(&ini(home, "4.0")),
+            "[Settings]\ngtk-decoration-layout=\n"
+        );
+
+        fs::write(&path, "[Settings]\ngtk-theme-name=Adwaita\n").unwrap();
+        buttons(home, true, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(
+            read(&path),
+            "[Settings]\ngtk-theme-name=Adwaita\ngtk-decoration-layout=\n"
+        );
+        buttons(home, false, &|args| fake.run(args), DATE).unwrap();
+        assert_eq!(read(&path), "[Settings]\ngtk-theme-name=Adwaita\n");
+        assert_eq!(fake.value().as_deref(), Some(LAYOUT));
     }
 }
