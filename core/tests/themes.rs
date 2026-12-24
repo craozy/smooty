@@ -26,7 +26,7 @@ fn themes_are_written_with_the_palette() {
     assert_eq!(apps[0]["id"], "kitty", "{event}");
     assert_eq!(apps[0]["on"], true, "{event}");
     assert_eq!(apps[1]["on"], false, "{event}");
-    assert_eq!(apps[5]["id"], "propia:~/mia.conf", "{event}");
+    assert_eq!(apps[6]["id"], "propia:~/mia.conf", "{event}");
 
     let themes = home.path().join(".config/smooty/themes");
     let kitty = fs::read_to_string(themes.join("kitty.conf")).unwrap();

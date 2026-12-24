@@ -56,7 +56,7 @@ var IDX = [
     ['Ciudad del clima', 'sistema'], ['Restablecer', 'sistema'],
     ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
     ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
-    ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],
+    ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Prompt de la terminal', 'apps'], ['Plantilla propia', 'apps'],
     ['Notificaciones por app', 'avisos'], ['Sin suspender', 'energia'], ['Tapas de discos', 'sistema'],
     ['Copiar la configuración', 'sistema']
 ];

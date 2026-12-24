@@ -71,7 +71,7 @@ TestCase {
         ] };
         Stub.archivo.disco = "{}";
         Stub.archivo.loaded();
-        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
+        evento({ ev: "caps", matugen: false, ruido: false, nvim: true, starship: true, zen: "nativo", chooser: "zenity", os: "", others: [] });
     }
 
     function init() {
@@ -137,6 +137,26 @@ TestCase {
         tocar(hijo("cancelar", fila));
         compare(Config.c.temas.nvim, 0);
         verify(!fila.visible);
+    }
+
+    function test_prompt() {
+        const fila = hijo("tema-prompt");
+        verify(fila.visible);
+        verify(!hijo("linea-prompt").visible);
+        prender("prompt");
+        compare(Config.c.temas.prompt, 1);
+        evento({ ev: "themes", apps: [{ id: "prompt", on: true, linked: false, file: Config.home + "/.bashrc", msg: "" }] });
+        compare(hijo("linea-prompt").label, "¿Agregar la línea en ~/.bashrc?");
+        tocar(hijo("si", hijo("linea-prompt")));
+        compare(pedidos("theme_link"), [{ cmd: "theme_link", id: "prompt" }]);
+        evento({ ev: "themes", apps: [{ id: "prompt", on: true, linked: true, file: Config.home + "/.bashrc", msg: "" }] });
+        verify(!hijo("linea-prompt").visible);
+        compare(fila.desc, "Se ve en las terminales que abras desde ahora.");
+        // Sin starship no se ofrece.
+        const con = { ev: "caps", matugen: false, nvim: true, starship: true, zen: "nativo", chooser: "zenity", os: "", others: [] };
+        evento(Object.assign({}, con, { starship: false }));
+        verify(!fila.visible);
+        evento(con);
     }
 
     function test_zen_pide_la_contrasena_y_la_borra() {

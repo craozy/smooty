@@ -1,5 +1,5 @@
-//! Lo que hay instalado: el sistema, matugen, el filtro de ruido, Neovim, Zen, los
-//! programas de fondo ajenos y el selector de archivos.
+//! Lo que hay instalado: el sistema, matugen, el filtro de ruido, Neovim, Starship,
+//! Zen, los programas de fondo ajenos y el selector de archivos.
 
 use std::fs;
 use std::path::Path;
@@ -68,6 +68,7 @@ pub fn caps(env: &Env) -> Event {
         matugen: has("matugen"),
         rnnoise: ruido::installed_plugin().is_some(),
         nvim: has("nvim"),
+        starship: has("starship"),
         zen: zen.into(),
         others: others(&running()),
         chooser: chooser.unwrap_or_default().into(),
@@ -120,6 +121,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn caps_says_if_starship_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::from([("PATH".to_string(), dir.path().display().to_string())]);
+        let there = |env: &Env| matches!(caps(env), Event::Caps { starship: true, .. });
+        assert!(!there(&env));
+        let path = dir.path().join("starship");
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(there(&env));
     }
 
     #[test]

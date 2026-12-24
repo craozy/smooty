@@ -15,7 +15,7 @@ var DEF = {
     motor: 'smooty', carpeta: '', hor: 'manual', mas: 0, ruido: 0, mudas: [],
     lk: '10', so: '12', su: 'nunca',
     nav: '', ter: '', arc: '', ed: '',
-    temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0 }, sinLinea: [], plantillas: [],
+    temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 0, prompt: 0 }, sinLinea: [], plantillas: [],
     atajos: {}, teclado: '', generar: '', pantallas: {},
     ses: '', dmw: 1, dmu: 1
 };

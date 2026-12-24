@@ -180,6 +180,7 @@ pub enum Event {
         matugen: bool,
         rnnoise: bool,
         nvim: bool,
+        starship: bool,
         zen: String,
         others: Vec<String>,
         chooser: String,

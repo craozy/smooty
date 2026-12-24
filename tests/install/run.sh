@@ -159,7 +159,7 @@ t_installs_and_switches_greetd() {
     grep -q '^sudo pacman -S --needed --noconfirm .* libpulse glib2 ' "$T/log" || falla "faltan libpulse y glib2"
     no_anotado '^sudo pacman -S .* (rust|wlr-randr) '
     grep -q '^sudo pacman -S --needed --noconfirm greetd greetd-tuigreet .* diffutils ' "$T/log" || falla "faltan greetd y diffutils"
-    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil"
+    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship"
     anotado "cargo build --release --manifest-path $REPO/core/Cargo.toml"
     anotado "smooty-core setup --yes"
     # La pantalla se puede armar con cada compositor instalado (no se escribe nada).

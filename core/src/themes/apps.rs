@@ -1,4 +1,4 @@
-//! Las apps con tema (kitty, GTK, Qt, Neovim, Zen y las plantillas propias): dónde
+//! Las apps con tema (kitty, GTK, Qt, Neovim, Zen, el prompt y las plantillas propias): dónde
 //! sale cada una y la línea de importación que se ofrece.
 
 use std::fs;
@@ -16,14 +16,22 @@ const QT: &str = include_str!("../../templates/qt6ct.conf");
 const NVIM: &str = include_str!("../../templates/nvim-theme.lua");
 const ZEN_CHROME: &str = include_str!("../../templates/zen-chrome.css");
 const ZEN_CONTENT: &str = include_str!("../../templates/zen-content.css");
+const STARSHIP: &str = include_str!("../../templates/prompt/starship.toml");
+const PROMPT_SH: &str = include_str!("../../templates/prompt/prompt.sh");
+const PROMPT_FISH: &str = include_str!("../../templates/prompt/prompt.fish");
 
 /// Los destinos conocidos, en el orden de sus filas.
-const APPS: [&str; 5] = ["kitty", "gtk", "qt", "nvim", "zen"];
+const APPS: [&str; 6] = ["kitty", "gtk", "qt", "nvim", "zen", "prompt"];
 
 const GTK_VERSIONS: [&str; 2] = ["3.0", "4.0"];
 
 /// La sección de `qt6ct.conf` donde va la paleta.
 const APPEARANCE: &str = "[Appearance]";
+
+/// La línea del prompt en bash y zsh, y en fish. Con `$HOME`, no hay nada que escapar; sin
+/// el archivo (el prompt apagado), no hace nada.
+const LINE_SH: &str = r#"[ -r "$HOME/.config/smooty/themes/prompt.sh" ] && . "$HOME/.config/smooty/themes/prompt.sh""#;
+const LINE_FISH: &str = r#"test -r "$HOME/.config/smooty/themes/prompt.fish"; and source "$HOME/.config/smooty/themes/prompt.fish""#;
 
 /// Las rutas de plantillas propias que ya escribió Smooty, dentro de `themes`.
 const OWNED: &str = "propias";
@@ -33,6 +41,23 @@ pub struct Paths {
     pub home: PathBuf,
     /// `~/.config/smooty/themes`.
     pub themes: PathBuf,
+    /// El archivo que lee la shell de la persona y la línea que carga el prompt; `None`
+    /// si no es bash, zsh ni fish.
+    rc: Option<(PathBuf, &'static str)>,
+}
+
+/// Según `$SHELL`: el archivo que lee al abrirse y la línea que va en él.
+fn shell_rc(env: &Env, home: &Path) -> Option<(PathBuf, &'static str)> {
+    match Path::new(env.get("SHELL")?).file_name()?.to_str()? {
+        "bash" => Some((home.join(".bashrc"), LINE_SH)),
+        "zsh" => {
+            let dir = env.get("ZDOTDIR").map(PathBuf::from);
+            let dir = dir.filter(|dir| dir.is_absolute());
+            Some((dir.unwrap_or_else(|| home.into()).join(".zshrc"), LINE_SH))
+        }
+        "fish" => Some((home.join(".config/fish/config.fish"), LINE_FISH)),
+        _ => None,
+    }
 }
 
 impl Paths {
@@ -41,6 +66,7 @@ impl Paths {
         let home = PathBuf::from(env.get("HOME")?);
         home.is_absolute().then(|| Paths {
             themes: home.join(".config/smooty/themes"),
+            rc: shell_rc(env, &home),
             home,
         })
     }
@@ -51,6 +77,7 @@ impl Paths {
             "kitty" => ".config/kitty/kitty.conf",
             "gtk" => ".config/gtk-3.0/gtk.css",
             "qt" => ".config/qt6ct/qt6ct.conf",
+            "prompt" => return self.rc.as_ref().map(|(file, _)| file.clone()),
             _ => return None,
         };
         Some(self.home.join(file))
@@ -88,6 +115,11 @@ impl Paths {
                 }
                 out
             }
+            "prompt" => vec![
+                (STARSHIP, theme("starship.toml")),
+                (PROMPT_SH, theme("prompt.sh")),
+                (PROMPT_FISH, theme("prompt.fish")),
+            ],
             _ => Vec::new(),
         }
     }
@@ -133,9 +165,16 @@ pub(super) fn render_changed(
     let mut changed = Vec::new();
     for (row, id) in rows.iter_mut().zip(APPS) {
         if !row.on {
+            // Apagado, el prompt de Smooty se va: la línea de la shell queda sin efecto.
+            if id == "prompt" {
+                row.msg = remove(p.outputs(id));
+            }
             continue;
         }
         let mut msgs = Vec::new();
+        if id == "prompt" && p.rc.is_none() {
+            msgs.push("el prompt anda en bash, zsh y fish, y tu shell es otra".into());
+        }
         for (tpl, out) in p.outputs(id) {
             let (text, unknown) = template::render(tpl, pal);
             note_unknown(&mut msgs, unknown);
@@ -149,6 +188,19 @@ pub(super) fn render_changed(
     }
     rows.extend(render_custom(p, pal, custom));
     (rows, changed)
+}
+
+/// Borra las salidas que haya; devuelve los errores.
+fn remove(outputs: Vec<(&str, PathBuf)>) -> String {
+    let errors = outputs
+        .iter()
+        .filter_map(|(_, out)| match fs::remove_file(out) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                Some(format!("no se pudo borrar {}: {e}", out.display()))
+            }
+            _ => None,
+        });
+    errors.collect::<Vec<_>>().join("; ")
 }
 
 /// Las filas de los destinos conocidos, sin escribir nada.
@@ -272,6 +324,7 @@ pub fn is_linked(id: &str, p: &Paths) -> bool {
         "qt" => p.import_file(id).is_some_and(|file| {
             fs::read_to_string(file).is_ok_and(|text| qt_with_keys(&text, &p.qt_keys()) == text)
         }),
+        "prompt" => p.rc.as_ref().is_some_and(|(file, line)| has(file, line)),
         _ => false,
     }
 }
@@ -282,8 +335,11 @@ pub fn link(id: &str, p: &Paths, date: &str) -> Result<(), String> {
     let no_line = || format!("{id} no usa una línea de importación");
     let file = p.import_file(id).ok_or_else(no_line)?;
     match id {
-        "kitty" => {
-            let line = p.kitty_line();
+        "kitty" | "prompt" => {
+            let line = match &p.rc {
+                Some((_, line)) if id == "prompt" => line.to_string(),
+                _ => p.kitty_line(),
+            };
             edit(&file, date, |old| {
                 if old.lines().any(|l| l.trim() == line) {
                     return old.to_string();
@@ -426,7 +482,7 @@ mod tests {
         assert!(!p.themes.join("qt6ct.conf").exists());
         assert!(!p.themes.join("zen").exists());
         let listed: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-        assert_eq!(listed, ["kitty", "gtk", "qt", "nvim", "zen"]);
+        assert_eq!(listed, ["kitty", "gtk", "qt", "nvim", "zen", "prompt"]);
         let kitty = row(&rows, "kitty");
         assert!(kitty.on && !kitty.linked);
         let conf = p.home.join(".config/kitty/kitty.conf");
@@ -590,6 +646,129 @@ mod tests {
         let dir = conf.parent().unwrap();
         assert_eq!(read(&dir.join("kitty.conf.bak-2026-12-23")), "font_size 12");
         assert!(!dir.join("kitty.conf.bak-2026-12-23-2").exists());
+    }
+
+    /// Como `setup`, con `vars` además de HOME.
+    fn setup_with(vars: &[(&str, &str)]) -> (tempfile::TempDir, Paths) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = Env::from([("HOME".into(), dir.path().display().to_string())]);
+        for (key, value) in vars {
+            env.insert(key.to_string(), value.to_string());
+        }
+        let paths = Paths::from_env(&env).unwrap();
+        (dir, paths)
+    }
+
+    #[test]
+    fn prompt_fits_in_one_line() {
+        assert!(!STARSHIP.contains("line_break"));
+        assert!(STARSHIP.contains("\nadd_newline = false\n"));
+    }
+
+    #[test]
+    fn prompt_goes_away_when_turned_off() {
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/bash")]);
+        let files = ["starship.toml", "prompt.sh", "prompt.fish"].map(|f| p.themes.join(f));
+        let rows = render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+        assert!(files.iter().all(|f| f.is_file()));
+        assert_eq!(row(&rows, "prompt").msg, "");
+        render_all(&p, &pal(), &[], &[]);
+        assert!(files.iter().all(|f| !f.exists()));
+        // Otra vez apagado, sin nada que borrar.
+        let rows = render_all(&p, &pal(), &[], &[]);
+        assert_eq!(row(&rows, "prompt").msg, "");
+    }
+
+    #[test]
+    fn prompt_line_goes_in_the_file_of_the_shell() {
+        let sh = r#"[ -r "$HOME/.config/smooty/themes/prompt.sh" ] && . "$HOME/.config/smooty/themes/prompt.sh""#;
+        let fish = r#"test -r "$HOME/.config/smooty/themes/prompt.fish"; and source "$HOME/.config/smooty/themes/prompt.fish""#;
+        for (shell, file, line) in [
+            ("/bin/bash", ".bashrc", sh),
+            ("/usr/bin/zsh", ".zshrc", sh),
+            ("/usr/bin/fish", ".config/fish/config.fish", fish),
+        ] {
+            let (_dir, p) = setup_with(&[("SHELL", shell)]);
+            let rc = p.home.join(file);
+            put(&rc, "alias ll='ls -l'\n");
+            assert!(!is_linked("prompt", &p), "{shell}");
+            link("prompt", &p, DATE).unwrap();
+            link("prompt", &p, DATE).unwrap();
+            assert_eq!(read(&rc), format!("alias ll='ls -l'\n{line}\n"), "{shell}");
+            assert!(is_linked("prompt", &p), "{shell}");
+            let copy = p.home.join(format!("{file}.bak-{DATE}"));
+            assert_eq!(read(&copy), "alias ll='ls -l'\n", "{shell}");
+            let rows = render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+            assert_eq!(row(&rows, "prompt").file, rc.display().to_string());
+        }
+    }
+
+    #[test]
+    fn prompt_respects_zdotdir() {
+        let zdot = tempfile::tempdir().unwrap();
+        let dir = zdot.path().display().to_string();
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/zsh"), ("ZDOTDIR", &dir)]);
+        link("prompt", &p, DATE).unwrap();
+        assert!(zdot.path().join(".zshrc").is_file());
+        assert!(!p.home.join(".zshrc").exists());
+    }
+
+    #[test]
+    fn prompt_says_when_the_shell_is_unknown() {
+        for vars in [&[][..], &[("SHELL", "/usr/bin/nu")]] {
+            let (_dir, p) = setup_with(vars);
+            let rows = render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+            let prompt = row(&rows, "prompt");
+            assert_eq!(prompt.file, "");
+            assert!(prompt.msg.contains("bash, zsh y fish"), "{}", prompt.msg);
+            assert!(link("prompt", &p, DATE).is_err());
+        }
+    }
+
+    /// La línea, en un bash de verdad con un `starship` de mentira: solo hace algo en una
+    /// terminal interactiva que no sea la consola, y nunca falla.
+    #[test]
+    fn prompt_line_never_breaks_bash() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let (_dir, p) = setup_with(&[("SHELL", "/bin/bash")]);
+        link("prompt", &p, DATE).unwrap();
+        let bin = p.home.join("bin");
+        let starship = bin.join("starship");
+        put(&starship, "#!/bin/sh\necho 'PS1=smooty'\n");
+        fs::set_permissions(&starship, fs::Permissions::from_mode(0o755)).unwrap();
+        // Con `setsid`: un bash interactivo en segundo plano se pelea por la terminal y
+        // dejaría detenidas las pruebas.
+        let shell = |term: &str, path: &Path, args: &[&str]| {
+            let out = Command::new("/usr/bin/setsid")
+                .args(["-w", "/bin/bash"])
+                .args(args)
+                .env_clear()
+                .env("HOME", &p.home)
+                .env("TERM", term)
+                .env("PATH", path)
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!err.contains("prompt.sh"), "{err}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let show = "echo \"$PS1|$STARSHIP_CONFIG\"";
+        let rc = p.home.join(".bashrc").display().to_string();
+        let inter = ["--rcfile", &rc, "-i", "-c", show];
+        // Sin los archivos (apagado), nada.
+        assert!(shell("xterm-kitty", &bin, &inter).ends_with('|'));
+        render_all(&p, &pal(), &ids(&["prompt"]), &[]);
+        let config = p.themes.join("starship.toml").display().to_string();
+        assert_eq!(
+            shell("xterm-kitty", &bin, &inter),
+            format!("smooty|{config}")
+        );
+        // En la consola, en un guion que lee el .bashrc y sin starship, tampoco.
+        assert!(shell("linux", &bin, &inter).ends_with('|'));
+        let script = format!(". '{rc}'; {show}");
+        assert_eq!(shell("xterm-kitty", &bin, &["-c", &script]), "|");
+        assert!(shell("xterm-kitty", &p.home, &inter).ends_with('|'));
     }
 
     #[test]
