@@ -71,12 +71,14 @@ fn declined(home: &Path) -> bool {
 }
 
 /// Si en `~/.config/smooty/config.json` la persona apagó los colores de Zen
-/// (`temas.zen: 0`). Sin el archivo, o sin decir nada, están prendidos.
+/// (`temas.zen: 0`). Sin el archivo, o sin decir nada, están prendidos. En un archivo de
+/// antes de que Zen viniera prendido (sin `zenDef: 1`), el 0 no lo eligió la persona: la
+/// shell lo prende al leerlo.
 fn zen_off(home: &Path) -> bool {
     fs::read_to_string(home.join(".config/smooty/config.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .is_some_and(|config| config["temas"]["zen"] == 0)
+        .is_some_and(|config| config["temas"]["zen"] == 0 && config["zenDef"] == 1)
 }
 
 /// Zen Browser listo para el primer arranque: si está instalado (`native`) y todavía no
@@ -469,12 +471,15 @@ mod tests {
         let home = home.path();
         let config = home.join(".config/smooty/config.json");
         fs::create_dir_all(config.parent().unwrap()).unwrap();
-        fs::write(&config, r#"{"temas": {"zen": 0}}"#).unwrap();
+        fs::write(&config, r#"{"temas": {"zen": 0}, "zenDef": 1}"#).unwrap();
         assert_eq!(
             zen_browser(home, &home.join(".config"), true, DATE, "abc123xy"),
             None
         );
         assert!(!home.join(".config/zen").exists());
+        // Un config.json de antes de que Zen viniera prendido: la shell lo prende.
+        fs::write(&config, r#"{"temas": {"zen": 0}}"#).unwrap();
+        assert!(zen_browser(home, &home.join(".config"), true, DATE, "abc123xy").is_some());
         // Prendido (o sin decir nada), sí.
         fs::write(&config, r#"{"temas": {"zen": 1}}"#).unwrap();
         assert!(zen_browser(home, &home.join(".config"), true, DATE, "abc123xy").is_some());

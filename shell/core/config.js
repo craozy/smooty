@@ -18,6 +18,8 @@ var DEF = {
     // `sinLinea` ya no tiene efecto (la línea de importación la agrega el núcleo solo): se
     // conserva para no perder lo que tenga un config.json viejo.
     temas: { kitty: 1, gtk: 1, qt: 0, bordes: 1, nvim: 0, zen: 1, prompt: 0 }, sinLinea: [], plantillas: [],
+    // Marca de que este config.json ya tiene Zen prendido de fábrica (ver `sanitize`).
+    zenDef: 1,
     // Terminal: vacía o 0, lo que diga kitty.conf.
     promptEstilo: 'pildoras', terLetra: '', terTam: 0,
     // Mouse: de fábrica no se toca el cursor.
@@ -56,6 +58,7 @@ var STRINGS = ['fondoPropio', 'city', 'carpeta', 'nav', 'ter', 'arc', 'ed', 'tec
 
 // Claves con opciones fijas.
 var ENUMS = {
+    zenDef: [1],
     barra: ['islas', 'continua'],
     lugar: ['arriba', 'abajo'],
     abrir: ['transforma', 'desprende'],
@@ -194,6 +197,8 @@ function sanitize(raw) {
             raw = null;
         }
     }
+    // Un config.json de antes de que Zen viniera prendido: se prende una vez.
+    const zenOld = isObject(raw) && raw.zenDef !== 1;
     const c = Object.assign(copy(DEF), isObject(raw) ? raw : {});
     for (const k in RANGES) {
         const [min, max] = RANGES[k], v = c[k];
@@ -215,6 +220,8 @@ function sanitize(raw) {
     }
     for (const k in COMPOUND)
         c[k] = COMPOUND[k](c[k]);
+    if (zenOld)
+        c.temas.zen = 1;
     c.mods = cleanMods(c.mods);
     return c;
 }
