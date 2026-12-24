@@ -2,8 +2,8 @@
 //! que no tienen API) y baja el elegido a la carpeta de fondos, todo con `curl`.
 //!
 //! Wallhalla no busca por texto: `/search` la manda a `/recent`. Sin texto se leen sus
-//! populares (`/best`); con texto, la página del tema que se llame así (`/sunset`,
-//! `/night-sky`). Cada página trae sus fondos en un JSON (`<script id="wh-bootstrap">`),
+//! populares (`/best`); con texto, la página de su tema (`/sunset`, `/night-sky`), que
+//! sale de una tabla de palabras en castellano y en inglés. Cada página trae sus fondos en un JSON (`<script id="wh-bootstrap">`),
 //! con tamaño, miniaturas y formato del original, que se baja de
 //! `/api/wallpapers/uuid/<uuid>/download?w=<ancho>&h=<alto>`.
 
@@ -185,21 +185,105 @@ pub fn parse_wallhaven(body: &str, min_w: u32, min_h: u32) -> Result<(Vec<WebIte
     Ok((items, more))
 }
 
+/// Palabras (sin tildes, en minúsculas) que llevan a un tema de Wallhalla. Van también
+/// los nombres de los temas, para que sirvan en inglés.
+const TOPICS: [(&str, &str); 39] = [
+    ("atardecer", "sunset"),
+    ("puesta de sol", "sunset"),
+    ("ocaso", "sunset"),
+    ("sunset", "sunset"),
+    ("naturaleza", "nature"),
+    ("paisaje", "nature"),
+    ("bosque", "nature"),
+    ("nature", "nature"),
+    ("noche", "night-sky"),
+    ("cielo nocturno", "night-sky"),
+    ("estrellas", "night-sky"),
+    ("night sky", "night-sky"),
+    ("oscuro", "dark"),
+    ("negro", "dark"),
+    ("dark", "dark"),
+    ("espacio", "space"),
+    ("galaxia", "space"),
+    ("planetas", "space"),
+    ("space", "space"),
+    ("violeta", "purple"),
+    ("morado", "purple"),
+    ("lila", "purple"),
+    ("purple", "purple"),
+    ("neon", "neon"),
+    ("minimalista", "minimalist"),
+    ("minimalismo", "minimalist"),
+    ("minimalist", "minimalist"),
+    ("fantasia", "fantasy"),
+    ("fantasy", "fantasy"),
+    ("surrealista", "surreal"),
+    ("surreal", "surreal"),
+    ("abstracto", "abstract"),
+    ("abstract", "abstract"),
+    ("gato", "cats"),
+    ("gatos", "cats"),
+    ("cats", "cats"),
+    ("blanco y negro", "black-and-white"),
+    ("black and white", "black-and-white"),
+    ("anime", "anime"),
+];
+
+/// `text` en minúsculas y sin tildes.
+fn plain(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+/// El tema de Wallhalla para `query`: el de la primera palabra (o frase) de la tabla que
+/// aparezca; si no hay ninguna, el texto mismo como nombre de tema, si puede serlo.
+fn topic(query: &str) -> Option<String> {
+    let query = plain(query);
+    let words: Vec<&str> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    for at in 0..words.len() {
+        let found = TOPICS
+            .iter()
+            .filter(|(key, _)| {
+                let key: Vec<&str> = key.split(' ').collect();
+                words[at..].starts_with(&key)
+            })
+            .max_by_key(|(key, _)| key.split(' ').count());
+        if let Some((_, slug)) = found {
+            return Some((*slug).to_string());
+        }
+    }
+    let ok = query
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c.is_whitespace());
+    (ok && !words.is_empty()).then(|| words.join("-"))
+}
+
 /// La página de Wallhalla para `query`: sin texto, sus populares; con texto, la del tema
-/// que se llame así. `None` si no hay nada que pedir: un texto que no puede ser un tema,
-/// o una página después de la primera (sus páginas traen todo de una vez).
+/// que le corresponda (ver `topic`). `None` si no hay nada que pedir: un texto que no
+/// puede ser un tema, o una página después de la primera (sus páginas traen todo de una
+/// vez).
 pub fn wallhalla_url(query: &str, page: u32) -> Option<String> {
     if page > 1 {
         return None;
     }
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
+    if query.trim().is_empty() {
         return Some(format!("{WALLHALLA_SITE}/best"));
     }
-    let slug = query.split_whitespace().collect::<Vec<_>>().join("-");
-    slug.chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-')
-        .then(|| format!("{WALLHALLA_SITE}/{slug}"))
+    topic(query).map(|slug| format!("{WALLHALLA_SITE}/{slug}"))
 }
 
 /// El JSON que la página de Wallhalla trae para arrancar.
@@ -253,18 +337,32 @@ fn wallhalla_item(v: &Value) -> Option<WebItem> {
     })
 }
 
-/// Los fondos de una página de Wallhalla que llegan a `min_w × min_h`. Una página que no
-/// es una lista de fondos (un tema que no existe) no trae ninguno; una que no se entiende,
-/// o con fondos de los que no se entiende ninguno, es un error.
-pub fn parse_wallhalla(html: &str, min_w: u32, min_h: u32) -> Result<Vec<WebItem>, String> {
+/// Las páginas de Wallhalla que no son de fondos y pueden salir al pedir un tema.
+const NOT_LISTS: [&str; 4] = ["notFound", "about", "terms", "privacy"];
+
+/// Los fondos de una página de Wallhalla (`popular`: la de populares; si no, la de un
+/// tema) que llegan a `min_w × min_h`. Un tema que es una página conocida pero no de
+/// fondos (no existe, "about"…) no trae ninguno. Cualquier otra cosa es que la página
+/// cambió: la de populares que no es una lista, una que no se entiende, o con fondos de
+/// los que no se entiende ninguno.
+pub fn parse_wallhalla(
+    html: &str,
+    popular: bool,
+    min_w: u32,
+    min_h: u32,
+) -> Result<Vec<WebItem>, String> {
     let v = bootstrap(html).ok_or(CHANGED)?;
     let route = v
         .get("route")
         .and_then(|r| r.get("name"))
         .and_then(Value::as_str)
         .ok_or(CHANGED)?;
-    if !matches!(route, "section" | "sectionPage") {
-        return Ok(Vec::new());
+    if route != "section" {
+        return if !popular && NOT_LISTS.contains(&route) {
+            Ok(Vec::new())
+        } else {
+            Err(CHANGED.into())
+        };
     }
     let raw = v
         .get("data")
@@ -297,9 +395,13 @@ fn search_source(source: &str, s: &Search, get: &Get) -> Result<(Vec<WebItem>, b
             let Some(url) = wallhalla_url(&s.query, s.page) else {
                 return Ok((Vec::new(), false));
             };
+            // Populares tiene que estar siempre; un tema puede no existir (404) o
+            // mandar a otro lado (3xx, que no se sigue).
+            let popular = s.query.trim().is_empty();
             match get(&url)? {
-                (200, body) => Ok((parse_wallhalla(&body, s.min_w, s.min_h)?, false)),
-                (404, _) => Ok((Vec::new(), false)),
+                (200, body) => Ok((parse_wallhalla(&body, popular, s.min_w, s.min_h)?, false)),
+                (300..=399 | 404, _) if popular => Err(CHANGED.into()),
+                (300..=399 | 404, _) => Ok((Vec::new(), false)),
                 (code, _) => Err(status(code)),
             }
         }
@@ -646,28 +748,78 @@ mod tests {
 
     #[test]
     fn wallhalla_url_goes_to_best_or_a_topic() {
+        let at = |query: &str| wallhalla_url(query, 1);
+        assert_eq!(at("").as_deref(), Some("https://wallhalla.com/best"));
         assert_eq!(
-            wallhalla_url("", 1).as_deref(),
-            Some("https://wallhalla.com/best")
-        );
-        assert_eq!(
-            wallhalla_url(" Sunset ", 1).as_deref(),
+            at(" Sunset ").as_deref(),
             Some("https://wallhalla.com/sunset")
         );
         assert_eq!(
-            wallhalla_url("night  sky", 1).as_deref(),
+            at("night  sky").as_deref(),
             Some("https://wallhalla.com/night-sky")
         );
+        // Un tema que no está en la tabla igual se prueba: si no existe, da 404.
+        assert_eq!(
+            at("flowers").as_deref(),
+            Some("https://wallhalla.com/flowers")
+        );
         // Lo que no puede ser un tema de Wallhalla no se pide; tampoco una segunda página.
-        for query in ["atardecer en la montaña", "a/b", "../x", "a?b"] {
-            assert_eq!(wallhalla_url(query, 1), None, "{query}");
+        for query in ["a/b", "../x", "a?b", "日本"] {
+            assert_eq!(at(query), None, "{query}");
         }
         assert_eq!(wallhalla_url("", 2), None);
+        assert_eq!(wallhalla_url("atardecer", 2), None);
+    }
+
+    #[test]
+    fn spanish_words_go_to_their_topic() {
+        let cases = [
+            ("Atardecer en la montaña", "sunset"),
+            ("puesta de sol", "sunset"),
+            ("ocaso", "sunset"),
+            ("naturaleza", "nature"),
+            ("Paisaje nevado", "nature"),
+            ("bosque", "nature"),
+            ("noche", "night-sky"),
+            ("cielo nocturno", "night-sky"),
+            ("estrellas fugaces", "night-sky"),
+            ("oscuro", "dark"),
+            ("negro", "dark"),
+            ("espacio", "space"),
+            ("galaxia", "space"),
+            ("planetas", "space"),
+            ("violeta", "purple"),
+            ("morado", "purple"),
+            ("lila", "purple"),
+            ("neón", "neon"),
+            ("minimalista", "minimalist"),
+            ("minimalismo", "minimalist"),
+            ("fantasía", "fantasy"),
+            ("surrealista", "surreal"),
+            ("abstracto", "abstract"),
+            ("gato", "cats"),
+            ("gatos negros", "cats"),
+            ("blanco y negro", "black-and-white"),
+            ("ANIME", "anime"),
+            // La primera palabra que coincide manda; las frases antes que sus palabras.
+            ("un bosque de noche", "nature"),
+            ("foto en blanco y negro de noche", "black-and-white"),
+            // Los nombres en inglés también, aunque vengan con otras palabras.
+            ("red sunset beach", "sunset"),
+            ("black and white", "black-and-white"),
+        ];
+        for (query, slug) in cases {
+            assert_eq!(
+                wallhalla_url(query, 1),
+                Some(format!("https://wallhalla.com/{slug}")),
+                "{query}"
+            );
+        }
     }
 
     #[test]
     fn wallhalla_parses_its_pages() {
-        let best = parse_wallhalla(WALLHALLA_BEST, 2560, 1440).unwrap();
+        let best = parse_wallhalla(WALLHALLA_BEST, true, 2560, 1440).unwrap();
         assert_eq!(best.len(), 20);
         assert_eq!(
             best[0],
@@ -683,15 +835,19 @@ mod tests {
             }
         );
         // En 4K quedan las que llegan.
-        let best_4k = parse_wallhalla(WALLHALLA_BEST, 3840, 2160).unwrap();
+        let best_4k = parse_wallhalla(WALLHALLA_BEST, true, 3840, 2160).unwrap();
         assert_eq!(best_4k.len(), 17);
         assert!(best_4k.iter().all(|i| i.w >= 3840 && i.h >= 2160));
-        let sunset = parse_wallhalla(WALLHALLA_SUNSET, 3840, 2160).unwrap();
+        let sunset = parse_wallhalla(WALLHALLA_SUNSET, false, 3840, 2160).unwrap();
         assert_eq!(sunset.len(), 7);
         assert_eq!(sunset[0].id, "d4cae39c-47b7-4e55-96af-a7a847883262");
         assert_eq!(sunset[0].title, "Ember Ascension");
-        // Un tema que no existe: nada, sin error.
-        assert_eq!(parse_wallhalla(WALLHALLA_404, 1, 1).unwrap(), vec![]);
+        // Un tema que no existe: nada, sin error. En populares, la página cambió.
+        assert_eq!(parse_wallhalla(WALLHALLA_404, false, 1, 1).unwrap(), vec![]);
+        assert_eq!(
+            parse_wallhalla(WALLHALLA_404, true, 1, 1),
+            Err(CHANGED.into())
+        );
     }
 
     #[test]
@@ -709,11 +865,60 @@ mod tests {
             // Hay fondos pero ninguno se entiende: cambió la forma.
             page(r#"{"route":{"name":"section"},"data":{"items":[{"id":1,"w":3840}]}}"#),
         ] {
-            assert!(parse_wallhalla(&html, 1, 1).is_err(), "{html}");
+            for popular in [true, false] {
+                assert!(parse_wallhalla(&html, popular, 1, 1).is_err(), "{html}");
+            }
         }
         // Una sección vacía no es un error.
         let empty = page(r#"{"route":{"name":"section"},"data":{"items":[]}}"#);
-        assert_eq!(parse_wallhalla(&empty, 1, 1).unwrap(), vec![]);
+        assert_eq!(parse_wallhalla(&empty, true, 1, 1).unwrap(), vec![]);
+        // Un tema puede ser una página conocida que no es de fondos: nada, sin error.
+        for route in ["notFound", "about", "terms", "privacy"] {
+            let html = page(&format!(r#"{{"route":{{"name":"{route}"}}}}"#));
+            assert_eq!(
+                parse_wallhalla(&html, false, 1, 1).unwrap(),
+                vec![],
+                "{route}"
+            );
+            assert!(parse_wallhalla(&html, true, 1, 1).is_err(), "{route}");
+        }
+        // Cualquier otra página es que algo cambió.
+        for route in ["home", "wallpaper", "sectionPage", "maintenance"] {
+            let html = page(&format!(
+                r#"{{"route":{{"name":"{route}"}},"data":{{"items":[]}}}}"#
+            ));
+            for popular in [true, false] {
+                assert_eq!(
+                    parse_wallhalla(&html, popular, 1, 1),
+                    Err(CHANGED.into()),
+                    "{route} {popular}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wallhalla_answers_by_status() {
+        let topic = Search {
+            query: "atardecer".into(),
+            sources: vec![WALLHALLA.into()],
+            ..popular(1)
+        };
+        let best = Search {
+            sources: vec![WALLHALLA.into()],
+            ..popular(1)
+        };
+        let answer = |s: &Search, code: u16| {
+            let get: Get = Arc::new(move |_| Ok((code, String::new())));
+            search_source(WALLHALLA, s, &get)
+        };
+        for code in [301, 302, 404] {
+            assert_eq!(answer(&topic, code), Ok((vec![], false)), "{code}");
+            assert_eq!(answer(&best, code), Err(CHANGED.into()), "{code}");
+        }
+        for s in [&topic, &best] {
+            assert_eq!(answer(s, 503), Err(status(503)));
+        }
     }
 
     #[test]
@@ -728,7 +933,7 @@ mod tests {
             item("@malo.example/"),
             item("/storage/a/")
         );
-        let items = parse_wallhalla(&html, 1, 1).unwrap();
+        let items = parse_wallhalla(&html, false, 1, 1).unwrap();
         assert_eq!(items.len(), 1, "{items:?}");
         assert_eq!(items[0].thumb, "https://wallhalla.com/storage/a/480.webp");
     }
@@ -1101,7 +1306,7 @@ mod tests {
         let get: Get = Arc::new(|url| panic!("no esperaba {url}"));
         let s = Search {
             id: 2,
-            query: "atardecer en la montaña".into(),
+            query: "日本の夕日".into(),
             sources: vec!["otra".into(), WALLHALLA.into()],
             min_w: 1,
             min_h: 1,
