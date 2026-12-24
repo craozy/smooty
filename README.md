@@ -324,7 +324,7 @@ Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `
 
 Algunas cosas que conviene saber:
 
-- **Pantalla:** los cambios se aplican en vivo (Hyprland 0.57 o más nuevo `eval hl.monitor(…)`, y antes `keyword monitor`; Niri la acción `Output`; Sway `output`; Mango `wlr-randr`). Si no tocás "Conservar" en 15 s, vuelve sola a lo de antes, también si se cierra la shell. Se guarda en el archivo del compositor solo lo que se conservó. "Frecuencia variable" → "Pantalla completa" se guarda tal como la elegiste; vale en Hyprland y Niri, y en Sway y Mango equivale a "Siempre".
+- **Pantalla:** los cambios se aplican en vivo (Hyprland 0.57 o más nuevo `eval hl.monitor(…)`, y antes `keyword monitor`; Niri la acción `Output`; Sway `output`; Mango `wlr-randr`). Si no tocás "Conservar" en 15 s, vuelve sola a lo de antes, también si se cierra la shell. Se guarda en el archivo del compositor solo lo que se conservó. "Frecuencia variable" → "Pantalla completa" se guarda tal como la elegiste y se recuerda al volver a entrar (aunque el compositor la dé apagada mientras no haya nada en pantalla completa); vale en Hyprland y Niri, y en Sway y Mango equivale a "Siempre".
 - **Luz cálida "Del atardecer al amanecer":** calcula la salida y la puesta del sol con la ciudad del clima (Sistema). Sin ciudad, queda desactivada.
 - **Sonido → Reducción de ruido:** un `pipewire` propio (`$XDG_RUNTIME_DIR/smooty/ruido.conf`) con el filtro de `noise-suppression-for-voice`. Crea la entrada "Micrófono sin ruido" y la pone como predeterminada.
 - **Red:** si falla la conexión a un Wi-Fi, el error se ve en su fila.

@@ -324,6 +324,19 @@ TestCase {
         compare(Config.c.pantallas, { "DP-1": { w: 2560, h: 1440, hz: 143.998, escala: 125, rot: 90, vrr: "juego" } });
     }
 
+    // Tras reiniciar el núcleo (cada inicio de sesión), con "juego" guardado: el núcleo lo
+    // informa (lo siembra desde config.json) aunque el compositor la dé apagada, la fila dice
+    // "Pantalla completa" y un cambio de escala la conserva. Los mismos datos los verifica
+    // core/tests/display.rs (saved_juego_after_restart_through_serve).
+    function test_saved_juego_after_core_restart() {
+        Config.set("pantallas", { "DP-1": { w: 2560, h: 1440, hz: 143.998, escala: 125, rot: 90, vrr: "juego" } });
+        abrir();
+        evento(J.RESTARTED);
+        compare(hijo("vrr").current, "juego");
+        elegir("escala", 150);
+        compare(pedidos("set_display"), [J.SCALE_REQUEST]);
+    }
+
     // Solo la frecuencia variable: también se guarda.
     function test_vrr_only_confirm_is_saved() {
         abrir();

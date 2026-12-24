@@ -145,3 +145,42 @@ fn juego_through_serve_matches_shell_fixture() {
     assert_eq!(answer(&serve), events[2]);
     serve.close();
 }
+
+/// Tras reiniciar el núcleo (cada inicio de sesión), "juego" sale de lo guardado en
+/// `config.json`: Sway la informa apagada sin una ventana en pantalla completa, pero la
+/// fila tiene que decir "juego" y un cambio de escala no la apaga.
+#[test]
+fn saved_juego_after_restart_through_serve() {
+    let off = OUTPUTS.replace(
+        r#""adaptive_sync_status": "enabled""#,
+        r#""adaptive_sync_status": "disabled""#,
+    );
+    let (dir, mut env, log) = fake_sway(&[(3, &off)]);
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(home.join(".config/smooty")).unwrap();
+    std::fs::write(
+        home.join(".config/smooty/config.json"),
+        r#"{"pantallas":{"DP-1":{"w":2560,"h":1440,"hz":143.998,"escala":125,"rot":90,"vrr":"juego"}}}"#,
+    )
+    .unwrap();
+    env.insert("HOME".to_string(), home.to_string_lossy().into_owned());
+    let mut serve = Serve::start(env);
+
+    // Lo mismo que lee `tst_pantalla.qml` (`fixtures/display/juego.js`).
+    serve.send(r#"{"cmd":"display_query"}"#);
+    assert_eq!(answer(&serve), shared("RESTARTED"));
+
+    serve.send(&shared("SCALE_REQUEST").to_string());
+    assert_eq!(answer(&serve)["outputs"][0]["vrr"], "juego");
+    serve.send(r#"{"cmd":"revert_display"}"#);
+    assert_eq!(answer(&serve)["outputs"][0]["vrr"], "juego");
+    serve.close();
+    // En Sway "juego" es "adaptive_sync on": la vuelta atrás también.
+    assert_eq!(
+        output_commands(&log),
+        [
+            "output DP-1 mode 2560x1440@143.998Hz scale 1.5 transform 90 adaptive_sync on",
+            "output DP-1 mode 2560x1440@143.998Hz scale 1.25 transform 90 adaptive_sync on",
+        ]
+    );
+}

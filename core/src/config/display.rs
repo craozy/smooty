@@ -739,6 +739,16 @@ impl<'a> Displays<'a> {
         }
     }
 
+    /// Al arrancar: los monitores con "juego" guardado (`saved_juego`) cuentan como si se
+    /// hubiera pedido en esta corrida. Si no, tras cada inicio de sesión la fila diría lo
+    /// que informa el compositor (apagada sin pantalla completa) y el próximo cambio de
+    /// escala o resolución la apagaría de verdad.
+    pub fn seed_vrr(&mut self, outputs: Vec<String>) {
+        for output in outputs {
+            self.remember_vrr(&output, "juego");
+        }
+    }
+
     fn remember_vrr(&mut self, output: &str, vrr: &str) {
         self.asked_vrr.retain(|(name, _)| name != output);
         self.asked_vrr.push((output.into(), vrr.into()));
@@ -840,9 +850,34 @@ impl<'a> Displays<'a> {
     }
 }
 
+/// Los monitores con la VRR "juego" (solo en pantalla completa) guardada en `pantallas`
+/// de `~/.config/smooty/config.json`, lo que escribe la shell al conservar un cambio.
+/// Sin el archivo, roto o sin `pantallas`, ninguno.
+pub fn saved_juego(env: &Env) -> Vec<String> {
+    let Some(home) = env.get("HOME").filter(|home| !home.is_empty()) else {
+        return Vec::new();
+    };
+    let path = PathBuf::from(home).join(".config/smooty/config.json");
+    let Some(config) = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    else {
+        return Vec::new();
+    };
+    let Some(saved) = config["pantallas"].as_object() else {
+        return Vec::new();
+    };
+    saved
+        .iter()
+        .filter(|(_, output)| output["vrr"] == "juego")
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
 /// Al arrancar emite la pantalla vacía, sin consultar al compositor (eso se pide al
 /// abrir Pantalla); después atiende los pedidos hasta que se suelta el `Sender`, y
-/// entonces vuelve atrás lo que nadie confirmó.
+/// entonces vuelve atrás lo que nadie confirmó. La VRR "juego" guardada se recuerda
+/// desde el arranque (`saved_juego`).
 pub fn worker(env: Env, rx: Receiver<DisplayMsg>, emit: &dyn Fn(Event)) {
     emit(Event::Display {
         outputs: Vec::new(),
@@ -859,6 +894,7 @@ pub fn worker(env: Env, rx: Receiver<DisplayMsg>, emit: &dyn Fn(Event)) {
     let query = || live.query();
     let apply = |output: &str, m: &OutputCfg, pos: Pos| live.apply(output, m, pos);
     let mut displays = Displays::new(&query, &apply, WAIT);
+    displays.seed_vrr(saved_juego(&env));
     loop {
         let msg = match rx.recv_timeout(TICK) {
             Ok(msg) => Some(msg),
@@ -1604,6 +1640,68 @@ mod tests {
         assert_eq!(outputs(&displays.event())[0].vrr, "si");
         // Sin pedidos, como lo dice el compositor.
         assert_eq!(outputs(&displays.event())[1].vrr, "no");
+    }
+
+    #[test]
+    fn saved_juego_survives_a_restart() {
+        // El núcleo arranca de nuevo (cada sesión): el compositor dice "no" porque no hay
+        // una ventana en pantalla completa, pero lo guardado es "juego".
+        let fake = Fake::new();
+        fake.monitors.borrow_mut()[0].vrr = "no".into();
+        let (query, apply) = (
+            || fake.query(),
+            |o: &str, m: &OutputCfg, p: Pos| fake.apply(o, m, p),
+        );
+        let mut displays = Displays::new(&query, &apply, WAIT);
+        displays.seed_vrr(vec!["DP-1".to_string()]);
+        let t0 = Instant::now();
+        let event = displays.event();
+        assert_eq!(outputs(&event)[0].vrr, "juego");
+        assert_eq!(outputs(&event)[1].vrr, "no");
+
+        // Un cambio de escala que copia la fila (como `display.js`) conserva "juego".
+        let scaled = cfg(2560, 1440, 143.998, 1.5, 90, "juego");
+        displays.set("DP-1", &scaled, t0).unwrap();
+        assert_eq!(outputs(&displays.event())[0].vrr, "juego");
+        let event = displays.confirm().unwrap();
+        assert_eq!(outputs(&event)[0].vrr, "juego");
+
+        // Pasar a "no" y volver atrás devuelve "juego", no lo que informaba el compositor.
+        displays
+            .set("DP-1", &cfg(2560, 1440, 143.998, 1.5, 90, "no"), t0)
+            .unwrap();
+        assert_eq!(outputs(&displays.event())[0].vrr, "no");
+        displays.revert().unwrap();
+        assert_eq!(
+            fake.applied().last(),
+            Some(&on("DP-1", cfg(2560, 1440, 143.998, 1.5, 90, "juego")))
+        );
+        assert_eq!(outputs(&displays.event())[0].vrr, "juego");
+    }
+
+    #[test]
+    fn saved_vrr_reads_pantallas() {
+        let home = tempfile::tempdir().unwrap();
+        let env = Env::from([(
+            "HOME".to_string(),
+            home.path().to_string_lossy().into_owned(),
+        )]);
+        // Sin config.json, nada.
+        assert!(saved_juego(&env).is_empty());
+        let dir = home.path().join(".config/smooty");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"pantallas":{"DP-1":{"w":2560,"vrr":"juego"},"HDMI-A-1":{"vrr":"si"},"eDP-1":{"vrr":"no"},"X":7}}"#,
+        )
+        .unwrap();
+        assert_eq!(saved_juego(&env), ["DP-1"]);
+        // Roto o sin pantallas: nada.
+        std::fs::write(dir.join("config.json"), "{roto").unwrap();
+        assert!(saved_juego(&env).is_empty());
+        std::fs::write(dir.join("config.json"), r#"{"pantallas":[]}"#).unwrap();
+        assert!(saved_juego(&env).is_empty());
+        assert!(saved_juego(&Env::new()).is_empty());
     }
 
     #[test]
