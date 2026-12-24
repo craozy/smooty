@@ -193,12 +193,14 @@ gestor_del_alias() {
     fi
 }
 
-# Las sesiones gráficas abiertas en el equipo (sus números), según logind.
+# Las sesiones gráficas de personas abiertas en el equipo (sus números), según logind.
+# La de la pantalla de inicio de otro gestor (Class=greeter) no cuenta: no es de nadie.
 sesiones_graficas() {
-    local id tipo
+    local id tipo clase
     for id in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}' || true); do
         tipo=$(loginctl show-session "$id" -p Type --value 2>/dev/null || true)
-        if [[ $tipo == wayland || $tipo == x11 ]]; then
+        clase=$(loginctl show-session "$id" -p Class --value 2>/dev/null || true)
+        if [[ ($tipo == wayland || $tipo == x11) && $clase == user ]]; then
             printf '%s ' "$id"
         fi
     done
@@ -396,13 +398,14 @@ fi
 
 # Cómo volver atrás desde una consola: se muestra y queda en restore.txt. Lo que ya
 # decía (de una instalación anterior, por ejemplo el gestor que se desactivó entonces) se
-# conserva.
+# conserva, menos el arranque de greetd: se decide de nuevo con lo de esta vez.
 ENCABEZADO="Cómo volver a la pantalla de inicio de antes, desde una consola (Ctrl + Alt + F2):"
+ARRANCA_GREETD="sudo systemctl restart greetd"
 primera=$(compgen -G "$GREETD.bak-*" | sort | head -n 1 || true)
 vuelta=()
 if [[ -f $VUELTA ]]; then
     while IFS= read -r renglon; do
-        [[ -n $renglon && $renglon != "$ENCABEZADO" ]] && vuelta+=("$renglon")
+        [[ -n $renglon && $renglon != "$ENCABEZADO" && $renglon != "$ARRANCA_GREETD" ]] && vuelta+=("$renglon")
     done <"$VUELTA"
 fi
 # Suma $@ a la vuelta, sin repetir.
@@ -422,8 +425,10 @@ for gestor in "${DESACTIVADOS[@]}"; do
     sumar_vuelta "# Volver a $gestor:" \
         "sudo systemctl disable greetd && sudo systemctl enable $(comillas "$gestor") && systemctl reboot"
 done
-if [[ -n $primera && " ${vuelta[*]} " != *"systemctl enable"* ]]; then
-    sumar_vuelta "sudo systemctl restart greetd"
+# Arrancar greetd solo si es el que quedó activado y no hay que volver a otro gestor
+# (eso ya apaga greetd y reinicia).
+if ((GREETD_ACTIVO)) && [[ -n $primera && " ${vuelta[*]} " != *"systemctl enable"* ]]; then
+    sumar_vuelta "$ARRANCA_GREETD"
 fi
 if ((${#vuelta[@]})) && ((!DRY)); then
     if ! { printf '%s\n' "$ENCABEZADO" "${vuelta[@]}" >"$VUELTA.tmp" &&

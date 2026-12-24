@@ -176,6 +176,8 @@ Si antes no había otro gestor, alcanza con devolver la configuración de greetd
 sudo cp /etc/greetd/config.toml.bak-<fecha> /etc/greetd/config.toml && sudo systemctl restart greetd
 ```
 
+La receta trae `restart greetd` solo si greetd quedó activado. Si antes entrabas desde la consola, sin ningún gestor (greetd no estaba activado), después de devolver la configuración apagalo en vez de arrancarlo: `sudo systemctl disable greetd` y reiniciá.
+
 ## Cómo correrla
 
 Smooty arranca sola con la sesión: la línea va en el archivo que genera para el compositor. Para probarla a mano:

@@ -370,6 +370,54 @@ t_other_dm_kept_when_the_answer_is_no() {
     dice "el equipo sigue entrando con sddm"
 }
 
+t_restore_has_no_restart_when_greetd_is_not_active() {
+    printf 'n\nn\n' >"$T/respuestas"
+    ENTRADA=$T/respuestas instalar FAKE_DM=sddm --
+    codigo 0
+    local vuelta=$T/root/var/lib/smooty/greeter/restore.txt
+    # greetd no quedó activado: arrancarlo correría al lado de sddm.
+    grep -qxF "sudo cp '$T/root/etc/greetd/config.toml.bak-$(date +%F)' '$T/root/etc/greetd/config.toml'" "$vuelta" ||
+        falla "restore.txt no dice cómo volver a la configuración de greetd"
+    if grep -qF "restart greetd" "$vuelta"; then falla "restore.txt dice que se arranque greetd"; fi
+}
+
+t_restore_drops_old_restart_lines() {
+    local vuelta=$T/root/var/lib/smooty/greeter/restore.txt
+    # Primero sin otro gestor: volver es devolver la configuración y arrancar greetd.
+    instalar -- --yes
+    codigo 0
+    grep -qxF "sudo systemctl restart greetd" "$vuelta" || falla "restore.txt no arranca greetd"
+    # Después aparece sddm y se desactiva: volver es a sddm, no arrancar greetd.
+    instalar FAKE_DM=sddm -- --yes
+    codigo 0
+    grep -qxF "sudo systemctl disable greetd && sudo systemctl enable 'sddm' && systemctl reboot" "$vuelta" ||
+        falla "restore.txt no dice cómo volver a sddm"
+    if grep -qF "restart greetd" "$vuelta"; then falla "restore.txt se contradice: $(tr '\n' '|' <"$vuelta")"; fi
+    if grep -qF "restart greetd" <(sed -n '/^Para volver/,$p' "$T/salida"); then
+        falla "la salida se contradice"
+    fi
+}
+
+t_restore_drops_restart_when_greetd_stays_off() {
+    local vuelta=$T/root/var/lib/smooty/greeter/restore.txt
+    instalar -- --yes
+    codigo 0
+    printf 'n\nn\n' >"$T/respuestas"
+    ENTRADA=$T/respuestas instalar FAKE_DM=sddm --
+    codigo 0
+    if grep -qF "restart greetd" "$vuelta"; then falla "restore.txt dice que se arranque greetd"; fi
+}
+
+t_console_ignores_the_greeter_session_of_a_dm() {
+    # La sesión de la pantalla de inicio de sddm (Class=greeter) no es de nadie: no se
+    # pregunta, se arranca enseguida (la tercera respuesta, "n", no se llega a leer).
+    printf 'n\ns\nn\n' >"$T/respuestas"
+    ENTRADA=$T/respuestas instalar FAKE_DM=sddm FAKE_SESSIONS="c1:x11:greeter" --
+    codigo 0
+    if grep -qF "Hay una sesión gráfica abierta" "$T/salida"; then falla "contó la sesión de la pantalla de inicio"; fi
+    anotado "sudo systemctl restart greetd"
+}
+
 t_tty_starts_greetd_now() {
     instalar -- --yes
     codigo 0

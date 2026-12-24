@@ -1,6 +1,6 @@
 #!/bin/sh
-# loginctl de mentira: las sesiones son las de $FAKE_SESSIONS ("<número>:<tipo>" separadas
-# por espacios).
+# loginctl de mentira: las sesiones son las de $FAKE_SESSIONS ("<número>:<tipo>[:<clase>]"
+# separadas por espacios; la clase es `user` si no está).
 echo "loginctl $*" >>"$FAKE_LOG"
 case $1 in
     list-sessions)
@@ -11,8 +11,13 @@ case $1 in
     show-session)
         for s in ${FAKE_SESSIONS:-}; do
             if [ "${s%%:*}" = "$2" ]; then
+                resto=${s#*:}
+                tipo=${resto%%:*}
+                clase=user
+                [ "$resto" != "$tipo" ] && clase=${resto#*:}
                 case " $* " in
-                    *" -p Type "*) echo "${s#*:}" ;;
+                    *" -p Type "*) echo "$tipo" ;;
+                    *" -p Class "*) echo "$clase" ;;
                     *) echo "$2" ;;
                 esac
                 exit 0
