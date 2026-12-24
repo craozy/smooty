@@ -1,3 +1,3 @@
 #!/bin/sh
-# localectl de mentira: el teclado del sistema es latam.
-printf '   System Locale: LANG=es_AR.UTF-8\n       VC Keymap: la-latin1\n      X11 Layout: latam\n'
+# localectl de mentira: el teclado del sistema es latam, o FAKE_LAYOUT.
+printf '   System Locale: LANG=es_AR.UTF-8\n       VC Keymap: la-latin1\n      X11 Layout: %s\n' "${FAKE_LAYOUT:-latam}"

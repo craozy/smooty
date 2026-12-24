@@ -85,9 +85,9 @@ saludar() {
 
 # La pantalla de inicio instalada, como la dejaría install.sh.
 pantalla_instalada() {
-    mkdir -p "$T/root/usr/local/share/smooty/shell/greeter" "$T/root/var/lib/smooty/greeter" \
+    mkdir -p "$T/root/usr/local/share/smooty/shell" "$T/root/var/lib/smooty/greeter" \
         "$T/root/var/cache/smooty-greeter"
-    : >"$T/root/usr/local/share/smooty/shell/greeter/shell.qml"
+    : >"$T/root/usr/local/share/smooty/shell/greeter.qml"
 }
 
 falla() {
@@ -144,7 +144,7 @@ t_installs_and_switches_greetd() {
     local r=$T/root
     existe "$r/usr/local/bin/smooty-core"
     existe "$r/usr/local/bin/smooty-greeter"
-    existe "$r/usr/local/share/smooty/shell/greeter/shell.qml"
+    existe "$r/usr/local/share/smooty/shell/greeter.qml"
     existe "$r/usr/local/share/smooty/shell/shell.qml"
     no_existe "$r/usr/local/share/smooty/shell/tests"
     no_existe "$r/usr/local/share/smooty/shell.new"
@@ -163,8 +163,8 @@ t_installs_and_switches_greetd() {
     anotado "cargo build --release --manifest-path $REPO/core/Cargo.toml"
     anotado "smooty-core setup --yes"
     # La pantalla se puede armar con cada compositor instalado (no se escribe nada).
-    anotado "smooty-core greeter-config niri --qml $r/usr/local/share/smooty/shell/greeter/shell.qml"
-    anotado "smooty-core greeter-config sway --qml $r/usr/local/share/smooty/shell/greeter/shell.qml"
+    anotado "smooty-core greeter-config niri --qml $r/usr/local/share/smooty/shell/greeter.qml"
+    anotado "smooty-core greeter-config sway --qml $r/usr/local/share/smooty/shell/greeter.qml"
     no_existe "$r/usr/local/share/smooty/greeter"
     anotado "smooty-core greeter-sync --wallpaper $r/usr/local/share/smooty/shell/assets/fondos/cordillera.jpg --dir $r/var/lib/smooty/greeter --session Niri"
     grep -qxF 'command = "/usr/local/bin/smooty-greeter"' "$r/etc/greetd/config.toml" || falla "greetd no arranca smooty-greeter"
@@ -550,7 +550,7 @@ t_greeter_uses_host_and_layout() {
     echo sway >"$T/root/var/lib/smooty/greeter/host"
     printf '{\n  "version": 1,\n  "layout": "us,es"\n}\n' >"$T/root/var/lib/smooty/greeter/greeter.json"
     saludar FAKE_LAUNCH=1
-    anotado "smooty-core greeter-config sway --layout us,es --qml $T/root/usr/local/share/smooty/shell/greeter/shell.qml"
+    anotado "smooty-core greeter-config sway --layout us,es --qml $T/root/usr/local/share/smooty/shell/greeter.qml"
     anotado "sway -c $T/run/smooty-greeter.conf"
     [[ $(cat "$T/log.config") == $'# Generado por Smooty.\nhost sway' ]] || falla "la configuración no es la de smooty-core"
 }
@@ -562,8 +562,20 @@ t_greeter_tries_the_others_in_order() {
     printf '{\n  "layout": ""\n}\n' >"$T/root/var/lib/smooty/greeter/greeter.json"
     saludar FAKE_LAUNCH=1
     # Sin Hyprland, el primero de los demás; sin layout, el del sistema.
-    anotado "smooty-core greeter-config niri --layout latam --qml $T/root/usr/local/share/smooty/shell/greeter/shell.qml"
+    anotado "smooty-core greeter-config niri --layout latam --qml $T/root/usr/local/share/smooty/shell/greeter.qml"
     anotado "niri -c $T/run/smooty-greeter.kdl"
+}
+
+t_greeter_ignores_an_unset_layout() {
+    pantalla_instalada
+    # Sin teclado de X11, localectl dice "(unset)" o "n/a": no es un teclado.
+    local nada
+    for nada in "(unset)" n/a; do
+        : >"$T/log"
+        saludar FAKE_LAUNCH=1 "FAKE_LAYOUT=$nada"
+        no_anotado '^smooty-core greeter-config .*(unset|n/a)'
+        anotado "niri -c $T/run/smooty-greeter.kdl"
+    done
 }
 
 t_greeter_mango_config_is_never_toml() {

@@ -128,7 +128,7 @@ smooty-core setup
 
 ## Pantalla de inicio
 
-La pantalla de inicio de sesión es **greetd** con **`smooty-greeter`** y una configuración aparte de **Quickshell** (`/usr/local/share/smooty/shell/greeter/`). Tiene el mismo estilo que el bloqueo.
+La pantalla de inicio de sesión es **greetd** con **`smooty-greeter`** y una configuración aparte de **Quickshell** (`/usr/local/share/smooty/shell/greeter.qml`). Tiene el mismo estilo que el bloqueo.
 
 Cómo funciona:
 

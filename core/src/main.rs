@@ -96,7 +96,7 @@ fn greeter_config(args: &[String]) -> ExitCode {
     else {
         return usage();
     };
-    let default_qml = format!("{}/shell/greeter/shell.qml", greeter::SHARE);
+    let default_qml = format!("{}/shell/greeter.qml", greeter::SHARE);
     match host::config(kind, layout.unwrap_or(""), qml.unwrap_or(&default_qml)) {
         Ok(text) => {
             print!("{text}");

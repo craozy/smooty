@@ -307,7 +307,7 @@ fi
 
 # 6. La pantalla de inicio.
 paso "Pantalla de inicio"
-QML=$SHARE/shell/greeter/shell.qml
+QML=$SHARE/shell/greeter.qml
 SESION=$(nombre_sesion "${COMPOSITORES[0]}")
 if ((!DRY)); then
     # Antes de tocar greetd: tiene que haber respaldo y la pantalla tiene que poder

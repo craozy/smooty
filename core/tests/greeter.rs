@@ -963,7 +963,7 @@ fn status_reads_installed_writable_and_sessions() {
         ])
     );
 
-    let qml = paths.share.join("shell/greeter/shell.qml");
+    let qml = paths.share.join("shell/greeter.qml");
     fs::create_dir_all(qml.parent().unwrap()).unwrap();
     fs::write(&qml, "").unwrap();
     fs::create_dir_all(&paths.data).unwrap();

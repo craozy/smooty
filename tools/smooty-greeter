@@ -25,7 +25,7 @@
 root=${SMOOTY_ROOT:-}
 data=$root/var/lib/smooty/greeter
 cache=$root/var/cache/smooty-greeter
-qml=$root/usr/local/share/smooty/shell/greeter/shell.qml
+qml=$root/usr/local/share/smooty/shell/greeter.qml
 
 # Cuántos segundos tiene que durar el compositor para que su salida no sea una falla
 # (otro valor, solo para las pruebas).
@@ -104,6 +104,8 @@ done
 layout=$(sed -n 's/.*"layout"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$data/greeter.json" 2>/dev/null | head -n 1)
 if [ -z "$layout" ]; then
     layout=$(localectl status 2>/dev/null | sed -n 's/^[[:space:]]*X11 Layout:[[:space:]]*//p' | head -n 1)
+    # Sin teclado de X11, `localectl` escribe esto: no es un teclado.
+    case $layout in "(unset)" | n/a) layout= ;; esac
 fi
 
 # La configuración, en una carpeta que solo ve `greeter`. Mango y Hyprland eligen el

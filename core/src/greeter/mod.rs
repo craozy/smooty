@@ -274,7 +274,7 @@ pub fn status(paths: &Paths) -> Event {
 /// `status` con un mensaje para la shell.
 pub(crate) fn status_with(paths: &Paths, msg: String) -> Event {
     let config = fs::read_to_string(&paths.greetd).unwrap_or_default();
-    let installed = paths.share.join("shell/greeter/shell.qml").is_file()
+    let installed = paths.share.join("shell/greeter.qml").is_file()
         && auto::value(&config, "default_session", "command")
             .is_some_and(|command| command.contains("smooty-greeter"));
     Event::Greeter {
