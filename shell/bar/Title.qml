@@ -22,8 +22,9 @@ Island {
     readonly property bool ajustes: Settings.shown && Settings.screen === isla.output
     readonly property string titulo: sample !== null ? sample.title : ajustes ? "Ajustes" : Core.windowTitle || "Escritorio vacío"
     // La app de la ventana activa (su .desktop), o null. Se vuelve a buscar si cambian las apps.
+    // En Texto el ícono no se dibuja: no se busca.
     readonly property var entrada: {
-        if (sample !== null || Core.windowApp === "")
+        if (sample !== null || !conIcono || Core.windowApp === "")
             return null;
         DesktopEntries.applications.values;
         return DesktopEntries.heuristicLookup(Core.windowApp);

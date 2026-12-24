@@ -298,6 +298,11 @@ TestCase {
         const m = createTemporaryObject(cTitulo, caso, { look: "icono", sample: ventana });
         compare(m.entrada, null);
         compare(hijo(m, "icono").text, "terminal");
+        // En Texto no se dibuja el ícono: no se busca la app.
+        const texto = createTemporaryObject(cTitulo, caso, { look: "texto" });
+        Core.windowApp = "zed";
+        compare(texto.entrada, null);
+        compare(t.entrada.id, "zed");
         Core.windowTitle = "";
         Core.windowApp = "";
         DesktopEntries.applications = { values: [] };
