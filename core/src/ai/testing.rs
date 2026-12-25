@@ -2,12 +2,11 @@
 //! `pw-record` y `whisper-cli`, en una carpeta que es todo el `PATH`.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use crate::ai::Ai;
 use crate::compositor::Env;
+use crate::sys::cmd;
 
 /// `curl` de mentira: anota sus argumentos (separados por 0x1f, cada llamada cerrada por
 /// 0x1e) y su entrada, y contesta según la dirección con `reply-<nombre>` y el código de
@@ -106,28 +105,10 @@ impl FakeBin {
         self.bin().join("curl")
     }
 
-    /// Escribe el programa `name` (`@DIR@` es la carpeta de la prueba). Lo escribe un
-    /// subproceso: si lo abriera este proceso, un `fork` de otra prueba podría heredar el
-    /// archivo abierto y el programa fallaría al arrancar con "Text file busy".
+    /// Escribe el programa `name` (`@DIR@` es la carpeta de la prueba).
     pub fn script(&self, name: &str, text: &str) {
-        let file = self.bin().join(name);
         let text = text.replace("@DIR@", self.path().to_str().unwrap());
-        let mut child = Command::new("sh")
-            .args([
-                "-c",
-                "cat > \"$0.new\" && chmod 755 \"$0.new\" && mv \"$0.new\" \"$0\"",
-            ])
-            .arg(&file)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(text.as_bytes())
-            .unwrap();
-        assert!(child.wait().unwrap().success());
+        cmd::write_program(&self.bin().join(name), &text);
     }
 
     pub fn remove(&self, name: &str) {

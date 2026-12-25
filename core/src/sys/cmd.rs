@@ -196,6 +196,29 @@ pub fn installed(prog: &str) -> bool {
     which(prog, std::env::var("PATH").ok().as_deref()).is_some()
 }
 
+/// Escribe el programa `path` con `text` (entero, con su `#!`) para las pruebas. Lo
+/// escribe un subproceso: si lo abriera este proceso, un `fork` de otra prueba podría
+/// heredar el archivo abierto y el programa fallaría al arrancar con "Text file busy".
+#[cfg(test)]
+pub(crate) fn write_program(path: &std::path::Path, text: &str) {
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            "cat > \"$0.new\" && chmod 755 \"$0.new\" && mv \"$0.new\" \"$0\"",
+        ])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

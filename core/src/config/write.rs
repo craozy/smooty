@@ -1591,20 +1591,9 @@ mod tests {
         assert_eq!(read(&included), "prefer-no-csd\n");
     }
 
-    /// Crea un script ejecutable. Lo escribe un subproceso: si lo escribiera este
-    /// proceso, un `fork` de otro test podría heredar el archivo abierto y el script
-    /// fallaría al arrancar con "Text file busy".
+    /// Crea un script ejecutable (ver `cmd::write_program`).
     fn script(dir: &Path, name: &str, body: &str) {
-        let status = std::process::Command::new("sh")
-            .args([
-                "-c",
-                "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$0\" && chmod +x \"$0\"",
-            ])
-            .arg(dir.join(name))
-            .arg(body)
-            .status()
-            .unwrap();
-        assert!(status.success());
+        crate::sys::cmd::write_program(&dir.join(name), &format!("#!/bin/sh\n{body}\n"));
     }
 
     /// Niri de mentira. El que corre dice `running` por IPC y contesta `Ok` a lo demás.
