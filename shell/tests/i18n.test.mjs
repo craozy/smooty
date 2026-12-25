@@ -158,14 +158,17 @@ test('ai_messages_from_the_core', t => {
         t.diagnostic('core/src/ai todavía no está en esta rama: solo se revisan los ejemplos');
         return;
     }
-    const NO = [/^(Content-Type|Authorization):/, /^Respondé /, /^Smooty \{/, /^Google Gemini$/, /^Ajustes → Inteligencia artificial$/];
+    const NO = [/^(Content-Type|Authorization):/, /^Respondé /, /^Smooty \{/, /^Google Gemini$/, /^Ajustes → Inteligencia artificial$/,
+        // Lo que muestra `Debug` de un pedido, no un mensaje.
+        /^\{\} (ocultos|bytes)$/];
     const msgs = new Set();
     for (const f of readdirSync(dir).filter(f => f.endsWith('.rs') && !/^(tests|testing)\.rs$/.test(f))) {
         const src = readFileSync(new URL(f, dir), 'utf8').split('#[cfg(test)]')[0];
         for (const m of src.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
             // Las colas que se pegan a otro mensaje empiezan con un espacio.
             const s = m[1].replace(/^\s+/, '');
-            if (/^[A-ZÁÉÍÓÚ¿]/.test(s) && s.includes(' ') && !s.includes('://') && !NO.some(r => r.test(s))) {
+            // También los que empiezan con lo que cambia ("{who} no respondió a tiempo.").
+            if (/^[A-ZÁÉÍÓÚ¿{]/.test(s) && s.includes(' ') && /[a-záéíóúñ]{2}/.test(s) && !s.includes('://') && !NO.some(r => r.test(s))) {
                 let n = 0;
                 msgs.add(s.replace(/\{[^}]*\}/g, () => '{' + n++ + '}'));
             }
@@ -190,6 +193,22 @@ test('composed_no_engine_message_is_fully_translated', () => {
         'To use the cloud, turn off its privacy in Settings → Artificial intelligence.');
     // Un error con su motivo (": " y mayúscula) también.
     assert.equal(I.message('en', 'Sin motor. No se pudo hablar con Ollama: Connection refused'), 'No engine. Couldn\'t talk to Ollama: Connection refused');
+    // Los motivos de la nube (429 y 401, de dos oraciones cada uno) con la cola.
+    const r429 = 'Sin motor: elegiste el motor Nube. Anthropic pidió esperar (límite de uso). Probá en un rato. ' +
+        'O cambiá el motor a Automático o Local en Ajustes → Inteligencia artificial.';
+    assert.equal(I.message('en', r429), 'No engine: you chose the Cloud engine. Anthropic asked to wait (usage limit). Try again in a while. ' +
+        'Or switch the engine to Automatic or Local in Settings → Artificial intelligence.');
+    assert.equal(I.message('pt', r429), 'Sem motor: você escolheu o motor Nuvem. Anthropic pediu para esperar (limite de uso). Tente de novo daqui a pouco. ' +
+        'Ou mude o motor para Automático ou Local em Configurações → Inteligência artificial.');
+    const r401 = 'Sin motor: elegiste el motor Nube. La clave de OpenAI no es válida o no tiene permiso. Revisala en Ajustes → Inteligencia artificial. ' +
+        'O cambiá el motor a Automático o Local en Ajustes → Inteligencia artificial.';
+    assert.equal(I.message('en', r401), 'No engine: you chose the Cloud engine. The OpenAI key isn\'t valid or isn\'t allowed. Check it in Settings → Artificial intelligence. ' +
+        'Or switch the engine to Automatic or Local in Settings → Artificial intelligence.');
+    assert.equal(I.message('pt', r401), 'Sem motor: você escolheu o motor Nuvem. A chave da OpenAI não é válida ou não tem permissão. Confira em Configurações → Inteligência artificial. ' +
+        'Ou mude o motor para Automático ou Local em Configurações → Inteligência artificial.');
+    // Un motivo que empieza con lo que cambia no se traga la oración de antes.
+    assert.equal(I.message('en', 'Sin motor. Ollama no respondió a tiempo.'), 'No engine. Ollama didn\'t answer in time.');
+    assert.equal(I.message('en', 'Sin motor. OpenRouter no respondió a tiempo.'), 'No engine. OpenRouter didn\'t answer in time.');
     // Lo que no se conoce queda como está, y una oración sola sigue igual.
     assert.equal(I.message('en', 'Algo raro. Otra cosa.'), 'Algo raro. Otra cosa.');
     assert.equal(I.message('en', 'Sin motor.'), 'No engine.');

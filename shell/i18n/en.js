@@ -1003,5 +1003,14 @@ var T = {
     'Para usar la nube, apagá su privacidad en {0}.': 'To use the cloud, turn off its privacy in {0}.',
     'O cambiá el motor a Automático o Nube en {0}.': 'Or switch the engine to Automatic or Cloud in {0}.',
     'O cambiá el motor a Automático o Local en {0}.': 'Or switch the engine to Automatic or Local in {0}.',
-    'El modelo local «{0}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {1}») en Ajustes → Inteligencia artificial.': 'The local model “{0}” runs in Ollama\'s cloud: choose one downloaded to this PC (for example “ollama pull {1}”) in Settings → Artificial intelligence.'
+    'El modelo local «{0}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {1}») en Ajustes → Inteligencia artificial.': 'The local model “{0}” runs in Ollama\'s cloud: choose one downloaded to this PC (for example “ollama pull {1}”) in Settings → Artificial intelligence.',
+    '{0} pidió esperar (límite de uso). Probá en un rato.': '{0} asked to wait (usage limit). Try again in a while.',
+    '{0} no pudo crear la imagen: {1}': '{0} couldn\'t create the image: {1}',
+    '{0} contestó con un error ({1}).': '{0} answered with an error ({1}).',
+    '{0} contestó con un error ({1}): {2}': '{0} answered with an error ({1}): {2}',
+    '{0} contestó con un error: {1}': '{0} answered with an error: {1}',
+    '{0} no crea imágenes: para crear fondos elegí OpenAI o Google Gemini en Ajustes → Inteligencia artificial.': '{0} doesn\'t create images: to create wallpapers choose OpenAI or Google Gemini in Settings → Artificial intelligence.',
+    '{0} no tiene el modelo «{1}».': '{0} doesn\'t have the model “{1}”.',
+    '{0} no está respondiendo ({1}).': '{0} isn\'t responding ({1}).',
+    '{0} no respondió a tiempo.': '{0} didn\'t answer in time.'
 };

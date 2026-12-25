@@ -1003,5 +1003,14 @@ var T = {
     'Para usar la nube, apagá su privacidad en {0}.': 'Para usar a nuvem, desligue a privacidade dela em {0}.',
     'O cambiá el motor a Automático o Nube en {0}.': 'Ou mude o motor para Automático ou Nuvem em {0}.',
     'O cambiá el motor a Automático o Local en {0}.': 'Ou mude o motor para Automático ou Local em {0}.',
-    'El modelo local «{0}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {1}») en Ajustes → Inteligencia artificial.': 'O modelo local “{0}” roda na nuvem do Ollama: escolha um baixado neste PC (por exemplo “ollama pull {1}”) em Configurações → Inteligência artificial.'
+    'El modelo local «{0}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {1}») en Ajustes → Inteligencia artificial.': 'O modelo local “{0}” roda na nuvem do Ollama: escolha um baixado neste PC (por exemplo “ollama pull {1}”) em Configurações → Inteligência artificial.',
+    '{0} pidió esperar (límite de uso). Probá en un rato.': '{0} pediu para esperar (limite de uso). Tente de novo daqui a pouco.',
+    '{0} no pudo crear la imagen: {1}': '{0} não conseguiu criar a imagem: {1}',
+    '{0} contestó con un error ({1}).': '{0} respondeu com um erro ({1}).',
+    '{0} contestó con un error ({1}): {2}': '{0} respondeu com um erro ({1}): {2}',
+    '{0} contestó con un error: {1}': '{0} respondeu com um erro: {1}',
+    '{0} no crea imágenes: para crear fondos elegí OpenAI o Google Gemini en Ajustes → Inteligencia artificial.': '{0} não cria imagens: para criar papéis de parede escolha OpenAI ou Google Gemini em Configurações → Inteligência artificial.',
+    '{0} no tiene el modelo «{1}».': '{0} não tem o modelo “{1}”.',
+    '{0} no está respondiendo ({1}).': '{0} não está respondendo ({1}).',
+    '{0} no respondió a tiempo.': '{0} não respondeu a tempo.'
 };
