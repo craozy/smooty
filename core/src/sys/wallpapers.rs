@@ -1,10 +1,12 @@
 //! La carpeta de fondos, vigilada mientras se mira, y las miniaturas de los fondos animados.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use crate::compositor::Env;
@@ -28,6 +30,59 @@ const ANIMATED: [&str; 4] = ["mp4", "webm", "mkv", "gif"];
 
 /// Cuánto puede tardar ffmpeg en sacar el primer cuadro.
 const FFMPEG_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Las miniaturas de Smooty que no son de ningún fondo de la carpeta se borran pasado este tiempo.
+const PRUNE_AGE: Duration = Duration::from_secs(30 * 86400);
+
+/// Cuenta para que cada temporal tenga su nombre, aunque se hagan varias a la vez.
+static TEMP: AtomicU64 = AtomicU64::new(0);
+
+/// Las miniaturas que se están haciendo en este proceso (las piden la carpeta, la vista previa y
+/// la paleta, cada una en su hilo): otro que pide la misma espera y usa esa.
+static MAKING: (Mutex<BTreeSet<PathBuf>>, Condvar) = (Mutex::new(BTreeSet::new()), Condvar::new());
+
+/// Los videos con los que ffmpeg falló, con su fecha: no se intenta de nuevo hasta que cambien.
+static FAILED: Mutex<BTreeMap<String, SystemTime>> = Mutex::new(BTreeMap::new());
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// El turno para hacer una miniatura: mientras está, nadie más hace la misma.
+struct Turn(PathBuf);
+
+impl Turn {
+    fn take(thumb: &Path) -> Turn {
+        let (lock, done) = &MAKING;
+        let mut making = locked(lock);
+        while making.contains(thumb) {
+            making = done.wait(making).unwrap_or_else(PoisonError::into_inner);
+        }
+        making.insert(thumb.to_path_buf());
+        Turn(thumb.to_path_buf())
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let (lock, done) = &MAKING;
+        locked(lock).remove(&self.0);
+        done.notify_all();
+    }
+}
+
+/// Si es una miniatura de Smooty (o su temporal), por el nombre.
+fn ours(name: &str) -> bool {
+    let hex = |s: &str| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    match name.strip_suffix(".png") {
+        Some(stem) => hex(stem),
+        None => {
+            name.starts_with('.')
+                && name.ends_with(".tmp")
+                && hex(name[1..].split('.').next().unwrap_or(""))
+        }
+    }
+}
 
 /// La extensión de `path`, en minúsculas.
 fn extension(path: &Path) -> Option<String> {
@@ -79,18 +134,38 @@ impl Thumbs {
         (made >= changed).then(|| thumb.to_string_lossy().into_owned())
     }
 
-    /// La miniatura de `video`: la que hay o una nueva. Sin ffmpeg, o si falla, ninguna.
+    /// La miniatura de `video`: la que hay o una nueva. Sin ffmpeg, o si falla, ninguna (y no
+    /// se vuelve a intentar hasta que el video cambie). De a una por video en todo el proceso.
     pub fn make(&self, video: &str) -> Option<String> {
         if let Some(thumb) = self.ready(video) {
             return Some(thumb);
         }
         let ffmpeg = self.ffmpeg.as_ref()?;
-        fs::metadata(video).ok().filter(|m| m.is_file())?;
-        fs::create_dir_all(&self.dir).ok()?;
+        let changed = fs::metadata(video)
+            .ok()
+            .filter(|m| m.is_file())?
+            .modified()
+            .ok()?;
+        let failed = || locked(&FAILED).get(video) == Some(&changed);
+        if failed() {
+            return None;
+        }
         let thumb = self.path(video);
-        // Se escribe a un temporal y se renombra: nadie ve una a medio hacer.
+        let _turn = Turn::take(&thumb);
+        // Mientras se esperaba, otro pudo hacerla (o fallar).
+        if let Some(thumb) = self.ready(video) {
+            return Some(thumb);
+        }
+        if failed() {
+            return None;
+        }
+        fs::create_dir_all(&self.dir).ok()?;
+        // Se escribe a un temporal propio y se renombra: nadie ve una a medio hacer.
         let name = thumb.file_name()?.to_string_lossy().into_owned();
-        let tmp = self.dir.join(format!(".{name}.{}.tmp", std::process::id()));
+        let n = TEMP.fetch_add(1, Ordering::Relaxed);
+        let tmp = self
+            .dir
+            .join(format!(".{name}.{}.{n}.tmp", std::process::id()));
         let tmp_arg = tmp.to_str()?;
         // `file:` hace que la ruta se lea entera como un archivo, aunque empiece con `-` o
         // tenga `:`. Un cuadro, sin sonido, de 1920 de ancho como mucho.
@@ -119,9 +194,37 @@ impl Thumbs {
             && fs::rename(&tmp, &thumb).is_ok();
         if !made {
             let _ = fs::remove_file(&tmp);
+            locked(&FAILED).insert(video.to_string(), changed);
             return None;
         }
+        locked(&FAILED).remove(video);
         Some(thumb.to_string_lossy().into_owned())
+    }
+
+    /// Borra las miniaturas de Smooty (y temporales) de más de 30 días que no son de los
+    /// fondos de `keep`. Las que hagan falta de nuevo se vuelven a hacer.
+    pub fn prune(&self, keep: &[String], now: SystemTime) {
+        let keep: HashSet<PathBuf> = keep
+            .iter()
+            .filter(|f| animated(f))
+            .map(|f| self.path(f))
+            .collect();
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !ours(&entry.file_name().to_string_lossy()) || keep.contains(&path) {
+                continue;
+            }
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > PRUNE_AGE));
+            if old {
+                let _ = fs::remove_file(&path);
+            }
+        }
     }
 
     /// Lo que se mira de un fondo para sacarle los colores: la imagen misma o, si es animado, su
@@ -237,17 +340,18 @@ impl Folder {
         }
     }
 
-    /// Si se está mirando y la carpeta cambió, emite lo que tiene.
-    fn check(&mut self, emit: &dyn Fn(Event)) {
+    /// Si se está mirando y la carpeta cambió, emite lo que tiene. Entre miniatura y miniatura
+    /// mira si llegó un pedido: si llegó, deja las que faltan para después y lo devuelve.
+    fn check(&mut self, emit: &dyn Fn(Event), rx: &Receiver<WallMsg>) -> Option<WallMsg> {
         if !self.watched {
-            return;
+            return None;
         }
         // La fecha se lee antes que la lista: lo que cambie en el medio se ve después.
         let modified = fs::metadata(&self.dir)
             .and_then(|meta| meta.modified())
             .ok();
         if self.seen == Some(modified) {
-            return;
+            return None;
         }
         self.seen = Some(modified);
         let dir = self.dir.to_string_lossy().into_owned();
@@ -268,15 +372,28 @@ impl Folder {
             .filter(|f| animated(f) && !thumbs.contains_key(*f))
             .collect();
         let mut made = false;
+        let mut asked = None;
         for file in missing {
+            match rx.try_recv() {
+                Ok(msg) => {
+                    asked = Some(msg);
+                    break;
+                }
+                Err(TryRecvError::Disconnected) => break,
+                Err(TryRecvError::Empty) => {}
+            }
             if let Some(thumb) = self.thumbs.make(file) {
                 thumbs.insert(file.clone(), thumb);
                 made = true;
             }
         }
+        if asked.is_none() {
+            self.thumbs.prune(&files, SystemTime::now());
+        }
         if made {
             emit(Event::Wallpapers { dir, files, thumbs });
         }
+        asked
     }
 }
 
@@ -290,20 +407,26 @@ pub fn worker(env: Env, rx: Receiver<WallMsg>, emit: &dyn Fn(Event)) {
         watched: false,
         seen: None,
     };
+    // Un pedido que llegó mientras se hacían las miniaturas.
+    let mut asked: Option<WallMsg> = None;
     loop {
-        let msg = match rx.recv_timeout(TICK) {
-            Ok(msg) => Some(msg),
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => break,
+        let msg = match asked.take() {
+            Some(msg) => Some(msg),
+            None => match rx.recv_timeout(TICK) {
+                Ok(msg) => Some(msg),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
         };
         let job = AssertUnwindSafe(|| {
             if let Some(msg) = msg {
                 folder.handle(msg, emit);
             }
-            folder.check(emit);
+            folder.check(emit, &rx)
         });
-        if panic::catch_unwind(job).is_err() {
-            emit(Event::error_from(SOURCE, "falló la carpeta de fondos"));
+        match panic::catch_unwind(job) {
+            Ok(next) => asked = next,
+            Err(_) => emit(Event::error_from(SOURCE, "falló la carpeta de fondos")),
         }
     }
 }
@@ -393,6 +516,11 @@ mod tests {
     /// Un ffmpeg de mentira que anota sus argumentos (uno por línea) en `args` y deja en la
     /// salida (el último) una copia de `png`; con `fail`, deja algo a medias y falla.
     fn fake_ffmpeg(bin: &Path, png: &Path, fail: bool) {
+        fake_ffmpeg_after(bin, png, fail, "");
+    }
+
+    /// Como `fake_ffmpeg`, pero corre `before` (un `sleep`, por ejemplo) antes de escribir.
+    fn fake_ffmpeg_after(bin: &Path, png: &Path, fail: bool, before: &str) {
         std::fs::create_dir_all(bin).unwrap();
         let end = if fail {
             "echo roto > \"$out\"; exit 1".to_string()
@@ -400,7 +528,7 @@ mod tests {
             format!("cp '{}' \"$out\"", png.display())
         };
         let body = format!(
-            "for a; do out=$a; printf '%s\\n' \"$a\" >> '{}/args'; done\necho . >> '{}/runs'\n{end}",
+            "for a; do out=$a; printf '%s\\n' \"$a\" >> '{}/args'; done\necho . >> '{}/runs'\n{before}\n{end}",
             bin.display(),
             bin.display()
         );
@@ -495,6 +623,134 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
         // Un video que no existe, tampoco.
         assert_eq!(falla.make("/no/existe.mp4"), None);
+    }
+
+    #[test]
+    fn one_ffmpeg_per_video_at_a_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, bin) = (tmp.path().join("home"), tmp.path().join("bin"));
+        fake_ffmpeg_after(&bin, Path::new(PNG), false, "sleep 0.4");
+        put(tmp.path(), "mar.mp4", 100);
+        let video = path(tmp.path(), "mar.mp4");
+        // Tres que la piden a la vez (la carpeta, la vista previa y la paleta): se hace una vez.
+        let env = env_with(&home, &bin);
+        let got: Vec<Option<String>> = thread::scope(|s| {
+            let hilos: Vec<_> = (0..3)
+                .map(|_| s.spawn(|| Thumbs::new(&env).make(&video)))
+                .collect();
+            hilos.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let want = Thumbs::new(&env).path(&video);
+        for g in &got {
+            assert_eq!(g.as_deref(), want.to_str());
+        }
+        assert_eq!(runs(&bin), 1);
+        assert_eq!(std::fs::read(&want).unwrap(), std::fs::read(PNG).unwrap());
+    }
+
+    #[test]
+    fn temp_names_are_not_shared() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, bin) = (tmp.path().join("home"), tmp.path().join("bin"));
+        fake_ffmpeg(&bin, Path::new(PNG), false);
+        let thumbs = Thumbs::new(&env_with(&home, &bin));
+        for name in ["a.mp4", "b.mp4"] {
+            put(tmp.path(), name, 100);
+            thumbs.make(&path(tmp.path(), name)).unwrap();
+        }
+        let args = std::fs::read_to_string(bin.join("args")).unwrap();
+        let temps: Vec<&str> = args.lines().filter(|a| a.ends_with(".tmp")).collect();
+        assert_eq!(temps.len(), 2);
+        assert_ne!(temps[0], temps[1]);
+        // Uno nuevo para el mismo video tampoco repite el nombre.
+        let again = Thumbs::new(&env_with(&home, &bin));
+        File::options()
+            .write(true)
+            .open(tmp.path().join("a.mp4"))
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(60))
+            .unwrap();
+        again.make(&path(tmp.path(), "a.mp4")).unwrap();
+        let args = std::fs::read_to_string(bin.join("args")).unwrap();
+        let temps: Vec<&str> = args.lines().filter(|a| a.ends_with(".tmp")).collect();
+        assert_eq!(temps.len(), 3);
+        assert!(temps[2] != temps[0] && temps[2] != temps[1], "{temps:?}");
+    }
+
+    #[test]
+    fn a_failure_is_remembered_until_the_video_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, bin) = (tmp.path().join("home"), tmp.path().join("bin"));
+        fake_ffmpeg(&bin, Path::new(PNG), true);
+        put(tmp.path(), "roto.mkv", 100);
+        let video = path(tmp.path(), "roto.mkv");
+        let env = env_with(&home, &bin);
+        assert_eq!(Thumbs::new(&env).make(&video), None);
+        // Otro que la pide (otro hilo, otro `Thumbs`) no lo vuelve a intentar.
+        assert_eq!(Thumbs::new(&env).make(&video), None);
+        assert_eq!(runs(&bin), 1);
+        // Cambió el video: sí.
+        put(tmp.path(), "roto.mkv", 200);
+        assert_eq!(Thumbs::new(&env).make(&video), None);
+        assert_eq!(runs(&bin), 2);
+    }
+
+    #[test]
+    fn old_thumbs_of_videos_that_are_gone_are_pruned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, bin) = (tmp.path().join("home"), tmp.path().join("bin"));
+        std::fs::create_dir_all(&bin).unwrap();
+        let thumbs = Thumbs::new(&env_with(&home, &bin));
+        let dir = home.join(".cache/smooty/thumbs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = SystemTime::now();
+        let day = Duration::from_secs(86400);
+        let aged = |name: &str, age: Duration| {
+            let p = dir.join(name);
+            File::create(&p).unwrap().set_modified(now - age).unwrap();
+            p
+        };
+        let kept = thumbs.path("/f/sigue.mp4");
+        File::create(&kept)
+            .unwrap()
+            .set_modified(now - 90 * day)
+            .unwrap();
+        let viejo = aged("0123456789abcdef.png", 31 * day);
+        let nuevo = aged("fedcba9876543210.png", 2 * day);
+        let tmp_viejo = aged(".0123456789abcdef.png.1.2.tmp", 31 * day);
+        let otro = aged("notas.txt", 90 * day);
+        thumbs.prune(
+            &["/f/sigue.mp4".to_string(), "/f/foto.png".to_string()],
+            now,
+        );
+        assert!(kept.exists());
+        assert!(!viejo.exists());
+        assert!(nuevo.exists());
+        assert!(!tmp_viejo.exists());
+        // Lo que no es de Smooty no se toca.
+        assert!(otro.exists());
+    }
+
+    #[test]
+    fn worker_stops_making_thumbs_when_asked_something() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, bin) = (tmp.path().join("home"), tmp.path().join("bin"));
+        let dir = tmp.path().join("fondos");
+        std::fs::create_dir(&dir).unwrap();
+        fake_ffmpeg_after(&bin, Path::new(PNG), false, "sleep 0.5");
+        for (i, name) in ["a.mp4", "b.mp4", "c.mp4", "d.mp4"].iter().enumerate() {
+            put(&dir, name, 100 + i as u64);
+        }
+        let (tx, got, thread) = start_with(env_with(&home, &bin));
+        tx.send(WallMsg::Dir(dir.to_str().unwrap().into())).unwrap();
+        tx.send(WallMsg::Watch(true)).unwrap();
+        assert_eq!(next_thumbs(&got).1.len(), 4);
+        // Dejar de mirar corta las que faltan (la que se estaba haciendo termina).
+        tx.send(WallMsg::Watch(false)).unwrap();
+        thread::sleep(Duration::from_millis(2500));
+        assert!(runs(&bin) <= 2, "{}", runs(&bin));
+        drop(tx);
+        thread.join().unwrap();
     }
 
     #[test]
