@@ -74,6 +74,9 @@ Singleton {
             setBrightness: p => Core.setBrightness(p),
             volume: () => root._audio ? Math.round(root.sink.audio.volume * 100) : -1,
             setVolume: p => {
+                // Deshacer puede llegar cuando ya no está esa salida.
+                if (!root._audio)
+                    return;
                 root.sink.audio.muted = false;
                 root.sink.audio.volume = p / 100;
             },
@@ -119,13 +122,14 @@ Singleton {
     }
 
     // Un mensaje de la persona: lo que entienden las reglas se hace (o se confirma) enseguida;
-    // lo demás va al modelo.
-    function send(text) {
+    // lo demás va al modelo. `orden`, si la hay, es lo mismo en castellano (una sugerencia
+    // traducida): las reglas miran esa.
+    function send(text, orden) {
         const s = String(text || "").trim();
         if (!s || !on)
             return;
         msgs.append(_msg({ r: "yo", t: s }));
-        const a = A.intent(s, _ctx());
+        const a = A.intent(orden || s, _ctx());
         if (a) {
             msgs.append(_msg({ r: "ia", st: "done", e: "reglas" }));
             _actuar(a, msgs.count - 1);
@@ -164,6 +168,11 @@ Singleton {
         msgs.set(i, { card: "undone", undo: false });
     }
 
+    // Deja de esperar la respuesta en curso (el botón Parar).
+    function stop() {
+        _cortar();
+    }
+
     // Conversación nueva: lo que se esperaba ya no se muestra.
     function reset() {
         _cortar();
@@ -192,13 +201,15 @@ Singleton {
         return out;
     }
 
-    // Deja de esperar la respuesta en curso; lo que ya llegó queda.
+    // Deja de esperar la respuesta en curso: lo que ya llegó queda; si no llegó nada, "Cancelado.".
     function _cortar() {
         if (!_ask)
             return;
         Core.aiCancel(_ask);
-        if (_askMsg >= 0 && _askMsg < msgs.count)
-            msgs.set(_askMsg, { st: "done" });
+        if (_askMsg >= 0 && _askMsg < msgs.count) {
+            const m = msgs.get(_askMsg);
+            msgs.set(_askMsg, m.out ? { st: "done" } : { st: "done", e: "", out: I18n.t("Cancelado.") });
+        }
         _ask = 0;
         _askMsg = -1;
     }
@@ -248,8 +259,10 @@ Singleton {
             msgs.set(i, { st: "done", e: e, out: por, card: "cfg", ct: I18n.t("Configurá un motor") });
             return;
         }
-        if (error && !text) {
-            msgs.set(i, { st: "done", e: e, out: I18n.msg(error) });
+        // Se cortó: lo que llegó, si llegó algo, con el error abajo.
+        const dicho = text || _raw;
+        if (error) {
+            msgs.set(i, { st: "done", e: e, out: dicho ? dicho + "\n\n" + I18n.t("(Se cortó: {0})", I18n.msg(error)) : I18n.msg(error) });
             return;
         }
         const j = A.fromModel(text);

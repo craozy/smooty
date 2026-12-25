@@ -996,5 +996,7 @@ var T = {
     'Falta el modelo «{0}»: bajalo con «ollama pull {1}».': 'The model “{0}” is missing: pull it with “ollama pull {1}”.',
     'Ollama contestó con un error ({0}).': 'Ollama answered with an error ({0}).',
     'No se entendió la respuesta de OpenAI.': 'OpenAI\'s answer couldn\'t be understood.',
-    'OpenAI no devolvió ninguna imagen.': 'OpenAI didn\'t return any image.'
+    'OpenAI no devolvió ninguna imagen.': 'OpenAI didn\'t return any image.',
+    '(Se cortó: {0})': '(Cut off: {0})',
+    'Cancelado.': 'Canceled.'
 };

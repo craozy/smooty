@@ -459,4 +459,65 @@ TestCase {
         Core.aiImaged.disconnect(fi);
         Core.dictated.disconnect(fd);
     }
+
+    // Lo que llegó antes de un error se ve, con el error abajo.
+    function test_18_texto_a_medias_y_error() {
+        escribir("contame de Rust");
+        const id = mandado("ai_ask")[0].id;
+        evento({ ev: "ai_delta", id: id, text: "Rust es un lenguaje" });
+        evento({ ev: "ai_done", id: id, engine: "nube", text: "Rust es un lenguaje", error: "Se cortó la conexión con Anthropic." });
+        compare(en(ultimo(), "texto").text, "Rust es un lenguaje\n\n(Se cortó: Se cortó la conexión con Anthropic.)");
+        compare(en(ultimo(), "chip").text, "Nube");
+    }
+
+    // Mientras contesta, el botón de enviar es Parar; parar deja "Cancelado." si no había llegado nada.
+    function test_19_parar_la_respuesta() {
+        verify(uno("enviar"));
+        compare(todos(panel, "parar").length, 0);
+        escribir("una pregunta larga");
+        const id = mandado("ai_ask")[0].id;
+        compare(todos(panel, "enviar").length, 0);
+        mouseClick(uno("parar"));
+        compare(mandado("ai_cancel"), [{ cmd: "ai_cancel", id: id }]);
+        verify(!Ia.busy);
+        compare(en(ultimo(), "texto").text, "Cancelado.");
+        compare(todos(panel, "pensando").length, 0);
+        compare(en(ultimo(), "chip"), null);
+        verify(uno("enviar"));
+        // Con algo ya escrito, queda lo que llegó.
+        escribir("otra");
+        const id2 = mandado("ai_ask")[1].id;
+        evento({ ev: "ai_delta", id: id2, text: "Empiezo" });
+        Ia.stop();
+        compare(en(ultimo(), "texto").text, "Empiezo");
+        // Mandar otra cosa también corta la anterior.
+        escribir("tercera");
+        escribir("cuarta");
+        compare(mandado("ai_cancel").length, 3);
+        compare(todos(panel, "texto").filter(t => t.text === "Cancelado.").length, 2);
+    }
+
+    // Las sugerencias en otro idioma también las entienden las reglas.
+    function test_20_sugerencias_en_ingles() {
+        Config.set("lengua", "en");
+        Motion.still = true;
+        const s = todos(panel, "sugerencia")[0];
+        compare(s.modelData, "Poné el modo claro");
+        mouseClick(s);
+        compare(Config.c.modo, "claro");
+        compare(todos(panel, "yo")[0].t, "Switch to light mode");
+        compare(mandado("ai_ask").length, 0);
+        Config.set("modo", "oscuro");
+        Config.set("lengua", "es");
+        Motion.still = true;
+    }
+
+    // Deshacer el volumen sin salida de audio no rompe nada.
+    function test_21_deshacer_el_volumen_sin_salida() {
+        Pipewire.defaultAudioSink = { ready: true, audio: { volume: .5, muted: false } };
+        escribir("volumen al 30");
+        Pipewire.defaultAudioSink = null;
+        mouseClick(en(ultimo(), "deshacer"));
+        compare(en(ultimo(), "texto-tarjeta").text, "Deshecho: volumen al 30 %");
+    }
 }

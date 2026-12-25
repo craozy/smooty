@@ -24,6 +24,12 @@ Column {
         campo.text = "";
     }
 
+    // Una sugerencia: se ve y se manda traducida; las reglas miran la original, en castellano.
+    function sugerir(s) {
+        Ia.send(I18n.t(s), s);
+        campo.text = "";
+    }
+
     function ajustes() {
         Settings.open("ia", "");
     }
@@ -227,7 +233,7 @@ Column {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: view.enviar(I18n.t(sugerencia.modelData))
+                    onClicked: view.sugerir(sugerencia.modelData)
                 }
             }
         }
@@ -249,11 +255,23 @@ Column {
 
         Btn {
             objectName: "enviar"
+            visible: !Ia.busy
             kind: "p"
             square: true
             icon: view.iconos ? "arrow_upward" : ""
             text: view.iconos ? "" : "↑"
             onClicked: view.enviar(campo.text)
+        }
+
+        // Mientras contesta: dejar de esperar la respuesta.
+        Btn {
+            objectName: "parar"
+            visible: Ia.busy
+            kind: "t"
+            square: true
+            icon: view.iconos ? "stop" : ""
+            text: view.iconos ? "" : "■"
+            onClicked: Ia.stop()
         }
     }
 }
