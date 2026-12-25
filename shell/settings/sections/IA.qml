@@ -4,6 +4,7 @@ import "../../core"
 import "../../widgets" as W
 import "../../panels" as P
 import "../../core/ia.js" as A
+import "../keys.js" as K
 
 // Ajustes → Inteligencia artificial, como `iaView()` del prototipo: el motor y qué va a cada uno,
 // el local (Ollama y Whisper), la nube (proveedor, clave y modelo), la privacidad y las
@@ -29,6 +30,8 @@ Column {
         const hay = st.provider === ia.proveedor && st.cloud === "ok";
         return { saved: hay, last4: "", error: "" };
     }
+    // Las combinaciones de Atajos, para las funciones que nombran la suya.
+    readonly property var atajos: K.current(Core.binds, Config.c.atajos)
     readonly property var modelo: A.LM.find(m => m[0] === ia.modeloLocal) || null
     // Se ven los comandos para instalar Ollama.
     property bool instalar: false
@@ -419,7 +422,7 @@ Column {
                 readonly property bool sinPrompt: modelData[0] === "terminal" && Config.c.temas.prompt !== 1
 
                 label: I18n.t(modelData[1])
-                desc: I18n.t(modelData[2])
+                desc: A.funcDesc(modelData, seccion.atajos, I18n.t, I18n.keys)
                 icon: seccion.iconos ? modelData[3] : ""
 
                 W.Label {

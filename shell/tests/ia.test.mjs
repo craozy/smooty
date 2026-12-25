@@ -5,6 +5,7 @@ import { load, plain } from './run.mjs';
 
 const A = load(new URL('../core/ia.js', import.meta.url));
 const C = load(new URL('../core/config.js', import.meta.url));
+const I = load(new URL('../i18n/i18n.js', import.meta.url));
 const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
 const proto = src => new Function(`return (${src})`)();
 
@@ -32,6 +33,24 @@ test('models_providers_and_functions_are_the_prototype_ones', () => {
     assert.deepEqual(plain(A.FUNCS).map(f => f[0]), Object.keys(plain(C.DEF.ia.funciones)));
     const SUG = proto(html.match(/^const SUG=(\[.*?\]);$/m)[1]);
     assert.deepEqual(plain(A.SUG), SUG);
+});
+
+// La combinación de la descripción del asistente y del dictado es la que tienen en Atajos; sin
+// saberla, la de fábrica.
+test('function_descriptions_show_the_current_keys', () => {
+    const f = id => plain(A.FUNCS).find(x => x[0] === id);
+    assert.equal(A.funcDesc(f('asistente'), []), 'Super + A abre el chat; puede cambiar ajustes y abrir apps');
+    assert.equal(A.funcDesc(f('dictado')), 'Tocá Super + H, hablá y volvé a tocar; siempre local');
+    const rows = [{ id: 'asistente', keys: 'Super + Mayús + I' }, { id: 'dictado', keys: 'Super + V' }, { id: 'fondo', keys: 'Super + W' }];
+    assert.equal(A.funcDesc(f('asistente'), rows), 'Super + Mayús + I abre el chat; puede cambiar ajustes y abrir apps');
+    assert.equal(A.funcDesc(f('dictado'), rows), 'Tocá Super + V, hablá y volvé a tocar; siempre local');
+    assert.equal(A.funcDesc(f('clip'), rows), 'Traducir, resumir, corregir y más formal');
+    // Traducida, con los nombres de las teclas del idioma.
+    const en = x => I.message('en', x), keys = k => I.keys('en', k);
+    assert.equal(A.funcDesc(f('asistente'), rows, en, keys), 'Super + Shift + I opens the chat; it can change settings and open apps');
+    assert.equal(A.funcDesc(f('asistente'), [], en, keys), 'Super + A opens the chat; it can change settings and open apps');
+    // Sin combinación (vacía), la de fábrica.
+    assert.equal(A.funcDesc(f('dictado'), [{ id: 'dictado', keys: '' }]), 'Tocá Super + H, hablá y volvé a tocar; siempre local');
 });
 
 test('motor_texts', () => {

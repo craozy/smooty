@@ -274,6 +274,24 @@ TestCase {
         Motion.still = true;
     }
 
+    // El asistente y el dictado dicen la combinación que tienen en Atajos, no la de fábrica.
+    function test_07b_funciones_con_su_atajo() {
+        compare(desc(uno("f-asistente")), "Super + A abre el chat; puede cambiar ajustes y abrir apps");
+        compare(desc(uno("f-dictado")), "Tocá Super + H, hablá y volvé a tocar; siempre local");
+        evento({ ev: "binds", actions: [
+            { id: "asistente", label: "Asistente", group: "shell", keys: "Super + A", mods_only: false },
+            { id: "dictado", label: "Dictado", group: "shell", keys: "Super + H", mods_only: false }
+        ] });
+        Config.set("atajos", { asistente: "Super + Mayús + I", dictado: "Super + V" });
+        Motion.still = true;
+        compare(desc(uno("f-asistente")), "Super + Mayús + I abre el chat; puede cambiar ajustes y abrir apps");
+        compare(desc(uno("f-dictado")), "Tocá Super + V, hablá y volvé a tocar; siempre local");
+        Config.set("atajos", {});
+        Motion.still = true;
+        compare(desc(uno("f-asistente")), "Super + A abre el chat; puede cambiar ajustes y abrir apps");
+        evento({ ev: "binds", actions: [] });
+    }
+
     // `?` está en el prompt de Smooty: sin él, la fila lo dice y lleva a Terminal.
     function test_08_la_terminal_necesita_el_prompt() {
         Config.set("temas", Object.assign({}, Config.c.temas, { prompt: 0 }));

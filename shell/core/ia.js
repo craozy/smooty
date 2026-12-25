@@ -45,6 +45,19 @@ var FUNCS = [
     ['terminal', 'Ayuda en la terminal', 'Escribí ? y lo que querés hacer', 'terminal']
 ];
 
+// Las funciones que nombran su combinación en la descripción: la de fábrica. La acción de Atajos
+// se llama como la función.
+var FUNC_KEYS = { asistente: 'Super + A', dictado: 'Super + H' };
+
+// La descripción de la función `f` (una fila de `FUNCS`), traducida con `t`, con la combinación
+// que tiene ahora en Atajos (`rows`: [{id, keys}]); sin saberla, la de fábrica. `keys` muestra una
+// combinación con los nombres de las teclas del idioma.
+function funcDesc(f, rows, t, keys) {
+    const show = keys || (k => k), text = tr0(t)(f[2]), def = FUNC_KEYS[f[0]];
+    const r = def ? (rows || []).find(x => x.id === f[0]) : null;
+    return r && r.keys ? text.split(show(def)).join(show(r.keys)) : text;
+}
+
 // Ajustes → Nunca mandar a la nube: [clave de `ia`, nombre, descripción, ícono, nombre del interruptor].
 var PRIV = [
     ['privCaptura', 'Capturas de pantalla', 'Preguntar sobre la pantalla usa el motor local', 'screenshot_region', 'Capturas: solo local'],
