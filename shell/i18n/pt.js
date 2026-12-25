@@ -224,6 +224,8 @@ var T = {
     '{0} de {1} guardado, de cualquier búsqueda': '{0} de {1} salvo, de qualquer busca',
     '{0} de {1} guardados, de cualquier búsqueda': '{0} de {1} salvos, de qualquer busca',
     'Todavía no marcaste ninguno': 'Você ainda não marcou nenhum',
+    'Ya tenés {0} favoritos': 'Você já tem {0} favoritos',
+    'Sacá alguno para guardar otro.': 'Tire algum para guardar outro.',
     'Tocá el corazón de un fondo para guardarlo acá sin bajarlo.': 'Toque no coração de um papel de parede para guardá-lo aqui sem baixar.',
     'Ver todos': 'Ver todos',
     'Ningún favorito coincide con «{0}»': 'Nenhum favorito combina com “{0}”',

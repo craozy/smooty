@@ -224,6 +224,8 @@ var T = {
     '{0} de {1} guardado, de cualquier búsqueda': '{0} of {1} saved, from any search',
     '{0} de {1} guardados, de cualquier búsqueda': '{0} of {1} saved, from any search',
     'Todavía no marcaste ninguno': 'You have not marked any yet',
+    'Ya tenés {0} favoritos': 'You already have {0} favorites',
+    'Sacá alguno para guardar otro.': 'Remove one to keep another.',
     'Tocá el corazón de un fondo para guardarlo acá sin bajarlo.': 'Tap the heart of a wallpaper to keep it here without downloading it.',
     'Ver todos': 'See all',
     'Ningún favorito coincide con «{0}»': 'No favorite matches “{0}”',

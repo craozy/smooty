@@ -149,6 +149,17 @@ test('hearts_keep_a_favourite_without_downloading', () => {
     assert.deepEqual(plain(W.toggleFav(favs, item('wallhaven', 'b'), 'x')).map(W.key), ['wallhaven:a']);
 });
 
+test('favourites_stop_at_200_without_dropping_the_oldest', () => {
+    assert.equal(W.FAV_MAX, 200);
+    const favs = plain(Array.from({ length: 200 }, (_, i) => W.toggleFav([], item('wallhaven', 'f' + i), '')[0]));
+    // Lleno: no suma uno nuevo (null) ni saca el más viejo.
+    assert.equal(W.toggleFav(favs, item('wallhaven', 'nuevo'), ''), null);
+    // Sacar uno sigue andando, y entonces hay lugar.
+    const menos = plain(W.toggleFav(favs, item('wallhaven', 'f7'), ''));
+    assert.equal(menos.length, 199);
+    assert.deepEqual(plain(W.toggleFav(menos, item('wallhaven', 'nuevo'), '')).map(W.key).slice(0, 1), ['wallhaven:nuevo']);
+});
+
 test('favourites_filter_by_text_and_resolution', () => {
     const f = (id, title, query, w, h) => Object.assign(item('wallhaven', id, w, h), { title, query });
     const favs = [f('a1', '', 'montañas nevadas', 3840, 2160), f('b2', 'Ciudad de noche', '', 1920, 1080), f('c3', '', 'mar', 2560, 1440)];

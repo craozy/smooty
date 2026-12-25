@@ -314,6 +314,53 @@ TestCase {
         compare(espia.signalArguments[0][0], "DP-1");
     }
 
+    function test_an_unassigned_workspace_keeps_the_wallpaper_it_found() {
+        prender({ 1: "cordillera", 2: "salar" });
+        const f = monitor("DP-1");
+        salidas(3, 1);
+        // Al entrar a uno sin fondo se le da el de ahora, y es el suyo desde entonces.
+        compare(Config.c.fondosEspacio, { 1: "cordillera", 2: "salar", 3: "cordillera" });
+        salidas(2, 1);
+        compare(puesto(), incluido("salar"));
+        salidas(3, 1);
+        compare(puesto(), incluido("cordillera"));
+        compare(f.reveal.path, incluido("cordillera"));
+        // También uno más allá de los de la barra.
+        salidas(2, 1);
+        evento({ ev: "workspaces", outputs: [{ output: "DP-1", focused: true, workspaces: ws(0).concat([{ id: "w7", index: 7, name: "7", active: true, occupied: false }]) }] });
+        compare(Config.c.fondosEspacio[7], "salar");
+        compare(f.reveal.path, incluido("salar"));
+    }
+
+    function test_switching_workspace_keeps_the_rotation_bag() {
+        prender({ 1: "cordillera", 2: "salar" });
+        Config.setAll({ rotar: "si", rotado: Date.now(), orden: "azar" });
+        Motion.still = true;
+        const r = createTemporaryObject(rotacion, caso);
+        verify(r);
+        wait(30);
+        r._mazo = [incluido("salar"), incluido("noche"), cian];
+        // El de otro espacio que aparece al pasar a él no cuenta como visto.
+        salidas(2, 1);
+        compare(puesto(), incluido("salar"));
+        compare(r._mazo, [incluido("salar"), incluido("noche"), cian]);
+        // Uno elegido a mano, sí.
+        Config.setAll({ fondo: 3, semilla: 0 });
+        Motion.still = true;
+        compare(r._mazo, [incluido("salar"), cian]);
+    }
+
+    function test_restablecer_turns_it_off_and_forgets_them() {
+        prender({ 1: "cordillera", 2: "salar" });
+        const carga = createTemporaryObject(seccion, caso);
+        carga.setSource(Qt.resolvedUrl("../settings/sections/Sistema.qml"));
+        verify(carga.item);
+        wait(30);
+        mouseClick(hijo(carga.item, "restablecer"));
+        compare(Config.c.porEspacio, "no");
+        compare(Config.c.fondosEspacio, {});
+    }
+
     function test_web_and_selector_go_to_the_current_workspace() {
         prender({ 1: "cordillera", 2: "salar" });
         salidas(2, 1);

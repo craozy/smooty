@@ -141,14 +141,20 @@ function columns(width, em) {
 // Favoritos de la web (`favoritos` de la configuración): los marcados con el corazón, de
 // cualquier búsqueda, para verlos y bajarlos después.
 
+// Cuántos se guardan como mucho (como `cleanFavoritos` de config.js).
+var FAV_MAX = 200;
+
 function isFav(favs, item) {
     return favs.some(f => key(f) === key(item));
 }
 
-// Lo marca (primero en la lista, con lo que se buscó) o, si ya estaba, lo saca.
+// Lo marca (primero en la lista, con lo que se buscó) o, si ya estaba, lo saca. Con la lista
+// llena no lo marca: null (no se saca ninguno sin avisar).
 function toggleFav(favs, item, query) {
     if (isFav(favs, item))
         return favs.filter(f => key(f) !== key(item));
+    if (favs.length >= FAV_MAX)
+        return null;
     return [{
         source: item.source, id: item.id, title: item.title || '', query: query.trim(),
         thumb: item.thumb, full: item.full, w: item.w, h: item.h, ext: item.ext

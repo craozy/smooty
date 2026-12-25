@@ -16,6 +16,9 @@ Item {
     property point origin: Qt.point(width / 2, 0)
     readonly property alias reveal: circulo
     readonly property int espacio: _estado[0]
+    // Nombrarlo lo crea: es quien le guarda a cada espacio lo que cambia el fondo de ahora (la
+    // rotación, por ejemplo), aunque no esté la isla de los espacios en la barra.
+    readonly property bool _sinc: Wallpapers.porEspacio
 
     // El espacio activo y su fondo, juntos: así al pasar de espacio se sabe desde dónde crece
     // antes de cambiar la imagen. Hasta leer config.json no se sabe cuál es: así no arranca con otro.

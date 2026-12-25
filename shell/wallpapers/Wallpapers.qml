@@ -90,8 +90,13 @@ Singleton {
         if (espacio === _espacio)
             return;
         _espacio = espacio;
-        const e = porEspacio && espacio > 0 ? Config.c.fondosEspacio[String(espacio)] : "";
-        if (e && E.path(e, K.FONDOS, Core.fondosDir, Config.home) !== _ahora())
+        if (!porEspacio || espacio === 0)
+            return;
+        const e = Config.c.fondosEspacio[String(espacio)];
+        // Uno sin fondo (más allá de los de la barra, o recién sumado) se queda con el de ahora.
+        if (!e)
+            assign(espacio, _ahora());
+        else if (E.path(e, K.FONDOS, Core.fondosDir, Config.home) !== _ahora())
             Config.setAll(E.changes(e, K.FONDOS));
     }
 

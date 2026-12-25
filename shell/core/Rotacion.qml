@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import "core.js" as K
 import "rotacion.js" as R
+import "../wallpapers/espacios.js" as E
 
 // La rotación automática de fondos, una sola en la shell: a su hora pone el siguiente de Mis
 // fondos, con el círculo desde el centro de cada monitor. Con un fondo por escritorio, solo el
@@ -28,6 +29,9 @@ Scope {
     // El fondo lo está poniendo la rotación: no es uno elegido a mano.
     property bool _propio: false
     property bool _mirando: false
+    // El espacio con el foco la última vez que se miró: el fondo que aparece al pasar a otro
+    // (con un fondo por escritorio) no es uno que se haya puesto.
+    property int _visto: 0
     readonly property string _carpeta: c.carpeta
 
     // Ahora no se cambia: el selector de fondos está abierto o un fondo de la web que se tocó
@@ -104,10 +108,17 @@ Scope {
     on_OcupadaChanged: Qt.callLater(_revisar)
     onListoChanged: Qt.callLater(_revisar)
     on_CarpetaChanged: if (_mirando) Core.wallpaperDir(_carpeta)
-    // El que se puso, a mano o por la rotación, ya no sale del mazo.
-    onActualChanged: _mazo = R.without(_mazo, actual)
+    // El que se puso, a mano o por la rotación, ya no sale del mazo; el de otro espacio al pasar
+    // a él, sí.
+    onActualChanged: {
+        const ws = E.focused(Core.outputs), paso = c.porEspacio === "si" && ws !== _visto;
+        _visto = ws;
+        if (!paso)
+            _mazo = R.without(_mazo, actual);
+    }
 
     Component.onCompleted: {
+        _visto = E.focused(Core.outputs);
         _mirar();
         _revisar();
     }
@@ -150,6 +161,11 @@ Scope {
 
     Connections {
         target: Core
+
+        // Después de que el fondo del espacio nuevo, si lo hay, se puso.
+        function onOutputsChanged() {
+            Qt.callLater(() => root._visto = E.focused(Core.outputs));
+        }
 
         // El núcleo nuevo vuelve a la carpeta de fábrica: se le dice cuál es.
         function onStarted() {

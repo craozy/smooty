@@ -35,6 +35,8 @@ Column {
     readonly property real rk: Config.c.redondez / 100
     // Se ven solo los favoritos (de cualquier búsqueda): lo escrito los filtra, sin buscar.
     property bool favoritos: false
+    // Se tocó el corazón con la lista de favoritos llena.
+    property bool lleno: false
     readonly property var favs: Config.c.favoritos
     readonly property var mon: WW.monitor(Core.display.outputs, screen)
     readonly property string res: _resolucion(mon)
@@ -109,9 +111,15 @@ Column {
             _alVerse();
     }
 
-    // El corazón: lo guarda en Favoritos (con lo que se buscó) o lo saca.
+    // El corazón: lo guarda en Favoritos (con lo que se buscó) o lo saca. Con la lista llena, lo
+    // dice un rato.
     function marcar(item) {
-        Config.set("favoritos", WW.toggleFav(favs, item, favoritos ? "" : buscada));
+        const nuevos = WW.toggleFav(favs, item, favoritos ? "" : buscada);
+        lleno = nuevos === null;
+        if (lleno)
+            sinLugar.restart();
+        else
+            Config.set("favoritos", nuevos);
     }
 
     // La página que falló, con lo de antes a la vista.
@@ -297,6 +305,13 @@ Column {
         id: espera
         interval: WW.WAIT
         onTriggered: web.buscar()
+    }
+
+    // El aviso de favoritos llenos se va solo.
+    Timer {
+        id: sinLugar
+        interval: 6000
+        onTriggered: web.lleno = false
     }
 
     Timer {
@@ -932,6 +947,14 @@ Column {
                         onClicked: web.reintentar(falla.modelData[0])
                     }
                 }
+            }
+
+            W.SetRow {
+                objectName: "favoritos-llenos"
+                visible: web.lleno
+                icon: web.iconos ? "heart_broken" : ""
+                label: I18n.t("Ya tenés {0} favoritos", WW.FAV_MAX)
+                desc: I18n.t("Sacá alguno para guardar otro.")
             }
 
             W.SetRow {

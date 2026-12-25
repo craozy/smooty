@@ -141,6 +141,33 @@ TestCase {
         verify(!corazon.on);
     }
 
+    function test_a_full_list_refuses_a_new_heart() {
+        const llenos = [];
+        for (let i = 0; i < 200; i++)
+            llenos.push(guardado("lleno" + i, "x"));
+        Config.set("favoritos", llenos);
+        Motion.still = true;
+        const s = abrir();
+        buscar(s, "montañas");
+        resultados([item("nuevo"), item("lleno3")]);
+        const aviso = hijo(s, "favoritos-llenos");
+        verify(!aviso.visible);
+        // Lleno: no lo suma ni saca el más viejo, y lo dice.
+        mouseClick(hijo(hijo(s, "resultado-wallhaven-nuevo"), "corazon"));
+        compare(Config.c.favoritos.length, 200);
+        compare(Config.c.favoritos[199].id, "lleno199");
+        verify(!hijo(hijo(s, "resultado-wallhaven-nuevo"), "corazon").on);
+        verify(aviso.visible);
+        compare(aviso.label, "Ya tenés 200 favoritos");
+        compare(aviso.desc, "Sacá alguno para guardar otro.");
+        // Sacar uno hace lugar y el aviso se va.
+        mouseClick(hijo(hijo(s, "resultado-wallhaven-lleno3"), "corazon"));
+        verify(!aviso.visible);
+        mouseClick(hijo(hijo(s, "resultado-wallhaven-nuevo"), "corazon"));
+        compare(Config.c.favoritos.length, 200);
+        compare(Config.c.favoritos[0].id, "nuevo");
+    }
+
     function test_the_chip_counts_and_shows_only_favourites() {
         const s = abrir();
         const chip = hijo(s, "mc-fav");
