@@ -382,6 +382,16 @@ fn command_suggestions_are_one_line() {
         command_line("echo \x1b]0;título\x07hola"),
         Some("echo hola".into())
     );
+    // Ni caracteres de formato invisibles: los de dirección (que dan vuelta lo que se ve) y los
+    // de ancho cero.
+    assert_eq!(
+        command_line("rm \u{202E}hs.txt\u{202C} \u{2066}a\u{2069}\u{202A}b\u{202D}\u{061C}"),
+        Some("rm hs.txt ab".into())
+    );
+    assert_eq!(
+        command_line("l\u{200B}s\u{200C} \u{200D}-\u{200E}l\u{200F}a\u{2060}\u{FEFF}"),
+        Some("ls -la".into())
+    );
     // Una primera línea que presenta algo es texto, no un comando.
     assert_eq!(command_line("Podés usar este comando:\nls -la"), None);
     assert_eq!(command_line("\n\n"), None);

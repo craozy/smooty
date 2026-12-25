@@ -884,8 +884,17 @@ fn cmd_system(shell: &str) -> String {
     )
 }
 
-/// `text` sin secuencias de la terminal (colores, títulos) ni caracteres de control,
-/// salvo los saltos de línea; los tabuladores quedan como espacios.
+/// Si `c` es un carácter de formato invisible: los que cambian la dirección del texto (con
+/// ellos lo que se ve no es lo que corre) y los de ancho cero.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+/// `text` sin secuencias de la terminal (colores, títulos), caracteres de control ni de
+/// formato invisibles, salvo los saltos de línea; los tabuladores quedan como espacios.
 fn strip_terminal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -912,7 +921,7 @@ fn strip_terminal(text: &str) -> String {
             },
             '\n' => out.push('\n'),
             '\t' => out.push(' '),
-            c if c.is_control() => {}
+            c if c.is_control() || invisible(c) => {}
             c => out.push(c),
         }
     }
