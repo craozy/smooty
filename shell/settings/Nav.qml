@@ -11,7 +11,7 @@ Flickable {
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
     readonly property bool buscando: Settings.query.trim() !== ""
-    readonly property var filas: buscando ? S.search(Settings.query, I18n.t) : secciones()
+    readonly property var filas: buscando ? S.search(Settings.query, I18n.t, Config.c.ia.funciones) : secciones()
 
     // Si Icon.qml se puede cargar.
     property bool iconos: false

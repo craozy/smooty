@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { load, plain } from './run.mjs';
 
 const S = load(new URL('../settings/settings.js', import.meta.url));
@@ -115,6 +115,40 @@ test('resolve_aliases', () => {
     for (const [k] of plain(S.SEC)) assert.deepEqual(plain(S.resolve(k)), { tab: k, jump: '' }, k);
     assert.deepEqual(plain(S.resolve('fondo')), { tab: 'apariencia', jump: 'fondo' });
     for (const bad of ['', 'Pantalla', 'otra', 'toString', undefined]) assert.equal(S.resolve(bad), null, String(bad));
+});
+
+// Cada salto de la búsqueda (`mc-<x>`) tiene dónde caer: un `objectName` en el archivo de su
+// sección o en un componente de la carpeta de Ajustes que la sección usa (`WebWalls {`); en
+// Módulos, las tarjetas de `ST` (ModuleCard es `"mc-" + key`). Atrapa lo que se pierde al unir ramas.
+test('every_search_jump_lands_on_an_anchor', () => {
+    const dir = new URL('../settings/', import.meta.url);
+    const read = f => readFileSync(new URL(f, dir), 'utf8');
+    const parts = readdirSync(dir).filter(f => f.endsWith('.qml'));
+    const missing = [];
+    for (const [label, tab, jump] of plain(S.IDX)) {
+        if (!jump || (tab === 'modulos' && jump in S.ST))
+            continue;
+        const file = read(S.FILES[tab]);
+        const used = parts.filter(f => new RegExp('^\\s*' + f.slice(0, -4) + ' \\{', 'm').test(file)).map(read);
+        if (![file].concat(used).some(t => t.includes(`objectName: "mc-${jump}"`)))
+            missing.push(`${label} → ${tab}/mc-${jump}`);
+    }
+    assert.deepEqual(missing, []);
+});
+
+// Una función de IA apagada no tiene dónde caer en Apariencia (no se ve): la búsqueda lleva a
+// IA → Funciones, donde se prende.
+test('search_sends_turned_off_functions_to_ia', () => {
+    const fn = plain(C.DEF.ia.funciones);
+    assert.deepEqual(plain(S.search('paleta por desc', null, fn)),
+        [{ label: 'Paleta por descripción', tab: 'apariencia', icon: 'palette', short: 'Apariencia', jump: 'mc-pal' }]);
+    const off = Object.assign({}, fn, { paleta: 0, crear: 0 });
+    assert.deepEqual(plain(S.search('paleta por desc', null, off)),
+        [{ label: 'Paleta por descripción', tab: 'ia', icon: 'auto_awesome', short: 'Inteligencia', jump: 'mc-iafun' }]);
+    assert.deepEqual(plain(S.search('fondos generados', null, off)).map(r => [r.tab, r.jump]), [['ia', 'mc-iafun']]);
+    assert.deepEqual(plain(S.search('crear un fondo', null, off)).map(r => [r.tab, r.jump]), [['ia', 'mc-iafun']]);
+    // Las demás no cambian.
+    assert.deepEqual(plain(S.search('fondos de la web', null, off)).map(r => [r.tab, r.jump]), [['apariencia', 'mc-web']]);
 });
 
 test('search_finds_accents_and_caps_twelve', () => {

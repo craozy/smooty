@@ -170,14 +170,21 @@ function resolve(name) {
     return section(name) ? { tab: name, jump: '' } : null;
 }
 
+// Las partes de Apariencia que son una función de IA (tarjeta → clave de `ia.funciones`): apagada,
+// no se ven.
+var IA_CARDS = { gen: 'crear', pal: 'paleta' };
+
 // Los ajustes que coinciden con `q`, sin mayúsculas ni tildes; hasta 12. `short` es la primera
-// palabra del título de la sección; `jump`, la tarjeta de Módulos a la que baja, o ''.
-function search(q, t) {
+// palabra del título de la sección; `jump`, la tarjeta de Módulos a la que baja, o ''. Con `fn`
+// (`ia.funciones`), lo de una función de IA apagada lleva a IA → Funciones, donde se prende.
+function search(q, t, fn) {
     const tr = t || I.es;
     const n = T.nrm(q.trim());
     return IDX.filter(x => T.nrm(tr(x[0])).includes(n)).slice(0, 12).map(x => {
-        const s = section(x[1]);
-        return { label: tr(x[0]), tab: x[1], icon: s[2], short: tr(s[1]).split(' ')[0], jump: x[2] ? 'mc-' + x[2] : '' };
+        const off = fn && x[2] in IA_CARDS && fn[IA_CARDS[x[2]]] !== 1;
+        const tab = off ? 'ia' : x[1], card = off ? 'iafun' : x[2];
+        const s = section(tab);
+        return { label: tr(x[0]), tab: tab, icon: s[2], short: tr(s[1]).split(' ')[0], jump: card ? 'mc-' + card : '' };
     });
 }
 
