@@ -244,12 +244,23 @@ TestCase {
         compare(cierres, 0);
         keyClick(Qt.Key_Return);
         compare(porNombre("confirmacion-si")[0].text, "Programar");
-        // Enter también confirma.
+        // Esc cancela la confirmación (y no cierra el lanzador).
+        keyClick(Qt.Key_Escape);
+        compare(porNombre("confirmacion").length, 0);
+        verify(!programar.running);
+        keyClick(Qt.Key_Return);
+        // Enter también confirma; el asistente muestra "Hecho".
+        Ia.reset();
         keyClick(Qt.Key_Return);
         verify(programar.running);
         compare(programar.command, ["shutdown", "-h", "+30"]);
-        compare(cierres, 1);
+        compare(Panels.current, "ai");
+        compare(Ia.msgs.get(0).t, "apagá en 30 minutos");
+        compare(Ia.msgs.get(1).card, "done");
+        verify(/^apagado a las \d\d:\d\d$/.test(Ia.msgs.get(1).ct));
         programar.running = false;
+        Panels.close();
+        Ia.reset();
     }
 
     function test_ai_action_without_confirmation_goes_to_the_assistant() {
@@ -305,6 +316,17 @@ TestCase {
         compare(Settings.jump, "mc-web");
         Settings.close();
         Settings.jump = "";
+    }
+
+    function test_no_ai_rows_with_the_assistant_off() {
+        const ia = Config.c.ia;
+        iconos(3);
+        Config.set("ia", Object.assign({}, ia, { funciones: Object.assign({}, ia.funciones, { asistente: 0 }) }));
+        poner("qué es wayland");
+        compare(filas().length, 0);
+        poner("apagá en 30 minutos");
+        compare(filas().length, 0);
+        Config.set("ia", ia);
     }
 
     function test_no_ai_rows_when_turned_off() {

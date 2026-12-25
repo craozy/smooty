@@ -19,7 +19,8 @@ Column {
     property int sel: 0
 
     readonly property var apps: L.apps(DesktopEntries.applications.values)
-    readonly property bool frases: Config.c.ia.funciones.lanzador === 1
+    // Las frases las entiende y las hace el asistente: sin él, no hay filas de IA.
+    readonly property bool frases: Config.c.ia.funciones.lanzador === 1 && Config.c.ia.funciones.asistente === 1
     // Con la orden que entienden las reglas arriba, o "Preguntar a la IA". Todo en una sola
     // cuenta: así las filas se arman una vez por tecla.
     readonly property var res: {
@@ -31,7 +32,7 @@ Column {
         const rows = L.aiRows(q, o ? o.d : null, o ? A.rowNote(o.d, I18n.t) : "", I18n.t);
         return { hits: L.withAi(r.hits, rows), empty: r.empty };
     }
-    // La orden que espera confirmación ({a, d}), o null: se ve en el lugar de las filas.
+    // La orden que espera confirmación ({a, d, q}), o null: se ve en el lugar de las filas.
     property var confirmando: null
     // `sel`, sin pasarse si la lista se acorta.
     readonly property int current: Math.min(sel, Math.max(0, res.hits.length - 1))
@@ -68,19 +69,18 @@ Column {
             panel.close();
             Ia.run(x.a);
         } else if (x && x.d.conf) {
-            confirmando = x;
+            confirmando = Object.assign({ q: h.q }, x);
         } else {
             Ia.ask(h.q);
         }
     }
 
+    // Confirmada, la hace el asistente, que se abre con "Hecho" (y Deshacer).
     function confirmar(ok) {
         const x = confirmando;
         confirmando = null;
-        if (!ok || !x)
-            return;
-        panel.close();
-        Ia.run(x.a);
+        if (ok && x)
+            Ia.done(x.q, x.a);
     }
 
     spacing: .9 * Config.em
@@ -100,6 +100,11 @@ Column {
                 launcher.confirmar(true);
             else
                 launcher.pick(launcher.current);
+        }
+        // Esc cancela la confirmación; si no hay, cierra el lanzador.
+        Keys.onEscapePressed: event => {
+            event.accepted = launcher.confirmando !== null;
+            launcher.confirmando = null;
         }
         Keys.onUpPressed: launcher.move(-1)
         Keys.onDownPressed: launcher.move(1)

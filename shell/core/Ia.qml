@@ -108,7 +108,18 @@ Singleton {
         send(text);
     }
 
-    // Hace `a` sin pasar por el chat (lo que el lanzador confirma o hace directo).
+    // Lo que se confirmó en el lanzador: se abre el asistente con el pedido `text` y lo hecho.
+    function done(text, a) {
+        if (Panels.current !== "ai")
+            Panels.toggle("ai", Panels.shown.screen || Panels.focusedScreen());
+        msgs.append(_msg({ r: "yo", t: text }));
+        msgs.append(_msg({ r: "ia", st: "done", e: "reglas" }));
+        const i = msgs.count - 1, r = _hacer(a, i);
+        _undos[i] = r.undo;
+        msgs.set(i, { out: r.say, card: r.t ? "done" : "", ct: r.t, undo: !!r.undo });
+    }
+
+    // Hace `a` sin pasar por el chat (lo que el lanzador hace directo).
     function run(a) {
         return _hacer(a, -1);
     }
