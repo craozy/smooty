@@ -212,7 +212,8 @@ fn kill(child: &mut Child) {
 }
 
 /// Pasa `file` a texto con whisper-cli. Mientras tanto sigue atento a `rx`: si se cierra,
-/// mata a whisper-cli enseguida; un `true` que llega queda en `again` para después.
+/// mata a whisper-cli enseguida; si al terminar el último pedido fue empezar (`true`),
+/// queda en `again` para después.
 fn transcribe(
     whisper: &Path,
     model: &Path,
@@ -259,8 +260,9 @@ fn transcribe(
             }
         }
         match rx.try_recv() {
-            Ok(true) => *again = true,
-            Ok(false) | Err(TryRecvError::Empty) => {}
+            // Apretar y soltar mientras tanto no deja nada pendiente.
+            Ok(on) => *again = on,
+            Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
                 kill(&mut child);
                 return Err(Stop::Closed);
@@ -578,6 +580,33 @@ printf '\n [BLANK_AUDIO]\n Hola, esto es una prueba.\n'
             !Path::new("/proc").join(pid.trim()).exists(),
             "whisper sigue corriendo"
         );
+    }
+
+    #[test]
+    fn start_and_stop_while_transcribing_do_not_record_again() {
+        let bin = ready();
+        bin.script(
+            "whisper-cli",
+            "#!/bin/sh\nPATH=/usr/bin:/bin\nsleep 0.5\necho Hola\n",
+        );
+        let (tx, events, worker) = spawn(&bin);
+        tx.send(true).unwrap();
+        wait_for(&events, "escuchando");
+        tx.send(false).unwrap();
+        wait_for(&events, "procesando");
+        // Se suelta y se vuelve a apretar mientras se pasa a texto.
+        tx.send(true).unwrap();
+        tx.send(false).unwrap();
+        wait_for(&events, "listo");
+        thread::sleep(Duration::from_millis(400));
+        let after: Vec<String> = states(&events)
+            .into_iter()
+            .skip_while(|s| s != "listo")
+            .skip(1)
+            .collect();
+        assert!(after.is_empty(), "volvió a grabar: {after:?}");
+        drop(tx);
+        worker.join().unwrap();
     }
 
     #[test]
