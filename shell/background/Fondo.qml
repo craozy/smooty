@@ -60,8 +60,6 @@ Item {
             return;
         if (circulo.failed || circulo.path === "" || String(circulo.shown) === String(circulo.source))
             _vivo = W.animated(_destino) ? _destino : "";
-        if (_vivo !== "" && !W.isGif(_vivo))
-            Wallpapers.cargarVideo();
     }
 
     on_EstadoChanged: _poner()

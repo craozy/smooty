@@ -130,8 +130,6 @@ Column {
         _mirando = true;
         _vistos = Core.webNew.length;
         _salto();
-        // Para saber si se pueden reproducir videos.
-        Wallpapers.cargarVideo();
     }
     Component.onDestruction: Core.unwatch("wallpapers")
 

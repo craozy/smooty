@@ -29,18 +29,15 @@ Singleton {
     // Las islas de los espacios de cada barra: de su botón crece el fondo del espacio.
     property var _islas: []
 
-    // El reproductor de los fondos de video. QtMultimedia se carga recién cuando hace falta (el
-    // primer video que se ve, o al abrir Apariencia), de a poco y una sola vez: si no está (falta
-    // qt6-multimedia) el componente da error, la shell sigue y los videos se ven quietos en su
-    // primer cuadro.
-    property Component video: null
+    // El reproductor de los fondos de video. QtMultimedia se carga acá, al arrancar, de a poco (sin
+    // trabar la shell) y una sola vez: si no está (falta qt6-multimedia) el componente da error, la
+    // shell sigue y los videos se ven quietos en su primer cuadro. Así Ajustes ya nace sabiendo si
+    // está (cargarlo recién al abrir Apariencia la haría cambiar de alto, y los saltos de la
+    // búsqueda caerían corridos).
+    property Component video: Qt.createComponent("WallpaperVideo.qml", Component.Asynchronous)
     readonly property bool multimedia: video !== null && video.status === Component.Ready
-    // No está (sin cargar, o mientras carga, no se sabe todavía).
-    readonly property bool sinMultimedia: video !== null && video.status === Component.Error
-    function cargarVideo() {
-        if (video === null)
-            video = Qt.createComponent("WallpaperVideo.qml", Component.Asynchronous);
-    }
+    // No está (mientras carga no se sabe todavía).
+    readonly property bool sinMultimedia: video === null || video.status === Component.Error
 
     // Los videos que el reproductor no pudo reproducir (ruta → true).
     property var fallas: ({})

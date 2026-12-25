@@ -234,22 +234,6 @@ TestCase {
         verify(v.mueve);
     }
 
-    function test_qtmultimedia_is_loaded_only_when_a_video_needs_it() {
-        Wallpapers.video = null;
-        poner(gif);
-        const f = monitor();
-        tryCompare(f, "vivo", gif, 3000);
-        compare(Wallpapers.video, null);
-        verify(!Wallpapers.sinMultimedia);
-        poner(video);
-        tryCompare(f, "vivo", video, 3000);
-        verify(Wallpapers.video !== null);
-        // Apariencia también lo carga, para decir si está.
-        Wallpapers.video = null;
-        abrir();
-        verify(Wallpapers.video !== null);
-    }
-
     function test_videos_pause_while_the_session_is_locked() {
         poner(video);
         const f = monitor();
