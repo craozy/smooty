@@ -1052,5 +1052,6 @@ var T = {
     'Corregido': 'Fixed',
     'Más formal': 'More formal',
     'la entrada es una imagen, no un texto': 'the entry is an image, not text',
-    'Necesita un prompt de Smooty': 'Needs a Smooty prompt'
+    'Necesita un prompt de Smooty': 'Needs a Smooty prompt',
+    'Tocá Super + H, hablá y volvé a tocar; siempre local': 'Tap Super + H, speak and tap again; always local'
 };

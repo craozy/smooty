@@ -126,8 +126,11 @@ test('dictation_wave_keeps_the_last_levels', () => {
     assert.equal(F.pushLevel([], 7)[0], 1);
     assert.equal(F.pushLevel([], -1)[0], 0);
     assert.equal(F.pushLevel([], NaN)[0], 0);
-    // Lo dictado se escribe con wtype, sin pasar por un shell.
+    // Lo dictado se escribe con wtype, sin pasar por un shell y sin caracteres de control.
     assert.deepEqual(plain(F.typeCommand('hola; rm -rf ~')), ['wtype', '--', 'hola; rm -rf ~']);
+    assert.equal(F.dictText(' hola\n\u001b[2Jchau\tlisto\u007f '), 'hola [2Jchau listo');
+    assert.equal(F.dictText('\n\t '), '');
+    assert.equal(F.dictText(null), '');
 });
 
 test('shot_question_is_the_prototype_one', () => {

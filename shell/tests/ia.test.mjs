@@ -25,6 +25,9 @@ test('models_providers_and_functions_are_the_prototype_ones', () => {
     const AIF = proto(html.match(/^const AIF=(\[.*?\]);$/m)[1]);
     // Las funciones son las de la config; "Ordenar ventanas" va con el asistente.
     const keys = { asis: 'asistente', run: 'lanzador', shot: 'captura', clip: 'clip', dict: 'dictado', noti: 'avisos', gen: 'crear', pal: 'paleta', term: 'terminal' };
+    // El dictado se toca y se vuelve a tocar (no todos los compositores avisan al soltar).
+    const dict = AIF.find(f => f[0] === 'dict');
+    dict[2] = 'Tocá Super + H, hablá y volvé a tocar; siempre local';
     assert.deepEqual(plain(A.FUNCS), AIF.filter(f => f[0] in keys).map(f => [keys[f[0]], ...f.slice(1)]));
     assert.deepEqual(plain(A.FUNCS).map(f => f[0]), Object.keys(plain(C.DEF.ia.funciones)));
     const SUG = proto(html.match(/^const SUG=(\[.*?\]);$/m)[1]);

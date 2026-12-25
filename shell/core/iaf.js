@@ -212,6 +212,11 @@ function pushLevel(levels, v) {
     return levels.concat([x]).slice(-BARS);
 }
 
+// Lo dictado en una línea y sin caracteres de control (wtype los teclearía: Enter, Esc…).
+function dictText(text) {
+    return String(text || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+}
+
 // Escribe lo dictado donde está el foco, sin pasar por un shell.
 function typeCommand(text) {
     return ['wtype', '--', String(text)];

@@ -38,7 +38,7 @@ var FUNCS = [
     ['lanzador', 'Lanzador que entiende frases', '«Apagá en 30 minutos», «fondos con montañas»', 'apps'],
     ['captura', 'Preguntar sobre la pantalla', 'Un botón más después de capturar un área', 'screenshot_region'],
     ['clip', 'Acciones en el portapapeles', 'Traducir, resumir, corregir y más formal', 'content_paste'],
-    ['dictado', 'Dictado', 'Mantené Super + H y hablá; siempre local', 'mic'],
+    ['dictado', 'Dictado', 'Tocá Super + H, hablá y volvé a tocar; siempre local', 'mic'],
     ['avisos', 'Resumen de avisos', 'Aparece con tres avisos o más', 'notifications'],
     ['crear', 'Fondos generados', 'Pestaña Crear en Apariencia → Fondo', 'wallpaper'],
     ['paleta', 'Paleta por descripción', 'En Apariencia → Color', 'palette'],

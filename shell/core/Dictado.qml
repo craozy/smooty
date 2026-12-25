@@ -32,6 +32,8 @@ Singleton {
     function start() {
         if (busy || Ctl.locked)
             return;
+        // Lo que ocultaba el dictado anterior no oculta este.
+        ocultar.stop();
         levels = [];
         text = "";
         error = "";
@@ -71,16 +73,33 @@ Singleton {
             state = "procesando";
             return;
         case "listo":
-            text = ev.text || "";
+            text = F.dictText(ev.text);
             state = "listo";
-            escribir.command = F.typeCommand(text);
-            escribir.running = true;
+            if (text !== "") {
+                escribir.command = F.typeCommand(text);
+                escribir.running = true;
+            }
             ocultar.interval = Motion.still ? 1 : 1200;
             ocultar.restart();
             return;
         case "error":
             _fallo(I18n.msg(ev.error || ""));
             return;
+        }
+    }
+
+    // Al bloquearse la sesión deja de escuchar, y lo que se estaba pasando a texto no se escribe
+    // (no hay cómo cancelarlo en el núcleo: se descarta).
+    Connections {
+        target: Ctl
+
+        function onLockedChanged() {
+            if (!Ctl.locked || !root.busy)
+                return;
+            const escuchaba = root.state === "escuchando";
+            root.state = "";
+            if (escuchaba)
+                Core.dictate(false);
         }
     }
 

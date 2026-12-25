@@ -158,6 +158,30 @@ TestCase {
         compare(Dictado.error, "El dictado está apagado en Ajustes → Inteligencia artificial.");
     }
 
+    function test_lo_dictado_sin_controles_y_vacio_no_se_escribe() {
+        Dictado.start();
+        Dictado.stop();
+        evento({ ev: "dictate", state: "listo", level: 0, text: "hola\u001b[2J\nchau", error: "" });
+        compare(escribe().command, ["wtype", "--", "hola [2J chau"]);
+        escribe().running = false;
+        Dictado.state = "";
+        Dictado.start();
+        Dictado.stop();
+        evento({ ev: "dictate", state: "listo", level: 0, text: "\n ", error: "" });
+        verify(!escribe().running);
+    }
+
+    // Al bloquearse se deja de escuchar y lo que llegue no se escribe.
+    function test_al_bloquear_corta() {
+        Dictado.start();
+        Ctl.locked = true;
+        compare(Dictado.state, "");
+        compare(mandado("dictate"), [{ cmd: "dictate", on: true }, { cmd: "dictate", on: false }]);
+        evento({ ev: "dictate", state: "listo", level: 0, text: "secreto", error: "" });
+        verify(!escribe() || !escribe().running);
+        Ctl.locked = false;
+    }
+
     function test_bloqueado_no_escucha() {
         Ctl.locked = true;
         Dictado.toggle();
