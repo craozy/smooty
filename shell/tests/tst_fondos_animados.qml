@@ -256,6 +256,15 @@ TestCase {
         compare(String(g.source), url(gif));
         verify(g.playing);
         verify(!g.paused);
+        // Los cuadros no se guardan en memoria (un GIF grande pesaría mucho), y uno más grande
+        // que la pantalla se achica donde Qt deja (en Qt 6.4 `sourceSize` es de solo lectura: no
+        // pasa nada).
+        verify(!g.cache);
+        const chico = createTemporaryObject(fondo, caso, { screenName: "DP-1", width: 2, height: 2 });
+        const g2 = hijo(chico, "gif");
+        tryCompare(g2, "status", Image.Ready, 3000);
+        verify(g2._medido);
+        verify(g2.sourceSize.width <= 4);
         verify(!hijo(f, "video").active);
         salidas(1, true);
         ToplevelManager.toplevels = { values: [ventana("DP-1")] };

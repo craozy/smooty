@@ -106,10 +106,34 @@ Item {
         onFailedChanged: root._mirar()
     }
 
-    // El GIF, con AnimatedImage (no hace falta QtMultimedia).
+    // El GIF, con AnimatedImage (no hace falta QtMultimedia). Sin guardar los cuadros en memoria
+    // y, si este Qt deja elegir el tamaño, decodificado como mucho del tamaño de la pantalla.
     AnimatedImage {
+        id: gif
+
+        property bool _medido: false
+
+        // Achica (sin deformarlo) lo que pase de cubrir la pantalla. En los Qt en los que
+        // `sourceSize` es de solo lectura, queda como está.
+        function _limitar() {
+            _medido = true;
+            const dpr = Screen.devicePixelRatio, iw = implicitWidth, ih = implicitHeight;
+            const k = iw > 0 && ih > 0 ? Math.max(width * dpr / iw, height * dpr / ih) : 1;
+            if (k >= 1)
+                return;
+            try {
+                sourceSize = Qt.size(Math.ceil(iw * k), Math.ceil(ih * k));
+            } catch (e) {}
+        }
+
         objectName: "gif"
         anchors.fill: parent
+        cache: false
+        onSourceChanged: _medido = false
+        onStatusChanged: {
+            if (status === Image.Ready && !_medido)
+                _limitar();
+        }
         visible: W.isGif(root._vivo)
         source: visible ? "file://" + root._vivo.split("/").map(encodeURIComponent).join("/") : ""
         fillMode: Image.PreserveAspectCrop
