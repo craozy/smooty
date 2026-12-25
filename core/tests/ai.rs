@@ -4,9 +4,8 @@
 mod common;
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use common::Serve;
 use serde_json::{Value, json};
@@ -66,23 +65,11 @@ fn session() -> (tempfile::TempDir, Env) {
     let bin = dir.path().join("bin");
     fs::create_dir(&bin).unwrap();
     fs::create_dir(dir.path().join("home")).unwrap();
-    // Los escribe un subproceso: si los abriera este proceso, un `fork` de otra prueba
-    // podría heredar el archivo abierto y fallarían al arrancar con "Text file busy".
     for (name, text) in [("curl", CURL), ("secret-tool", SECRET_TOOL)] {
-        let mut child = Command::new("sh")
-            .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
-            .arg(bin.join(name))
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let text = text.replace("@DIR@", dir.path().to_str().unwrap());
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(text.as_bytes())
-            .unwrap();
-        assert!(child.wait().unwrap().success());
+        common::write_program(
+            &bin.join(name),
+            &text.replace("@DIR@", dir.path().to_str().unwrap()),
+        );
     }
     let env = Env::from([
         (

@@ -3,7 +3,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -57,9 +56,8 @@ fn session() -> (tempfile::TempDir, Env) {
     let script = FAKE_CURL
         .replace("@DIR@", dir.path().to_str().unwrap())
         .replace("@FIXTURES@", fixtures.to_str().unwrap());
-    let curl = bin.join("curl");
-    fs::write(&curl, script).unwrap();
-    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_program(&bin.join("curl"), &script);
+    common::no_ai(&bin, false);
     let env = Env::from([
         ("HOME".to_string(), dir.path().to_str().unwrap().to_string()),
         (
