@@ -369,3 +369,12 @@ test('rules_un_n_is_relative', () => {
     // Sin "un", el número es a cuánto.
     assert.deepEqual(intent('bajá el brillo al 10'), { accion: 'brillo', valor: 10 });
 });
+
+test('rules_a_un_n_is_absolute', () => {
+    // "a un", "al", "en un": a cuánto; "un" solo: cuánto más o menos.
+    assert.deepEqual(intent('bajá el brillo a un 30'), { accion: 'brillo', valor: 30 });
+    assert.deepEqual(intent('poné el brillo en un 40'), { accion: 'brillo', valor: 40 });
+    assert.deepEqual(intent('subí el volumen a un 50'), { accion: 'volumen', valor: 50 });
+    assert.deepEqual(intent('subí el volumen un 10'), { accion: 'volumen', valor: 60 });
+    assert.deepEqual(intent('bajá el volumen al un 5'), { accion: 'volumen', valor: 5 });
+});
