@@ -55,7 +55,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `noise-suppression-for-voice` (opcional) | el filtro de la reducción de ruido | la opción queda desactivada: "Hace falta noise-suppression-for-voice" |
 | `matugen` (opcional) | el motor de color "Matugen" de Apariencia | la opción queda desactivada: "Hace falta instalar matugen" |
 | `qt6-multimedia` | reproducir los fondos animados de video (`mp4`, `webm`, `mkv`) | se ven quietos en su primer cuadro y Apariencia avisa "Para que los videos se muevan hace falta qt6-multimedia"; los GIF se mueven igual |
-| `ffmpeg` (opcional) | las miniaturas de los fondos animados (su primer cuadro, en `~/.cache/smooty/thumbs/`), y de ahí sus colores | las miniaturas de los videos son un ícono, los colores son los del tema y, sin `qt6-multimedia`, no se ve el primer cuadro |
+| `ffmpeg` (opcional) | las miniaturas de los fondos animados (su primer cuadro, en `~/.cache/smooty/thumbs/`), y de ahí sus colores | las miniaturas de los videos son un ícono, sus colores son los del tema (los de un GIF salen igual de su primer cuadro) y, sin `qt6-multimedia`, no se ve el primer cuadro |
 | `zenity` o `kdialog` (opcional) | elegir una imagen, la carpeta de fondos o una plantilla propia | el "+" de los fondos abre la carpeta con el gestor de archivos; "Cambiar" la carpeta y "Sumar una plantilla propia" dicen "Hace falta zenity o kdialog" |
 | `wlr-randr` (Mango) | cambiar la pantalla en vivo en Mango | el núcleo avisa "no está instalado wlr-randr" |
 | `wlopm` (Mango) | apagar la pantalla por inactividad en Mango | el núcleo avisa "no está instalado wlopm" |

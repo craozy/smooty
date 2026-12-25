@@ -267,8 +267,19 @@ pub fn palette_event(seeds: Vec<(f64, f64)>, seed: usize, style: Style, dark: bo
     }
 }
 
-/// Semillas ya extraídas, por ruta.
+/// Semillas ya extraídas, por ruta y fecha (ver `seeds_key`).
 pub(crate) type Seeds = HashMap<String, Vec<(f64, f64)>>;
+
+/// La clave de una imagen en `Seeds`: su ruta y su fecha, así una que se rehízo en el mismo
+/// lugar (la miniatura de un video que cambió) se vuelve a leer.
+pub(crate) fn seeds_key(path: &str) -> String {
+    let when = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!("{path}\u{0}{when}")
+}
 
 /// Lo que contesta un pedido de paleta.
 pub(crate) struct Answer {
@@ -312,11 +323,11 @@ pub(crate) fn answer_palette(
     let style = Style::parse(&request.style);
     let found = match &request.path {
         None => vec![(request.hue, request.chroma)],
-        Some(path) => match seeds.get(path) {
+        Some(path) => match seeds.get(&seeds_key(path)) {
             Some(found) => found.clone(),
             None => {
                 let found = image_seeds(path)?;
-                seeds.insert(path.clone(), found.clone());
+                seeds.insert(seeds_key(path), found.clone());
                 found
             }
         },
@@ -1168,6 +1179,36 @@ mod tests {
             "{hue} {chroma}"
         );
         assert_eq!(answer.path.as_deref(), thumb.to_str());
+        // Si la miniatura se vuelve a hacer (el video cambió), los colores son los nuevos.
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../shell/tests/fixtures/magenta.png"
+            ),
+            &thumb,
+        )
+        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&thumb)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(60))
+            .unwrap();
+        let answer = answer_palette(&mut seeds, request(Some(video)), &nothing, &thumbs).unwrap();
+        let (hue, _) = answer.seeds[0];
+        assert!(!(150.0..230.0).contains(&hue), "{hue}");
+        // Un GIF sin ffmpeg: su primer cuadro (rojo).
+        let gif = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shell/tests/fixtures/animado.gif"
+        );
+        let answer = answer_palette(&mut seeds, request(Some(gif)), &nothing, &thumbs).unwrap();
+        let (hue, chroma) = answer.seeds[0];
+        assert!(
+            !(50.0..=340.0).contains(&hue) && chroma > 0.1,
+            "{hue} {chroma}"
+        );
+        assert_eq!(answer.path.as_deref(), Some(gif));
         // Una imagen va tal cual.
         let salar = concat!(
             env!("CARGO_MANIFEST_DIR"),

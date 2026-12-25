@@ -228,13 +228,15 @@ impl Thumbs {
     }
 
     /// Lo que se mira de un fondo para sacarle los colores: la imagen misma o, si es animado, su
-    /// primer cuadro (ninguno si no se pudo sacar).
+    /// primer cuadro (el GIF mismo si no hay miniatura; un video sin miniatura, ninguno).
     pub fn still(&self, path: &str) -> Option<String> {
-        if animated(path) {
-            self.make(path)
-        } else {
-            Some(path.to_string())
+        if !animated(path) {
+            return Some(path.to_string());
         }
+        // Un GIF también se lee directo (su primer cuadro), aunque no haya ffmpeg.
+        self.make(path).or_else(|| {
+            (extension(Path::new(path)).as_deref() == Some("gif")).then(|| path.to_string())
+        })
     }
 }
 
@@ -767,8 +769,12 @@ mod tests {
             Some(thumbs.path(&video).to_str().unwrap().to_string())
         );
         let sin = Thumbs::new(&Env::from([("HOME".into(), home.display().to_string())]));
+        // Sin ffmpeg, un GIF se mira a sí mismo (se lee su primer cuadro); un video, nada.
         put(tmp.path(), "otro.gif", 100);
-        assert_eq!(sin.still(&path(tmp.path(), "otro.gif")), None);
+        let gif = path(tmp.path(), "otro.gif");
+        assert_eq!(sin.still(&gif).as_deref(), Some(gif.as_str()));
+        put(tmp.path(), "otro.webm", 100);
+        assert_eq!(sin.still(&path(tmp.path(), "otro.webm")), None);
     }
 
     #[test]
