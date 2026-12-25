@@ -4,6 +4,7 @@
 //! en sus argumentos: ahí los vería cualquiera con `ps`. Solo se habla por https con los
 //! hosts de los proveedores, y por http solo con Ollama en `127.0.0.1:11434`.
 
+use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -28,8 +29,8 @@ const TICK: Duration = Duration::from_millis(50);
 /// Margen sobre `--max-time` antes de matar a curl.
 const MARGIN: Duration = Duration::from_secs(5);
 
-/// Un pedido.
-#[derive(Clone, Debug, PartialEq, Default)]
+/// Un pedido. En `Debug` no se ven los encabezados (pueden tener la clave) ni el cuerpo.
+#[derive(Clone, PartialEq, Default)]
 pub struct Http {
     pub url: String,
     /// `Nombre: valor`; pueden llevar la clave.
@@ -38,6 +39,20 @@ pub struct Http {
     pub body: Option<String>,
     /// `--max-time`.
     pub secs: u64,
+}
+
+impl fmt::Debug for Http {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Http")
+            .field("url", &self.url)
+            .field("headers", &format_args!("{} ocultos", self.headers.len()))
+            .field(
+                "body",
+                &format_args!("{} bytes", self.body.as_ref().map_or(0, String::len)),
+            )
+            .field("secs", &self.secs)
+            .finish()
+    }
 }
 
 impl Http {
@@ -291,6 +306,25 @@ mod tests {
         ] {
             assert!(!allowed(url), "{url}");
         }
+    }
+
+    #[test]
+    fn debug_hides_headers_and_body() {
+        let http = Http {
+            url: "https://api.anthropic.com/v1/messages".into(),
+            headers: vec!["x-api-key: sk-ant-secreto".into()],
+            body: Some("{\"texto\":\"privado\"}".into()),
+            secs: 120,
+        };
+        let debug = format!("{http:?}");
+        assert!(
+            debug.contains("https://api.anthropic.com/v1/messages"),
+            "{debug}"
+        );
+        assert!(
+            !debug.contains("secreto") && !debug.contains("privado"),
+            "{debug}"
+        );
     }
 
     #[test]
