@@ -8,6 +8,8 @@ import "../../core/gen.js" as G
 import "../../core/rotacion.js" as R
 import "../../core/iaf.js" as F
 import "../../panels" as P
+import "../../wallpapers"
+import "../../wallpapers/wallpapers.js" as WP
 import "../../widgets" as W
 import "../keys.js" as K
 import ".."
@@ -42,6 +44,7 @@ Column {
     readonly property int nuevos: pestana === "web" ? Math.max(0, Core.webNew.length - _vistos) : 0
     // La rotación automática, y la hora con la que se cuenta lo que falta para el próximo cambio.
     readonly property bool rota: c.rotar === "si"
+    readonly property bool porEspacio: c.porEspacio === "si"
     property real ahora: Date.now()
     // Las funciones de IA de esta sección: la pestaña Crear y la paleta por descripción.
     readonly property bool crea: c.ia.funciones.crear === 1
@@ -49,6 +52,9 @@ Column {
     readonly property var pal: IaExtras.paleta
     // Cuántos fondos recorre: los incluidos y los de la carpeta.
     readonly property int rotables: R.pool(KC.FONDOS, Core.fondosDir, Core.wallpapers.files).length
+    // Si se mueve el fondo del monitor con el foco (el de Ajustes si no se sabe), o por qué no.
+    readonly property string pantalla: KC.focusedOutput(Core.outputs) || Settings.screen
+    readonly property string animado: Wallpapers.motivo(pantalla, Wallpapers.pathOn(pantalla))
 
     spacing: 1.4 * Config.em
 
@@ -61,15 +67,71 @@ Column {
     // Si se apaga Crear mientras se mira, vuelve a Mis fondos.
     onCreaChanged: if (!crea && pestana === "crear") pestana = "mis"
 
-    // "Fondos de la web" en la búsqueda de Ajustes lleva a la pestaña Web; la rotación, a Mis
-    // fondos, donde está su grupo.
+    // "Fondos de la web" y sus favoritos en la búsqueda de Ajustes llevan a la pestaña Web; la
+    // rotación, el fondo por escritorio y los fondos animados, a Mis fondos, donde están.
     function _salto() {
-        if (Settings.jump === "mc-web")
+        if (Settings.jump === "mc-web" || Settings.jump === "mc-fav")
             pestana = "web";
         else if (Settings.jump === "mc-gen" && seccion.crea)
             pestana = "crear";
-        else if (Settings.jump === "mc-rot")
+        else if (["mc-rot", "mc-esc", "mc-anim"].indexOf(Settings.jump) >= 0)
             pestana = "mis";
+    }
+
+    // La línea de estado de los fondos animados (`aSt` del prototipo).
+    function _estadoAnimado(m) {
+        const b = t => "<b>" + I18n.t(t) + "</b>";
+        switch (m) {
+        case "calma":
+            return b("Quieto en el primer cuadro") + ": " + I18n.t("Movimiento reducido está encendido.");
+        case "sinnada":
+            return b("No se ve") + ": " + I18n.t("para mostrar videos hacen falta qt6-multimedia o ffmpeg.");
+        case "bloqueo":
+            return b("En pausa") + ": " + I18n.t("la sesión está bloqueada.");
+        case "fallo":
+            return b("No se mueve") + ": " + I18n.t("no se pudo reproducir el video.");
+        case "sinvideo":
+            return b("Quieto en el primer cuadro") + ": " + I18n.t("falta qt6-multimedia para reproducir videos.");
+        case "fs":
+            return b("En pausa") + ": " + I18n.t("hay una ventana en pantalla completa.");
+        case "win":
+            return b("En pausa") + ": " + I18n.t("hay ventanas abiertas en este espacio.");
+        case "play":
+            return b("Se está moviendo.");
+        }
+        return porEspacio ? I18n.t("El fondo de este espacio es una imagen fija.") : I18n.t("El fondo de ahora es una imagen fija.");
+    }
+
+    // Un renglón de nota con su ícono, como `.wn`.
+    component Nota: Row {
+        id: nota
+
+        property string icono: ""
+        property alias text: texto.text
+        property alias textFormat: texto.textFormat
+
+        x: .3 * Config.em
+        width: parent.width - 2 * x
+        spacing: .5 * Config.em
+
+        Loader {
+            active: seccion.iconos
+            visible: active
+            source: "../../bar/Icon.qml"
+            onLoaded: {
+                item.text = Qt.binding(() => nota.icono);
+                item.color = Qt.binding(() => Theme.dim);
+                item.size = Qt.binding(() => 1.1 * Config.em);
+            }
+        }
+
+        W.Label {
+            id: texto
+            width: parent.width - (seccion.iconos ? 1.6 * Config.em : 0)
+            size: .86
+            dim: true
+            wrapMode: Text.Wrap
+        }
     }
 
     Component.onCompleted: {
@@ -168,6 +230,20 @@ Column {
                 objectName: "miniaturas"
                 width: parent.width
                 iconos: seccion.iconos
+            }
+        }
+
+        W.SetRow {
+            objectName: "mc-esc"
+            visible: seccion.pestana === "mis"
+            icon: seccion.iconos ? "desktop_windows" : ""
+            label: I18n.t("Un fondo distinto por escritorio")
+            desc: seccion.porEspacio ? I18n.t("Al cambiar de espacio cambia el fondo") : I18n.t("Todos los espacios usan el mismo")
+
+            W.Switch {
+                objectName: "sw-espacio"
+                checked: seccion.porEspacio
+                onToggled: Wallpapers.setPorEspacio(!seccion.porEspacio)
             }
         }
 
@@ -329,12 +405,93 @@ Column {
             }
         }
 
+        // Con un fondo por escritorio, la rotación cambia solo el del espacio actual.
+        Row {
+            objectName: "nota-espacio"
+            visible: seccion.porEspacio
+            x: .3 * Config.em
+            width: parent.width - 2 * x
+            spacing: .5 * Config.em
+
+            Loader {
+                active: seccion.iconos
+                visible: active
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../../bar/Icon.qml"
+                onLoaded: {
+                    item.text = "desktop_windows";
+                    item.color = Qt.binding(() => Theme.dim);
+                    item.size = Qt.binding(() => 1.1 * Config.em);
+                }
+            }
+
+            W.Label {
+                width: parent.width - (seccion.iconos ? 1.6 * Config.em : 0)
+                text: I18n.t("Con un fondo por escritorio, cambia solo el del espacio en el que estás.")
+                size: .86
+                dim: true
+                wrapMode: Text.Wrap
+            }
+        }
+
         // Lo que falta para el próximo cambio se cuenta mientras se ve.
         Timer {
             interval: 1000
             repeat: true
             running: seccion.rota && parent.visible
             onTriggered: seccion.ahora = Date.now()
+        }
+    }
+
+    // Los fondos animados, en Mis fondos: cuándo se pausan y si el de ahora se mueve.
+    Column {
+        objectName: "mc-anim"
+        width: parent.width
+        visible: seccion.pestana === "mis"
+        spacing: .7 * Config.em
+
+        W.Group {
+            width: parent.width
+            title: I18n.t("Fondos animados")
+
+            W.SetRow {
+                objectName: "fila-pausa"
+                label: I18n.t("Pausar los fondos animados")
+
+                W.Seg {
+                    objectName: "seg-pausa"
+                    options: I18n.opts(WP.PAUSA)
+                    current: seccion.c.pausaAnimados
+                    onPicked: v => Config.set("pausaAnimados", v)
+                }
+            }
+        }
+
+        // `#anst`: si se mueve el de ahora, o por qué no.
+        Nota {
+            objectName: "estado-animado"
+            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fallo: "error", sinnada: "error", bloqueo: "pause_circle", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
+            textFormat: Text.StyledText
+            text: seccion._estadoAnimado(seccion.animado)
+        }
+
+        Nota {
+            objectName: "nota-bateria"
+            icono: "battery_charging_50"
+            text: I18n.t("Los fondos animados usan más batería.")
+        }
+
+        Nota {
+            objectName: "nota-animados"
+            icono: "movie"
+            text: I18n.t("Mis fondos acepta videos cortos y GIF: los que tienen el ícono de reproducir se mueven. Con Movimiento reducido quedan en el primer cuadro.")
+        }
+
+        Nota {
+            objectName: "sin-multimedia"
+            visible: Wallpapers.sinMultimedia
+            icono: "warning"
+            text: I18n.t("Para que los videos se muevan hace falta qt6-multimedia; mientras, se ven quietos.")
         }
     }
 

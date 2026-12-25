@@ -160,9 +160,11 @@ t_installs_and_switches_greetd() {
     grep -q '^sudo pacman -S --needed --noconfirm .* libpulse glib2 ' "$T/log" || falla "faltan libpulse y glib2"
     # El portal que les dice a las apps si el sistema está en modo claro u oscuro.
     grep -q '^sudo pacman -S --needed --noconfirm .* xdg-desktop-portal-gtk ' "$T/log" || falla "falta xdg-desktop-portal-gtk"
+    # Los fondos animados: QtMultimedia para reproducirlos (ffmpeg, para sus miniaturas, es opcional).
+    grep -q '^sudo pacman -S --needed --noconfirm .* qt6-multimedia ' "$T/log" || falla "falta qt6-multimedia"
     no_anotado '^sudo pacman -S .* (rust|wlr-randr) '
     grep -q '^sudo pacman -S --needed --noconfirm greetd greetd-tuigreet .* diffutils ' "$T/log" || falla "faltan greetd y diffutils"
-    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship ollama whisper-cpp"
+    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship ollama whisper-cpp ffmpeg"
     # El llavero para las claves de la IA y `wtype` para escribir lo dictado.
     grep -q '^sudo pacman -S --needed --noconfirm .* libsecret wtype ' "$T/log" || falla "faltan libsecret y wtype"
     anotado "cargo build --release --manifest-path $REPO/core/Cargo.toml"

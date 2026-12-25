@@ -6,8 +6,9 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crate::compositor::Env;
 use crate::proto::{Event, PaletteRequest};
-use crate::serve::{Answer, Seeds, answer_palette, image_seeds};
+use crate::serve::{Answer, Seeds, answer_palette, image_seeds, seeds_key};
 use crate::sys::cmd;
+use crate::sys::wallpapers::Thumbs;
 
 /// Pedidos para el trabajador de las vistas previas.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,35 +19,52 @@ pub enum PreviewMsg {
     Seeds(Vec<String>),
 }
 
-/// Las semillas de `path`, de `seeds` o de la imagen. Una que no se puede leer no tiene.
-fn seeds_of(seeds: &mut Seeds, path: &str) -> Vec<(f64, f64)> {
-    if let Some(found) = seeds.get(path) {
-        return found.clone();
+/// Las semillas de `path`, de `seeds` o de la imagen (de un fondo animado, su primer cuadro,
+/// según `still`). Una que no se puede leer no tiene.
+/// `None` si es un video sin primer cuadro: ese va con el color del pedido.
+fn seeds_of(seeds: &mut Seeds, path: &str, still: Still) -> Option<Vec<(f64, f64)>> {
+    let image = still(path)?;
+    let key = seeds_key(&image);
+    if let Some(found) = seeds.get(&key) {
+        return Some(found.clone());
     }
     // Una imagen rota puede hacer entrar en pánico a quien la lee.
-    let found = panic::catch_unwind(AssertUnwindSafe(|| image_seeds(path)))
+    let found = panic::catch_unwind(AssertUnwindSafe(|| image_seeds(&image)))
         .ok()
         .and_then(Result::ok)
         .unwrap_or_default();
     // Las rotas no se guardan: pueden estar a medio copiar.
     if !found.is_empty() {
-        seeds.insert(path.to_string(), found.clone());
+        seeds.insert(key, found.clone());
     }
-    found
+    Some(found)
 }
 
 /// Atiende los pedidos hasta que se suelta el `Sender`. Una vista previa pasa adelante de las
 /// imágenes que faltan; lo que quede al soltarlo se descarta.
 pub fn worker(env: Env, rx: Receiver<PreviewMsg>, emit: &dyn Fn(Event)) {
     let path = env.get("PATH").cloned();
-    run(rx, emit, &|seeds, request| {
-        answer_palette(seeds, request, &|prog| cmd::which(prog, path.as_deref()))
-    });
+    let thumbs = Thumbs::new(&env);
+    run(
+        rx,
+        emit,
+        &|seeds, request| {
+            answer_palette(
+                seeds,
+                request,
+                &|prog| cmd::which(prog, path.as_deref()),
+                &thumbs,
+            )
+        },
+        &|path| thumbs.still(path),
+    );
 }
 
 type Job<'a> = &'a dyn Fn(&mut Seeds, PaletteRequest) -> Result<Answer, String>;
+/// Lo que se mira de un fondo para sacarle los colores (ver `Thumbs::still`).
+type Still<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-fn run(rx: Receiver<PreviewMsg>, emit: &dyn Fn(Event), job: Job) {
+fn run(rx: Receiver<PreviewMsg>, emit: &dyn Fn(Event), job: Job, still: Still) {
     let mut seeds = Seeds::new();
     let mut wanted: Option<PaletteRequest> = None;
     let mut queue: VecDeque<String> = VecDeque::new();
@@ -73,7 +91,7 @@ fn run(rx: Receiver<PreviewMsg>, emit: &dyn Fn(Event), job: Job) {
             let (path, seed) = (request.path.clone(), request.seed);
             // Se leen antes, así una imagen rota no llega a `job`.
             if let Some(path) = &path
-                && seeds_of(&mut seeds, path).is_empty()
+                && seeds_of(&mut seeds, path, still).is_some_and(|found| found.is_empty())
             {
                 emit(Event::ImageSeeds {
                     path: path.clone(),
@@ -91,7 +109,7 @@ fn run(rx: Receiver<PreviewMsg>, emit: &dyn Fn(Event), job: Job) {
                 });
             }
         } else if let Some(path) = queue.pop_front() {
-            let seeds = seeds_of(&mut seeds, &path);
+            let seeds = seeds_of(&mut seeds, &path, still).unwrap_or_default();
             emit(Event::ImageSeeds { path, seeds });
         }
     }
@@ -140,6 +158,23 @@ mod tests {
         thread.join().unwrap();
         assert!(got.try_recv().is_err(), "contestó de más");
         out
+    }
+
+    #[test]
+    fn seeds_of_an_animated_wallpaper_come_from_its_still() {
+        let cian = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shell/tests/fixtures/cian.png"
+        );
+        let mut seeds = Seeds::new();
+        let still = |p: &str| (p == "/f/mar.mp4").then(|| cian.to_string());
+        assert!(
+            !seeds_of(&mut seeds, "/f/mar.mp4", &still)
+                .unwrap()
+                .is_empty()
+        );
+        // Sin primer cuadro, sin colores (ni rota).
+        assert_eq!(seeds_of(&mut seeds, "/f/otro.webm", &|_| None), None);
     }
 
     #[test]
@@ -199,6 +234,20 @@ mod tests {
                 seeds: vec![]
             }]
         );
+    }
+
+    #[test]
+    fn preview_of_a_video_without_a_first_frame_uses_the_theme() {
+        // Sin HOME ni ffmpeg no hay primer cuadro: como la paleta, va el color del pedido.
+        let got = answers(
+            vec![PreviewMsg::Palette(request(Some("/f/mar.mp4"), 0, true))],
+            1,
+        );
+        let Event::Preview { path, seeds, .. } = &got[0] else {
+            panic!("{got:?}");
+        };
+        assert_eq!(path.as_deref(), Some("/f/mar.mp4"));
+        assert_eq!(seeds, &[(302.0, 0.14)]);
     }
 
     #[test]

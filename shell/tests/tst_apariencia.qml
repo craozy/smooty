@@ -202,7 +202,7 @@ TestCase {
         thumbs.soltar(["file:///tmp/notas.txt"], 10, 10);
         compare(Notifs.count, avisos + 1);
         compare(Notifs.list[0].title, "No pude abrir la imagen");
-        compare(Notifs.list[0].body, "Probá con un JPG, PNG o WebP");
+        compare(Notifs.list[0].body, "Probá con un JPG, PNG o WebP, un GIF o un video corto");
         compare(Notifs.list[0].symbol, "broken_image");
         thumbs.soltar(["file:///tmp/mis%20fotos/r%C3%ADo.JPG"], 10, 10);
         const copia = copias().pop();
@@ -211,6 +211,14 @@ TestCase {
         copia.exited(1, 0);
         compare(Notifs.count, avisos + 2);
         compare(Config.c.fondoPropio, "");
+        // Videos cortos y GIF también.
+        for (const nombre of ["mar.MP4", "humo.webm", "lluvia.mkv", "gato.gif"]) {
+            thumbs.soltar(["file:///tmp/" + nombre], 10, 10);
+            const c = copias().pop();
+            compare(c.command[5], "/tmp/" + nombre);
+            c.running = false;
+            c.exited(1, 0);
+        }
     }
 
     function test_color_origin() {

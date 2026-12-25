@@ -55,8 +55,8 @@ var FILES = {
 };
 
 // Lo que encuentra la búsqueda: [texto, sección, tarjeta de Módulos a la que baja (opcional; `web`
-// es la pestaña Web del fondo y `rot`, la rotación automática, en Apariencia; las `ia…`, los
-// grupos de Inteligencia artificial)].
+// es la pestaña Web del fondo, `fav` sus favoritos, `rot` la rotación automática y `esc` el fondo
+// por escritorio, en Apariencia; las `ia…`, los grupos de Inteligencia artificial)].
 // El `IDX` del prototipo y lo nuevo de la etapa 4.
 var IDX = [
     ['Resolución', 'pantalla'], ['Frecuencia, Hz', 'pantalla'], ['Escala', 'pantalla'], ['Rotación', 'pantalla'],

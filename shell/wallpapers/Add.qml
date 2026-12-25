@@ -6,7 +6,7 @@ import "../core/core.js" as K
 import "../settings"
 import "../settings/chooser.js" as Ch
 
-// Suma una imagen de la persona a la carpeta de fondos: la elige con el selector del sistema, o
+// Suma una imagen (o un video corto o GIF) de la persona a la carpeta de fondos: la elige con el selector del sistema, o
 // la recibe, y la copia. No la pone de fondo: avisa con `added`.
 Item {
     id: add
@@ -32,7 +32,7 @@ Item {
 
     // Copia la imagen a la carpeta, sin pisar nada (ver chooser.js).
     function copy(src) {
-        if (!/\.(jpe?g|png|webp)$/i.test(src)) {
+        if (!/\.(jpe?g|png|webp|gif|mp4|webm|mkv)$/i.test(src)) {
             _fallo();
             return;
         }
@@ -46,7 +46,7 @@ Item {
         Notifs.push({
             id: 0,
             summary: I18n.t("No pude abrir la imagen"),
-            body: I18n.t("Probá con un JPG, PNG o WebP"),
+            body: I18n.t("Probá con un JPG, PNG o WebP, un GIF o un video corto"),
             symbol: "broken_image"
         }, null);
     }

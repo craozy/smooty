@@ -3,6 +3,7 @@ import "../core"
 import "../widgets"
 import "../bar/bar.js" as B
 import "../core/core.js" as K
+import "../wallpapers"
 import "../core/rotacion.js" as R
 import "../core/spring.js" as S
 import "../panels/dash.js" as D
@@ -171,8 +172,9 @@ FocusScope {
         asynchronous: true
         fillMode: Image.PreserveAspectCrop
         sourceSize: Qt.size(view.width, view.height)
+        // De uno animado, su primer cuadro.
         source: {
-            const p = Config.leido ? K.wallpaperPath(Config.c, Core.fondosDir, Config.home) : "";
+            const p = Config.leido ? Wallpapers.still(K.wallpaperPath(Config.c, Core.fondosDir, Config.home)) : "";
             return p ? "file://" + p.split("/").map(encodeURIComponent).join("/") : "";
         }
     }

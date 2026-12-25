@@ -275,6 +275,8 @@ pub enum Event {
         others: Vec<String>,
         chooser: String,
         fonts: Vec<String>,
+        /// Para las miniaturas (el primer cuadro) de los fondos animados.
+        ffmpeg: bool,
     },
     /// El cursor. `theme` es el tema en uso (vacío: el que ya hubiera); `preview`, la carpeta
     /// de la muestra; `themes`, los instalados; `busy`, que se está dibujando.
@@ -334,9 +336,12 @@ pub enum Event {
         available: bool,
         on: bool,
     },
+    /// La carpeta de fondos y lo que tiene; `thumbs` lleva la miniatura (el primer cuadro) de
+    /// cada fondo animado que ya la tiene.
     Wallpapers {
         dir: String,
         files: Vec<String>,
+        thumbs: BTreeMap<String, String>,
     },
     /// La pantalla de inicio: si está instalada, si se pueden escribir sus datos, quién
     /// entra sin contraseña y las sesiones instaladas (los `Name`, los 4 compositores
@@ -991,6 +996,19 @@ mod tests {
             })
             .unwrap(),
             r#"{"ev":"greeter","installed":true,"writable":false,"auto_user":"ana","msg":"","sessions":["Niri"]}"#
+        );
+    }
+
+    #[test]
+    fn wallpapers_event_serializes_thumbs() {
+        assert_eq!(
+            serde_json::to_string(&Event::Wallpapers {
+                dir: "/f".into(),
+                files: vec!["/f/mar.mp4".into(), "/f/a.png".into()],
+                thumbs: BTreeMap::from([("/f/mar.mp4".into(), "/t/1.png".into())]),
+            })
+            .unwrap(),
+            r#"{"ev":"wallpapers","dir":"/f","files":["/f/mar.mp4","/f/a.png"],"thumbs":{"/f/mar.mp4":"/t/1.png"}}"#
         );
     }
 

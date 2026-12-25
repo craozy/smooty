@@ -1,7 +1,8 @@
 .pragma library
 .import "../i18n/i18n.js" as I
 
-// Los selectores de archivos del sistema: zenity o kdialog.
+// Los selectores de archivos del sistema: zenity o kdialog. Para un fondo, imágenes y también
+// videos cortos y GIF (los fondos animados).
 
 var TITLES = { imagen: "Elegir un fondo", carpeta: "Elegir una carpeta", archivo: "Elegir una plantilla" };
 
@@ -14,14 +15,14 @@ function command(kind, tool, start, t) {
             return ["kdialog", "--getexistingdirectory", start];
         const args = ["kdialog", "--getopenfilename", start];
         if (kind === "imagen")
-            args.push("image/jpeg image/png image/webp");
+            args.push("image/jpeg image/png image/webp image/gif video/mp4 video/webm video/x-matroska");
         return args;
     }
     const args = ["zenity", "--file-selection", "--title=" + tr(TITLES[kind])];
     if (kind === "carpeta")
         args.push("--directory");
     else if (kind === "imagen")
-        args.push("--file-filter=" + tr("Imágenes") + " | *.jpg *.jpeg *.png *.webp");
+        args.push("--file-filter=" + tr("Imágenes y videos") + " | *.jpg *.jpeg *.png *.webp *.gif *.mp4 *.webm *.mkv");
     return args;
 }
 

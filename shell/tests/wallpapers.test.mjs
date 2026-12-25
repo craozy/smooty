@@ -90,3 +90,62 @@ test('grid_columns', () => {
     assert.equal(F.columns(50, 176, 10), 1);
     assert.equal(F.columns(0, 176, 10), 1);
 });
+
+test('animated_wallpapers_by_extension', () => {
+    assert.deepEqual(plain(F.ANIMATED), ['mp4', 'webm', 'mkv', 'gif']);
+    for (const p of ['/a/mar.mp4', '/a/b.WebM', '/a/c.mkv', '/a/d.GIF'])
+        assert.ok(F.animated(p), p);
+    for (const p of ['/a/mar.png', '/a/b.jpg', '/a/mp4', '/a/c.avi', ''])
+        assert.ok(!F.animated(p), p);
+    assert.ok(F.isGif('/a/d.Gif'));
+    assert.ok(!F.isGif('/a/d.mp4'));
+});
+
+test('thumb_path_is_the_one_the_core_makes', () => {
+    // FNV-1a de 64 bits de la ruta en UTF-8, como `fnv64` del núcleo.
+    const fnv = s => {
+        let h = 0xcbf29ce484222325n;
+        for (const b of Buffer.from(s, 'utf8'))
+            h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
+        return h.toString(16).padStart(16, '0');
+    };
+    assert.equal(F.fnv64(''), 'cbf29ce484222325');
+    assert.equal(F.fnv64('a'), 'af63dc4c8601ec8c');
+    const p = '/home/ana/Imágenes/Wallpapers/mar #1.mp4';
+    assert.equal(F.fnv64(p), 'a30c352aba59a9c5');
+    for (const s of ['/x/🌊 olas.webm', '/fondos/ñandú.gif', 'z'.repeat(300)])
+        assert.equal(F.fnv64(s), fnv(s), s);
+    assert.equal(F.thumbOf('/home/ana', p), '/home/ana/.cache/smooty/thumbs/a30c352aba59a9c5.png');
+});
+
+test('still_of_a_wallpaper', () => {
+    const thumbs = { '/w/mar.mp4': '/t/1.png', '/w/gato.gif': '/t/2.png' };
+    assert.equal(F.stillOf('/w/a.png', thumbs), '/w/a.png');
+    assert.equal(F.stillOf('/w/mar.mp4', thumbs), '/t/1.png');
+    assert.equal(F.stillOf('/w/gato.gif', thumbs), '/t/2.png');
+    // Sin miniatura: un GIF se ve en su primer cuadro; un video, nada (la shell muestra un ícono).
+    assert.equal(F.stillOf('/w/perro.gif', thumbs), '/w/perro.gif');
+    assert.equal(F.stillOf('/w/lluvia.webm', thumbs), '');
+    assert.equal(F.stillOf('/w/lluvia.webm', undefined), '');
+});
+
+test('when_an_animated_wallpaper_moves', () => {
+    assert.deepEqual(plain(F.PAUSA), [['completa', 'Con ventanas en pantalla completa'], ['ventana', 'Siempre que haya una ventana'], ['nunca', 'Nunca']]);
+    // (animado, movimiento reducido, pausa, hay ventanas, hay una en pantalla completa)
+    assert.equal(F.motion(false, false, 'nunca', false, false), 'fijo');
+    assert.equal(F.motion(true, true, 'nunca', false, false), 'calma');
+    assert.equal(F.motion(true, false, 'completa', true, true), 'fs');
+    assert.equal(F.motion(true, false, 'completa', true, false), 'play');
+    assert.equal(F.motion(true, false, 'ventana', true, false), 'win');
+    assert.equal(F.motion(true, false, 'ventana', true, true), 'win');
+    assert.equal(F.motion(true, false, 'ventana', false, false), 'play');
+    assert.equal(F.motion(true, false, 'nunca', true, true), 'play');
+});
+
+test('wallpapers_made_by_the_ai', () => {
+    // Los guarda el núcleo como `ia-<fecha>-<hora>-<n>.png` en la carpeta de fondos.
+    assert.ok(F.byAi('/w/ia-20261225-101500-1.png'));
+    assert.ok(F.byAi('/w/ia-20261225-101500-12.png'));
+    for (const p of ['/w/ia-foto.png', '/w/mia-20261225-101500-1.png', '/w/ia-20261225-101500-1.jpg', '/ia-20261225-101500-1.png/x.png', '/w/ia-2026122-101500-1.png'])
+        assert.ok(!F.byAi(p), p);
+});
