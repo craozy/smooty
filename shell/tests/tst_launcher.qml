@@ -235,9 +235,10 @@ TestCase {
         const tarjeta = porNombre("confirmacion")[0];
         verify(tarjeta);
         verify(/^Apagar a las \d\d:\d\d, en 30 minutos$/.test(porNombre("confirmacion-texto")[0].text));
-        const apagar = () => Quickshell.ejecutado.filter(c => c[0] === "shutdown");
-        compare(apagar(), []);
+        const programar = Stub.procesos.find(p => p.objectName === "programar-apagado");
+        programar.running = false;
         mouseClick(porNombre("confirmacion-no")[0]);
+        verify(!programar.running);
         compare(porNombre("confirmacion").length, 0);
         compare(filas().map(f => f.text), ["Apagar en 30 minutos"]);
         compare(cierres, 0);
@@ -245,9 +246,10 @@ TestCase {
         compare(porNombre("confirmacion-si")[0].text, "Programar");
         // Enter también confirma.
         keyClick(Qt.Key_Return);
-        compare(apagar(), [["shutdown", "-h", "+30"]]);
+        verify(programar.running);
+        compare(programar.command, ["shutdown", "-h", "+30"]);
         compare(cierres, 1);
-        Ia.cancelShutdown();
+        programar.running = false;
     }
 
     function test_ai_action_without_confirmation_goes_to_the_assistant() {

@@ -946,5 +946,9 @@ var T = {
     'Dictado por voz': 'Ditado por voz',
     'Ordenar ventanas con IA': 'Organizar janelas com IA',
     'Fondos generados con IA': 'Papéis de parede gerados com IA',
-    'Crear un fondo con una descripción': 'Criar um papel de parede com uma descrição'
+    'Crear un fondo con una descripción': 'Criar um papel de parede com uma descrição',
+    'No se pudo programar el apagado: {0}': 'Não foi possível agendar o desligamento: {0}',
+    'No se pudo programar el apagado': 'Não foi possível agendar o desligamento',
+    'No se pudo cancelar el apagado': 'Não foi possível cancelar o desligamento',
+    'shutdown no respondió': 'o shutdown não respondeu'
 };

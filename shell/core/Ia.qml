@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Pipewire
 import "ia.js" as A
 import "core.js" as K
@@ -38,6 +39,13 @@ Singleton {
     property int _askMsg: -1
     // Lo que llegó del modelo hasta ahora.
     property string _raw: ""
+    // El apagado que se está programando: los minutos y el mensaje que lo pidió (-1: ninguno), y
+    // el que estaba antes de cancelar.
+    property int _apagarMin: 0
+    property int _apagarMsg: -1
+    property real _cancelado: 0
+    // El mensaje cuya acción se está haciendo (-1: la hace el lanzador).
+    property int _msgActual: -1
     // Por mensaje: la acción que espera confirmación y la función de Deshacer.
     property var _acts: ({})
     property var _undos: ({})
@@ -99,7 +107,15 @@ Singleton {
 
     // Hace `a` sin pasar por el chat (lo que el lanzador confirma o hace directo).
     function run(a) {
-        return A.execute(a, env, I18n.t);
+        return _hacer(a, -1);
+    }
+
+    // Hace `a` para el mensaje `i` (-1: ninguno).
+    function _hacer(a, i) {
+        _msgActual = i;
+        const r = A.execute(a, env, I18n.t);
+        _msgActual = -1;
+        return r;
     }
 
     // Un mensaje de la persona: lo que entienden las reglas se hace (o se confirma) enseguida;
@@ -134,7 +150,7 @@ Singleton {
             msgs.set(i, { card: "no", undo: false });
             return;
         }
-        const r = run(a);
+        const r = _hacer(a, i);
         _undos[i] = r.undo;
         msgs.set(i, r.t ? { card: "done", ct: r.t, undo: !!r.undo } : { card: "", out: r.say });
     }
@@ -203,7 +219,7 @@ Singleton {
             msgs.set(i, { out: d.ask, card: "conf", ct: d.conf, ok: d.ok, ci: d.i });
             return;
         }
-        const r = run(a);
+        const r = _hacer(a, i);
         _undos[i] = r.undo;
         msgs.set(i, { out: r.say, card: r.t ? "done" : "", ct: r.t, undo: !!r.undo });
     }
@@ -348,32 +364,94 @@ Singleton {
         Settings.jump = "mc-web";
     }
 
-    // Programa el apagado (logind, con `shutdown`): avisa y devuelve cómo deshacerlo.
+    // Programa el apagado (logind, con `shutdown`) y devuelve cómo deshacerlo. Queda programado
+    // recién cuando `shutdown` termina bien (ver `_programado`).
     function _apagar(min) {
-        Quickshell.execDetached(["shutdown", "-h", "+" + min]);
-        apagado = Date.now() + min * 60000;
-        Notifs.push({
-            id: "smooty",
-            appName: "Smooty",
-            summary: I18n.t("Apagado programado"),
-            body: I18n.t("A las {0}. Lo cancelás desde Apagar.", A.hhmm(new Date(apagado), Config.c.formato, I18n.t)),
-            symbol: "schedule"
-        }, null);
+        _apagarMin = min;
+        _apagarMsg = _msgActual;
+        programar.command = ["shutdown", "-h", "+" + min];
+        programar.running = true;
         return () => root._noApagar();
     }
 
-    // Cancela el apagado programado; devuelve cómo volver a programarlo, o null si no había.
+    function _programado(ok, err) {
+        if (ok) {
+            apagado = Date.now() + _apagarMin * 60000;
+            Notifs.push({
+                id: "smooty",
+                appName: "Smooty",
+                summary: I18n.t("Apagado programado"),
+                body: I18n.t("A las {0}. Lo cancelás desde Apagar.", A.hhmm(new Date(apagado), Config.c.formato, I18n.t)),
+                symbol: "schedule"
+            }, null);
+            return;
+        }
+        const motivo = err.trim() || I18n.t("shutdown no respondió");
+        const i = _apagarMsg;
+        if (i >= 0 && i < msgs.count) {
+            delete _undos[i];
+            msgs.set(i, { card: "", ct: "", undo: false, out: I18n.t("No se pudo programar el apagado: {0}", motivo) });
+        } else {
+            Notifs.push({ id: "smooty", appName: "Smooty", summary: I18n.t("No se pudo programar el apagado"), body: motivo, symbol: "error" }, null);
+        }
+    }
+
+    // Cancela el apagado: siempre se lo pide a logind. Devuelve cómo volver a programarlo, o null
+    // si la shell no sabía de ninguno.
     function _noApagar() {
-        if (!apagado)
-            return null;
         const antes = apagado;
-        Quickshell.execDetached(["shutdown", "-c"]);
+        _cancelado = antes;
+        cancelar.running = true;
         apagado = 0;
+        if (!antes)
+            return null;
         return () => {
             const min = Math.ceil((antes - Date.now()) / 60000);
             if (min > 0)
                 root._apagar(min);
         };
+    }
+
+    function _cancelacion(ok, err) {
+        // Si no había nada programado, que falle no importa.
+        if (ok || !_cancelado)
+            return;
+        apagado = _cancelado;
+        Notifs.push({ id: "smooty", appName: "Smooty", summary: I18n.t("No se pudo cancelar el apagado"), body: err.trim(), symbol: "error" }, null);
+    }
+
+    Process {
+        id: programar
+        objectName: "programar-apagado"
+        stderr: StdioCollector {
+            id: errProgramar
+        }
+        onExited: code => root._programado(code === 0, errProgramar.text)
+    }
+
+    Process {
+        id: cancelar
+        objectName: "cancelar-apagado"
+        command: ["shutdown", "-c"]
+        stderr: StdioCollector {
+            id: errCancelar
+        }
+        onExited: code => root._cancelacion(code === 0, errCancelar.text)
+    }
+
+    // Al arrancar, el apagado que ya tenga programado logind (por ejemplo, antes de recargar la shell).
+    Process {
+        id: leer
+        objectName: "leer-apagado"
+        command: ["busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ScheduledShutdown"]
+        running: true
+        stdout: StdioCollector {
+            id: salidaLeer
+        }
+        onExited: code => {
+            if (code === 0)
+                root.apagado = A.scheduled(salidaLeer.text, Date.now());
+        }
     }
 
     // El apagado ya pasó (o el equipo sigue prendido después de la hora): no se muestra más.

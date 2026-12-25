@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Io
 import "../core"
 import "../panels"
 import "../widgets"
@@ -95,10 +96,12 @@ TestCase {
         Ia.apagado = new Date(2026, 11, 25, 21, 30).getTime();
         verify(tarjeta.visible);
         compare(findChild(apagar, "programado-texto").text, "Se apaga a las 21:30");
-        Quickshell.ejecutado = [];
+        const cancelar = Stub.procesos.find(p => p.objectName === "cancelar-apagado");
+        cancelar.running = false;
         waitForRendering(apagar);
         mouseClick(findChild(apagar, "programado-cancelar"));
-        compare(Quickshell.ejecutado, [["shutdown", "-c"]]);
+        verify(cancelar.running);
+        compare(cancelar.command, ["shutdown", "-c"]);
         compare(Ia.apagado, 0);
         verify(!tarjeta.visible);
     }

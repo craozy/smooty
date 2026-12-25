@@ -494,3 +494,14 @@ function ollamaCommands(model, ollama) {
     const lines = ['sudo systemctl enable --now ollama', 'ollama pull ' + model];
     return (ollama === 'sin_ollama' ? ['sudo pacman -S ollama'].concat(lines) : lines).join('\n');
 }
+
+// La hora del apagado que tiene programado logind (la salida de `busctl get-property
+// org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager
+// ScheduledShutdown`, en µs), en ms; 0 si no hay uno por venir.
+function scheduled(text, now) {
+    const m = String(text || '').match(/\(st\)\s+"([^"]*)"\s+(\d+)/);
+    if (!m || !/poweroff$/.test(m[1]))
+        return 0;
+    const ms = Math.floor(Number(m[2]) / 1000);
+    return ms > now ? ms : 0;
+}

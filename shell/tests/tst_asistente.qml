@@ -179,33 +179,86 @@ TestCase {
         compare(en(ultimo(), "tarjeta"), null);
     }
 
+    // Los procesos de logind: el de programar, el de cancelar y el que lee lo programado.
+    function proceso(nombre) {
+        const p = Stub.procesos.find(x => x.objectName === nombre);
+        verify(p, nombre);
+        return p;
+    }
+
+    // Termina el proceso `nombre` con `code` y, si falló, `err` en su salida de errores.
+    function terminar(nombre, code, err) {
+        const p = proceso(nombre);
+        verify(p.running, nombre);
+        if (p.stderr)
+            p.stderr.text = err || "";
+        p.running = false;
+        p.exited(code, 0);
+    }
+
     function test_05_apagar_pide_confirmacion() {
+        proceso("programar-apagado").running = false;
         escribir("Apagá en 30 minutos");
         const m = ultimo();
         verify(/^Necesito que lo confirmes: el equipo se apagaría a las \d\d:\d\d\.$/.test(en(m, "texto").text));
         verify(/^Apagar a las \d\d:\d\d, en 30 minutos$/.test(en(m, "texto-tarjeta").text));
         compare(en(m, "confirmar").text, "Programar");
         // Nada sin confirmar.
-        compare(Quickshell.ejecutado.length, 0);
+        verify(!proceso("programar-apagado").running);
         mouseClick(en(m, "cancelar"));
         compare(en(ultimo(), "texto-tarjeta").text, "Cancelado. No cambié nada.");
-        compare(Quickshell.ejecutado.length, 0);
+        verify(!proceso("programar-apagado").running);
         compare(Ia.apagado, 0);
 
         escribir("apagá en 30 minutos");
         mouseClick(en(ultimo(), "confirmar"));
-        compare(Quickshell.ejecutado, [["shutdown", "-h", "+30"]]);
+        compare(proceso("programar-apagado").command, ["shutdown", "-h", "+30"]);
+        // Recién cuando `shutdown` termina bien queda programado.
+        compare(Ia.apagado, 0);
+        terminar("programar-apagado", 0);
         verify(Ia.apagado > Date.now() + 29 * 60000);
         verify(/^Hecho: apagado a las \d\d:\d\d$/.test(en(ultimo(), "texto-tarjeta").text));
         compare(Notifs.list[0].title, "Apagado programado");
         verify(/^A las \d\d:\d\d\. Lo cancelás desde Apagar\.$/.test(Notifs.list[0].body));
         mouseClick(en(ultimo(), "deshacer"));
-        compare(Quickshell.ejecutado[1], ["shutdown", "-c"]);
+        compare(proceso("cancelar-apagado").command, ["shutdown", "-c"]);
+        terminar("cancelar-apagado", 0);
         compare(Ia.apagado, 0);
 
+        // Cancelar siempre se lo pide a logind, aunque la shell no sepa de ninguno.
         escribir("cancelá el apagado");
         compare(en(ultimo(), "texto").text, "No había ningún apagado programado.");
-        compare(Quickshell.ejecutado.length, 2);
+        terminar("cancelar-apagado", 0);
+    }
+
+    function test_05b_apagar_que_falla() {
+        escribir("apagá en 10 minutos");
+        mouseClick(en(ultimo(), "confirmar"));
+        terminar("programar-apagado", 1, "Failed to call ScheduleShutdown: Access denied\n");
+        compare(Ia.apagado, 0);
+        compare(en(ultimo(), "texto").text, "No se pudo programar el apagado: Failed to call ScheduleShutdown: Access denied");
+        compare(en(ultimo(), "tarjeta"), null);
+        // Desde el lanzador (sin mensaje), el error va como aviso.
+        Ia.run({ accion: "apagar", minutos: 5 });
+        terminar("programar-apagado", 1, "sin permiso");
+        compare(Notifs.list[0].title, "No se pudo programar el apagado");
+        compare(Notifs.list[0].body, "sin permiso");
+        compare(Ia.apagado, 0);
+    }
+
+    // Al arrancar se lee lo que tiene programado logind.
+    function test_05c_lee_el_apagado_de_logind() {
+        const leer = proceso("leer-apagado");
+        compare(leer.command.slice(0, 2), ["busctl", "get-property"]);
+        compare(leer.command.slice(-1), ["ScheduledShutdown"]);
+        const en10 = Date.now() + 10 * 60000;
+        leer.stdout.text = '(st) "poweroff" ' + en10 * 1000;
+        leer.running = false;
+        leer.exited(0, 0);
+        compare(Ia.apagado, en10);
+        Ia.cancelShutdown();
+        terminar("cancelar-apagado", 0);
+        compare(Ia.apagado, 0);
     }
 
     function test_06_armar_el_escritorio_pide_confirmacion() {

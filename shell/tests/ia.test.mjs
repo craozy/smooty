@@ -321,3 +321,13 @@ test('engine_name_next_to_the_chip', () => {
     assert.equal(A.engineName('reglas', ia), 'En tu equipo, sin modelo');
     assert.equal(A.engineName('none', ia), '');
 });
+
+// El apagado que ya tenía programado logind (`busctl get-property … ScheduledShutdown`).
+test('scheduled_shutdown_from_logind', () => {
+    const now = 1767000000000;
+    assert.equal(A.scheduled('(st) "poweroff" 1767001800000000\n', now), 1767001800000);
+    assert.equal(A.scheduled('(st) "dry-poweroff" 1767001800000000', now), 1767001800000);
+    // Nada programado, uno pasado, un reinicio o algo que no se entiende: nada.
+    for (const t of ['(st) "" 0', '(st) "poweroff" 1766999000000000', '(st) "reboot" 1767001800000000', 'roto', ''])
+        assert.equal(A.scheduled(t, now), 0, t);
+});

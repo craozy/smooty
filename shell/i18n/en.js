@@ -946,5 +946,9 @@ var T = {
     'Dictado por voz': 'Voice dictation',
     'Ordenar ventanas con IA': 'Arrange windows with AI',
     'Fondos generados con IA': 'AI-generated wallpapers',
-    'Crear un fondo con una descripción': 'Create a wallpaper from a description'
+    'Crear un fondo con una descripción': 'Create a wallpaper from a description',
+    'No se pudo programar el apagado: {0}': 'Couldn\'t schedule the shutdown: {0}',
+    'No se pudo programar el apagado': 'Couldn\'t schedule the shutdown',
+    'No se pudo cancelar el apagado': 'Couldn\'t cancel the shutdown',
+    'shutdown no respondió': 'shutdown didn\'t answer'
 };
