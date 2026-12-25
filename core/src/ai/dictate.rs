@@ -1,0 +1,451 @@
+//! Dictado, siempre local: graba el micrófono con `pw-record` mientras se escucha y al
+//! terminar lo pasa a texto con `whisper-cli` (whisper.cpp). El audio va a un temporal
+//! de la carpeta de la sesión que se borra al terminar.
+
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::ai::{Ai, models};
+use crate::proto::Event;
+use crate::sys::cmd;
+
+/// Cada cuánto se cuenta el nivel mientras se escucha.
+const LEVEL_EVERY: Duration = Duration::from_millis(100);
+
+/// Lo más que se escucha: si nadie dice que termine, termina solo.
+pub const MAX_LISTEN: Duration = Duration::from_secs(120);
+
+/// Lo más que tarda en pasarlo a texto.
+const TRANSCRIBE: Duration = Duration::from_secs(120);
+
+/// Cuánto se espera que `pw-record` cierre el archivo.
+const STOP_WAIT: Duration = Duration::from_secs(3);
+
+/// 16 kHz, mono, 16 bits: lo que lee whisper.cpp.
+const RATE: &str = "16000";
+
+/// El encabezado de un WAV, que no es audio.
+const WAV_HEADER: u64 = 44;
+
+/// Los últimos 100 ms de audio (16 bits a 16 kHz).
+const WINDOW: u64 = 3200;
+
+/// El nombre del modelo de whisper.cpp, si es seguro para una ruta.
+fn model_name(name: &str) -> &str {
+    let ok = !name.is_empty()
+        && name.len() <= 32
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        && !name.contains("..");
+    if ok { name } else { models::WHISPER }
+}
+
+/// Dónde se busca el modelo `name`: el de Smooty y los de los paquetes.
+pub fn model_paths(home: &Path, name: &str) -> Vec<PathBuf> {
+    let name = model_name(name);
+    let file = format!("ggml-{name}.bin");
+    vec![
+        home.join(".local/share/smooty/whisper").join(&file),
+        PathBuf::from(format!("/usr/share/whisper.cpp-model-{name}")).join(&file),
+        PathBuf::from("/usr/share/whisper.cpp/models").join(&file),
+    ]
+}
+
+/// Cómo bajar el modelo `name`.
+fn missing_model(name: &str) -> String {
+    let name = model_name(name);
+    format!(
+        "Falta el modelo de dictado «{name}»: bajalo con «curl -L --create-dirs -o ~/.local/share/smooty/whisper/ggml-{name}.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{name}.bin»."
+    )
+}
+
+/// Lo que escribió whisper-cli, sin marcas como `[BLANK_AUDIO]` y en una línea.
+pub fn clean(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for c in text.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// El nivel (0 a 1) de los últimos 100 ms de `file`.
+pub fn level(file: &Path) -> f64 {
+    let Ok(mut f) = fs::File::open(file) else {
+        return 0.0;
+    };
+    let len = f.metadata().map_or(0, |m| m.len());
+    if len <= WAV_HEADER + 2 {
+        return 0.0;
+    }
+    // Siempre en una muestra entera, contada desde el fin del encabezado.
+    let start = len.saturating_sub(WINDOW).max(WAV_HEADER);
+    let start = start - (start - WAV_HEADER) % 2;
+    let mut buf = Vec::new();
+    if f.seek(SeekFrom::Start(start)).is_err() || f.read_to_end(&mut buf).is_err() {
+        return 0.0;
+    }
+    let samples: Vec<f64> = buf
+        .chunks_exact(2)
+        .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+        .collect();
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let rms = (samples.iter().map(|s| s * s).sum::<f64>() / samples.len() as f64).sqrt();
+    (rms * 4.0).min(1.0)
+}
+
+/// Una grabación en curso.
+struct Recording {
+    child: Child,
+    file: PathBuf,
+}
+
+impl Recording {
+    /// Para `pw-record` con SIGINT, para que cierre bien el WAV; si no termina, lo mata.
+    fn stop(&mut self, ai: &Ai) {
+        let kill = ai.which("kill").unwrap_or_else(|| PathBuf::from("kill"));
+        let _ = cmd::run(
+            &kill,
+            &["-INT", &self.child.id().to_string()],
+            Duration::from_secs(1),
+        );
+        let deadline = Instant::now() + STOP_WAIT;
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = fs::remove_file(&self.file);
+    }
+}
+
+/// Lo que hace falta para dictar: `pw-record`, `whisper-cli` y el modelo.
+fn tools(ai: &Ai, model: &str) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let record = ai
+        .which("pw-record")
+        .ok_or("Falta pw-record para grabar el micrófono (paquete pipewire).")?;
+    let whisper = ai
+        .which("whisper-cli")
+        .ok_or("Falta whisper-cli para el dictado: instalalo con «sudo pacman -S whisper-cpp».")?;
+    let model_file = model_paths(&ai.home, model)
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| missing_model(model))?;
+    Ok((record, whisper, model_file))
+}
+
+fn start(ai: &Ai, record: &Path) -> Result<Recording, String> {
+    let file = ai
+        .runtime
+        .join(format!("smooty-dictado-{}.wav", std::process::id()));
+    // Solo la persona puede leerlo.
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&file)
+        .map_err(|e| format!("No se pudo empezar a grabar: {e}"))?;
+    let child = Command::new(record)
+        .args(["--rate", RATE, "--channels", "1", "--format", "s16"])
+        .arg(&file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| {
+            let _ = fs::remove_file(&file);
+            format!("No se pudo empezar a grabar: {e}")
+        })?;
+    Ok(Recording { child, file })
+}
+
+fn transcribe(whisper: &Path, model: &Path, file: &Path) -> Result<String, String> {
+    let model = model.to_string_lossy();
+    let file = file.to_string_lossy();
+    let out = cmd::run(
+        whisper,
+        &["-m", &model, "-f", &file, "-l", "auto", "-nt", "-np"],
+        TRANSCRIBE,
+    )
+    .map_err(|e| format!("No se pudo pasar a texto: {e}"))?;
+    match clean(&out) {
+        text if text.is_empty() => Err("No se escuchó nada.".into()),
+        text => Ok(text),
+    }
+}
+
+/// Atiende el dictado hasta que se suelta el `Sender`: `true` empieza a escuchar, `false`
+/// termina y lo pasa a texto. Si se suelta mientras escucha, para sin transcribir.
+pub fn run(ai: &Ai, rx: Receiver<bool>, emit: &dyn Fn(Event)) {
+    let send = |state: &str, level: f64, text: String, error: String| {
+        emit(Event::Dictate {
+            state: state.into(),
+            level,
+            text,
+            error,
+        })
+    };
+    while let Ok(on) = rx.recv() {
+        if !on {
+            continue;
+        }
+        let model = ai.config().whisper;
+        let (record, whisper, model_file) = match tools(ai, &model) {
+            Ok(found) => found,
+            Err(e) => {
+                send("error", 0.0, String::new(), e);
+                continue;
+            }
+        };
+        let mut recording = match start(ai, &record) {
+            Ok(r) => r,
+            Err(e) => {
+                send("error", 0.0, String::new(), e);
+                continue;
+            }
+        };
+        send("escuchando", 0.0, String::new(), String::new());
+        let began = Instant::now();
+        let finish = loop {
+            match rx.recv_timeout(LEVEL_EVERY) {
+                Ok(true) => {}
+                Ok(false) => break true,
+                Err(RecvTimeoutError::Disconnected) => break false,
+                Err(RecvTimeoutError::Timeout) => {
+                    if began.elapsed() > MAX_LISTEN {
+                        break true;
+                    }
+                    if let Ok(Some(_)) = recording.child.try_wait() {
+                        send(
+                            "error",
+                            0.0,
+                            String::new(),
+                            "Se cortó la grabación del micrófono.".into(),
+                        );
+                        break false;
+                    }
+                    send(
+                        "escuchando",
+                        level(&recording.file),
+                        String::new(),
+                        String::new(),
+                    );
+                }
+            }
+        };
+        recording.stop(ai);
+        if finish {
+            send("procesando", 0.0, String::new(), String::new());
+            match transcribe(&whisper, &model_file, &recording.file) {
+                Ok(text) => send("listo", 0.0, text, String::new()),
+                Err(e) => send("error", 0.0, String::new(), e),
+            }
+        }
+        // Al soltarse se borra el audio.
+        drop(recording);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::testing::FakeBin;
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+
+    /// `pw-record` de mentira: anota sus argumentos, escribe un WAV con audio fuerte y se
+    /// queda grabando hasta que le llega SIGINT.
+    const PW_RECORD: &str = r#"#!/bin/sh
+PATH=/usr/bin:/bin
+for f; do :; done
+printf '%s ' "$@" > "@DIR@/pw.args"
+printf 'RIFF\044\000\000\000WAVEfmt \020\000\000\000\001\000\001\000\200\076\000\000\000\175\000\000\002\000\020\000data\000\000\000\000' > "$f"
+i=0
+while [ $i -lt 400 ]; do printf '\000\100\000\300' >> "$f"; i=$((i+1)); done
+trap 'echo int > "@DIR@/pw.stopped"; exit 0' INT
+while :; do sleep 0.05; done
+"#;
+
+    const WHISPER: &str = r#"#!/bin/sh
+PATH=/usr/bin:/bin
+printf '%s ' "$@" > "@DIR@/whisper.args"
+printf '\n [BLANK_AUDIO]\n Hola, esto es una prueba.\n'
+"#;
+
+    fn ready() -> FakeBin {
+        let bin = FakeBin::new();
+        bin.script("pw-record", PW_RECORD);
+        bin.script("whisper-cli", WHISPER);
+        let models = bin.home().join(".local/share/smooty/whisper");
+        fs::create_dir_all(&models).unwrap();
+        fs::write(models.join("ggml-base.bin"), "modelo").unwrap();
+        bin
+    }
+
+    /// Corre el dictado y devuelve el canal para mandarle pedidos y los eventos.
+    fn spawn(
+        bin: &FakeBin,
+    ) -> (
+        mpsc::Sender<bool>,
+        Arc<Mutex<Vec<Event>>>,
+        thread::JoinHandle<()>,
+    ) {
+        let (tx, rx) = mpsc::channel();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let ai = bin.ai();
+        let got = events.clone();
+        let worker = thread::spawn(move || run(&ai, rx, &|e| got.lock().unwrap().push(e)));
+        (tx, events, worker)
+    }
+
+    fn states(events: &Mutex<Vec<Event>>) -> Vec<String> {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| match e {
+                Event::Dictate { state, .. } => state.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    fn wait_for(events: &Mutex<Vec<Event>>, state: &str) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !states(events).iter().any(|s| s == state) {
+            assert!(
+                Instant::now() < deadline,
+                "no llegó {state}: {:?}",
+                states(events)
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn records_then_transcribes_and_cleans_up() {
+        let bin = ready();
+        let (tx, events, worker) = spawn(&bin);
+        tx.send(true).unwrap();
+        wait_for(&events, "escuchando");
+        thread::sleep(Duration::from_millis(400));
+        tx.send(false).unwrap();
+        wait_for(&events, "listo");
+        drop(tx);
+        worker.join().unwrap();
+
+        let got = events.lock().unwrap().clone();
+        // Mientras escucha cuenta el nivel; el audio de mentira es fuerte.
+        assert!(
+            got.iter().any(|e| matches!(e, Event::Dictate { state, level, .. } if state == "escuchando" && *level > 0.5)),
+            "{got:?}"
+        );
+        let last = got.last().unwrap();
+        assert_eq!(
+            last,
+            &Event::Dictate {
+                state: "listo".into(),
+                level: 0.0,
+                text: "Hola, esto es una prueba.".into(),
+                error: String::new(),
+            }
+        );
+        let states = states(&events);
+        let processing = states.iter().position(|s| s == "procesando").unwrap();
+        assert_eq!(states[processing + 1..], ["listo"]);
+        // 16 kHz mono para whisper; pw-record paró con SIGINT; el audio se borró.
+        let pw = fs::read_to_string(bin.path().join("pw.args")).unwrap();
+        assert!(
+            pw.starts_with("--rate 16000 --channels 1 --format s16 "),
+            "{pw}"
+        );
+        assert!(bin.path().join("pw.stopped").exists());
+        let whisper = fs::read_to_string(bin.path().join("whisper.args")).unwrap();
+        assert!(
+            whisper.contains("ggml-base.bin") && whisper.contains("-nt"),
+            "{whisper}"
+        );
+        let leftovers: Vec<_> = fs::read_dir(bin.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".wav"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    #[test]
+    fn missing_tools_are_explained() {
+        let bin = ready();
+        bin.remove("whisper-cli");
+        let (tx, events, worker) = spawn(&bin);
+        tx.send(true).unwrap();
+        wait_for(&events, "error");
+        let got = events.lock().unwrap().clone();
+        let Event::Dictate { error, .. } = &got[0] else {
+            panic!()
+        };
+        assert!(error.contains("whisper-cpp"), "{error}");
+        assert!(!bin.path().join("pw.args").exists(), "no grabó nada");
+
+        bin.script("whisper-cli", WHISPER);
+        fs::remove_file(bin.home().join(".local/share/smooty/whisper/ggml-base.bin")).unwrap();
+        events.lock().unwrap().clear();
+        tx.send(true).unwrap();
+        wait_for(&events, "error");
+        let got = events.lock().unwrap().clone();
+        let Event::Dictate { error, .. } = &got[0] else {
+            panic!()
+        };
+        assert!(
+            error.contains("Falta el modelo de dictado «base»"),
+            "{error}"
+        );
+        drop(tx);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn closing_while_listening_stops_without_transcribing() {
+        let bin = ready();
+        let (tx, events, worker) = spawn(&bin);
+        tx.send(true).unwrap();
+        wait_for(&events, "escuchando");
+        drop(tx);
+        worker.join().unwrap();
+        assert!(!states(&events).iter().any(|s| s == "procesando"));
+        assert!(!bin.path().join("whisper.args").exists());
+    }
+
+    #[test]
+    fn whisper_marks_are_removed() {
+        assert_eq!(clean(" [BLANK_AUDIO]\n"), "");
+        assert_eq!(clean(" Hola\n  qué tal [Música] \n"), "Hola qué tal");
+        assert_eq!(model_name("../../etc"), "base");
+        assert_eq!(model_name("small.en"), "small.en");
+    }
+}

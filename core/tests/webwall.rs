@@ -13,8 +13,10 @@ use smooty_core::compositor::Env;
 /// `curl` de mentira: anota cada dirección en `curl.log` y los argumentos de cada llamada
 /// en `args.log` (separados por 0x1f, cada llamada cerrada por 0x1e), y contesta según
 /// cuál sea: la búsqueda de Wallhaven, con la fixture; una imagen, con el comienzo de un
-/// JPEG; una que se llama `co…`, con un pedazo y una falla.
+/// JPEG; una que se llama `co…`, con un pedazo y una falla. Lo que va a Ollama (el núcleo
+/// pregunta al arrancar) no es de los fondos: falla sin anotarse.
 const FAKE_CURL: &str = r#"#!/bin/sh
+case "$*" in *http://127.0.0.1:11434/*) exit 7 ;; esac
 line=$(printf '%s\037' "$@")
 printf '%s\036' "$line" >> "@DIR@/args.log"
 out=""

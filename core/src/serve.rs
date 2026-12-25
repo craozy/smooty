@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::ai::{self, AiMsg, AskReq, image::ImageReq};
 use crate::color::{self, Style};
 use crate::compositor::{self, Env, Keyboard, Kind, Output, State, Window};
 use crate::config::display::{self, DisplayMsg};
@@ -590,6 +591,16 @@ fn spawn_web<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
     tx
 }
 
+/// Atiende los pedidos de IA en un hilo propio (cada pedido en el suyo).
+fn spawn_ai<W: Write + Send + 'static>(
+    shared: Arc<Shared<W>>,
+) -> (mpsc::Sender<AiMsg>, JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel::<AiMsg>();
+    let env = shared.env.clone();
+    let worker = thread::spawn(move || ai::worker(env, rx, Arc::new(move |e| shared.emit(&e))));
+    (tx, worker)
+}
+
 /// Atiende al compositor y a los pedidos que llegan por `input`, uno por línea, y
 /// escribe los eventos en `out`. Termina cuando se cierra `input`.
 pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + Send + 'static) {
@@ -639,6 +650,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let (ruido, ruido_worker) = spawn_worker(shared.clone(), ruido::worker);
     let (walls, wall_worker) = spawn_worker(shared.clone(), wallpapers::worker);
     let webs = spawn_web(shared.clone());
+    let (ais, ai_worker) = spawn_ai(shared.clone());
     // No se espera al cerrar: a lo sumo deja una imagen a medio leer.
     let (previews, _) = spawn_worker(shared.clone(), preview::worker);
     let mut feeds = Feeds::new(emit.clone());
@@ -810,6 +822,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 let _ = ruido.send(RuidoMsg::Set(on));
             }
             Command::WallpaperDir { path } => {
+                let _ = ais.send(AiMsg::Dir(path.clone()));
                 let _ = webs.send(WebMsg::Dir(path.clone()));
                 let _ = walls.send(WallMsg::Dir(path));
             }
@@ -843,6 +856,51 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                     ext,
                 }));
             }
+            Command::AiAsk {
+                id,
+                task,
+                messages,
+                system,
+                json,
+            } => {
+                let _ = ais.send(AiMsg::Ask(AskReq {
+                    id,
+                    task,
+                    messages,
+                    system,
+                    json,
+                }));
+            }
+            Command::AiCancel { id } => {
+                let _ = ais.send(AiMsg::Cancel(id));
+            }
+            Command::AiStatus => {
+                let _ = ais.send(AiMsg::Status);
+            }
+            Command::AiKey { provider, key } => {
+                let _ = ais.send(AiMsg::Key { provider, key });
+            }
+            Command::AiTest { engine } => {
+                let _ = ais.send(AiMsg::Test(engine));
+            }
+            Command::AiImage {
+                id,
+                prompt,
+                w,
+                h,
+                n,
+            } => {
+                let _ = ais.send(AiMsg::Image(ImageReq {
+                    id,
+                    prompt,
+                    w,
+                    h,
+                    n,
+                }));
+            }
+            Command::Dictate { on } => {
+                let _ = ais.send(AiMsg::Dictate(on));
+            }
             Command::GreeterSync { look } => {
                 let _ = greeters.send(GreeterMsg::Sync(look));
             }
@@ -865,7 +923,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     feeds.stop_all();
     drop((
         palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
-        logind, ruido, walls, previews, webs,
+        logind, ruido, walls, previews, webs, ais,
     ));
     // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
@@ -876,7 +934,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     // vigía, el de grabación la para y guarda el archivo (puede tardar 5 s), el de la
     // pantalla vuelve atrás lo que no se confirmó, el de la configuración sale de la
     // captura de teclas, el del ruido cierra su `pipewire` y el de logind suelta el
-    // inhibidor. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
+    // inhibidor; el de IA cancela lo que quedaba y para el dictado. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
     // que emitan después se descarta.
     for worker in [
         night_worker,
@@ -890,6 +948,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         logind_worker,
         ruido_worker,
         wall_worker,
+        ai_worker,
     ] {
         let _ = worker.join();
     }
