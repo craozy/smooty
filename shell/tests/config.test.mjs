@@ -86,7 +86,7 @@ test('sanitize_fondo_propio_is_a_string', () => {
 });
 
 test('every_key_is_validated', () => {
-    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), ...Object.keys(C.COMPOUND), 'mods', 'grupos'].sort();
+    const checked = [...Object.keys(C.RANGES), ...Object.keys(C.ENUMS), ...plain(C.STRINGS), ...plain(C.TIMES), ...Object.keys(C.COMPOUND), 'mods', 'grupos'].sort();
     assert.deepEqual(checked, Object.keys(def).sort());
 });
 
@@ -301,4 +301,22 @@ test('leer_rebuilds_groups_after_changing_mods', () => {
     // Un módulo que se movió de zona sale de su grupo.
     const mods = { izq: ['run', 'tags', 'title', 'bell'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'set'] };
     assert.deepEqual(plain(C.leer(disco, { mods })).c.grupos, [['ctl', 'set']]);
+});
+
+test('rotation_keys', () => {
+    // De fábrica apagada, cada una hora y al azar; nunca cambió.
+    assert.equal(def.rotar, 'no');
+    assert.equal(def.cada, '60');
+    assert.equal(def.orden, 'azar');
+    assert.equal(def.rotado, 0);
+    assert.deepEqual(plain(C.ENUMS.rotar), ['no', 'si']);
+    assert.deepEqual(plain(C.ENUMS.cada), ['15', '30', '60', '180', 'dia']);
+    assert.deepEqual(plain(C.ENUMS.orden), ['azar', 'orden']);
+    const c = clean({ rotar: 'si', cada: 'dia', orden: 'orden', rotado: 1798000000000 });
+    assert.deepEqual([c.rotar, c.cada, c.orden, c.rotado], ['si', 'dia', 'orden', 1798000000000]);
+    for (const raw of [{}, { rotar: true, cada: 60, orden: 'x', rotado: -5 }, { rotado: 'ayer' }, { rotado: Infinity }, { rotado: null }]) {
+        const r = clean(raw);
+        assert.deepEqual([r.rotar, r.cada, r.orden, r.rotado], ['no', '60', 'azar', 0], JSON.stringify(raw));
+    }
+    assert.equal(clean({ rotado: 1798000000000.7 }).rotado, 1798000000001);
 });

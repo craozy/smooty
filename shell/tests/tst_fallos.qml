@@ -114,7 +114,10 @@ TestCase {
         const fallo = hijo("fallo-" + d.fuente);
         verify(fallo.visible);
         compare(hijo("fallo-" + d.fuente + "-fila").desc, d.msg);
-        // Cerrar el aviso lo borra.
+        // Cerrar el aviso lo borra. Antes, las filas se acomodan (el aviso que apareció empuja lo
+        // de abajo) y se baja hasta el aviso, que en una sección larga puede quedar fuera de la vista.
+        Settings.jump = "fallo-" + d.fuente;
+        tryCompare(Settings, "jump", "", 1000);
         const cerrar = hijo("fallo-" + d.fuente + "-cerrar");
         mouseClick(cerrar, cerrar.width / 2, cerrar.height / 2);
         verify(!(d.fuente in Core.errores));

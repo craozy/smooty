@@ -26,6 +26,9 @@ ShellRoot {
     // Manda el aspecto a la pantalla de inicio.
     Login {}
 
+    // Cambia el fondo solo, si está prendida la rotación automática.
+    Rotacion {}
+
     // La configuración del compositor la arma Gen.
     Component.onCompleted: Gen.start()
 

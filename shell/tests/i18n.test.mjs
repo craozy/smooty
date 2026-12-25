@@ -93,6 +93,7 @@ test('every_text_is_in_the_dictionaries', () => {
     const S = load(at('settings/settings.js')), B = load(at('bar/bar.js')), C = load(at('core/config.js'));
     const P = load(at('settings/prompts.js')), W = load(at('wallpapers/wallpapers.js'));
     const D = load(at('settings/display.js')), T = load(at('panels/ctl.js')), F = load(at('panels/dash.js'));
+    const R = load(at('core/rotacion.js'));
     for (const g of S.GROUPS) need(g[0], 'GROUPS');
     for (const s of S.SEC) need(s[1], 'SEC');
     for (const s of S.IDX) need(s[0], 'IDX');
@@ -112,6 +113,7 @@ test('every_text_is_in_the_dictionaries', () => {
     for (const w of [...W.FROM, ...W.HU]) need(w[1], 'fondos');
     for (const o of [...D.VRR, ...D.ROTS]) need(o[1], 'display');
     for (const t of T.TILES) need(t[2], 'TILES');
+    for (const o of [...R.CADA, ...R.ORDEN]) need(o[1], 'rotación');
     for (const d of [...F.DD, ...F.M3]) need(d, 'fechas');
     for (const d of ['Mayús', 'Espacio', 'Impr', 'Retroceso', 'Supr', 'flechas', 'Automática']) need(d, 'teclas');
     // Los nombres de los atajos los manda el núcleo.
