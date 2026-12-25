@@ -37,6 +37,7 @@ TestCase {
             property url source
             property bool mueve
             property bool primero
+            property bool fallo
         }
     }
 
@@ -213,6 +214,20 @@ TestCase {
         Config.set("pausaAnimados", "nunca");
         Motion.still = false;
         ToplevelManager.toplevels = { values: [ventana("DP-1")] };
+        compare(f.motivo, "play");
+        verify(v.mueve);
+    }
+
+    function test_a_video_that_cannot_play_says_so() {
+        poner(video);
+        const f = monitor();
+        const v = reproductor(f);
+        v.fallo = true;
+        compare(f.motivo, "fallo");
+        verify(!v.mueve);
+        const s = abrir();
+        compare(hijo(s, "estado-animado").text, "<b>No se mueve</b>: no se pudo reproducir el video.");
+        v.fallo = false;
         compare(f.motivo, "play");
         verify(v.mueve);
     }

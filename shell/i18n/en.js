@@ -217,6 +217,8 @@ var T = {
     'Los fondos animados usan más batería.': 'Animated wallpapers use more battery.',
     'Mis fondos acepta videos cortos y GIF: los que tienen el ícono de reproducir se mueven. Con Movimiento reducido quedan en el primer cuadro.': 'My wallpapers takes short videos and GIFs: the ones with the play icon move. With Reduced motion they stay on the first frame.',
     'Para que los videos se muevan hace falta qt6-multimedia; mientras, se ven quietos.': 'Videos need qt6-multimedia to move; until then they look still.',
+    'No se mueve': 'Not moving',
+    'no se pudo reproducir el video.': 'the video couldn\'t be played.',
     'Rotación automática': 'Automatic rotation',
     'Rotación de fondos': 'Wallpaper rotation',
     'Cambiar el fondo solo': 'Change the wallpaper automatically',

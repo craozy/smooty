@@ -36,6 +36,19 @@ Singleton {
     readonly property bool multimedia: video !== null && video.status === Component.Ready
     // No está (mientras carga no se sabe todavía).
     readonly property bool sinMultimedia: video === null || video.status === Component.Error
+    // Los videos que el reproductor no pudo reproducir (ruta → true).
+    property var fallas: ({})
+
+    function marcarFalla(path, fallo) {
+        if (!!fallas[path] === fallo)
+            return;
+        const f = Object.assign({}, fallas);
+        if (fallo)
+            f[path] = true;
+        else
+            delete f[path];
+        fallas = f;
+    }
 
     // La imagen quieta de un fondo (ver wallpapers.js): la miniatura que mandó el núcleo o, si no
     // está en la lista, donde la deja. Para las vistas que no se mueven y el primer cuadro.
@@ -58,13 +71,15 @@ Singleton {
     // Si se mueve el fondo `path` del monitor `screen`, o por qué no (ver `motion`): con
     // "Pausar los fondos animados", las ventanas del espacio activo y movimiento reducido. Una en
     // pantalla completa cuenta si el espacio tiene ventanas (si no, está en otro). Un video sin
-    // QtMultimedia, 'sinvideo'.
+    // QtMultimedia, 'sinvideo'; uno que el reproductor no pudo reproducir, 'fallo'.
     function motivo(screen, path) {
         const o = Core.outputFor(screen);
         const ws = o && o.workspaces ? o.workspaces.find(w => w.active) : null;
         const ventanas = !!ws && ws.occupied === true;
         const m = W.motion(W.animated(path), Motion.still, Config.c.pausaAnimados, ventanas, ventanas && fullscreen(screen));
-        return m !== "fijo" && !W.isGif(path) && sinMultimedia ? "sinvideo" : m;
+        if (m === "fijo" || W.isGif(path))
+            return m;
+        return sinMultimedia ? "sinvideo" : fallas[path] ? "fallo" : m;
     }
 
     // El panel se queda con el teclado y tapa la ventana del sistema: se cierra mientras se

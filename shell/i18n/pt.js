@@ -217,6 +217,8 @@ var T = {
     'Los fondos animados usan más batería.': 'Papéis de parede animados gastam mais bateria.',
     'Mis fondos acepta videos cortos y GIF: los que tienen el ícono de reproducir se mueven. Con Movimiento reducido quedan en el primer cuadro.': 'Meus papéis de parede aceita vídeos curtos e GIF: os que têm o ícone de reproduzir se movem. Com Movimento reduzido ficam no primeiro quadro.',
     'Para que los videos se muevan hace falta qt6-multimedia; mientras, se ven quietos.': 'Para os vídeos se moverem é preciso o qt6-multimedia; enquanto isso, ficam parados.',
+    'No se mueve': 'Não se move',
+    'no se pudo reproducir el video.': 'não foi possível reproduzir o vídeo.',
     'Rotación automática': 'Rotação automática',
     'Rotación de fondos': 'Rotação de papéis de parede',
     'Cambiar el fondo solo': 'Trocar o papel de parede sozinho',

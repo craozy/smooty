@@ -74,6 +74,8 @@ Column {
         switch (m) {
         case "calma":
             return b("Quieto en el primer cuadro") + ": " + I18n.t("Movimiento reducido está encendido.");
+        case "fallo":
+            return b("No se mueve") + ": " + I18n.t("no se pudo reproducir el video.");
         case "sinvideo":
             return b("Quieto en el primer cuadro") + ": " + I18n.t("falta qt6-multimedia para reproducir videos.");
         case "fs":
@@ -446,7 +448,7 @@ Column {
         // `#anst`: si se mueve el de ahora, o por qué no.
         Nota {
             objectName: "estado-animado"
-            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
+            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fallo: "error", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
             textFormat: Text.StyledText
             text: seccion._estadoAnimado(seccion.animado)
         }

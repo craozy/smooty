@@ -125,6 +125,7 @@ Item {
 
     // El video, con QtMultimedia si está (Wallpapers.video).
     Loader {
+        id: video
         objectName: "video"
         anchors.fill: parent
         active: root._vivo !== "" && !W.isGif(root._vivo) && Wallpapers.multimedia
@@ -133,6 +134,16 @@ Item {
             item.source = Qt.binding(() => root._vivo !== "" ? "file://" + root._vivo.split("/").map(encodeURIComponent).join("/") : "");
             item.mueve = Qt.binding(() => root.motivo === "play");
             item.primero = Qt.binding(() => root.motivo === "calma");
+        }
+
+        // Si no se puede reproducir, se dice (y queda quieto).
+        Connections {
+            target: video.item
+            ignoreUnknownSignals: true
+
+            function onFalloChanged() {
+                Wallpapers.marcarFalla(root._vivo, video.item.fallo);
+            }
         }
     }
 }
