@@ -324,7 +324,7 @@ test('rotation_keys', () => {
 // Inteligencia artificial: lo de Ajustes, sin claves.
 test('ia_defaults_are_the_plan_ones', () => {
     assert.deepEqual(def.ia, {
-        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: 'claude-sonnet-5-6',
+        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: '',
         privCaptura: 1, privClip: 1, privAvisos: 1, whisper: 'base',
         funciones: { asistente: 1, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
     });
@@ -334,18 +334,19 @@ test('ia_defaults_are_the_plan_ones', () => {
 test('ia_is_cleaned_key_by_key', () => {
     assert.deepEqual(clean({ ia: null }).ia, def.ia);
     assert.deepEqual(clean({ ia: 'x' }).ia, def.ia);
-    const c = clean({ ia: { motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-5-mini', privClip: 0, whisper: 'small', funciones: { asistente: 0, raro: 1 }, clave: 'sk-secreta' } });
+    const c = clean({ ia: { motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-6.2-sol', privClip: 0, whisper: 'small', funciones: { asistente: 0, raro: 1 }, clave: 'sk-secreta' } });
     assert.deepEqual(c.ia, {
-        motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-5-mini',
+        motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-6.2-sol',
         privCaptura: 1, privClip: 0, privAvisos: 1, whisper: 'small',
         funciones: { asistente: 0, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
     });
     // Nada de claves ni de valores raros.
-    const bad = clean({ ia: { motor: 'x', modeloLocal: 'a b', proveedor: 'yo', modeloNube: '', privCaptura: 2, whisper: 'large', funciones: { lanzador: '1' } } }).ia;
+    const bad = clean({ ia: { motor: 'x', modeloLocal: 'a b', proveedor: 'yo', modeloNube: 'con espacio', privCaptura: 2, whisper: 'large', funciones: { lanzador: '1' } } }).ia;
     assert.deepEqual(bad, def.ia);
-    // Sin modelo de la nube, el primero del proveedor.
-    for (const [p, m] of [['openai', 'gpt-5'], ['gemini', 'gemini-2.5-pro'], ['openrouter', 'auto']])
-        assert.equal(clean({ ia: { proveedor: p } }).ia.modeloNube, m, p);
+    // Sin modelo de la nube (vacío), el de fábrica del núcleo; los de OpenRouter llevan '/'.
+    for (const p of ['openai', 'gemini', 'openrouter'])
+        assert.equal(clean({ ia: { proveedor: p } }).ia.modeloNube, '', p);
+    assert.equal(clean({ ia: { proveedor: 'openrouter', modeloNube: 'openai/gpt-6.2-sol' } }).ia.modeloNube, 'openai/gpt-6.2-sol');
     assert.equal(clean({ ia: { modeloLocal: 'x'.repeat(101) } }).ia.modeloLocal, 'llama3.2:3b');
 });
 

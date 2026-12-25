@@ -381,7 +381,7 @@ Ajustes → Inteligencia artificial (en Sistema, antes de Apps). Smooty usa dos 
 - **Nunca mandar a la nube:** capturas, portapapeles y avisos (prendidos de fábrica) van siempre al motor local, aunque no haya. El dictado es siempre local.
 - **Funciones:** un interruptor por función: el asistente, el lanzador que entiende frases, preguntar sobre la pantalla, el portapapeles, el dictado, el resumen de avisos, los fondos generados, la paleta por descripción y la ayuda en la terminal.
 - Cada respuesta lleva la etiqueta del motor que la dio: Local, Nube o Sin motor.
-- En `config.json` es `ia`: `motor` (`auto`, `local` o `nube`), `modeloLocal`, `proveedor` (`anthropic`, `openai`, `gemini` u `openrouter`), `modeloNube` (vacío: el primero del proveedor), `privCaptura`, `privClip` y `privAvisos` (`1` o `0`), `whisper` (`base` o `small`) y `funciones` (cada una `1` o `0`).
+- En `config.json` es `ia`: `motor` (`auto`, `local` o `nube`), `modeloLocal`, `proveedor` (`anthropic`, `openai`, `gemini` u `openrouter`), `modeloNube` (vacío, de fábrica: el modelo de fábrica del núcleo para ese proveedor; en OpenRouter, ids como `anthropic/claude-sonnet-5.6` u `openrouter/auto`), `privCaptura`, `privClip` y `privAvisos` (`1` o `0`), `whisper` (`base` o `small`) y `funciones` (cada una `1` o `0`).
 
 **El asistente en la isla.** Super + A, o el módulo ✦ de la barra (se suma una vez a la derecha de una barra ya guardada; se saca en Barra superior como cualquiera), transforma la isla en un chat con sugerencias. La conversación queda en memoria mientras dure la sesión: cerrar el panel no la borra y "Conversación nueva" la empieza de cero (y corta la respuesta que estaba llegando). Las respuestas aparecen de a poco, con la etiqueta del motor.
 

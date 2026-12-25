@@ -106,6 +106,9 @@ TestCase {
         compare(uno("whisper").options.map(o => o[1]), ["base, rápido", "small, más preciso"]);
         compare(uno("proveedor").options.map(o => o[1]), ["Anthropic Claude", "OpenAI", "Google Gemini", "OpenRouter"]);
         compare(uno("modelo-nube").options.map(o => o[0]), ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"]);
+        // Vacío en la config: se ve el de fábrica del núcleo.
+        compare(Config.c.ia.modeloNube, "");
+        compare(uno("modelo-nube").current, "claude-sonnet-5-6");
         // Las nueve funciones, prendidas de fábrica, y la privacidad, también.
         for (const f of ["asistente", "lanzador", "captura", "clip", "dictado", "avisos", "crear", "paleta", "terminal"])
             verify(uno("f-" + f).checked, f);
@@ -203,17 +206,23 @@ TestCase {
     }
 
     function test_06_cambiar_de_proveedor() {
-        uno("proveedor").picked("openai");
+        uno("proveedor").picked("openrouter");
         Motion.still = true;
-        compare(Config.c.ia.proveedor, "openai");
-        compare(Config.c.ia.modeloNube, "gpt-5");
-        compare(uno("modelo-nube").options.map(o => o[0]), ["gpt-5", "gpt-5-mini"]);
-        compare(uno("clave").placeholder, "sk-…");
-        uno("modelo-nube").picked("gpt-5-mini");
-        compare(Config.c.ia.modeloNube, "gpt-5-mini");
+        compare(Config.c.ia.proveedor, "openrouter");
+        compare(Config.c.ia.modeloNube, "");
+        compare(uno("modelo-nube").options.map(o => o[0]), ["anthropic/claude-sonnet-5.6", "openai/gpt-6.2-sol", "google/gemini-4-neon", "openrouter/auto"]);
+        compare(uno("modelo-nube").options[3][1], "El que elija OpenRouter");
+        compare(uno("modelo-nube").current, "anthropic/claude-sonnet-5.6");
+        compare(uno("clave").placeholder, "sk-or-…");
+        uno("modelo-nube").picked("openai/gpt-6.2-sol");
+        compare(Config.c.ia.modeloNube, "openai/gpt-6.2-sol");
+        // Volver al de fábrica guarda vacío.
+        uno("modelo-nube").picked("anthropic/claude-sonnet-5.6");
+        compare(Config.c.ia.modeloNube, "");
+        uno("modelo-nube").picked("openrouter/auto");
         uno("proveedor").picked("anthropic");
         Motion.still = true;
-        compare(Config.c.ia.modeloNube, "claude-sonnet-5-6");
+        compare(Config.c.ia.modeloNube, "");
     }
 
     function test_07_privacidad_y_funciones() {

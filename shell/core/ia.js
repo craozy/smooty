@@ -18,12 +18,14 @@ var LM = [
     ['qwen2.5:7b', 'Qwen 2.5 7B', '4,7 GB', '8 GB']
 ];
 
-// Proveedores de la nube: clave → [nombre, cómo empieza la clave, [[modelo, nombre]]].
+// Proveedores de la nube: clave → [nombre, cómo empieza la clave, [[modelo, nombre]]]. Los ids son
+// los del núcleo (`core/src/ai`); el primero de cada uno es su modelo de fábrica, el que usa con
+// `modeloNube` vacío.
 var PROV = {
     anthropic: ['Anthropic Claude', 'sk-ant-…', [['claude-sonnet-5-6', 'Claude Sonnet 5.6'], ['claude-opus-5-6', 'Claude Opus 5.6'], ['claude-haiku-5-5', 'Claude Haiku 5.5']]],
-    openai: ['OpenAI', 'sk-…', [['gpt-5', 'GPT-5'], ['gpt-5-mini', 'GPT-5 mini']]],
-    gemini: ['Google Gemini', 'AIza…', [['gemini-2.5-pro', 'Gemini 2.5 Pro'], ['gemini-2.5-flash', 'Gemini 2.5 Flash']]],
-    openrouter: ['OpenRouter', 'sk-or-…', [['auto', 'El que elija OpenRouter'], ['deepseek-chat', 'DeepSeek V3'], ['llama-3.3-70b', 'Llama 3.3 70B']]]
+    openai: ['OpenAI', 'sk-…', [['gpt-6.2-sol', 'GPT-6.2 Sol']]],
+    gemini: ['Google Gemini', 'AIza…', [['gemini-4-neon', 'Gemini 4 Neon']]],
+    openrouter: ['OpenRouter', 'sk-or-…', [['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6'], ['openai/gpt-6.2-sol', 'GPT-6.2 Sol'], ['google/gemini-4-neon', 'Gemini 4 Neon'], ['openrouter/auto', 'El que elija OpenRouter']]]
 };
 var PROVIDERS = Object.keys(PROV);
 
@@ -92,9 +94,19 @@ function localName(model) {
     return m ? m[1] : model;
 }
 
+// El modelo de la nube que se usa: el elegido, o el de fábrica del proveedor si está vacío.
+function cloudModel(ia) {
+    return ia.modeloNube || (PROV[ia.proveedor] || PROV.anthropic)[2][0][0];
+}
+
+// Lo que se guarda al elegir `model` del proveedor `p`: vacío si es el de fábrica.
+function storedModel(p, model) {
+    return (PROV[p] || PROV.anthropic)[2][0][0] === model ? '' : model;
+}
+
 function cloudName(ia) {
-    const p = PROV[ia.proveedor] || PROV.anthropic, m = p[2].find(x => x[0] === ia.modeloNube);
-    return m ? m[1] : ia.modeloNube;
+    const id = cloudModel(ia), m = (PROV[ia.proveedor] || PROV.anthropic)[2].find(x => x[0] === id);
+    return m ? m[1] : id;
 }
 
 // Lo que va al lado de la etiqueta del motor que contestó (`e`: 'local', 'nube', 'reglas' si lo

@@ -14,9 +14,14 @@ const intent = (s, c) => plain(A.intent(s, c || ctx));
 test('models_providers_and_functions_are_the_prototype_ones', () => {
     const LM = proto(html.match(/^const LM=(\[.*?\]);$/m)[1]);
     assert.deepEqual(plain(A.LM), LM.map(m => m.slice(0, 4)));
+    // Los proveedores del prototipo, con los modelos de verdad del núcleo (`core/src/ai`): el
+    // primero de cada uno es el de fábrica del núcleo, el que se usa con `modeloNube` vacío.
     const PROV = proto(html.match(/^const PROV=(\{.*?\});$/m)[1]);
-    assert.deepEqual(plain(A.PROV), PROV);
     assert.deepEqual(plain(A.PROVIDERS), Object.keys(PROV));
+    for (const p of Object.keys(PROV))
+        assert.deepEqual(plain(A.PROV[p]).slice(0, 2), PROV[p].slice(0, 2), p);
+    assert.deepEqual(plain(A.PROVIDERS).map(p => A.PROV[p][2][0][0]), ['claude-sonnet-5-6', 'gpt-6.2-sol', 'gemini-4-neon', 'anthropic/claude-sonnet-5.6']);
+    assert.deepEqual(plain(A.PROV.openrouter[2]).map(m => m[0]), ['anthropic/claude-sonnet-5.6', 'openai/gpt-6.2-sol', 'google/gemini-4-neon', 'openrouter/auto']);
     const AIF = proto(html.match(/^const AIF=(\[.*?\]);$/m)[1]);
     // Las funciones son las de la config; "Ordenar ventanas" va con el asistente.
     const keys = { asis: 'asistente', run: 'lanzador', shot: 'captura', clip: 'clip', dict: 'dictado', noti: 'avisos', gen: 'crear', pal: 'paleta', term: 'terminal' };
@@ -313,9 +318,21 @@ test('ollama_commands_use_the_chosen_model', () => {
     assert.equal(A.ollamaCommands('gemma3:4b', 'apagado'), 'sudo systemctl enable --now ollama\nollama pull gemma3:4b');
 });
 
-test('config_cloud_defaults_are_each_provider_first_model', () => {
-    assert.deepEqual(plain(C.NUBE), Object.fromEntries(plain(A.PROVIDERS).map(p => [p, A.PROV[p][2][0][0]])));
+test('config_local_default_is_the_first_model', () => {
     assert.equal(C.DEF.ia.modeloLocal, A.LM[0][0]);
+    // Vacío: el de fábrica del núcleo.
+    assert.equal(C.DEF.ia.modeloNube, '');
+});
+
+test('cloud_model_shown_and_stored', () => {
+    const ia = plain(C.DEF.ia);
+    // Vacío se ve como el de fábrica del proveedor; elegir ese guarda vacío.
+    assert.equal(A.cloudModel(ia), 'claude-sonnet-5-6');
+    assert.equal(A.cloudModel(Object.assign({}, ia, { proveedor: 'openrouter' })), 'anthropic/claude-sonnet-5.6');
+    assert.equal(A.cloudModel(Object.assign({}, ia, { modeloNube: 'claude-opus-5-6' })), 'claude-opus-5-6');
+    assert.equal(A.storedModel('anthropic', 'claude-sonnet-5-6'), '');
+    assert.equal(A.storedModel('anthropic', 'claude-opus-5-6'), 'claude-opus-5-6');
+    assert.equal(A.storedModel('openrouter', 'openrouter/auto'), 'openrouter/auto');
 });
 
 test('engine_name_next_to_the_chip', () => {
@@ -323,6 +340,7 @@ test('engine_name_next_to_the_chip', () => {
     assert.equal(A.engineName('local', ia), 'Llama 3.2 3B, en tu equipo');
     assert.equal(A.engineName('local', Object.assign({}, ia, { modeloLocal: 'mistral:7b' })), 'mistral:7b, en tu equipo');
     assert.equal(A.engineName('nube', ia), 'Claude Sonnet 5.6');
+    assert.equal(A.engineName('nube', Object.assign({}, ia, { proveedor: 'gemini' })), 'Gemini 4 Neon');
     assert.equal(A.engineName('nube', Object.assign({}, ia, { proveedor: 'openrouter', modeloNube: 'x/y' })), 'x/y');
     assert.equal(A.engineName('reglas', ia), 'En tu equipo, sin modelo');
     assert.equal(A.engineName('none', ia), '');

@@ -43,16 +43,16 @@ var DEF = {
     // El idioma de la shell; `idioma` es el estilo del módulo del teclado.
     lengua: 'auto',
     // Inteligencia artificial: los motores, la privacidad y las funciones. Las claves de API van
-    // al llavero del sistema, nunca acá.
+    // al llavero del sistema, nunca acá. `modeloNube` vacío: el de fábrica del núcleo.
     ia: {
-        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: 'claude-sonnet-5-6',
+        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: '',
         privCaptura: 1, privClip: 1, privAvisos: 1, whisper: 'base',
         funciones: { asistente: 1, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
     }
 };
 
-// El modelo de cada proveedor de la nube si no se eligió otro (el primero de `ia.js`).
-var NUBE = { anthropic: 'claude-sonnet-5-6', openai: 'gpt-5', gemini: 'gemini-2.5-pro', openrouter: 'auto' };
+// Los proveedores de la nube.
+var PROVEEDORES = ['anthropic', 'openai', 'gemini', 'openrouter'];
 
 // Tiempos de Energía: [valor, texto], como `min` del prototipo.
 var MIN = [['nunca', 'Nunca'], ['1', '1 minuto'], ['5', '5 minutos'], ['10', '10 minutos'], ['12', '12 minutos'], ['20', '20 minutos'], ['30', '30 minutos'], ['60', '1 hora']];
@@ -241,12 +241,12 @@ function isModel(v) {
 function cleanIa(raw) {
     const r = isObject(raw) ? raw : {}, d = DEF.ia, f = isObject(r.funciones) ? r.funciones : {};
     const bit = (v, def) => v === 0 || v === 1 ? v : def;
-    const proveedor = Object.prototype.hasOwnProperty.call(NUBE, r.proveedor) ? r.proveedor : d.proveedor;
+    const proveedor = PROVEEDORES.indexOf(r.proveedor) >= 0 ? r.proveedor : d.proveedor;
     const out = {
         motor: ['auto', 'local', 'nube'].indexOf(r.motor) >= 0 ? r.motor : d.motor,
         modeloLocal: isModel(r.modeloLocal) ? r.modeloLocal : d.modeloLocal,
         proveedor: proveedor,
-        modeloNube: isModel(r.modeloNube) ? r.modeloNube : NUBE[proveedor],
+        modeloNube: isModel(r.modeloNube) ? r.modeloNube : '',
         privCaptura: bit(r.privCaptura, d.privCaptura),
         privClip: bit(r.privClip, d.privClip),
         privAvisos: bit(r.privAvisos, d.privAvisos),

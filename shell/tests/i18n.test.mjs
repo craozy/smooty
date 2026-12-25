@@ -123,7 +123,7 @@ test('every_text_is_in_the_dictionaries', () => {
     for (const o of [...A.MOTORES, ...A.WHISPER]) need(o[1], 'motores');
     for (const s of A.SUG) need(s, 'SUG');
     for (const a of A.APPS) need(a[1], 'APPS');
-    need(A.PROV.openrouter[2][0][1], 'PROV');
+    need(A.PROV.openrouter[2].find(m => m[0] === 'openrouter/auto')[1], 'PROV');
     // Los nombres de los atajos los manda el núcleo.
     const binds = [...read('../core/src/config/binds.rs').matchAll(/^ {4}(?:action|mods_only)\(\s*"\w+",\s*"([^"]+)"/gm)];
     assert.ok(binds.length > 15, String(binds.length));

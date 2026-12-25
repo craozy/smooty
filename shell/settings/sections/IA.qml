@@ -266,7 +266,7 @@ Column {
                 options: A.PROVIDERS.map(p => [p, A.PROV[p][0]])
                 current: seccion.ia.proveedor
                 overlay: seccion.win && seccion.win.overlay ? seccion.win.overlay : null
-                onPicked: p => seccion.setIa({ proveedor: p, modeloNube: A.PROV[p][2][0][0] })
+                onPicked: p => seccion.setIa({ proveedor: p, modeloNube: "" })
             }
         }
 
@@ -307,9 +307,9 @@ Column {
             W.Select {
                 objectName: "modelo-nube"
                 options: seccion.prov[2].map(m => [m[0], I18n.t(m[1])])
-                current: seccion.ia.modeloNube
+                current: A.cloudModel(seccion.ia)
                 overlay: seccion.win && seccion.win.overlay ? seccion.win.overlay : null
-                onPicked: v => seccion.setIa({ modeloNube: v })
+                onPicked: v => seccion.setIa({ modeloNube: A.storedModel(seccion.ia.proveedor, v) })
             }
         }
 
