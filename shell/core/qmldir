@@ -12,5 +12,6 @@ singleton Shot 1.0 Shot.qml
 singleton Settings 1.0 Settings.qml
 singleton Gen 1.0 Gen.qml
 Idle 1.0 Idle.qml
+Rotacion 1.0 Rotacion.qml
 Login 1.0 Login.qml
 Paleta 1.0 Paleta.qml

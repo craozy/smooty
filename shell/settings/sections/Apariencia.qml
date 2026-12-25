@@ -2,8 +2,10 @@ import QtQuick
 import Quickshell
 import "../../core"
 import "../../core/config.js" as C
+import "../../core/core.js" as KC
 import "../../core/dirs.js" as D
 import "../../core/gen.js" as G
+import "../../core/rotacion.js" as R
 import "../../widgets" as W
 import "../keys.js" as K
 import ".."
@@ -36,19 +38,28 @@ Column {
     // la pestaña mientras se mira la Web.
     property int _vistos: 0
     readonly property int nuevos: pestana === "web" ? Math.max(0, Core.webNew.length - _vistos) : 0
+    // La rotación automática, y la hora con la que se cuenta lo que falta para el próximo cambio.
+    readonly property bool rota: c.rotar === "si"
+    property real ahora: Date.now()
+    // Cuántos fondos recorre: los incluidos y los de la carpeta.
+    readonly property int rotables: R.pool(KC.FONDOS, Core.fondosDir, Core.wallpapers.files).length
 
     spacing: 1.4 * Config.em
 
     onCarpetaChanged: if (_mirando) Core.wallpaperDir(carpeta)
+    onCChanged: ahora = Date.now()
     onPestanaChanged: {
         if (pestana === "mis")
             _vistos = Core.webNew.length;
     }
 
-    // "Fondos de la web" en la búsqueda de Ajustes lleva a la pestaña Web.
+    // "Fondos de la web" en la búsqueda de Ajustes lleva a la pestaña Web; la rotación, a Mis
+    // fondos, donde está su grupo.
     function _salto() {
         if (Settings.jump === "mc-web")
             pestana = "web";
+        else if (Settings.jump === "mc-rot")
+            pestana = "mis";
     }
 
     Component.onCompleted: {
@@ -90,7 +101,27 @@ Column {
     W.Group {
         objectName: "fondo"
         width: parent.width
-        title: I18n.t("Fondo")
+
+        // El título, con el botón de la rotación automática (`.fh`).
+        Item {
+            width: parent.width
+            height: rotacion.height + .5 * Config.em - 3
+
+            W.Label {
+                anchors.verticalCenter: rotacion.verticalCenter
+                leftPadding: .3 * Config.em
+                text: I18n.t("Fondo")
+                size: .92
+                weight: 650
+                dim: true
+            }
+
+            RotChip {
+                id: rotacion
+                objectName: "rotacion"
+                anchors.right: parent.right
+            }
+        }
 
         W.SetRow {
             objectName: "selector"
@@ -165,6 +196,127 @@ Column {
             icon: seccion.iconos ? "warning" : ""
             label: I18n.t("Hay otro programa de fondo corriendo: {0}", seccion.otros.join(", "))
             desc: I18n.t("Smooty pinta su propio fondo. Sacalo del arranque en tu archivo personal.")
+        }
+    }
+
+    // La rotación automática de fondos, en Mis fondos.
+    Column {
+        objectName: "mc-rot"
+        width: parent.width
+        visible: seccion.pestana === "mis"
+        spacing: .7 * Config.em
+
+        W.Group {
+            width: parent.width
+            title: I18n.t("Rotación automática")
+
+            W.SetRow {
+                objectName: "fila-rotar"
+                icon: seccion.iconos ? "autorenew" : ""
+                label: I18n.t("Cambiar el fondo solo")
+                desc: I18n.t("Va pasando por tus fondos; los colores siguen al nuevo")
+
+                W.Switch {
+                    objectName: "sw-rotar"
+                    checked: seccion.rota
+                    onToggled: Config.setAll(R.toggle(Config.c, Date.now()))
+                }
+            }
+
+            W.SetRow {
+                objectName: "fila-cada"
+                // Apagada, atenuada y sin responder.
+                dim: !seccion.rota
+                enabled: seccion.rota
+                label: I18n.t("Cada")
+
+                W.Seg {
+                    objectName: "seg-cada"
+                    options: I18n.opts(R.CADA)
+                    current: seccion.c.cada
+                    onPicked: v => Config.setAll(R.every(v, Date.now()))
+                }
+            }
+
+            W.SetRow {
+                objectName: "orden"
+                // Apagada, atenuada y sin responder.
+                dim: !seccion.rota
+                enabled: seccion.rota
+                label: I18n.t("Orden")
+                desc: seccion.c.orden === "azar" ? I18n.t("No repite ninguno hasta mostrarlos todos") : I18n.t("Como están en la carpeta")
+
+                W.Seg {
+                    objectName: "seg-orden"
+                    options: I18n.opts(R.ORDEN)
+                    current: seccion.c.orden
+                    onPicked: v => Config.set("orden", v)
+                }
+            }
+
+            W.SetRow {
+                objectName: "fila-siguiente"
+                // Apagada, atenuada y sin responder.
+                dim: !seccion.rota
+                enabled: seccion.rota
+                label: I18n.t("Cambiar ahora")
+                desc: I18n.t("La cuenta empieza de nuevo")
+
+                W.Btn {
+                    objectName: "siguiente"
+                    icon: seccion.iconos ? "skip_next" : ""
+                    text: I18n.t("Siguiente")
+                    onClicked: Ctl.nextWall()
+                }
+            }
+        }
+
+        // `.rnote`: cuándo es el próximo cambio y de dónde salen los fondos.
+        Row {
+            x: .3 * Config.em
+            width: parent.width - 2 * x
+            spacing: .5 * Config.em
+
+            Loader {
+                active: seccion.iconos
+                visible: active
+                source: "../../bar/Icon.qml"
+                onLoaded: {
+                    item.text = "schedule";
+                    item.color = Qt.binding(() => Theme.dim);
+                    item.size = Qt.binding(() => 1.1 * Config.em);
+                }
+            }
+
+            Column {
+                width: parent.width - (seccion.iconos ? 1.6 * Config.em : 0)
+
+                W.Label {
+                    objectName: "estado-rotacion"
+                    width: parent.width
+                    text: R.status(seccion.c, seccion.ahora, seccion.rotables, Ctl.locked, I18n.t)
+                    size: .86
+                    weight: 650
+                    wrapMode: Text.Wrap
+                }
+
+                W.Label {
+                    objectName: "nota-rotacion"
+                    width: parent.width
+                    text: R.note(seccion.rotables, I18n.t)
+                    size: .86
+                    dim: true
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+
+        // Lo que falta para el próximo cambio se cuenta mientras se ve.
+        Timer {
+            interval: 1000
+            repeat: true
+            running: seccion.rota && parent.visible
+            onTriggered: seccion.ahora = Date.now()
         }
     }
 

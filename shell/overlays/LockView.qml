@@ -3,6 +3,7 @@ import "../core"
 import "../widgets"
 import "../bar/bar.js" as B
 import "../core/core.js" as K
+import "../core/rotacion.js" as R
 import "../core/spring.js" as S
 import "../panels/dash.js" as D
 import "lock.js" as L
@@ -292,6 +293,33 @@ FocusScope {
                     if (view.lockState.bad > 0 && !Motion.still)
                         temblor.restart();
                 }
+            }
+        }
+
+        // `#lrot`: tocaba cambiar el fondo, pero con la sesión bloqueada la rotación espera.
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: R.dueNow(Config.c, view.now.getTime(), R.count(K.FONDOS, Core.fondosDir, Core.wallpapers))
+            spacing: .45 * view.em
+
+            // Solo cuando se ve.
+            Loader {
+                active: parent.visible
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../bar/Icon.qml"
+                onLoaded: {
+                    item.text = "autorenew";
+                    item.color = Qt.binding(() => Theme.dim);
+                    item.size = Qt.binding(() => 1.1 * view.em);
+                }
+            }
+
+            Label {
+                objectName: "rotacion-bloqueo"
+                anchors.verticalCenter: parent.verticalCenter
+                text: I18n.t("Mientras está bloqueado el fondo no cambia: el nuevo llega al desbloquear.")
+                size: .86
+                dim: true
             }
         }
 

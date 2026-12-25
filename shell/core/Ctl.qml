@@ -19,6 +19,10 @@ Singleton {
 
     // El próximo cambio de fondo del monitor `screen` crece desde (x, y): donde se eligió.
     signal wallFrom(string screen, real x, real y)
+    // Pasa ya al fondo siguiente de la rotación automática ("Siguiente"); lo hace Rotacion.
+    signal nextWall()
+    // La rotación automática acaba de cambiar el fondo (el botón de la rotación da una vuelta).
+    signal wallRotated()
 
     // Todo lo que pone un fondo avisa antes con `wallFrom`: si había un fondo de la web bajando,
     // ya no es el último elegido y no se pone al terminar.

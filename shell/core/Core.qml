@@ -58,6 +58,8 @@ Singleton {
     property var webNew: K.initial().webNew
     // `fuente:id` del último resultado que se tocó.
     property string webLast: ""
+    // Ese resultado todavía baja y se va a poner de fondo al terminar.
+    readonly property bool webPending: _eleccion !== null
 
     // El núcleo avisa que se bloqueó la sesión, que se va a suspender o que se despertó:
     // `lock`, `sleep` o `wake`.
@@ -68,6 +70,8 @@ Singleton {
     // `point` ({x, y}; null si ya no está la miniatura). Lo pone Ctl: Core no lo usa, porque Ctl
     // usa a Core y los dos quedarían en un ciclo.
     signal webChosen(string screen, var point, string path)
+    // Se tocó un fondo de la web para ponerlo (ya esté en la carpeta o todavía baje).
+    signal webPicked
     // Cada `error` del núcleo; `source` vacío si no es de ninguna fuente.
     signal failed(string source, string msg)
     // El último error de cada fuente ({source: msg}), para que la sección lo muestre al abrirse
@@ -303,6 +307,7 @@ Singleton {
     function webPick(item, path, screen, punto, owner) {
         const key = item.source + ":" + item.id;
         webLast = key;
+        webPicked();
         if (path !== "") {
             _eleccion = null;
             webChosen(screen, punto, path);

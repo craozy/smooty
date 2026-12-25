@@ -7,6 +7,9 @@ var DEF = {
     alto: 40, separacion: 8, opacidad: 86, blur: 'si', escala: 100, letra: 'Google Sans Flex',
     fuente: 'wallpaper', fondo: 0, fondoPropio: '', semilla: 0, estilo: 'vibrante', modo: 'oscuro', tema: 'jacaranda',
     calma: 'no',
+    // Rotación automática de fondos: prendida, cada cuántos minutos ('dia': una vez por día), en
+    // qué orden y la hora del último cambio (ms desde 1970; 0: ninguno).
+    rotar: 'no', cada: '60', orden: 'azar', rotado: 0,
     mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
     // Módulos vecinos que comparten isla (ver groups.js) y la línea entre ellos.
     grupos: [], divisor: 'si',
@@ -67,6 +70,9 @@ var TH = {
 // terLetra: la letra de kitty; curTema: el tema de cursor instalado que se eligió; teclado: distribución XKB; ses: sesión de la pantalla de inicio, vacía = la del compositor).
 var STRINGS = ['fondoPropio', 'city', 'carpeta', 'nav', 'ter', 'arc', 'ed', 'teclado', 'ses', 'terLetra', 'curTema'];
 
+// Claves con una hora (ms desde 1970, enteros): lo que no es un número de 0 en adelante es 0.
+var TIMES = ['rotado'];
+
 // Claves con opciones fijas.
 var ENUMS = {
     zenDef: [1],
@@ -87,6 +93,9 @@ var ENUMS = {
     modo: ['oscuro', 'claro'],
     tema: Object.keys(TH),
     calma: ['si', 'no'],
+    rotar: ['no', 'si'],
+    cada: ['15', '30', '60', '180', 'dia'],
+    orden: ['azar', 'orden'],
     fecha: ['si', 'no'],
     segundos: ['si', 'no'],
     formato: ['24', '12'],
@@ -249,6 +258,8 @@ function sanitize(raw) {
         if (typeof c[k] !== 'string')
             c[k] = DEF[k];
     }
+    for (const k of TIMES)
+        c[k] = typeof c[k] === 'number' && isFinite(c[k]) && c[k] >= 0 ? Math.round(c[k]) : DEF[k];
     for (const k in COMPOUND)
         c[k] = COMPOUND[k](c[k]);
     if (zenOld)

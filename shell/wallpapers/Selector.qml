@@ -236,7 +236,7 @@ Column {
         spacing: .6 * view.em
 
         Label {
-            readonly property real resto: origen.width + (colores.visible ? colores.width + parent.spacing : 0) + (botones.visible ? botones.width + parent.spacing : 0) + parent.spacing
+            readonly property real resto: rotacion.width + parent.spacing + origen.width + (colores.visible ? colores.width + parent.spacing : 0) + (botones.visible ? botones.width + parent.spacing : 0) + parent.spacing
 
             width: Math.max(implicitWidth, view.width - resto - 1)
             height: origen.rowHeight
@@ -244,6 +244,12 @@ Column {
             text: I18n.t("Fondos")
             size: 1.15
             weight: 700
+        }
+
+        // La rotación automática, la misma que en Ajustes → Apariencia.
+        RotChip {
+            id: rotacion
+            objectName: "rotacion"
         }
 
         Seg {
