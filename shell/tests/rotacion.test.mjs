@@ -115,3 +115,29 @@ test('chip_and_note_texts', () => {
     assert.equal(R.note(5), 'Usa los 5 fondos de tu carpeta.' + fin);
     assert.equal(R.note(1), fin.slice(1));
 });
+
+test('pool_has_the_included_ones_then_the_folder', () => {
+    // Como en Mis fondos: primero los incluidos en Smooty, después los de la carpeta, sin repetir.
+    assert.deepEqual(plain(R.pool(['cordillera', 'salar'], '/s/', ['/f/a.jpg', '/s/salar.jpg', '/f/b.jpg'])),
+        ['/s/cordillera.jpg', '/s/salar.jpg', '/f/a.jpg', '/f/b.jpg']);
+    // Con la carpeta vacía igual hay de dónde elegir.
+    assert.equal(R.pool(['cordillera', 'salar'], '/s/', []).length, 2);
+    // En orden, del último de la carpeta vuelve al primero incluido.
+    const all = R.pool(['cordillera', 'salar'], '/s/', ['/f/a.jpg']);
+    assert.equal(R.next(all, '/f/a.jpg', 'orden', [], Math.random).path, '/s/cordillera.jpg');
+    assert.equal(R.next(all, '/s/salar.jpg', 'orden', [], Math.random).path, '/f/a.jpg');
+});
+
+test('changes_to_put_a_wallpaper', () => {
+    const names = ['cordillera', 'salar'];
+    assert.deepEqual(plain(R.changes('/s/salar.jpg', names, '/s/', 7)), { fondo: 1, fondoPropio: '', semilla: 0, rotado: 7 });
+    assert.deepEqual(plain(R.changes('/f/a.jpg', names, '/s/', 8)), { fondoPropio: '/f/a.jpg', semilla: 0, rotado: 8 });
+});
+
+test('due_while_locked', () => {
+    const c = { rotar: 'si', cada: '15', rotado: 1000 };
+    assert.equal(R.dueNow(c, 1000 + 15 * MIN, 4), true);
+    assert.equal(R.dueNow(c, 1000 + 15 * MIN - 1, 4), false);
+    assert.equal(R.dueNow(Object.assign({}, c, { rotar: 'no' }), 1000 + 20 * MIN, 4), false);
+    assert.equal(R.dueNow(c, 1000 + 20 * MIN, 1), false);
+});

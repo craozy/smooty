@@ -15,6 +15,23 @@ function dueAt(c) {
     return c.rotado + MINUTOS[c.cada] * 60000;
 }
 
+// Lo que la rotación recorre, como Mis fondos: los incluidos en Smooty (`names`, en `dir`) y
+// después los de la carpeta (`files`), sin repetir.
+function pool(names, dir, files) {
+    return names.map(n => dir + n + '.jpg').concat(files).filter((p, i, a) => a.indexOf(p) === i);
+}
+
+// Lo que cambia en la configuración para poner `path` (de `pool`) a la hora `now`.
+function changes(path, names, dir, now) {
+    const i = names.findIndex(n => dir + n + '.jpg' === path);
+    return i >= 0 ? { fondo: i, fondoPropio: '', semilla: 0, rotado: now } : { fondoPropio: path, semilla: 0, rotado: now };
+}
+
+// Ya toca cambiar: prendida, con al menos dos fondos y pasada la hora.
+function dueNow(c, now, count) {
+    return c.rotar === 'si' && count >= 2 && dueAt(c) <= now;
+}
+
 // Una copia de `list` mezclada con `rand` (como Math.random).
 function shuffle(list, rand) {
     const out = list.slice();
@@ -31,7 +48,7 @@ function without(bag, path) {
     return bag.filter(p => p !== path);
 }
 
-// El fondo que sigue a `current` entre `files` (los de la carpeta), y el mazo que queda. En orden,
+// El fondo que sigue a `current` entre `files` (los de `pool`), y el mazo que queda. En orden,
 // el siguiente de la lista, dando la vuelta. Al azar, el primero del mazo: sin repetir hasta
 // mostrarlos todos y nunca el actual. Con menos de dos fondos, ninguno (`path` vacío).
 function next(files, current, orden, bag, rand) {
@@ -64,7 +81,7 @@ function chip(c, t) {
     return tr('Cada {0}', tr(CADA.find(x => x[0] === c.cada)[1]));
 }
 
-// La línea de estado: `count` fondos en la carpeta; `locked`, la sesión está bloqueada.
+// La línea de estado: `count` fondos para recorrer; `locked`, la sesión está bloqueada.
 function status(c, now, count, locked, t) {
     const tr = t || I.es;
     if (c.rotar !== 'si')
@@ -72,7 +89,7 @@ function status(c, now, count, locked, t) {
     if (count < 2)
         return tr('Hacen falta al menos dos fondos en tu carpeta.');
     const due = dueAt(c);
-    if (due <= now && locked)
+    if (locked && dueNow(c, now, count))
         return tr('Toca cambiar: cambia apenas desbloquees.');
     if (c.cada === 'dia') {
         const d = new Date(due), hoy = new Date(now);

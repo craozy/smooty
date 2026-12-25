@@ -4,7 +4,7 @@ import "core.js" as K
 import "rotacion.js" as R
 
 // La rotación automática de fondos, una sola en la shell: cuando se cumple el plazo pone el fondo
-// que sigue de la carpeta, con el círculo desde el centro de cada monitor. Con la sesión bloqueada
+// que sigue de Mis fondos (los incluidos y los de la carpeta), con el círculo desde el centro de cada monitor. Con la sesión bloqueada
 // espera a que se desbloquee. Elegir un fondo a mano empieza la cuenta de nuevo.
 Scope {
     id: root
@@ -12,7 +12,9 @@ Scope {
     readonly property var c: Config.c
     // Hasta leer config.json no se sabe si está prendida ni cuándo fue el último cambio.
     readonly property bool on: Config.leido && c.rotar === "si"
-    readonly property var files: Core.wallpapers.files
+    // Lo que recorre; se cuenta recién cuando el núcleo dijo qué hay en la carpeta.
+    readonly property var lista: R.pool(K.FONDOS, Core.fondosDir, Core.wallpapers.files)
+    readonly property bool listo: Core.wallpapers.dir !== ""
     readonly property string actual: K.wallpaperPath(c, Core.fondosDir, Config.home)
     // Cuándo toca el próximo cambio, en ms.
     readonly property real due: R.dueAt(c)
@@ -27,12 +29,12 @@ Scope {
     property bool _mirando: false
     readonly property string _carpeta: c.carpeta
 
-    // Pone el que sigue y empieza la cuenta de nuevo. Con la sesión bloqueada, apagada o con menos
-    // de dos fondos, nada.
+    // Pone el que sigue y empieza la cuenta de nuevo. Con la sesión bloqueada, apagada, sin la
+    // lista de la carpeta o con menos de dos fondos, nada.
     function siguiente() {
-        if (!on || Ctl.locked)
+        if (!on || !listo || Ctl.locked)
             return;
-        const r = R.next(files, actual, c.orden, _mazo, Math.random);
+        const r = R.next(lista, actual, c.orden, _mazo, Math.random);
         if (r.path === "")
             return;
         _mazo = r.bag;
@@ -42,14 +44,15 @@ Scope {
             Ctl.wallFrom(s.name, s.width / 2, s.height / 2);
         }
         _propio = false;
-        Config.setAll({ fondoPropio: r.path, semilla: 0, rotado: Date.now() });
+        Config.setAll(R.changes(r.path, K.FONDOS, Core.fondosDir, Date.now()));
+        Ctl.wallRotated();
     }
 
     // Si ya es la hora, cambia; si no, vuelve a mirar entonces, o en un minuto como mucho (el
     // reloj puede saltar, por ejemplo al despertar de una suspensión).
     function _revisar() {
         espera.stop();
-        if (!on || files.length < 2)
+        if (!on || !listo || lista.length < 2)
             return;
         const falta = due - Date.now();
         if (falta <= 0) {
@@ -79,7 +82,8 @@ Scope {
         Qt.callLater(_revisar);
     }
     onDueChanged: Qt.callLater(_revisar)
-    onFilesChanged: Qt.callLater(_revisar)
+    onListaChanged: Qt.callLater(_revisar)
+    onListoChanged: Qt.callLater(_revisar)
     on_CarpetaChanged: if (_mirando) Core.wallpaperDir(_carpeta)
     // El que se puso, a mano o por la rotación, ya no sale del mazo.
     onActualChanged: _mazo = R.without(_mazo, actual)

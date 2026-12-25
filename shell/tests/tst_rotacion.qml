@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import "../core"
+import "../core/core.js" as K
 import "../core/rotacion.js" as R
 import "../wallpapers"
 
@@ -18,7 +19,9 @@ TestCase {
 
     readonly property real minuto: 60000
     // Tres imágenes que existen, como si fueran de la carpeta: así las miniaturas cargan sin avisos.
-    readonly property var archivos: [Core.fondosDir + "salar.jpg", Core.fondosDir + "noche.jpg", Core.fondosDir + "quebrada.jpg"]
+    readonly property var archivos: ["cian.png", "magenta.png", "cuadrantes.png"].map(n => Qt.resolvedUrl("fixtures/" + n).toString().replace("file://", ""))
+    // Los incluidos en Smooty.
+    readonly property var incluidos: K.FONDOS.map(n => Core.fondosDir + n + ".jpg")
 
     Component {
         id: rotacion
@@ -111,6 +114,11 @@ TestCase {
         return [a[0], a[1], a[2]];
     }
 
+    // El fondo que está puesto.
+    function puesto() {
+        return K.wallpaperPath(Config.c, Core.fondosDir, Config.home);
+    }
+
     function cerca(t) {
         verify(Math.abs(t - Date.now()) < 2000, String(t));
     }
@@ -155,28 +163,40 @@ TestCase {
         compare(r.due, Config.c.rotado + 15 * minuto);
     }
 
-    function test_in_order_after_an_included_one() {
+    function test_in_order_like_mis_fondos() {
+        // Primero los incluidos en Smooty, después los de la carpeta, y da la vuelta.
         prender({ orden: "orden" }, 61 * minuto);
         rotar();
         tryCompare(espia, "count", 1, 2000);
-        compare(Config.c.fondoPropio, archivos[0]);
+        compare(Config.c.fondo, 1);
+        compare(Config.c.fondoPropio, "");
+        compare(puesto(), incluidos[1]);
+        Config.setAll({ fondo: 3, semilla: 1 });
+        Motion.still = true;
         Ctl.nextWall();
-        compare(Config.c.fondoPropio, archivos[1]);
+        compare(Config.c.fondoPropio, archivos[0]);
+        compare(Config.c.semilla, 0);
+        Config.set("fondoPropio", archivos[2]);
+        Motion.still = true;
+        Ctl.nextWall();
+        compare(Config.c.fondoPropio, "");
+        compare(Config.c.fondo, 0);
     }
 
     function test_at_random_shows_all_before_repeating() {
         prender({}, minuto);
         rotar();
         wait(50);
+        // Desde el primero incluido: los otros seis, sin repetir.
         const vistos = [];
-        for (let i = 0; i < 3; i++) {
-            const antes = Config.c.fondoPropio;
+        for (let i = 0; i < 6; i++) {
+            const antes = puesto();
             Ctl.nextWall();
-            verify(Config.c.fondoPropio !== antes);
-            vistos.push(Config.c.fondoPropio);
+            verify(puesto() !== antes);
+            vistos.push(puesto());
         }
-        compare(vistos.slice().sort(), archivos.slice().sort());
-        compare(espia.count, 3);
+        compare(vistos.slice().sort(), incluidos.slice(1).concat(archivos).sort());
+        compare(espia.count, 6);
     }
 
     function test_locked_waits_until_unlocked() {
@@ -217,28 +237,28 @@ TestCase {
     }
 
     function test_waits_for_the_folder_list() {
+        // Hasta que el núcleo diga qué hay en la carpeta no se sabe con qué fondos contar.
+        evento({ ev: "wallpapers", dir: "", files: [] });
+        prender({ orden: "orden", fondoPropio: archivos[0] }, 61 * minuto);
+        const r = rotar();
+        wait(200);
+        Ctl.nextWall();
+        compare(espia.count, 0);
+        verify(!r.programada);
+        evento({ ev: "wallpapers", dir: "/home/prueba/Pictures/Wallpapers", files: archivos });
+        tryCompare(espia, "count", 1, 2000);
+        compare(Config.c.fondoPropio, archivos[1]);
+    }
+
+    function test_empty_folder_uses_the_included_ones() {
         evento({ ev: "wallpapers", dir: "/home/prueba/Pictures/Wallpapers", files: [] });
         prender({ orden: "orden" }, 61 * minuto);
         rotar();
-        wait(200);
-        compare(espia.count, 0);
-        evento({ ev: "wallpapers", dir: "/home/prueba/Pictures/Wallpapers", files: archivos });
         tryCompare(espia, "count", 1, 2000);
-        compare(Config.c.fondoPropio, archivos[0]);
-    }
-
-    function test_fewer_than_two_does_nothing() {
-        evento({ ev: "wallpapers", dir: "/home/prueba/Pictures/Wallpapers", files: [archivos[0]] });
-        prender({ orden: "orden" }, 61 * minuto);
-        const r = rotar();
-        wait(300);
-        Ctl.nextWall();
-        compare(espia.count, 0);
-        compare(Config.c.fondoPropio, "");
-        verify(!r.programada);
+        compare(puesto(), incluidos[1]);
         const s = abrir("Apariencia");
-        compare(hijo(s, "estado-rotacion").text, "Hacen falta al menos dos fondos en tu carpeta.");
-        verify(hijo(s, "nota-rotacion").text.indexOf("Usa los") < 0);
+        compare(hijo(s, "estado-rotacion").text, "Próximo cambio en 1 h.");
+        verify(hijo(s, "nota-rotacion").text.indexOf("Usa los 4 fondos de tu carpeta.") === 0);
     }
 
     function test_hand_pick_restarts_the_count() {
@@ -263,7 +283,7 @@ TestCase {
         const grupo = hijo(s, "mc-rot");
         verify(grupo.visible);
         compare(hijo(s, "estado-rotacion").text, "Próximo cambio en 10 min.");
-        compare(hijo(s, "nota-rotacion").text, "Usa los 3 fondos de tu carpeta. Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.");
+        compare(hijo(s, "nota-rotacion").text, "Usa los 7 fondos de tu carpeta. Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.");
         // Siguiente: el que sigue, desde el centro, y la cuenta de nuevo.
         mouseClick(hijo(grupo, "siguiente"));
         compare(espia.count, 1);
@@ -298,6 +318,12 @@ TestCase {
         compare(hijo(s, "estado-rotacion").text, "Apagada.");
         for (const n of ["seg-cada", "seg-orden", "siguiente"])
             verify(!hijo(grupo, n).enabled, n);
+        // Las filas enteras se atenúan (el texto también), menos la del interruptor.
+        for (const n of ["fila-cada", "orden", "fila-siguiente"]) {
+            fuzzyCompare(hijo(hijo(grupo, n), "texto").opacity, .45, .01);
+            verify(!hijo(grupo, n).enabled, n);
+        }
+        compare(hijo(hijo(grupo, "fila-rotar"), "texto").opacity, 1);
         verify(hijo(grupo, "sw-rotar").enabled);
         verify(!hijo(grupo, "sw-rotar").checked);
         mouseClick(hijo(grupo, "sw-rotar"));
@@ -306,6 +332,8 @@ TestCase {
         verify(hijo(grupo, "sw-rotar").checked);
         for (const n of ["seg-cada", "seg-orden", "siguiente"])
             verify(hijo(grupo, n).enabled, n);
+        for (const n of ["fila-cada", "orden", "fila-siguiente"])
+            compare(hijo(hijo(grupo, n), "texto").opacity, 1);
         compare(hijo(s, "estado-rotacion").text, "Próximo cambio en 1 h.");
         // Siguiente apagada no hace nada.
         Config.set("rotar", "no");
@@ -369,5 +397,23 @@ TestCase {
         compare(Config.c.rotar, "no");
         compare(Config.c.cada, "60");
         compare(Config.c.orden, "azar");
+    }
+
+    function test_chip_spins_once_per_change() {
+        prender({ orden: "orden" }, 10 * minuto);
+        rotar();
+        const s = abrir("Apariencia");
+        const chip = hijo(s, "rotacion");
+        Motion.still = false;
+        Ctl.nextWall();
+        verify(chip.girando);
+        tryVerify(() => !chip.girando, 2000);
+        // Elegir uno a mano no la hace girar.
+        Ctl.wallFrom("DP-1", 1, 1);
+        verify(!chip.girando);
+        // Con movimiento reducido, nunca (lo pone la configuración: cada cambio la vuelve a leer).
+        Config.set("calma", "si");
+        Ctl.nextWall();
+        verify(!chip.girando);
     }
 }

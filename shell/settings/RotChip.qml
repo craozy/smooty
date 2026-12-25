@@ -5,6 +5,7 @@ import "../widgets" as W
 
 // El botón de la rotación automática, como `.fch.rch` del prototipo: "Rotación" apagada, "Cada
 // 15 min" prendida. Tocarlo la prende o la apaga. Va en el encabezado del fondo y en el selector.
+// El ícono da una vuelta al prenderla y con cada cambio de la rotación.
 Item {
     id: chip
 
@@ -15,6 +16,7 @@ Item {
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
     readonly property color fg: on ? chip.th.onpric : chip.th.on
+    readonly property bool girando: vuelta.running
     // Icon.qml pide Qt ≥ 6.7: sin él, el botón va sin ícono.
     readonly property Component _icono: Qt.createComponent("../bar/Icon.qml")
 
@@ -25,9 +27,22 @@ Item {
 
     function toggle() {
         Config.setAll(R.toggle(Config.c, Date.now()));
-        // Al prenderla, el ícono da una vuelta.
-        if (on && !Motion.still && icono.item)
+        if (on)
+            girar();
+    }
+
+    // Con movimiento reducido, quieto.
+    function girar() {
+        if (!Motion.still)
             vuelta.restart();
+    }
+
+    Connections {
+        target: Ctl
+
+        function onWallRotated() {
+            chip.girar();
+        }
     }
 
     Rectangle {

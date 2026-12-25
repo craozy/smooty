@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import "../../core"
 import "../../core/config.js" as C
+import "../../core/core.js" as KC
 import "../../core/dirs.js" as D
 import "../../core/gen.js" as G
 import "../../core/rotacion.js" as R
@@ -40,6 +41,8 @@ Column {
     // La rotación automática, y la hora con la que se cuenta lo que falta para el próximo cambio.
     readonly property bool rota: c.rotar === "si"
     property real ahora: Date.now()
+    // Cuántos fondos recorre: los incluidos y los de la carpeta.
+    readonly property int rotables: R.pool(KC.FONDOS, Core.fondosDir, Core.wallpapers.files).length
 
     spacing: 1.4 * Config.em
 
@@ -88,6 +91,21 @@ Column {
     Chooser {
         id: chooser
         onChosen: path => Config.set("carpeta", path)
+    }
+
+    // Una fila de la rotación que, apagada, se ve atenuada entera (texto y control, no el fondo de
+    // la fila, como `.rof` del prototipo) y no responde.
+    component RotRow: W.SetRow {
+        id: fila
+
+        enabled: seccion.rota
+
+        Component.onCompleted: {
+            for (let i = 0; i < children.length; i++) {
+                if (children[i].objectName === "texto")
+                    children[i].opacity = Qt.binding(() => fila.enabled ? 1 : .45);
+            }
+        }
     }
 
     // Si no se pudo leer o crear la carpeta de fondos.
@@ -208,6 +226,7 @@ Column {
             title: I18n.t("Rotación automática")
 
             W.SetRow {
+                objectName: "fila-rotar"
                 icon: seccion.iconos ? "autorenew" : ""
                 label: I18n.t("Cambiar el fondo solo")
                 desc: I18n.t("Va pasando por tus fondos; los colores siguen al nuevo")
@@ -219,8 +238,8 @@ Column {
                 }
             }
 
-            // Apagada, las demás filas se ven atenuadas y no responden.
-            W.SetRow {
+            RotRow {
+                objectName: "fila-cada"
                 label: I18n.t("Cada")
 
                 W.Seg {
@@ -234,7 +253,7 @@ Column {
                 }
             }
 
-            W.SetRow {
+            RotRow {
                 objectName: "orden"
                 label: I18n.t("Orden")
                 desc: seccion.c.orden === "azar" ? I18n.t("No repite ninguno hasta mostrarlos todos") : I18n.t("Como están en la carpeta")
@@ -250,7 +269,8 @@ Column {
                 }
             }
 
-            W.SetRow {
+            RotRow {
+                objectName: "fila-siguiente"
                 label: I18n.t("Cambiar ahora")
                 desc: I18n.t("La cuenta empieza de nuevo")
 
@@ -288,7 +308,7 @@ Column {
                 W.Label {
                     objectName: "estado-rotacion"
                     width: parent.width
-                    text: R.status(seccion.c, seccion.ahora, Core.wallpapers.files.length, Ctl.locked, I18n.t)
+                    text: R.status(seccion.c, seccion.ahora, seccion.rotables, Ctl.locked, I18n.t)
                     size: .86
                     weight: 650
                     wrapMode: Text.Wrap
@@ -297,7 +317,7 @@ Column {
                 W.Label {
                     objectName: "nota-rotacion"
                     width: parent.width
-                    text: R.note(Core.wallpapers.files.length, I18n.t)
+                    text: R.note(seccion.rotables, I18n.t)
                     size: .86
                     dim: true
                     wrapMode: Text.Wrap

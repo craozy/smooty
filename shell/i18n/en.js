@@ -229,6 +229,7 @@ var T = {
     '{0} h': '{0} h',
     '{0} h {1} min': '{0} h {1} min',
     'Usa los {0} fondos de tu carpeta.': 'It uses the {0} wallpapers in your folder.',
+    'Mientras está bloqueado el fondo no cambia: el nuevo llega al desbloquear.': 'The wallpaper does not change while locked: the new one arrives when you unlock.',
     'Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.': 'The ones you download from Wallhaven are added by themselves. It does not change while the screen is locked, and picking one by hand restarts the countdown.',
     'Resultados para «{0}»': 'Results for “{0}”',
     'Populares': 'Popular',

@@ -605,4 +605,22 @@ TestCase {
         verify(Quickshell.watchFiles);
         cerrar(l);
     }
+
+    // `#lrot`: si tocaba cambiar el fondo con la sesión bloqueada, lo dice.
+    function test_says_the_wallpaper_waits() {
+        const linea = findChild(vista, "rotacion-bloqueo");
+        verify(linea);
+        compare(linea.text, "Mientras está bloqueado el fondo no cambia: el nuevo llega al desbloquear.");
+        Core.wallpapers = { dir: "/home/prueba/Pictures/Wallpapers", files: [] };
+        Config.setAll({ rotar: "no", cada: "60", rotado: 0 });
+        verify(!linea.visible);
+        // Prendida, pero todavía no toca.
+        Config.setAll({ rotar: "si", rotado: Date.now() - 10 * 60000 });
+        verify(!linea.visible);
+        Config.set("rotado", Date.now() - 61 * 60000);
+        verify(linea.visible);
+        Config.set("rotar", "no");
+        verify(!linea.visible);
+        Config.set("rotado", 0);
+    }
 }

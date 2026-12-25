@@ -229,6 +229,7 @@ var T = {
     '{0} h': '{0} h',
     '{0} h {1} min': '{0} h {1} min',
     'Usa los {0} fondos de tu carpeta.': 'Usa os {0} papéis de parede da sua pasta.',
+    'Mientras está bloqueado el fondo no cambia: el nuevo llega al desbloquear.': 'Enquanto está bloqueado o papel de parede não troca: o novo chega ao desbloquear.',
     'Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.': 'Os que você baixar do Wallhaven entram sozinhos. Enquanto a tela está bloqueada não troca, e escolher um à mão reinicia a contagem.',
     'Resultados para «{0}»': 'Resultados para «{0}»',
     'Populares': 'Populares',
