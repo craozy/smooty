@@ -208,6 +208,11 @@ TestCase {
         evento({ ev: "ai_key", provider: "anthropic", saved: true, last4: "x9Qz", error: "El llavero no respondió." });
         compare(desc(uno("clave")), "Guardada en el llavero · •••• x9Qz\nEl llavero no respondió.");
         compare(todos(seccion, "borrar-clave").length, 1);
+        // Con el llavero bloqueado el núcleo sabe que está, pero no sus últimos 4.
+        estado({ cloud: "ok" });
+        evento({ ev: "ai_key", provider: "anthropic", saved: true, last4: "", error: "" });
+        compare(desc(uno("clave")), "Guardada en el llavero");
+        compare(todos(seccion, "borrar-clave").length, 1);
         evento({ ev: "ai_key", provider: "anthropic", saved: false, last4: "", error: "" });
     }
 

@@ -47,6 +47,11 @@ case "$1" in
     store) cat > "$d/key" ;;
     lookup) [ -f "$d/key" ] || exit 1; cat "$d/key" ;;
     clear) rm -f "$d/key" ;;
+    search)
+        [ -f "$d/key" ] || exit 0
+        printf '[/1]\nlabel = Smooty Anthropic\nsecret = '; cat "$d/key"; echo
+        echo "attribute.service = smooty" >&2
+        ;;
 esac
 "#;
 

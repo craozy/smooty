@@ -544,6 +544,38 @@ fn status_at_start_and_when_the_config_changes() {
 }
 
 #[test]
+fn status_never_unlocks_the_keyring() {
+    let bin = FakeBin::new();
+    bin.down("ollama-tags");
+    bin.key("anthropic", KEY);
+    std::fs::write(bin.path().join("secret-locked"), "").unwrap();
+    let running = Running::start(&bin);
+    assert!(matches!(
+        running.wait(is_status),
+        Event::AiStatus { cloud, .. } if cloud == "ok"
+    ));
+    // Guardada, sin los últimos 4: leerlos abriría el diálogo para desbloquear.
+    assert_eq!(
+        running.wait(|e| matches!(e, Event::AiKey { .. })),
+        Event::AiKey {
+            provider: "anthropic".into(),
+            saved: true,
+            last4: String::new(),
+            error: String::new(),
+        }
+    );
+    running.stop();
+    let calls = bin.secret_calls();
+    assert!(!calls.is_empty());
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.starts_with("search\x1f") && !c.contains("--unlock")),
+        "{calls:?}"
+    );
+}
+
+#[test]
 fn keys_are_saved_and_deleted_without_ever_showing_them() {
     let bin = FakeBin::new();
     bin.down("ollama-tags");

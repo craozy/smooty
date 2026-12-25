@@ -53,6 +53,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `cmp` (de `diffutils`) | no copiar dos veces el mismo fondo a la carpeta de fondos | el fondo se copia igual, pero si ya estaba puede quedar repetido como `nombre-2` |
 | `pipewire` y `pactl` (de `libpulse`) | reducción de ruido del micrófono | el núcleo avisa que falta |
 | `secret-tool` (de `libsecret`) | guardar y leer las claves de la IA en la nube en el llavero del sistema (nunca en texto plano) | Ajustes → Inteligencia artificial avisa "Falta secret-tool para guardar la clave en el llavero" y el motor Nube no anda: la IA usa solo el motor Local |
+| `gnome-keyring` (opcional; o KeePassXC con Secret Service) | el llavero del sistema (Secret Service) donde `secret-tool` guarda las claves. Al arrancar y cuando cambian los ajustes, Smooty solo mira si la clave está, sin desbloquear el llavero (si está bloqueado, Ajustes dice "Guardada en el llavero" sin sus últimos 4); el llavero se desbloquea recién cuando un pedido a la nube necesita la clave | Ajustes → Inteligencia artificial avisa "No hay un llavero del sistema (Secret Service): instalá gnome-keyring (o KeePassXC con Secret Service) y volvé a entrar a la sesión." y el motor Nube no anda |
 | `ollama` (opcional) | el motor Local de la IA, en `127.0.0.1:11434` (y bajar un modelo: `ollama pull llama3.2:3b`) | Ajustes → Inteligencia artificial dice que Ollama "No está instalado" y muestra cómo instalarlo; con el motor Automático se usa la nube, y las funciones privadas dicen "Sin motor" con cómo instalarlo |
 | `pw-record` (de `pipewire`) | grabar el micrófono para el dictado | el dictado avisa "Falta pw-record para grabar el micrófono" |
 | `whisper-cli` (de `whisper-cpp`, opcional) | pasar a texto lo dictado, en la PC (con el modelo de `~/.local/share/smooty/whisper/`) | el dictado avisa "Falta whisper-cli para el dictado" con cómo instalarlo |
@@ -104,7 +105,7 @@ Qué hace, en orden:
    - `wlr-randr` y `wlopm`, solo si está Mango;
    - Quickshell de los repos o, si no está ahí, de AUR (hace falta `paru` o `yay`). Si ya hay `qs`, no lo toca;
    - `ttf-rubik-vf` de AUR. Si no se puede, sigue con un aviso;
-   - pregunta por los opcionales: `matugen`, `noise-suppression-for-voice`, `cava`, `ddcutil`, `starship`, `ollama`, `whisper-cpp` y `ffmpeg`.
+   - pregunta por los opcionales: `matugen`, `noise-suppression-for-voice`, `cava`, `ddcutil`, `starship`, `ollama`, `gnome-keyring`, `whisper-cpp` y `ffmpeg`.
 3. **Compila el núcleo** (`cargo build --release`). Si falla, no toca nada del sistema.
 4. **Copia Smooty:**
    - `smooty-core` y `smooty-greeter` en `/usr/local/bin/`;

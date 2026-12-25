@@ -48,7 +48,10 @@ printf '\nsmooty-http:%s\n' "$code"
 "#;
 
 /// `secret-tool` de mentira: guarda cada clave en `keys/<proveedor>`. Con `secret-broken`
-/// falla como sin llavero.
+/// falla como sin D-Bus, y con `secret-none` como sin nadie que dé el Secret Service. Con
+/// `secret-locked` el llavero está bloqueado: `search` (sin `--unlock`) muestra la clave
+/// guardada sin su valor, como libsecret, y `lookup` la da como si la persona lo hubiera
+/// desbloqueado en el diálogo.
 const SECRET_TOOL: &str = r#"#!/bin/sh
 PATH=/usr/bin:/bin
 d=@DIR@
@@ -56,6 +59,10 @@ printf '%s\037' "$@" >> "$d/secret-args.log"
 printf '\036' >> "$d/secret-args.log"
 if [ -f "$d/secret-broken" ]; then
     echo "secret-tool: Cannot autolaunch D-Bus without X11 \$DISPLAY" >&2
+    exit 1
+fi
+if [ -f "$d/secret-none" ]; then
+    echo "secret-tool: The name org.freedesktop.secrets was not provided by any .service files" >&2
     exit 1
 fi
 p=""
@@ -69,6 +76,20 @@ case "$1" in
     store) cat > "$d/keys/$p" ;;
     lookup) [ -f "$d/keys/$p" ] || exit 1; cat "$d/keys/$p" ;;
     clear) rm -f "$d/keys/$p" ;;
+    search)
+        [ -f "$d/keys/$p" ] || exit 0
+        echo "[/1]"
+        echo "label = Smooty"
+        if [ -f "$d/secret-locked" ]; then
+            echo "secret-tool: Cannot get secret of a locked object" >&2
+        else
+            printf 'secret = '; cat "$d/keys/$p"; echo
+        fi
+        echo "created = 2026-12-25 10:00:00"
+        echo "modified = 2026-12-25 10:00:00"
+        echo "attribute.service = smooty" >&2
+        echo "attribute.provider = $p" >&2
+        ;;
 esac
 "#;
 

@@ -30,11 +30,29 @@ fn valid(key: &str) -> bool {
     (8..=512).contains(&key.len()) && !key.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+const NO_KEYRING: &str = "No hay un llavero del sistema (Secret Service): instalá gnome-keyring (o KeePassXC con Secret Service) y volvé a entrar a la sesión.";
+
+/// Lo que dijo secret-tool al fallar, para la persona. Si nadie da el Secret Service
+/// (`org.freedesktop.secrets`: dbus-daemon lo nombra, dbus-broker dice "not activatable"),
+/// cómo conseguir uno.
+fn keyring_error(stderr: &str) -> String {
+    let no_service = [
+        "org.freedesktop.secrets",
+        "ServiceUnknown",
+        "not activatable",
+    ];
+    if no_service.iter().any(|s| stderr.contains(s)) {
+        NO_KEYRING.into()
+    } else {
+        format!("No se pudo usar el llavero: {stderr}")
+    }
+}
+
 fn explain(e: std::io::Error) -> String {
     match e.kind() {
         ErrorKind::NotFound => NO_TOOL.into(),
         ErrorKind::TimedOut => "El llavero no respondió.".into(),
-        _ => format!("No se pudo usar el llavero: {e}"),
+        _ => keyring_error(&e.to_string()),
     }
 }
 
@@ -72,8 +90,39 @@ pub fn lookup(ai: &Ai, provider: Provider) -> Result<Option<Secret>, String> {
             "No se pudo usar el llavero: secret-tool terminó con {}",
             out.status
         )),
-        _ => Err(format!("No se pudo usar el llavero: {stderr}")),
+        _ => Err(keyring_error(&stderr)),
     }
+}
+
+/// Si hay una clave de `provider` y, si el llavero está abierto, sus últimos 4 (si está
+/// bloqueado, `""`). Usa `secret-tool search` sin `--unlock`: nunca abre el diálogo para
+/// desbloquear el llavero (eso queda para cuando un pedido a la nube necesita la clave).
+pub fn saved(ai: &Ai, provider: Provider) -> Result<Option<String>, String> {
+    let mut args = vec!["search"];
+    args.extend(attributes(provider));
+    let out = cmd::output(tool(ai)?, &args, b"", TIMEOUT).map_err(explain)?;
+    let mut text = String::from_utf8(out.stdout).unwrap_or_default();
+    // Cada clave que encuentra empieza con `[ruta]`; con el llavero abierto trae también
+    // `secret = <clave>` (los atributos y el error de una bloqueada van a stderr).
+    let found = text.lines().any(|l| l.starts_with('['));
+    let last = text
+        .lines()
+        .find_map(|l| l.strip_prefix("secret = "))
+        .map(last4)
+        .unwrap_or_default();
+    cmd::wipe_string(&mut text);
+    if out.status.success() {
+        return Ok(found.then_some(last));
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    Err(if stderr.is_empty() {
+        format!(
+            "No se pudo usar el llavero: secret-tool terminó con {}",
+            out.status
+        )
+    } else {
+        keyring_error(&stderr)
+    })
 }
 
 /// Borra la clave de `provider` del llavero.
@@ -120,6 +169,50 @@ mod tests {
         clear(&ai, Provider::Anthropic).unwrap();
         assert_eq!(bin.stored("anthropic"), None);
         assert_eq!(lookup(&ai, Provider::Anthropic), Ok(None));
+    }
+
+    #[test]
+    fn saved_looks_without_unlocking() {
+        let bin = FakeBin::new();
+        let ai = bin.ai();
+        assert_eq!(saved(&ai, Provider::Gemini), Ok(None));
+        bin.key("gemini", KEY);
+        assert_eq!(saved(&ai, Provider::Gemini), Ok(Some("9z8Q".into())));
+        // Bloqueado: se sabe que está, pero no sus últimos 4.
+        std::fs::write(bin.path().join("secret-locked"), "").unwrap();
+        assert_eq!(saved(&ai, Provider::Gemini), Ok(Some(String::new())));
+        // Siempre `search` sin `--unlock`: nunca un `lookup`, que abre el diálogo.
+        let calls = bin.secret_calls();
+        assert_eq!(calls.len(), 3);
+        assert!(
+            calls
+                .iter()
+                .all(|c| c == "search\x1fservice\x1fsmooty\x1fprovider\x1fgemini\x1f"),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn without_a_secret_service_it_says_how_to_get_one() {
+        let bin = FakeBin::new();
+        let ai = bin.ai();
+        std::fs::write(bin.path().join("secret-none"), "").unwrap();
+        assert_eq!(lookup(&ai, Provider::OpenAi), Err(NO_KEYRING.into()));
+        assert_eq!(saved(&ai, Provider::OpenAi), Err(NO_KEYRING.into()));
+        assert_eq!(store(&ai, Provider::OpenAi, KEY), Err(NO_KEYRING.into()));
+        assert_eq!(clear(&ai, Provider::OpenAi), Err(NO_KEYRING.into()));
+        // Lo que dicen dbus-daemon y dbus-broker, con o sin el nombre del error.
+        for raw in [
+            "secret-tool: The name org.freedesktop.secrets was not provided by any .service files",
+            "GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable",
+            "secret-tool: The name is not activatable",
+        ] {
+            assert_eq!(keyring_error(raw), NO_KEYRING, "{raw}");
+        }
+        assert_eq!(
+            keyring_error("secret-tool: otra cosa"),
+            "No se pudo usar el llavero: secret-tool: otra cosa"
+        );
     }
 
     #[test]

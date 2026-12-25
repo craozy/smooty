@@ -769,10 +769,11 @@ impl Ai {
     pub fn status(&self, cfg: &Config) -> [Event; 2] {
         let (ollama, models) = ollama::status(self);
         let provider = cfg.provider;
-        let (cloud, last4, error) = match self.key(provider) {
-            Ok(Some(key)) => ("ok", keys::last4(&key.0), String::new()),
-            Ok(None) => ("sin_clave", String::new(), String::new()),
-            Err(e) => ("error", String::new(), e),
+        // Sin desbloquear el llavero: si está bloqueado, sin los últimos 4.
+        let (cloud, saved, last4, error) = match keys::saved(self, provider) {
+            Ok(Some(last4)) => ("ok", true, last4, String::new()),
+            Ok(None) => ("sin_clave", false, String::new(), String::new()),
+            Err(e) => ("error", false, String::new(), e),
         };
         [
             Event::AiStatus {
@@ -784,7 +785,7 @@ impl Ai {
             },
             Event::AiKey {
                 provider: provider.id().into(),
-                saved: !last4.is_empty(),
+                saved,
                 last4,
                 error,
             },
@@ -1054,12 +1055,12 @@ fn answer_key(ai: &Ai, provider: &str, key: &Secret) -> Event {
             error: String::new(),
         },
         Err(error) => {
-            // Cómo quedó de verdad.
-            let saved = ai.key(p).ok().flatten();
+            // Cómo quedó de verdad (sin desbloquear el llavero).
+            let saved = keys::saved(ai, p).ok().flatten();
             Event::AiKey {
                 provider: p.id().into(),
                 saved: saved.is_some(),
-                last4: saved.map(|k| keys::last4(&k.0)).unwrap_or_default(),
+                last4: saved.unwrap_or_default(),
                 error,
             }
         }

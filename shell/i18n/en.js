@@ -1025,6 +1025,7 @@ var T = {
     'La resolución pedida no es válida.': 'The requested resolution isn\'t valid.',
     'Falta la clave de {0}: guardala en Ajustes → Inteligencia artificial.': 'The {0} key is missing: save it in Settings → Artificial intelligence.',
     'Falta secret-tool para guardar la clave en el llavero: instalalo con «sudo pacman -S libsecret».': 'secret-tool is missing to save the key in the keyring: install it with “sudo pacman -S libsecret”.',
+    'No hay un llavero del sistema (Secret Service): instalá gnome-keyring (o KeePassXC con Secret Service) y volvé a entrar a la sesión.': 'There\'s no system keyring (Secret Service): install gnome-keyring (or KeePassXC with Secret Service) and log in again.',
     'El llavero no respondió.': 'The keyring didn\'t respond.',
     'No se pudo usar el llavero: {0}': 'Couldn\'t use the keyring: {0}',
     'La clave no parece válida: pegala entera, sin espacios.': 'The key doesn\'t look valid: paste it whole, without spaces.',
