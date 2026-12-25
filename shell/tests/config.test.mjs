@@ -100,7 +100,7 @@ test('leer_marks_a_broken_file_without_defaults', () => {
 });
 
 test('leer_sanitizes_and_keeps_unsaved_changes', () => {
-    assert.deepEqual(plain(C.leer('{"alto": 44, "rebote": 70}', {})), { roto: false, c: { ...def, alto: 44, rebote: 70 } });
+    assert.deepEqual(plain(C.leer('{"alto": 44, "rebote": 70}', {})), { roto: false, c: { ...def, alto: 44, rebote: 70 }, migrado: true });
     // Lo cambiado con set() y todavía sin guardar le gana a lo del disco.
     const r = plain(C.leer('{"alto": 44, "rebote": 70}', { rebote: 20, escala: 900 }));
     assert.deepEqual(r.c, { ...def, alto: 44, rebote: 20, escala: 130 });
@@ -356,6 +356,10 @@ test('assistant_joins_an_older_bar_once', () => {
     const r = plain(C.leer(viejo, {}));
     assert.deepEqual(r.c.mods, { izq: ['run'], cen: ['clock'], der: ['ia', 'ctl', 'set'] });
     assert.equal(r.c.iaMig, 1);
+    // Recién migrado hay que guardarlo, para que no se repita.
+    assert.equal(r.migrado, true);
+    assert.equal(plain(C.leer(JSON.stringify(r.c), {})).migrado, false);
+    assert.equal(plain(C.leer('{"iaMig": 1}', {})).migrado, false);
     // Si ya estaba, no se repite; si se sacó después, no vuelve.
     assert.deepEqual(plain(C.leer(JSON.stringify({ mods: { izq: ['ia'], cen: [], der: ['set'] } }), {})).c.mods, { izq: ['ia'], cen: [], der: ['set'] });
     assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, mods: { izq: [], cen: [], der: ['set'] } }), {})).c.mods, { izq: [], cen: [], der: ['set'] });

@@ -328,11 +328,13 @@ function leer(text, cambios) {
         raw.zenDef = 1;
     // Un config.json de antes del asistente: se suma una vez al principio de la derecha (si no
     // estaba ya en la barra). Los módulos que la persona cambió antes de leer ganan.
-    if (raw.iaMig !== 1 && !(isObject(cambios) && 'mods' in cambios) && isObject(raw.mods)) {
+    const migrado = raw.iaMig !== 1;
+    if (migrado && !(isObject(cambios) && 'mods' in cambios) && isObject(raw.mods)) {
         const m = raw.mods, enBarra = ZONES.some(z => Array.isArray(m[z]) && m[z].indexOf('ia') >= 0);
         if (!enBarra)
             raw.mods = Object.assign({}, m, { der: ['ia'].concat(Array.isArray(m.der) ? m.der : []) });
     }
     raw.iaMig = 1;
-    return { roto: false, c: sanitize(Object.assign(raw, cambios)) };
+    // `migrado`: hay que guardar ya la marca, para que no se vuelva a sumar.
+    return { roto: false, c: sanitize(Object.assign(raw, cambios)), migrado: migrado };
 }

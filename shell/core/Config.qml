@@ -55,6 +55,9 @@ Singleton {
         }
         if (JSON.stringify(r.c) !== JSON.stringify(c))
             c = r.c;
+        // Un config.json de antes del asistente: la marca se guarda ya, para no migrar dos veces.
+        if (r.migrado)
+            guardar.restart();
     }
 
     // Después de escribir el respaldo: si está en el disco, recién ahí se guarda config.json.
