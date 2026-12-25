@@ -37,11 +37,14 @@ Singleton {
         return engine === "local" || engine === "nube" ? engine : "none";
     }
 
-    // Lo que se dice cuando no contestó ningún motor: lo privado necesita el local.
+    // Lo que se dice cuando no contestó ningún motor: el motivo del núcleo, si lo dio; si no, lo
+    // privado necesita el local (`privado`, el texto para eso).
     function _sinMotor(privado, error) {
+        if (error)
+            return I18n.msg(error);
         if (privado)
-            return I18n.t("Falta el motor local: instalá Ollama. Esto nunca va a la nube.");
-        return error ? I18n.msg(error) : I18n.t("No hay ningún motor disponible: falta Ollama y no hay una clave de API guardada.");
+            return privado === true ? I18n.t("Falta el motor local: instalá Ollama. Esto nunca va a la nube.") : privado;
+        return I18n.t("No hay ningún motor disponible: falta Ollama y no hay una clave de API guardada.");
     }
 
     // ---------- portapapeles ----------
@@ -103,7 +106,7 @@ Singleton {
         const t = F.clean(text);
         if (engine === "ninguno" || engine === "" || !t) {
             const privado = ia.privAvisos === 1;
-            resumen = Object.assign({}, resumen, { busy: false, engine: chip(engine), error: engine === "ninguno" ? (privado ? I18n.t("Instalá Ollama para resumir los avisos sin mandarlos a la nube.") : _sinMotor(false, error)) : I18n.msg(error) || I18n.t("La IA no devolvió nada.") });
+            resumen = Object.assign({}, resumen, { busy: false, engine: chip(engine), error: engine === "ninguno" ? _sinMotor(privado && I18n.t("Instalá Ollama para resumir los avisos sin mandarlos a la nube."), error) : I18n.msg(error) || I18n.t("La IA no devolvió nada.") });
             return;
         }
         resumen = Object.assign({}, resumen, { busy: false, text: t, engine: chip(engine), error: "" });
@@ -115,7 +118,7 @@ Singleton {
         const s = String(q || "").trim();
         if (!fn.paleta || !s || paleta.busy)
             return;
-        const r = F.paletteAsk(s);
+        const r = F.paletteAsk(s, I18n.lang);
         paleta = Object.assign({}, paleta, { q: s, busy: true, error: "" });
         _palId = Core.aiAsk("paleta", r.messages, r.system, true);
     }
@@ -123,12 +126,12 @@ Singleton {
     function _palFin(engine, text, error) {
         _palId = 0;
         if (engine === "ninguno" || engine === "") {
-            paleta = Object.assign({}, paleta, { busy: false, engine: chip(engine), error: engine === "ninguno" ? _sinMotor(false, error) : I18n.msg(error) });
+            paleta = Object.assign({}, paleta, { busy: false, last: null, undo: false, engine: chip(engine), error: engine === "ninguno" ? _sinMotor(false, error) : I18n.msg(error) });
             return;
         }
         const p = F.parsePalette(text);
         if (!p) {
-            paleta = Object.assign({}, paleta, { busy: false, engine: chip(engine), error: error ? I18n.msg(error) : I18n.t("No entendí la paleta que armó la IA. Probá con otra descripción.") });
+            paleta = Object.assign({}, paleta, { busy: false, last: null, undo: false, engine: chip(engine), error: error ? I18n.msg(error) : I18n.t("No entendí la paleta que armó la IA. Probá con otra descripción.") });
             return;
         }
         // Se aplica al instante; Deshacer vuelve a lo de antes de esta.
@@ -154,6 +157,15 @@ Singleton {
             return;
         crear = { state: "generando", q: s, paths: [], error: "" };
         _imgId = Core.aiImage(F.genPrompt(s), w, h, 4);
+    }
+
+    // Deja de esperar los fondos que se estaban creando.
+    function crearCancelar() {
+        if (crear.state !== "generando")
+            return;
+        Core.aiImageCancel(_imgId);
+        _imgId = 0;
+        crear = { state: "", q: crear.q, paths: [], error: "" };
     }
 
     Connections {

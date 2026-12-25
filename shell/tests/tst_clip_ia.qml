@@ -142,8 +142,14 @@ TestCase {
         mouseClick(uno(p, "accion-co"));
         entero("3");
         const pedido = mandado("ai_ask")[0];
-        evento({ ev: "ai_done", id: pedido.id, engine: "ninguno", text: "", error: "Falta Ollama." });
+        evento({ ev: "ai_done", id: pedido.id, engine: "ninguno", text: "", error: "" });
         compare(uno(p, "estado-ia").text, "Falta el motor local: instalá Ollama. Esto nunca va a la nube.");
+        // Con el motivo del núcleo, ese.
+        mouseClick(uno(p, "acciones-ia"));
+        mouseClick(uno(p, "accion-co"));
+        entero("3");
+        evento({ ev: "ai_done", id: mandado("ai_ask")[1].id, engine: "ninguno", text: "", error: "Ollama no está respondiendo." });
+        compare(uno(p, "estado-ia").text, "Ollama no está respondiendo.");
         compare(uno(p, "chip-ia").engine, "none");
         compare(todos(p, "texto-ia").length, 0);
         compare(Quickshell.ejecutado, []);

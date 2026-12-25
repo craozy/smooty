@@ -135,21 +135,23 @@ function summaryAsk(list, lang) {
     };
 }
 
-// Cambia cuando cambian los avisos que se resumen.
+// Cambia cuando cambian los avisos que se resumen, también si uno se actualiza.
 function summaryKey(list) {
-    return list.slice(0, RESUMEN_MAX).map(n => n.key).join(',');
+    return JSON.stringify(list.slice(0, RESUMEN_MAX).map(n => [n.key, n.app, n.title, n.body, !!n.reply]));
 }
 
 // ---------- paleta por descripción ----------
 
 var PALETA_SISTEMA = 'Armá una paleta de colores para la descripción. Respondé solo con un objeto JSON, sin nada más: ' +
-    '{"nombre":"<dos o tres palabras en castellano>","tono":<0 a 360, el tono OKLCH>,"croma":<0.01 a 0.2, la saturación OKLCH>,' +
+    '{"nombre":"<dos o tres palabras en {idioma}>","tono":<0 a 360, el tono OKLCH>,"croma":<0.01 a 0.2, la saturación OKLCH>,' +
     '"estilo":"sobrio"|"vibrante"|"intenso","modo":"claro"|"oscuro"|null}. "modo" va null si la descripción no lo pide.';
 
 var ESTILOS = ['sobrio', 'vibrante', 'intenso'];
 
-function paletteAsk(desc) {
-    return { system: PALETA_SISTEMA, messages: [{ role: 'user', text: String(desc).slice(0, 500) }] };
+// El nombre de la paleta viene en el idioma `lang` de la shell.
+function paletteAsk(desc, lang) {
+    const idioma = { en: 'inglés', pt: 'portugués' }[lang] || 'castellano';
+    return { system: PALETA_SISTEMA.replace('{idioma}', idioma), messages: [{ role: 'user', text: String(desc).slice(0, 500) }] };
 }
 
 // La paleta que contestó el modelo ({name, h, c, estilo, modo}), revisada; null si no sirve.
@@ -189,8 +191,10 @@ function genWhy(ia, st, t) {
     const tr = tr0(t), s = st || {}, p = A.providerName(ia.proveedor);
     if (ia.motor === 'local')
         return tr('Con el motor local no se crean fondos: elegí Nube o Automático en Ajustes → Inteligencia artificial.');
-    if (s.cloud !== 'ok')
+    if (s.cloud === 'sin_clave' || !s.cloud)
         return tr('Falta la clave de {0}. Guardala en Ajustes → Inteligencia artificial.', p);
+    if (s.cloud !== 'ok')
+        return tr('{0} no responde: revisá la clave y la conexión en Ajustes → Inteligencia artificial.', p);
     if (!s.images)
         return tr('{0} no crea imágenes: elegí OpenAI o Google Gemini en Ajustes → Inteligencia artificial.', p);
     return '';
@@ -199,6 +203,14 @@ function genWhy(ia, st, t) {
 // Lo que se le pide al proveedor.
 function genPrompt(q) {
     return 'Fondo de pantalla para un escritorio, apaisado, sin texto, sin letras y sin marcas de agua: ' + String(q).trim();
+}
+
+// El título de las opciones que llegaron (`n`, normalmente cuatro).
+function genTitle(n, q, t) {
+    const tr = tr0(t);
+    if (n === 4)
+        return tr('Cuatro opciones para «{0}»', q);
+    return n === 1 ? tr('Una opción para «{0}»', q) : tr('{0} opciones para «{1}»', n, q);
 }
 
 // ---------- dictado ----------

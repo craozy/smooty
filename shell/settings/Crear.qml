@@ -136,10 +136,25 @@ Column {
                     visible: crear.generando
                     spacing: .4 * crear.em
 
-                    W.Label {
-                        objectName: "creando"
-                        text: I18n.t("Pintando…")
-                        weight: 650
+                    Item {
+                        width: parent.width
+                        height: cancelar.height
+
+                        W.Label {
+                            objectName: "creando"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: I18n.t("Pintando…")
+                            weight: 650
+                        }
+
+                        W.Btn {
+                            id: cancelar
+                            objectName: "cancelar-crear"
+                            anchors.right: parent.right
+                            kind: "t"
+                            text: I18n.t("Cancelar")
+                            onClicked: IaExtras.crearCancelar()
+                        }
                     }
 
                     Rectangle {
@@ -185,7 +200,7 @@ Column {
                         W.Label {
                             objectName: "opciones-titulo"
                             anchors.verticalCenter: parent.verticalCenter
-                            text: I18n.t("Cuatro opciones para «{0}»", crear.g.q)
+                            text: F.genTitle(crear.g.paths.length, crear.g.q, I18n.t)
                             textFormat: Text.PlainText
                             weight: 650
                         }

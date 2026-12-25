@@ -62,9 +62,11 @@ test('summary_from_three_notes_newest_first', () => {
     assert.equal(r.messages[0].text, '1. Telegram: Chat del equipo — ¿Subís el PR? (espera respuesta)\n2. Firefox: Descarga lista — cachyos.iso\n3. Actualizaciones — 12 paquetes');
     assert.match(F.summaryAsk(list, 'en').system, /Respondé en inglés\.$/);
     assert.match(F.summaryAsk(list, 'pt').system, /Respondé en portugués\.$/);
-    // Cambia si cambian los avisos.
-    assert.equal(F.summaryKey(list), 'a,b,c');
-    assert.equal(F.summaryKey(list.slice(1)), 'b,c');
+    // Cambia si cambian los avisos, también si uno se actualiza.
+    const k = F.summaryKey(list);
+    assert.notEqual(F.summaryKey(list.slice(1)), k);
+    assert.equal(F.summaryKey(list.map(n => Object.assign({}, n))), k);
+    assert.notEqual(F.summaryKey([Object.assign({}, list[0], { body: 'Ya está' })].concat(list.slice(1))), k);
 });
 
 test('summary_takes_at_most_twenty_short_notes', () => {
@@ -72,12 +74,16 @@ test('summary_takes_at_most_twenty_short_notes', () => {
     const lines = F.summaryAsk(list, 'es').messages[0].text.split('\n');
     assert.equal(lines.length, F.RESUMEN_MAX);
     assert.ok(lines[0].length < 400);
-    assert.equal(F.summaryKey(list).split(',').length, F.RESUMEN_MAX);
+    assert.equal(JSON.parse(F.summaryKey(list)).length, F.RESUMEN_MAX);
 });
 
 test('palette_request_asks_for_json', () => {
-    const r = plain(F.paletteAsk('atardecer en la playa'));
+    const r = plain(F.paletteAsk('atardecer en la playa', 'es'));
     assert.match(r.system, /"tono"/);
+    // El nombre, en el idioma de la shell.
+    assert.match(r.system, /dos o tres palabras en castellano/);
+    assert.match(F.paletteAsk('x', 'en').system, /dos o tres palabras en inglés/);
+    assert.match(F.paletteAsk('x', 'pt').system, /dos o tres palabras en portugués/);
     assert.match(r.system, /"croma"/);
     assert.deepEqual(r.messages, [{ role: 'user', text: 'atardecer en la playa' }]);
 });
@@ -113,9 +119,17 @@ test('create_explains_why_not', () => {
     assert.equal(F.genWhy(ia, ok), '');
     assert.match(F.genWhy(Object.assign({}, ia, { motor: 'local' }), ok), /motor local/);
     assert.match(F.genWhy(ia, Object.assign({}, ok, { cloud: 'sin_clave' })), /^Falta la clave de Anthropic Claude/);
+    // Con la clave guardada pero la nube con error, no es la clave lo que falta.
+    assert.equal(F.genWhy(ia, Object.assign({}, ok, { cloud: 'error' })), 'Anthropic Claude no responde: revisá la clave y la conexión en Ajustes → Inteligencia artificial.');
     assert.match(F.genWhy(Object.assign({}, ia, { proveedor: 'anthropic' }), Object.assign({}, ok, { images: false })), /^Anthropic Claude no crea imágenes/);
     assert.match(F.genPrompt('un bosque con neblina violeta'), /un bosque con neblina violeta$/);
     assert.match(F.genPrompt('x'), /sin texto/);
+});
+
+test('options_title_says_how_many_arrived', () => {
+    assert.equal(F.genTitle(4, 'un faro'), 'Cuatro opciones para «un faro»');
+    assert.equal(F.genTitle(1, 'un faro'), 'Una opción para «un faro»');
+    assert.equal(F.genTitle(3, 'un faro'), '3 opciones para «un faro»');
 });
 
 test('dictation_wave_keeps_the_last_levels', () => {

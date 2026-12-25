@@ -124,6 +124,18 @@ TestCase {
         compare(mandado("ai_ask")[1].messages[0].text.split("\n").length, 4);
     }
 
+    function test_un_aviso_actualizado_vuelve_a_resumir() {
+        aviso(1, "a", "uno", "");
+        aviso(2, "b", "dos", "");
+        aviso(3, "c", "tres", "");
+        iconos(3);
+        const p = createTemporaryObject(notas, caso);
+        evento({ ev: "ai_done", id: mandado("ai_ask")[0].id, engine: "local", text: "Tres avisos.", error: "" });
+        Notifs.update(Notifs.list[0].key, { body: "ahora con texto" });
+        compare(mandado("ai_ask").length, 2);
+        verify(mandado("ai_ask")[1].messages[0].text.indexOf("ahora con texto") >= 0);
+    }
+
     function test_sin_motor_local_lo_explica() {
         aviso(1, "a", "uno", "");
         aviso(2, "b", "dos", "");
@@ -131,9 +143,13 @@ TestCase {
         iconos(3);
         const p = createTemporaryObject(notas, caso);
         const pedido = mandado("ai_ask")[0];
-        evento({ ev: "ai_done", id: pedido.id, engine: "ninguno", text: "", error: "Falta Ollama." });
+        evento({ ev: "ai_done", id: pedido.id, engine: "ninguno", text: "", error: "" });
         compare(uno(p, "error-resumen").text, "Instalá Ollama para resumir los avisos sin mandarlos a la nube.");
         compare(uno(p, "chip-resumen").engine, "none");
+        // Con el motivo del núcleo, ese.
+        mouseClick(uno(p, "resumir"));
+        evento({ ev: "ai_done", id: mandado("ai_ask")[1].id, engine: "ninguno", text: "", error: "Ollama no está respondiendo." });
+        compare(uno(p, "error-resumen").text, "Ollama no está respondiendo.");
     }
 
     function test_apagado_no_hay_resumen() {

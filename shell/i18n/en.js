@@ -1053,5 +1053,9 @@ var T = {
     'Más formal': 'More formal',
     'la entrada es una imagen, no un texto': 'the entry is an image, not text',
     'Necesita un prompt de Smooty': 'Needs a Smooty prompt',
-    'Tocá Super + H, hablá y volvé a tocar; siempre local': 'Tap Super + H, speak and tap again; always local'
+    'Tocá Super + H, hablá y volvé a tocar; siempre local': 'Tap Super + H, speak and tap again; always local',
+    '{0} no responde: revisá la clave y la conexión en Ajustes → Inteligencia artificial.': '{0} isn\'t responding: check the key and the connection in Settings → Artificial intelligence.',
+    'Una opción para «{0}»': 'One option for “{0}”',
+    '{0} opciones para «{1}»': '{0} options for “{1}”',
+    '¿Qué se ve en esta captura?': 'What\'s in this screenshot?'
 };

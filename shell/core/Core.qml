@@ -441,6 +441,16 @@ Singleton {
             Qt.callLater(_dictadoFin, I18n.t("El núcleo de Smooty no está corriendo."));
     }
 
+    // Ya no interesan las imágenes de `aiImage` con ese `id`: no llega nada más de ellas.
+    function aiImageCancel(id) {
+        if (!_imgPend[id])
+            return;
+        const p = Object.assign({}, _imgPend);
+        delete p[id];
+        _imgPend = p;
+        send({ cmd: "ai_cancel", id: id });
+    }
+
     function _imgFin(id, msg) {
         if (!_imgPend[id])
             return;

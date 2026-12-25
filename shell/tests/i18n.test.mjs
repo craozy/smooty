@@ -116,7 +116,9 @@ test('every_text_is_in_the_dictionaries', () => {
     for (const o of [...R.CADA, ...R.ORDEN]) need(o[1], 'rotación');
     for (const d of [...F.DD, ...F.M3]) need(d, 'fechas');
     for (const d of ['Mayús', 'Espacio', 'Impr', 'Retroceso', 'Supr', 'flechas', 'Automática']) need(d, 'teclas');
-    for (const a of load(at('core/iaf.js')).CLIP) [a[1], a[2]].forEach(x => need(x, 'CLIP'));
+    const IF = load(at('core/iaf.js'));
+    for (const a of IF.CLIP) [a[1], a[2]].forEach(x => need(x, 'CLIP'));
+    need(IF.SHOT_Q, 'SHOT_Q');
     const A = load(at('core/ia.js'));
     for (const f of A.FUNCS) [f[1], f[2]].forEach(x => need(x, 'FUNCS'));
     for (const p of A.PRIV) [p[1], p[2], p[4]].forEach(x => need(x, 'PRIV'));
