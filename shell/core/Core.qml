@@ -107,6 +107,8 @@ Singleton {
     // Las imágenes de `aiImage` que todavía no terminaron (id → true) y si se está dictando: si
     // el núcleo se reinicia, terminan con error.
     property var _imgPend: ({})
+    // Los textos del portapapeles pedidos a `clipText` que todavía no llegaron ("[id,pinned]").
+    property var _clipPend: ({})
     property bool _dictando: false
     // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
     // no está su miniatura. Al terminar se pone de fondo; uno anterior, no.
@@ -205,8 +207,24 @@ Singleton {
     // Pide el texto entero de una entrada (la lista trae una vista de 100 letras); contesta
     // `clipTexted`. Sin núcleo, enseguida y con el error.
     function clipText(id, pinned) {
+        _clipPend = Object.assign({}, _clipPend, { [JSON.stringify([id, pinned])]: true });
         if (!send({ cmd: "clip_text", id: id, pinned: pinned }))
-            Qt.callLater(clipTexted, { ev: "clip_text", id: id, pinned: pinned, text: "", error: I18n.t("El núcleo de Smooty no está corriendo.") });
+            Qt.callLater(_clipTextoFin, id, pinned, I18n.t("El núcleo de Smooty no está corriendo."));
+    }
+
+    // El texto pedido a `clipText` no va a llegar: termina con el error `msg`.
+    function _clipTextoFin(id, pinned, msg) {
+        _clipTexto({ ev: "clip_text", id: id, pinned: pinned, text: "", error: msg });
+    }
+
+    function _clipTexto(ev) {
+        const k = JSON.stringify([ev.id, ev.pinned]);
+        if (!_clipPend[k])
+            return;
+        const p = Object.assign({}, _clipPend);
+        delete p[k];
+        _clipPend = p;
+        clipTexted(ev);
     }
 
     // Empieza o para la grabación del monitor `output` en el archivo `path`. Devuelve si el
@@ -488,6 +506,10 @@ Singleton {
             _imgFin(Number(id), msg);
         if (_dictando)
             _dictadoFin(msg);
+        for (const k in _clipPend) {
+            const [id, pinned] = JSON.parse(k);
+            _clipTextoFin(id, pinned, msg);
+        }
         const t = _estado.aiTests;
         for (const e in t) {
             if (t[e].busy)
@@ -583,7 +605,7 @@ Singleton {
         if (_aiEvento(ev))
             return;
         if (ev.ev === "clip_text") {
-            clipTexted(ev);
+            _clipTexto(ev);
             return;
         }
         const s = K.reduce(_estado, ev);
