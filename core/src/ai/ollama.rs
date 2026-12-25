@@ -63,15 +63,33 @@ pub fn piece(line: &str) -> Piece {
 }
 
 /// Los nombres de los modelos de una respuesta de `/api/tags`.
+/// Los que no son de la nube de Ollama (ver `is_cloud_model`).
 pub fn parse_tags(body: &str) -> Option<Vec<String>> {
     let v: Value = serde_json::from_str(body.trim()).ok()?;
+    let remote = |m: &Value| {
+        ["remote_host", "remote_model"]
+            .iter()
+            .any(|key| m[key].as_str().is_some_and(|s| !s.is_empty()))
+    };
     Some(
         v["models"]
             .as_array()?
             .iter()
-            .filter_map(|m| m["name"].as_str().map(String::from))
+            .filter(|m| !remote(m))
+            .filter_map(|m| m["name"].as_str())
+            .filter(|name| !is_cloud_model(name))
+            .map(String::from)
             .collect(),
     )
+}
+
+/// Si `model` corre en la nube de Ollama aunque se le pida al Ollama de esta PC: la
+/// etiqueta `cloud` (`gemma4:cloud`) o un nombre o etiqueta que termina en `-cloud`
+/// (`gpt-oss:120b-cloud`).
+pub fn is_cloud_model(model: &str) -> bool {
+    let model = model.trim().to_ascii_lowercase();
+    let (name, tag) = model.split_once(':').unwrap_or((&model, ""));
+    tag == "cloud" || tag.ends_with("-cloud") || name.ends_with("-cloud")
 }
 
 /// Por qué no se pudo hablar con Ollama.
@@ -191,6 +209,22 @@ mod tests {
             json!({"role": "user", "content": "¿qué ves?", "images": ["QUJD"]})
         );
         assert_eq!(http("m", &prompt).url, "http://127.0.0.1:11434/api/chat");
+    }
+
+    #[test]
+    fn cloud_models_are_recognized() {
+        for name in [
+            "gemma4:cloud",
+            "GEMMA4:Cloud",
+            "gpt-oss:120b-cloud",
+            "qwen3-coder:480b-cloud",
+            "deepseek-v4-cloud",
+        ] {
+            assert!(is_cloud_model(name), "{name}");
+        }
+        for name in ["llama3.2:3b", "qwen2.5vl:7b", "cloudy:7b", "llama3.2"] {
+            assert!(!is_cloud_model(name), "{name}");
+        }
     }
 
     #[test]

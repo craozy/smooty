@@ -10,7 +10,9 @@
         "parent_model": "",
         "format": "gguf",
         "family": "llama",
-        "families": ["llama"],
+        "families": [
+          "llama"
+        ],
         "parameter_size": "3.2B",
         "quantization_level": "Q4_K_M"
       }
@@ -25,9 +27,47 @@
         "parent_model": "",
         "format": "gguf",
         "family": "qwen25vl",
-        "families": ["qwen25vl"],
+        "families": [
+          "qwen25vl"
+        ],
         "parameter_size": "8.3B",
         "quantization_level": "Q4_K_M"
+      }
+    },
+    {
+      "name": "gemma4:cloud",
+      "model": "gemma4:cloud",
+      "remote_model": "gemma4:31b",
+      "remote_host": "https://ollama.com:443",
+      "modified_at": "2026-12-20T10:12:03.118284Z",
+      "size": 384,
+      "digest": "8f1c3e5a8d0b6e2a7c4f9b1d3e5a7c9b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c",
+      "details": {
+        "parent_model": "",
+        "format": "",
+        "family": "gemma4",
+        "families": [
+          "gemma4"
+        ],
+        "parameter_size": "31B",
+        "quantization_level": ""
+      }
+    },
+    {
+      "name": "gpt-oss:120b-cloud",
+      "model": "gpt-oss:120b-cloud",
+      "modified_at": "2026-10-02T09:41:55.20981Z",
+      "size": 384,
+      "digest": "569662207105e6c0b4a5d6ee5e5a6f2e3a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d",
+      "details": {
+        "parent_model": "",
+        "format": "",
+        "family": "gptoss",
+        "families": [
+          "gptoss"
+        ],
+        "parameter_size": "116.8B",
+        "quantization_level": "MXFP4"
       }
     }
   ]

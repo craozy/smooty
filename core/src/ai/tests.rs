@@ -174,6 +174,27 @@ fn chosen_local_never_reaches_the_cloud() {
 }
 
 #[test]
+fn ollama_cloud_models_do_not_count_as_local() {
+    let bin = FakeBin::new();
+    bin.fixture("ollama-chat", "ollama-chat.ndjson", 200);
+    bin.config(r#"{"modeloLocal":"gemma4:cloud"}"#);
+    // Lo privado no sale de la PC, tampoco por la nube de Ollama.
+    let (got, _) = ask(&bin, Task::Clip, "texto privado");
+    assert_eq!(got.engine, "ninguno");
+    assert!(got.error.contains("nube de Ollama"), "{}", got.error);
+    // Con el motor Local elegido, tampoco.
+    bin.config(r#"{"motor":"local","modeloLocal":"gpt-oss:120b-cloud"}"#);
+    let (got, _) = ask(&bin, Task::Chat, "hola");
+    assert_eq!(got.engine, "ninguno");
+    assert!(got.error.contains("nube de Ollama"), "{}", got.error);
+    assert!(bin.names().is_empty(), "{:?}", bin.names());
+    // En automático, lo que no es privado puede usarlo.
+    bin.config(r#"{"modeloLocal":"gemma4:cloud"}"#);
+    let (got, _) = ask(&bin, Task::Chat, "hola");
+    assert_eq!(got.engine, "local");
+}
+
+#[test]
 fn private_tasks_never_fall_back_to_the_cloud() {
     let bin = FakeBin::new();
     bin.config(r#"{"motor":"nube"}"#);
