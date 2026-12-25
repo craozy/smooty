@@ -1,7 +1,7 @@
 //! A qué motor va cada pedido. Las tareas privadas (capturas, portapapeles y avisos, si su
-//! privacidad está prendida) van solo al local, sin respaldo. En automático: lo rápido al
-//! local y lo pesado (textos largos, explicaciones, imágenes) a la nube. Si el elegido no
-//! contesta, contesta el otro.
+//! privacidad está prendida) van solo al local, sin respaldo. Con un motor elegido (Local
+//! o Nube) va solo a ese. En automático: lo rápido al local y lo pesado (textos largos,
+//! explicaciones, imágenes) a la nube; si ese no contesta, contesta el otro.
 
 use crate::ai::{Config, Engine, Motor, Prompt, Task};
 
@@ -46,8 +46,8 @@ pub fn order(task: Task, cfg: &Config, prompt: &Prompt) -> Vec<Engine> {
         return vec![Engine::Local];
     }
     let first = match cfg.motor {
-        Motor::Local => Engine::Local,
-        Motor::Nube => Engine::Nube,
+        Motor::Local => return vec![Engine::Local],
+        Motor::Nube => return vec![Engine::Nube],
         Motor::Auto => match task {
             Task::Cmd | Task::Paleta => Engine::Local,
             // Para ver una imagen hace falta un modelo con visión.
@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn chosen_motor_goes_first_and_the_other_backs_it() {
+    fn a_chosen_motor_is_the_only_one() {
         let local = Config {
             motor: Motor::Local,
             ..Config::default()
@@ -141,7 +141,10 @@ mod tests {
             ..Config::default()
         };
         let long = "a".repeat(LONG + 1);
-        assert_eq!(order(Task::Chat, &local, &prompt(&long)), LOCAL_FIRST);
-        assert_eq!(order(Task::Cmd, &cloud, &prompt("hola")), CLOUD_FIRST);
+        assert_eq!(order(Task::Chat, &local, &prompt(&long)), [Engine::Local]);
+        assert_eq!(order(Task::Chat, &local, &with_image("x")), [Engine::Local]);
+        assert_eq!(order(Task::Cmd, &cloud, &prompt("hola")), [Engine::Nube]);
+        // Con la nube elegida, lo privado sigue siendo solo local.
+        assert_eq!(order(Task::Clip, &cloud, &prompt("hola")), [Engine::Local]);
     }
 }

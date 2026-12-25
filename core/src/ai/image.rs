@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ::image::imageops::FilterType;
 
 use crate::ai::curl::{self, Http, Net};
-use crate::ai::{Ai, Config, Fail, Provider, error_message, gemini, openai, scrub};
+use crate::ai::{Ai, Config, Fail, Motor, Provider, error_message, gemini, openai, scrub};
 use crate::proto::Event;
 use crate::sys::{cmd, date};
 
@@ -201,6 +201,12 @@ fn make(
     started: &dyn Fn(),
 ) -> Result<Vec<String>, String> {
     let provider = cfg.provider;
+    if cfg.motor == Motor::Local {
+        return Err(
+            "Elegiste el motor Local y crear fondos usa la nube: cambiá el motor a Automático o Nube en Ajustes → Inteligencia artificial."
+                .into(),
+        );
+    }
     if !provider.images() {
         return Err(format!(
             "{} no crea imágenes: para crear fondos elegí OpenAI o Google Gemini en Ajustes → Inteligencia artificial.",
@@ -281,9 +287,18 @@ mod tests {
         }
         assert!(bin.calls().is_empty(), "no se pidió nada");
         bin.config(r#"{"proveedor":"openai"}"#);
-        let (state, _, error) = state(&run(&bin, &req(4))[0]);
-        assert_eq!(state, "error");
+        let (got, _, error) = state(&run(&bin, &req(4))[0]);
+        assert_eq!(got, "error");
         assert!(error.contains("Falta la clave de OpenAI"), "{error}");
+        // Con el motor Local elegido no sale nada a la nube.
+        bin.key("openai", "sk-una-clave-larga");
+        bin.config(r#"{"motor":"local","proveedor":"openai"}"#);
+        let events = run(&bin, &req(4));
+        assert_eq!(events.len(), 1);
+        let (got, _, error) = state(&events[0]);
+        assert_eq!(got, "error");
+        assert!(error.contains("motor Local"), "{error}");
+        assert!(bin.calls().is_empty(), "no se pidió nada");
     }
 
     #[test]

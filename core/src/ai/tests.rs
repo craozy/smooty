@@ -116,14 +116,61 @@ fn falls_back_to_the_other_engine() {
     assert_eq!(got, answer("nube", "¡Hola! ¿En qué te ayudo?", ""));
     assert_eq!(bin.names(), ["ollama-chat", "anthropic"]);
 
-    // La nube con la clave mala: contesta el local.
+    // En automático, la nube con la clave mala: contesta el local.
+    let bin = FakeBin::new();
+    bin.key("anthropic", KEY);
+    bin.fixture("anthropic", "anthropic-401.json", 401);
+    bin.fixture("ollama-chat", "ollama-chat.ndjson", 200);
+    let long = "a".repeat(route::LONG + 1);
+    let (got, _) = ask(&bin, Task::Chat, &long);
+    assert_eq!(got.engine, "local");
+    assert_eq!(bin.names(), ["anthropic", "ollama-chat"]);
+}
+
+#[test]
+fn chosen_cloud_never_falls_back_to_local() {
     let bin = FakeBin::new();
     bin.config(r#"{"motor":"nube"}"#);
     bin.key("anthropic", KEY);
     bin.fixture("anthropic", "anthropic-401.json", 401);
     bin.fixture("ollama-chat", "ollama-chat.ndjson", 200);
     let (got, _) = ask(&bin, Task::Chat, "hola");
-    assert_eq!(got.engine, "local");
+    assert_eq!(got.engine, "ninguno");
+    assert!(
+        got.error.starts_with("Sin motor: elegiste el motor Nube."),
+        "{}",
+        got.error
+    );
+    assert!(got.error.contains("La clave de Anthropic no es válida"));
+    assert!(got.error.contains("cambiá el motor"), "{}", got.error);
+    assert_eq!(bin.names(), ["anthropic"]);
+}
+
+#[test]
+fn chosen_local_never_reaches_the_cloud() {
+    let bin = FakeBin::new();
+    bin.config(r#"{"motor":"local"}"#);
+    bin.key("anthropic", KEY);
+    bin.fixture("anthropic", "anthropic-stream.sse", 200);
+    bin.down("ollama-chat");
+    let long = "a".repeat(route::LONG * 2);
+    for (task, text) in [(Task::Chat, long.as_str()), (Task::Cmd, "listar")] {
+        let (got, deltas) = ask(&bin, task, text);
+        assert_eq!(got.engine, "ninguno");
+        assert!(
+            got.error.starts_with("Sin motor: elegiste el motor Local."),
+            "{}",
+            got.error
+        );
+        assert!(got.error.contains("cambiá el motor"), "{}", got.error);
+        assert!(deltas.is_empty());
+    }
+    assert!(
+        bin.names().iter().all(|n| n == "ollama-chat"),
+        "{:?}",
+        bin.names()
+    );
+    assert!(bin.stdin().iter().all(|s| !s.contains(KEY)));
 }
 
 #[test]
@@ -436,6 +483,13 @@ fn status_at_start_and_when_the_config_changes() {
             error: String::new(),
         }
     );
+    running.clear();
+    // Con el motor Local elegido no se crean imágenes.
+    bin.config(r#"{"motor":"local","proveedor":"openai"}"#);
+    assert!(matches!(
+        running.wait(is_status),
+        Event::AiStatus { cloud, images: false, .. } if cloud == "ok"
+    ));
     running.clear();
     std::fs::write(bin.path().join("secret-broken"), "").unwrap();
     running.tx.send(AiMsg::Status).unwrap();

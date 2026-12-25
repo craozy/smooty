@@ -735,7 +735,7 @@ impl Ai {
         Answer {
             engine: NO_ENGINE,
             text: String::new(),
-            error: no_engine(private, &reasons),
+            error: no_engine(private, cfg.motor, &reasons),
         }
     }
 
@@ -770,7 +770,7 @@ impl Ai {
                 models,
                 cloud: cloud.into(),
                 provider: provider.id().into(),
-                images: provider.images() && cloud == "ok",
+                images: provider.images() && cloud == "ok" && cfg.motor != Motor::Local,
             },
             Event::AiKey {
                 provider: provider.id().into(),
@@ -817,17 +817,33 @@ fn finish(text: String, json: bool) -> String {
     }
 }
 
-/// "Sin motor", con lo que le pasó a cada uno (que ya dice cómo arreglarlo).
-fn no_engine(private: bool, reasons: &[String]) -> String {
-    let mut msg = if private {
-        "Sin motor: esta función es privada y usa solo la IA local.".to_string()
-    } else {
-        "Sin motor.".to_string()
+/// Dónde se cambia el motor o la privacidad.
+const SETTINGS: &str = "Ajustes → Inteligencia artificial";
+
+/// "Sin motor", con lo que le pasó a cada uno (que ya dice cómo arreglarlo) y, si el motor
+/// lo eligió la persona, cómo cambiarlo.
+fn no_engine(private: bool, motor: Motor, reasons: &[String]) -> String {
+    let (head, tail) = match (private, motor) {
+        (true, _) => (
+            "Sin motor: esta función es privada y usa solo la IA local.".to_string(),
+            format!(" Para usar la nube, apagá su privacidad en {SETTINGS}."),
+        ),
+        (false, Motor::Local) => (
+            "Sin motor: elegiste el motor Local.".to_string(),
+            format!(" O cambiá el motor a Automático o Nube en {SETTINGS}."),
+        ),
+        (false, Motor::Nube) => (
+            "Sin motor: elegiste el motor Nube.".to_string(),
+            format!(" O cambiá el motor a Automático o Local en {SETTINGS}."),
+        ),
+        (false, Motor::Auto) => ("Sin motor.".to_string(), String::new()),
     };
+    let mut msg = head;
     for reason in reasons {
         msg.push(' ');
         msg.push_str(reason);
     }
+    msg.push_str(&tail);
     msg
 }
 
