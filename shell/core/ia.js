@@ -120,12 +120,20 @@ function engineName(e, ia, t) {
     return e === 'reglas' ? tr('En tu equipo, sin modelo') : '';
 }
 
+// Si `model` corre en la nube de Ollama (`:cloud`, `-cloud`): nunca cuenta como el motor local,
+// como en el núcleo.
+function isCloudModel(model) {
+    const m = String(model || '').trim().toLowerCase(), i = m.indexOf(':');
+    const name = i < 0 ? m : m.slice(0, i), tag = i < 0 ? '' : m.slice(i + 1);
+    return tag === 'cloud' || tag.endsWith('-cloud') || name.endsWith('-cloud');
+}
+
 // Qué motor respondería un pedido de tipo `kind`, como `eng` del prototipo. `st` es el último
 // `ai_status` del núcleo. Lo marcado como privado queda local aunque no haya. Un motor elegido a
 // mano (Local o Nube) es el único: si no está, ninguno. En Automático lo rápido va al local y lo
 // pesado a la nube, y si ese no está, el otro. 'none': ninguno.
 function engine(kind, ia, st) {
-    const s = st || {}, local = s.ollama === 'ok', nube = s.cloud === 'ok';
+    const s = st || {}, local = s.ollama === 'ok' && !isCloudModel(ia.modeloLocal), nube = s.cloud === 'ok';
     if (kind === 'dict' || kind === 'dictado')
         return 'local';
     const priv = { captura: 'privCaptura', clip: 'privClip', avisos: 'privAvisos' }[kind];

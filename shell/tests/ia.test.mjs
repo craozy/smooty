@@ -58,6 +58,14 @@ test('engine_follows_motor_privacy_and_what_is_there', () => {
     assert.equal(A.engine('rapido', ia, { ollama: '', cloud: '' }), 'none');
     assert.equal(A.engine('rapido', Object.assign({}, ia, { motor: 'nube' }), both), 'nube');
     // Un motor elegido a mano es el único: sin él, ninguno (el respaldo es solo de Automático).
+    // Un modelo de la nube de Ollama no es el motor local, aunque Ollama esté prendido.
+    const nubeOllama = Object.assign({}, ia, { modeloLocal: 'gpt-oss:120b-cloud' });
+    assert.equal(A.engine('rapido', nubeOllama, both), 'nube');
+    assert.equal(A.engine('clip', nubeOllama, both), 'none');
+    assert.equal(A.engine('rapido', Object.assign({}, nubeOllama, { modeloLocal: 'gemma4:cloud', motor: 'local' }), both), 'none');
+    assert.equal(A.engine('rapido', Object.assign({}, ia, { modeloLocal: 'qwen3-cloud:8b' }), { ollama: 'ok', cloud: '' }), 'none');
+    assert.ok(A.isCloudModel(' GEMMA4:Cloud '));
+    assert.ok(!A.isCloudModel('llama3.2:3b'));
     const local = Object.assign({}, ia, { motor: 'local' }), nube = Object.assign({}, ia, { motor: 'nube' });
     assert.equal(A.engine('rapido', local, { ollama: 'sin_ollama', cloud: 'ok' }), 'none');
     assert.equal(A.engine('pesado', local, { ollama: 'apagado', cloud: 'ok' }), 'none');

@@ -714,14 +714,8 @@ impl Ai {
         let private = route::private(task, cfg);
         let mut reasons = Vec::new();
         for engine in route::order(task, cfg, prompt) {
-            // Un modelo de la nube de Ollama nunca es el motor local: el chip «Local»
-            // siempre dice la verdad.
-            if engine == Engine::Local && ollama::is_cloud_model(&cfg.local_model) {
-                reasons.push(format!(
-                    "El modelo local «{}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {}») en Ajustes → Inteligencia artificial.",
-                    cfg.local_model,
-                    models::LOCAL
-                ));
+            if let Some(reason) = not_local(cfg, engine) {
+                reasons.push(reason);
                 continue;
             }
             let mut got = String::new();
@@ -753,7 +747,10 @@ impl Ai {
     pub fn test(&self, cfg: &Config, engine: Engine) -> Event {
         let start = Instant::now();
         let prompt = Prompt::text("", "Respondé solo: ok");
-        let result = self.ask_engine(cfg, engine, &prompt, &AtomicBool::new(false), &mut |_| {});
+        let result = match not_local(cfg, engine) {
+            Some(reason) => Err(Fail::Unavailable(reason)),
+            None => self.ask_engine(cfg, engine, &prompt, &AtomicBool::new(false), &mut |_| {}),
+        };
         Event::AiTest {
             engine: engine.name().into(),
             ok: result.is_ok(),
@@ -791,6 +788,18 @@ impl Ai {
             },
         ]
     }
+}
+
+/// Si `engine` es el local pero su modelo corre en la nube de Ollama, por qué no se usa: nunca
+/// es el motor local, así el chip «Local» siempre dice la verdad.
+fn not_local(cfg: &Config, engine: Engine) -> Option<String> {
+    (engine == Engine::Local && ollama::is_cloud_model(&cfg.local_model)).then(|| {
+        format!(
+            "El modelo local «{}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {}») en Ajustes → Inteligencia artificial.",
+            cfg.local_model,
+            models::LOCAL
+        )
+    })
 }
 
 /// Los errores de curl hablando con la nube.

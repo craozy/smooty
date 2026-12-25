@@ -206,6 +206,24 @@ fn ollama_cloud_models_do_not_count_as_local() {
 }
 
 #[test]
+fn testing_the_local_engine_with_a_cloud_model_never_reaches_it() {
+    let bin = FakeBin::new();
+    bin.fixture("ollama-chat", "ollama-chat.ndjson", 200);
+    bin.config(r#"{"modeloLocal":"gpt-oss:120b-cloud"}"#);
+    let ai = bin.ai();
+    let Event::AiTest {
+        engine, ok, error, ..
+    } = ai.test(&ai.config(), Engine::Local)
+    else {
+        panic!("no es un AiTest");
+    };
+    assert_eq!(engine, "local");
+    assert!(!ok);
+    assert!(error.contains("nube de Ollama"), "{error}");
+    assert!(bin.names().is_empty(), "{:?}", bin.names());
+}
+
+#[test]
 fn private_tasks_never_fall_back_to_the_cloud() {
     let bin = FakeBin::new();
     bin.config(r#"{"motor":"nube"}"#);
