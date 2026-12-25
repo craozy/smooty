@@ -152,7 +152,8 @@ test('ai_messages_from_the_core', t => {
     assert.equal(I.message('en', 'Falta la clave de OpenAI: guardala en Ajustes → Inteligencia artificial.'),
         'The OpenAI key is missing: save it in Settings → Artificial intelligence.');
     assert.equal(I.message('pt', 'No se pudo hablar con OpenRouter: se cortó'), 'Não foi possível falar com OpenRouter: se cortó');
-    const dir = at('../core/src/ai/');
+    // `SMOOTY_CORE_AI` permite probar contra la carpeta del núcleo de otra rama.
+    const dir = process.env.SMOOTY_CORE_AI ? new URL('file://' + process.env.SMOOTY_CORE_AI.replace(/\/?$/, '/')) : at('../core/src/ai/');
     if (!existsSync(dir)) {
         t.diagnostic('core/src/ai todavía no está en esta rama: solo se revisan los ejemplos');
         return;
@@ -162,7 +163,8 @@ test('ai_messages_from_the_core', t => {
     for (const f of readdirSync(dir).filter(f => f.endsWith('.rs') && !/^(tests|testing)\.rs$/.test(f))) {
         const src = readFileSync(new URL(f, dir), 'utf8').split('#[cfg(test)]')[0];
         for (const m of src.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
-            const s = m[1];
+            // Las colas que se pegan a otro mensaje empiezan con un espacio.
+            const s = m[1].replace(/^\s+/, '');
             if (/^[A-ZÁÉÍÓÚ¿]/.test(s) && s.includes(' ') && !s.includes('://') && !NO.some(r => r.test(s))) {
                 let n = 0;
                 msgs.add(s.replace(/\{[^}]*\}/g, () => '{' + n++ + '}'));
@@ -171,6 +173,26 @@ test('ai_messages_from_the_core', t => {
     }
     assert.ok(msgs.size > 20, String(msgs.size));
     assert.deepEqual([...msgs].filter(m => !(m in I.DICT.en)), []);
+});
+
+// "Sin motor" llega armado: la cabeza, el motivo de cada motor y la cola, unidos con espacios.
+// Cada oración se traduce.
+test('composed_no_engine_message_is_fully_translated', () => {
+    const msg = 'Sin motor: elegiste el motor Local. Ollama no está prendido: prendelo con «sudo systemctl enable --now ollama». ' +
+        'O cambiá el motor a Automático o Nube en Ajustes → Inteligencia artificial.';
+    assert.equal(I.message('en', msg), 'No engine: you chose the Local engine. Ollama isn\'t running: start it with “sudo systemctl enable --now ollama”. ' +
+        'Or switch the engine to Automatic or Cloud in Settings → Artificial intelligence.');
+    assert.equal(I.message('pt', msg), 'Sem motor: você escolheu o motor Local. O Ollama não está ligado: ligue com “sudo systemctl enable --now ollama”. ' +
+        'Ou mude o motor para Automático ou Nuvem em Configurações → Inteligência artificial.');
+    const priv = 'Sin motor: esta función es privada y usa solo la IA local. Falta Ollama: instalalo con «sudo pacman -S ollama» y bajá un modelo con «ollama pull llama3.2:3b». ' +
+        'Para usar la nube, apagá su privacidad en Ajustes → Inteligencia artificial.';
+    assert.equal(I.message('en', priv), 'No engine: this feature is private and only uses the local AI. Ollama is missing: install it with “sudo pacman -S ollama” and pull a model with “ollama pull llama3.2:3b”. ' +
+        'To use the cloud, turn off its privacy in Settings → Artificial intelligence.');
+    // Un error con su motivo (": " y mayúscula) también.
+    assert.equal(I.message('en', 'Sin motor. No se pudo hablar con Ollama: Connection refused'), 'No engine. Couldn\'t talk to Ollama: Connection refused');
+    // Lo que no se conoce queda como está, y una oración sola sigue igual.
+    assert.equal(I.message('en', 'Algo raro. Otra cosa.'), 'Algo raro. Otra cosa.');
+    assert.equal(I.message('en', 'Sin motor.'), 'No engine.');
 });
 
 // Los textos de las propiedades que se ven pasan por I18n.

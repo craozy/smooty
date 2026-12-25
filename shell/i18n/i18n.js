@@ -86,7 +86,29 @@ function message(lang, text) {
             return fill(p.to, args);
         }
     }
+    // Varias oraciones unidas con espacios (como "Sin motor" del núcleo): primero por los puntos y
+    // después por los dos puntos, cuando sigue una mayúscula o «.
+    for (const mark of ['.', ':']) {
+        const parts = sentences(text, mark);
+        if (parts.length > 1)
+            return parts.map(part => message(lang, part)).join(' ');
+    }
     return text;
+}
+
+// `text` partido después de cada `mark` seguido de un espacio y una mayúscula o «; cada parte
+// conserva su signo.
+function sentences(text, mark) {
+    const out = [];
+    let from = 0;
+    for (let i = 0; i + 2 < text.length; i++) {
+        if (text[i] === mark && text[i + 1] === ' ' && /[A-ZÁÉÍÓÚÑ¿«]/.test(text[i + 2])) {
+            out.push(text.slice(from, i + 1));
+            from = i + 2;
+        }
+    }
+    out.push(text.slice(from));
+    return out;
 }
 
 // Una combinación de teclas (`Super + Mayús + Espacio`) para mostrar. En la configuración

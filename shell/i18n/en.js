@@ -998,5 +998,10 @@ var T = {
     'No se entendió la respuesta de OpenAI.': 'OpenAI\'s answer couldn\'t be understood.',
     'OpenAI no devolvió ninguna imagen.': 'OpenAI didn\'t return any image.',
     '(Se cortó: {0})': '(Cut off: {0})',
-    'Cancelado.': 'Canceled.'
+    'Cancelado.': 'Canceled.',
+    'Ajustes → Inteligencia artificial': 'Settings → Artificial intelligence',
+    'Para usar la nube, apagá su privacidad en {0}.': 'To use the cloud, turn off its privacy in {0}.',
+    'O cambiá el motor a Automático o Nube en {0}.': 'Or switch the engine to Automatic or Cloud in {0}.',
+    'O cambiá el motor a Automático o Local en {0}.': 'Or switch the engine to Automatic or Local in {0}.',
+    'El modelo local «{0}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {1}») en Ajustes → Inteligencia artificial.': 'The local model “{0}” runs in Ollama\'s cloud: choose one downloaded to this PC (for example “ollama pull {1}”) in Settings → Artificial intelligence.'
 };
