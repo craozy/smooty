@@ -513,3 +513,40 @@ test('core_does_not_use_ctl', () => {
     const ctl = readFileSync(new URL('../core/Ctl.qml', import.meta.url), 'utf8');
     assert.match(ctl, /function onWebChosen\(screen, point, path\)/);
 });
+
+// Inteligencia artificial: el estado de los motores, las claves (solo si hay y cómo terminan) y
+// las pruebas.
+test('initial_has_no_ai_engines', () => {
+    const s = plain(K.initial());
+    assert.deepEqual(s.ai, { ollama: '', models: [], cloud: '', provider: '', images: false });
+    assert.deepEqual(s.aiKeys, {});
+    assert.deepEqual(s.aiTests, {});
+});
+
+test('reduce_ai_status_keys_and_tests', () => {
+    let s = K.initial();
+    s = K.reduce(s, { ev: 'ai_status', ollama: 'ok', models: ['llama3.2:3b'], cloud: 'sin_clave', provider: 'anthropic', images: false });
+    assert.deepEqual(plain(s.ai), { ollama: 'ok', models: ['llama3.2:3b'], cloud: 'sin_clave', provider: 'anthropic', images: false });
+    // De la clave solo queda si se guardó y cómo termina, aunque el evento trajera algo más.
+    s = K.reduce(s, { ev: 'ai_key', provider: 'openai', saved: true, last4: 'x9Qz', error: '', key: 'sk-entera' });
+    assert.deepEqual(plain(s.aiKeys), { openai: { saved: true, last4: 'x9Qz', error: '' } });
+    assert.doesNotMatch(JSON.stringify(s), /sk-entera/);
+    s = K.reduce(s, { ev: 'ai_key', provider: 'openai', saved: false, last4: '', error: '' });
+    assert.deepEqual(plain(s.aiKeys.openai), { saved: false, last4: '', error: '' });
+    s = Object.assign({}, s, { aiTests: K.aiTesting(s.aiTests, 'local') });
+    assert.deepEqual(plain(s.aiTests), { local: { busy: true, ok: false, ms: 0, error: '' } });
+    s = K.reduce(s, { ev: 'ai_test', engine: 'local', ok: true, ms: 840, error: '' });
+    assert.deepEqual(plain(s.aiTests.local), { busy: false, ok: true, ms: 840, error: '' });
+    // Lo que va y viene de cada pedido no es estado.
+    for (const ev of ['ai_delta', 'ai_done', 'ai_image', 'dictate'])
+        assert.equal(K.reduce(s, { ev, id: 1 }), s, ev);
+});
+
+test('ai_ask_request_drops_empty_images', () => {
+    assert.deepEqual(plain(K.aiAskRequest(3, 'chat', [{ role: 'user', text: 'hola', image: '' }, { role: 'assistant', text: 'buenas' }, { role: 'user', text: '¿y esto?', image: '/tmp/c.png' }], 'sistema', false)), {
+        cmd: 'ai_ask', id: 3, task: 'chat',
+        messages: [{ role: 'user', text: 'hola' }, { role: 'assistant', text: 'buenas' }, { role: 'user', text: '¿y esto?', image: '/tmp/c.png' }],
+        system: 'sistema', json: false
+    });
+    assert.deepEqual(plain(K.aiAskRequest(4, 'cmd', [{ role: 'user', text: 'x' }], '', true)), { cmd: 'ai_ask', id: 4, task: 'cmd', messages: [{ role: 'user', text: 'x' }], json: true });
+});

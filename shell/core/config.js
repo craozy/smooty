@@ -10,7 +10,9 @@ var DEF = {
     // Rotación automática de fondos: prendida, cada cuántos minutos ('dia': una vez por día), en
     // qué orden y la hora del último cambio (ms desde 1970; 0: ninguno).
     rotar: 'no', cada: '60', orden: 'azar', rotado: 0,
-    mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
+    mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'ctl', 'bell', 'set'] },
+    // Marca de que la barra ya tiene el asistente (ver `leer`).
+    iaMig: 1,
     // Módulos vecinos que comparten isla (ver groups.js) y la línea entre ellos.
     grupos: [], divisor: 'si',
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
@@ -39,14 +41,24 @@ var DEF = {
     atajos: {}, teclado: '', generar: '', pantallas: {},
     ses: '', dmw: 1, dmu: 1,
     // El idioma de la shell; `idioma` es el estilo del módulo del teclado.
-    lengua: 'auto'
+    lengua: 'auto',
+    // Inteligencia artificial: los motores, la privacidad y las funciones. Las claves de API van
+    // al llavero del sistema, nunca acá.
+    ia: {
+        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: 'claude-sonnet-5-6',
+        privCaptura: 1, privClip: 1, privAvisos: 1, whisper: 'base',
+        funciones: { asistente: 1, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
+    }
 };
+
+// El modelo de cada proveedor de la nube si no se eligió otro (el primero de `ia.js`).
+var NUBE = { anthropic: 'claude-sonnet-5-6', openai: 'gpt-5', gemini: 'gemini-2.5-pro', openrouter: 'auto' };
 
 // Tiempos de Energía: [valor, texto], como `min` del prototipo.
 var MIN = [['nunca', 'Nunca'], ['1', '1 minuto'], ['5', '5 minutos'], ['10', '10 minutos'], ['12', '12 minutos'], ['20', '20 minutos'], ['30', '30 minutos'], ['60', '1 hora']];
 var MINUTOS = MIN.map(m => m[0]);
 
-var MO_KEYS = ['run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
+var MO_KEYS = ['ia', 'run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
 var ZONES = ['izq', 'cen', 'der'];
 
 // Claves numéricas: [mínimo, máximo] de los controles de Ajustes.
@@ -76,6 +88,7 @@ var TIMES = ['rotado'];
 // Claves con opciones fijas.
 var ENUMS = {
     zenDef: [1],
+    iaMig: [1],
     barra: ['islas', 'continua', 'notch'],
     // El notch: lo de los costados, su color y si lleva la cámara y el parlante dibujados.
     costados: ['pestanas', 'sueltos'],
@@ -218,6 +231,33 @@ function cleanPlantillas(raw) {
         .map(p => ({ entrada: p.entrada, salida: p.salida }));
 }
 
+// Un nombre de modelo: sin espacios, de hasta 100 letras.
+function isModel(v) {
+    return typeof v === 'string' && /^[^\s\u0000-\u001f]{1,100}$/.test(v);
+}
+
+// La configuración de la IA, clave por clave; lo que no sirve, de fábrica. Lo que no es de la
+// lista (una clave de API, por ejemplo) no se guarda.
+function cleanIa(raw) {
+    const r = isObject(raw) ? raw : {}, d = DEF.ia, f = isObject(r.funciones) ? r.funciones : {};
+    const bit = (v, def) => v === 0 || v === 1 ? v : def;
+    const proveedor = Object.prototype.hasOwnProperty.call(NUBE, r.proveedor) ? r.proveedor : d.proveedor;
+    const out = {
+        motor: ['auto', 'local', 'nube'].indexOf(r.motor) >= 0 ? r.motor : d.motor,
+        modeloLocal: isModel(r.modeloLocal) ? r.modeloLocal : d.modeloLocal,
+        proveedor: proveedor,
+        modeloNube: isModel(r.modeloNube) ? r.modeloNube : NUBE[proveedor],
+        privCaptura: bit(r.privCaptura, d.privCaptura),
+        privClip: bit(r.privClip, d.privClip),
+        privAvisos: bit(r.privAvisos, d.privAvisos),
+        whisper: ['base', 'small'].indexOf(r.whisper) >= 0 ? r.whisper : d.whisper,
+        funciones: {}
+    };
+    for (const k in d.funciones)
+        out.funciones[k] = bit(f[k], d.funciones[k]);
+    return out;
+}
+
 // Claves compuestas → su limpieza. Lo inválido se descarta.
 var COMPOUND = {
     mudas: cleanNames,
@@ -225,7 +265,8 @@ var COMPOUND = {
     temas: cleanTemas,
     atajos: cleanAtajos,
     pantallas: cleanPantallas,
-    plantillas: cleanPlantillas
+    plantillas: cleanPlantillas,
+    ia: cleanIa
 };
 
 // Acepta un objeto o el texto de config.json. Siempre devuelve un objeto nuevo.
@@ -285,5 +326,13 @@ function leer(text, cambios) {
     // Los temas que eligió la persona antes de leer ganan: la migración de Zen no los toca.
     if (isObject(cambios) && 'temas' in cambios)
         raw.zenDef = 1;
+    // Un config.json de antes del asistente: se suma una vez al principio de la derecha (si no
+    // estaba ya en la barra). Los módulos que la persona cambió antes de leer ganan.
+    if (raw.iaMig !== 1 && !(isObject(cambios) && 'mods' in cambios) && isObject(raw.mods)) {
+        const m = raw.mods, enBarra = ZONES.some(z => Array.isArray(m[z]) && m[z].indexOf('ia') >= 0);
+        if (!enBarra)
+            raw.mods = Object.assign({}, m, { der: ['ia'].concat(Array.isArray(m.der) ? m.der : []) });
+    }
+    raw.iaMig = 1;
     return { roto: false, c: sanitize(Object.assign(raw, cambios)) };
 }

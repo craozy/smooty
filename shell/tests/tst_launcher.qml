@@ -4,6 +4,8 @@ import Quickshell
 import "../panels"
 import "../widgets"
 import "../panels/launcher.js" as L
+import Quickshell.Io
+import "../core"
 
 // El lanzador: teclado, clic, apps (también las de terminal) y la calculadora.
 TestCase {
@@ -93,7 +95,7 @@ TestCase {
 
     function test_field_has_focus() {
         const campo = buscar(Field)[0];
-        compare(campo.placeholder, "Buscar apps, o = para calcular");
+        compare(campo.placeholder, "Buscar apps, = para calcular, o una frase");
         compare(campo.icon, "search");
         verify(campo.activeFocus);
         compare(filas().map(f => f.text), ["Archivos", "btop", "Mapas"]);
@@ -202,5 +204,115 @@ TestCase {
         compare(L.fmt(5e-7), "0,0000005");
         compare(L.fmt(5e-9), "0,00000001");
         compare(L.fmt(1e21), "1e+21");
+    }
+
+    // ---------- el lanzador que entiende frases ----------
+
+    // Escribe de una vez, sin crear filas letra por letra.
+    function poner(texto) {
+        buscar(Field)[0].text = texto;
+    }
+
+    function porNombre(nombre) {
+        const out = [];
+        const bajar = item => {
+            if (item.objectName === nombre && item.visible)
+                out.push(item);
+            for (let i = 0; i < item.children.length; i++)
+                bajar(item.children[i]);
+        };
+        bajar(lanzador);
+        return out;
+    }
+
+    function test_ai_action_row_on_top_and_confirmation() {
+        poner("apagá en 30 minutos");
+        compare(filas().map(f => f.text), ["Apagar en 30 minutos"]);
+        compare(filas()[0].trailing, "Pide confirmación");
+        keyClick(Qt.Key_Return);
+        // Pide confirmar en el lugar de las filas; nada corre todavía.
+        compare(filas().filter(f => f.visible).length, 0);
+        const tarjeta = porNombre("confirmacion")[0];
+        verify(tarjeta);
+        verify(/^Apagar a las \d\d:\d\d, en 30 minutos$/.test(porNombre("confirmacion-texto")[0].text));
+        const apagar = () => Quickshell.ejecutado.filter(c => c[0] === "shutdown");
+        compare(apagar(), []);
+        mouseClick(porNombre("confirmacion-no")[0]);
+        compare(porNombre("confirmacion").length, 0);
+        compare(filas().map(f => f.text), ["Apagar en 30 minutos"]);
+        compare(cierres, 0);
+        keyClick(Qt.Key_Return);
+        compare(porNombre("confirmacion-si")[0].text, "Programar");
+        // Enter también confirma.
+        keyClick(Qt.Key_Return);
+        compare(apagar(), [["shutdown", "-h", "+30"]]);
+        compare(cierres, 1);
+        Ia.cancelShutdown();
+    }
+
+    function test_ai_action_without_confirmation_goes_to_the_assistant() {
+        Ia.reset();
+        poner("poné el modo claro");
+        compare(filas()[0].text, "Poner el modo claro");
+        compare(filas()[0].trailing, "Lo hace el asistente");
+        keyClick(Qt.Key_Return);
+        compare(Panels.current, "ai");
+        compare(Config.c.modo, "claro");
+        compare(Ia.msgs.get(1).card, "done");
+        Panels.close();
+        Ia.undo(1);
+        compare(Config.c.modo, "oscuro");
+        Ia.reset();
+    }
+
+    function test_ask_the_ai_row_with_its_engine() {
+        Ia.reset();
+        verify(Core);
+        Stub.proceso.running = true;
+        Stub.proceso.escrito = [];
+        poner("qué es wayland");
+        compare(filas().map(f => f.text), ["Preguntar a la IA: «qué es wayland»"]);
+        // Sin motores, la etiqueta dice que no hay.
+        compare(porNombre("chip-ia")[0].engine, "none");
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "ai_status", ollama: "ok", models: [], cloud: "sin_clave", provider: "anthropic", images: false }));
+        compare(porNombre("chip-ia")[0].engine, "local");
+        keyClick(Qt.Key_Return);
+        compare(Panels.current, "ai");
+        const p = Stub.proceso.escrito.map(l => JSON.parse(l)).filter(x => x.cmd === "ai_ask");
+        compare(p.length, 1);
+        compare(p[0].messages, [{ role: "user", text: "qué es wayland" }]);
+        Panels.close();
+        Ia.reset();
+    }
+
+    function test_ask_row_goes_last_with_apps() {
+        // "mapas nav" también encuentra Mapas (Navegación): la app va primero.
+        iconos(1);
+        poner("mapas nav");
+        compare(filas().map(f => f.text), ["Mapas", "Preguntar a la IA: «mapas nav»"]);
+    }
+
+    function test_wallpaper_search_goes_straight_to_the_web() {
+        poner("fondos con montañas");
+        compare(filas()[0].text, "Buscar fondos: montañas");
+        compare(filas()[0].trailing, "Fondos de la web");
+        keyClick(Qt.Key_Return);
+        compare(Settings.shown, true);
+        compare(Settings.tab, "apariencia");
+        compare(Settings.webQuery, "montañas");
+        compare(Settings.jump, "mc-web");
+        Settings.close();
+        Settings.jump = "";
+    }
+
+    function test_no_ai_rows_when_turned_off() {
+        const ia = Config.c.ia;
+        // Las tres apps se vuelven a armar con el cambio.
+        iconos(3);
+        Config.set("ia", Object.assign({}, ia, { funciones: Object.assign({}, ia.funciones, { lanzador: 0 }) }));
+        compare(buscar(Field)[0].placeholder, "Buscar apps, o = para calcular");
+        poner("apagá en 30 minutos");
+        compare(filas().length, 0);
+        Config.set("ia", ia);
     }
 }

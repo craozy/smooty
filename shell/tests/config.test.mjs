@@ -11,9 +11,9 @@ const clean = raw => plain(C.sanitize(raw));
 test('def_has_the_prototype_values', () => {
     assert.equal(def.barra, 'islas');
     assert.equal(def.espacios, 5);
-    assert.deepEqual(def.mods, { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] });
+    assert.deepEqual(def.mods, { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'ctl', 'bell', 'set'] });
     assert.deepEqual(plain(C.ZONES), ['izq', 'cen', 'der']);
-    assert.equal(C.MO_KEYS.length, 13);
+    assert.equal(C.MO_KEYS.length, 14);
 });
 
 test('sanitize_defaults_on_garbage', () => {
@@ -153,7 +153,7 @@ test('stage_four_defaults', () => {
         assert.equal(clean({ [k]: 'x' })[k], 'x', k);
         assert.equal(clean({ [k]: 3 })[k], '', k);
     }
-    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'ia', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
 });
 
 test('sanitize_compound_keys', () => {
@@ -319,4 +319,47 @@ test('rotation_keys', () => {
         assert.deepEqual([r.rotar, r.cada, r.orden, r.rotado], ['no', '60', 'azar', 0], JSON.stringify(raw));
     }
     assert.equal(clean({ rotado: 1798000000000.7 }).rotado, 1798000000001);
+});
+
+// Inteligencia artificial: lo de Ajustes, sin claves.
+test('ia_defaults_are_the_plan_ones', () => {
+    assert.deepEqual(def.ia, {
+        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: 'claude-sonnet-5-6',
+        privCaptura: 1, privClip: 1, privAvisos: 1, whisper: 'base',
+        funciones: { asistente: 1, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
+    });
+    assert.equal(def.iaMig, 1);
+});
+
+test('ia_is_cleaned_key_by_key', () => {
+    assert.deepEqual(clean({ ia: null }).ia, def.ia);
+    assert.deepEqual(clean({ ia: 'x' }).ia, def.ia);
+    const c = clean({ ia: { motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-5-mini', privClip: 0, whisper: 'small', funciones: { asistente: 0, raro: 1 }, clave: 'sk-secreta' } });
+    assert.deepEqual(c.ia, {
+        motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-5-mini',
+        privCaptura: 1, privClip: 0, privAvisos: 1, whisper: 'small',
+        funciones: { asistente: 0, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
+    });
+    // Nada de claves ni de valores raros.
+    const bad = clean({ ia: { motor: 'x', modeloLocal: 'a b', proveedor: 'yo', modeloNube: '', privCaptura: 2, whisper: 'large', funciones: { lanzador: '1' } } }).ia;
+    assert.deepEqual(bad, def.ia);
+    // Sin modelo de la nube, el primero del proveedor.
+    for (const [p, m] of [['openai', 'gpt-5'], ['gemini', 'gemini-2.5-pro'], ['openrouter', 'auto']])
+        assert.equal(clean({ ia: { proveedor: p } }).ia.modeloNube, m, p);
+    assert.equal(clean({ ia: { modeloLocal: 'x'.repeat(101) } }).ia.modeloLocal, 'llama3.2:3b');
+});
+
+// El asistente se suma una vez a la barra de quien ya tenía la suya guardada.
+test('assistant_joins_an_older_bar_once', () => {
+    const viejo = JSON.stringify({ mods: { izq: ['run'], cen: ['clock'], der: ['ctl', 'set'] } });
+    const r = plain(C.leer(viejo, {}));
+    assert.deepEqual(r.c.mods, { izq: ['run'], cen: ['clock'], der: ['ia', 'ctl', 'set'] });
+    assert.equal(r.c.iaMig, 1);
+    // Si ya estaba, no se repite; si se sacó después, no vuelve.
+    assert.deepEqual(plain(C.leer(JSON.stringify({ mods: { izq: ['ia'], cen: [], der: ['set'] } }), {})).c.mods, { izq: ['ia'], cen: [], der: ['set'] });
+    assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, mods: { izq: [], cen: [], der: ['set'] } }), {})).c.mods, { izq: [], cen: [], der: ['set'] });
+    // Los módulos que la persona cambió antes de leer ganan.
+    assert.deepEqual(plain(C.leer(viejo, { mods: { izq: [], cen: [], der: ['set'] } })).c.mods, { izq: [], cen: [], der: ['set'] });
+    // Un config.json nuevo ya lo trae.
+    assert.deepEqual(plain(C.leer('{}', {})).c.mods, def.mods);
 });

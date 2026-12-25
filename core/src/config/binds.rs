@@ -50,6 +50,7 @@ pub const ACTIONS: &[Action] = &[
     action("ctl", "Centro de control", "shell", "Super + D"),
     action("clip", "Portapapeles", "shell", "Super + V"),
     action("notes", "Notificaciones", "shell", "Super + N"),
+    action("asistente", "Asistente", "shell", "Super + A"),
     action("ajustes", "Ajustes", "shell", "Super + ,"),
     action(
         "cerrar",
@@ -266,6 +267,7 @@ fn run(kind: Kind, lua: bool, id: &str, i: usize, apps: &Apps) -> Result<Run, St
         "ctl" => ipc("panel toggle ctl"),
         "clip" => ipc("panel toggle clip"),
         "notes" => ipc("panel toggle notes"),
+        "asistente" => ipc("panel toggle ai"),
         "ajustes" => ipc("settings toggle"),
         _ if lua => Ok(Run::Native(native_lua(id, i))),
         _ => Ok(Run::Native(native(kind, id, i))),
@@ -446,6 +448,7 @@ mod tests {
                 "ctl",
                 "clip",
                 "notes",
+                "asistente",
                 "ajustes",
                 "cerrar",
                 "completa",
@@ -458,7 +461,8 @@ mod tests {
             ]
         );
         assert_eq!(list[0].keys, "Super + Espacio");
-        assert_eq!(list[13].keys, "Super + ,");
+        assert_eq!(list[13].keys, "Super + A");
+        assert_eq!(list[14].keys, "Super + ,");
         assert_eq!(
             list.iter()
                 .filter(|a| a.mods_only)
@@ -472,8 +476,8 @@ mod tests {
     #[test]
     fn every_default_renders_everywhere() {
         for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
-            // 18 filas sueltas, 2 de 4 flechas y 2 de 9 espacios.
-            assert_eq!(built(kind, &[]).len(), 18 + 2 * 4 + 2 * 9);
+            // 19 filas sueltas, 2 de 4 flechas y 2 de 9 espacios.
+            assert_eq!(built(kind, &[]).len(), 19 + 2 * 4 + 2 * 9);
         }
     }
 
@@ -559,6 +563,7 @@ mod tests {
             ("Mod4+d", "panel toggle ctl"),
             ("Mod4+v", "panel toggle clip"),
             ("Mod4+n", "panel toggle notes"),
+            ("Mod4+a", "panel toggle ai"),
             ("Mod4+comma", "settings toggle"),
         ] {
             has(

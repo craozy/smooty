@@ -1,0 +1,314 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { load, plain } from './run.mjs';
+
+const A = load(new URL('../core/ia.js', import.meta.url));
+const C = load(new URL('../core/config.js', import.meta.url));
+const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
+const proto = src => new Function(`return (${src})`)();
+
+const ctx = { brillo: 70, volumen: 50 };
+const intent = (s, c) => plain(A.intent(s, c || ctx));
+
+test('models_providers_and_functions_are_the_prototype_ones', () => {
+    const LM = proto(html.match(/^const LM=(\[.*?\]);$/m)[1]);
+    assert.deepEqual(plain(A.LM), LM.map(m => m.slice(0, 4)));
+    const PROV = proto(html.match(/^const PROV=(\{.*?\});$/m)[1]);
+    assert.deepEqual(plain(A.PROV), PROV);
+    assert.deepEqual(plain(A.PROVIDERS), Object.keys(PROV));
+    const AIF = proto(html.match(/^const AIF=(\[.*?\]);$/m)[1]);
+    // Las funciones son las de la config; "Ordenar ventanas" va con el asistente.
+    const keys = { asis: 'asistente', run: 'lanzador', shot: 'captura', clip: 'clip', dict: 'dictado', noti: 'avisos', gen: 'crear', pal: 'paleta', term: 'terminal' };
+    assert.deepEqual(plain(A.FUNCS), AIF.filter(f => f[0] in keys).map(f => [keys[f[0]], ...f.slice(1)]));
+    assert.deepEqual(plain(A.FUNCS).map(f => f[0]), Object.keys(plain(C.DEF.ia.funciones)));
+    const SUG = proto(html.match(/^const SUG=(\[.*?\]);$/m)[1]);
+    assert.deepEqual(plain(A.SUG), SUG);
+});
+
+test('motor_texts', () => {
+    assert.equal(A.motorText('local'), 'Motor local');
+    assert.equal(A.motorText('nube'), 'Motor en la nube');
+    assert.equal(A.motorText('auto'), 'Automático: local y nube');
+    assert.match(A.motorDesc('nube', 'OpenAI'), /^Todo va a OpenAI/);
+});
+
+test('engine_follows_motor_privacy_and_what_is_there', () => {
+    const ia = plain(C.DEF.ia);
+    const both = { ollama: 'ok', cloud: 'ok', images: true };
+    assert.equal(A.engine('rapido', ia, both), 'local');
+    assert.equal(A.engine('pesado', ia, both), 'nube');
+    assert.equal(A.engine('gen', ia, both), 'nube');
+    assert.equal(A.engine('clip', ia, both), 'local');
+    assert.equal(A.engine('dict', ia, both), 'local');
+    // Lo privado nunca va a la nube, ni de respaldo.
+    assert.equal(A.engine('clip', ia, { ollama: 'sin_ollama', cloud: 'ok' }), 'none');
+    assert.equal(A.engine('clip', Object.assign({}, ia, { privClip: 0 }), { ollama: 'sin_ollama', cloud: 'ok' }), 'nube');
+    // Si el elegido no está, el otro; si ninguno, ninguno.
+    assert.equal(A.engine('pesado', ia, { ollama: 'ok', cloud: 'sin_clave' }), 'local');
+    assert.equal(A.engine('rapido', ia, { ollama: 'apagado', cloud: 'ok' }), 'nube');
+    assert.equal(A.engine('rapido', ia, { ollama: '', cloud: '' }), 'none');
+    assert.equal(A.engine('rapido', Object.assign({}, ia, { motor: 'nube' }), both), 'nube');
+    assert.equal(A.engine('pesado', Object.assign({}, ia, { motor: 'local' }), both), 'local');
+    // Crear fondos: solo la nube con un proveedor que haga imágenes.
+    assert.equal(A.engine('gen', ia, { ollama: 'ok', cloud: 'ok', images: false }), 'none');
+    assert.equal(A.engine('gen', Object.assign({}, ia, { motor: 'local' }), both), 'none');
+});
+
+test('kind_of_a_question', () => {
+    assert.equal(A.kind('¿Qué es Wayland?'), 'rapido');
+    assert.equal(A.kind('Explicame cómo funciona Rust'), 'pesado');
+    assert.equal(A.kind('Resumime los avisos'), 'avisos');
+    assert.equal(A.kind('x'.repeat(81)), 'pesado');
+});
+
+test('rules_understand_the_common_orders', () => {
+    assert.deepEqual(intent('Poné el modo claro'), { accion: 'modo', valor: 'claro' });
+    assert.deepEqual(intent('tema oscuro'), { accion: 'modo', valor: 'oscuro' });
+    assert.deepEqual(intent('Bajá el brillo al 40'), { accion: 'brillo', valor: 40 });
+    assert.deepEqual(intent('bajá el brillo'), { accion: 'brillo', valor: 50 });
+    assert.deepEqual(intent('subí el brillo', { brillo: 95, volumen: 0 }), { accion: 'brillo', valor: 100 });
+    assert.deepEqual(intent('brillo al 1'), { accion: 'brillo', valor: 5 });
+    assert.deepEqual(intent('volumen al 30'), { accion: 'volumen', valor: 30 });
+    assert.deepEqual(intent('subí el volumen'), { accion: 'volumen', valor: 70 });
+    assert.deepEqual(intent('activá no molestar'), { accion: 'no_molestar', valor: true });
+    assert.deepEqual(intent('sacá el no molestar'), { accion: 'no_molestar', valor: false });
+    assert.deepEqual(intent('prendé la luz cálida'), { accion: 'luz_calida', valor: true });
+    assert.deepEqual(intent('apagá la luz calida'), { accion: 'luz_calida', valor: false });
+    assert.deepEqual(intent('Cambiá el fondo'), { accion: 'fondo' });
+    assert.deepEqual(intent('fondos con montañas'), { accion: 'buscar_fondos', texto: 'montañas' });
+    assert.deepEqual(intent('buscá wallpapers de gatos'), { accion: 'buscar_fondos', texto: 'gatos' });
+    assert.deepEqual(intent('Armame el escritorio para programar'), { accion: 'escritorio' });
+    assert.deepEqual(intent('ordená las ventanas'), { accion: 'escritorio' });
+    assert.deepEqual(intent('Apagá en 30 minutos'), { accion: 'apagar', minutos: 30 });
+    assert.deepEqual(intent('apagate en 2 horas'), { accion: 'apagar', minutos: 120 });
+    assert.deepEqual(intent('cancelá el apagado de 30 min'), { accion: 'cancelar_apagado' });
+    assert.deepEqual(intent('Abrí Zen en el escritorio 2'), { accion: 'abrir', app: 'zen', espacio: 2 });
+    assert.deepEqual(intent('abrí la terminal'), { accion: 'abrir', app: 'terminal' });
+    assert.deepEqual(intent('abrime firefox'), { accion: 'abrir', app: 'firefox' });
+    assert.deepEqual(intent('abrí el navegador'), { accion: 'abrir', app: 'navegador' });
+    assert.deepEqual(intent('abrí el código en el espacio 3'), { accion: 'abrir', app: 'editor', espacio: 3 });
+});
+
+test('rules_leave_the_rest_to_the_model', () => {
+    for (const s of ['¿Qué es Wayland?', 'apagá', 'apagá en 3000 minutos', 'abrí la heladera', 'contame un chiste', '', 'brillo'])
+        assert.equal(A.intent(s, ctx), null, s);
+});
+
+test('the_model_can_only_answer_actions_from_the_list', () => {
+    assert.deepEqual(plain(A.fromModel('{"accion":"modo","valor":"claro"}')), { action: { accion: 'modo', valor: 'claro' } });
+    assert.deepEqual(plain(A.fromModel('```json\n{"accion": "volumen", "valor": 33.6}\n```')), { action: { accion: 'volumen', valor: 34 } });
+    assert.deepEqual(plain(A.fromModel(' {"accion":"abrir","app":"Firefox","espacio":2,"extra":"rm -rf /"} ')), { action: { accion: 'abrir', app: 'Firefox', espacio: 2 } });
+    // JSON que no es una acción de la lista: no se hace nada.
+    for (const t of ['{"accion":"comando","cmd":"rm -rf ~"}', '{"accion":"apagar","minutos":0}', '{"accion":"abrir","app":""}',
+        '{"accion":"abrir","app":"a\\nb"}', '{"accion":"brillo","valor":"40"}', '{"accion":"modo","valor":"azul"}', '[1]', '{roto'])
+        assert.deepEqual(plain(A.fromModel(t)), { action: null }, t);
+    // Texto común: es la respuesta.
+    for (const t of ['Wayland es…', 'Usá {llaves} así', ''])
+        assert.equal(A.fromModel(t), null, t);
+});
+
+test('validate_keeps_only_known_fields_and_ranges', () => {
+    assert.deepEqual(plain(A.validate({ accion: 'brillo', valor: 0 })), { accion: 'brillo', valor: 5 });
+    assert.deepEqual(plain(A.validate({ accion: 'volumen', valor: 150 })), { accion: 'volumen', valor: 100 });
+    assert.deepEqual(plain(A.validate({ accion: 'apagar', minutos: 30.4 })), { accion: 'apagar', minutos: 30 });
+    assert.equal(A.validate({ accion: 'apagar', minutos: 2000 }), null);
+    assert.deepEqual(plain(A.validate({ accion: 'abrir', app: 'zen', espacio: 99 })), { accion: 'abrir', app: 'zen' });
+    assert.deepEqual(plain(A.validate({ accion: 'no_molestar', valor: false })), { accion: 'no_molestar', valor: false });
+    assert.equal(A.validate({ accion: 'no_molestar', valor: 'si' }), null);
+    assert.equal(A.validate({ accion: 'toString' }), null);
+    assert.equal(A.validate(null), null);
+    // El esquema que se le da al modelo nombra todas las acciones.
+    for (const a of plain(A.ACCIONES))
+        assert.ok(A.systemPrompt().indexOf('"accion":"' + a + '"') >= 0, a);
+});
+
+test('describe_says_what_each_action_does_and_which_ask_first', () => {
+    const c = { now: new Date(2026, 11, 25, 21, 0), formato: '24', libre: 3 };
+    const d = a => plain(A.describe(a, c));
+    assert.deepEqual(d({ accion: 'modo', valor: 'claro' }), { l: 'Poner el modo claro', i: 'light_mode', conf: '', ok: '', ask: '', direct: false });
+    assert.equal(d({ accion: 'brillo', valor: 40 }).l, 'Brillo al 40 %');
+    assert.equal(d({ accion: 'volumen', valor: 40 }).l, 'Volumen al 40 %');
+    assert.equal(d({ accion: 'abrir', app: 'zen', espacio: 2 }).l, 'Abrir Zen en el escritorio 2');
+    assert.equal(d({ accion: 'abrir', app: 'navegador' }).l, 'Abrir Navegador');
+    assert.equal(d({ accion: 'abrir', app: 'obsidian' }).l, 'Abrir Obsidian');
+    assert.equal(d({ accion: 'buscar_fondos', texto: 'montañas' }).direct, true);
+    const ap = d({ accion: 'apagar', minutos: 30 });
+    assert.equal(ap.l, 'Apagar en 30 minutos');
+    assert.equal(ap.conf, 'Apagar a las 21:30, en 30 minutos');
+    assert.equal(ap.ok, 'Programar');
+    assert.equal(ap.ask, 'Necesito que lo confirmes: el equipo se apagaría a las 21:30.');
+    assert.equal(d({ accion: 'apagar', minutos: 90 }).l, 'Apagar en 1,5 h');
+    const es = d({ accion: 'escritorio' });
+    assert.equal(es.conf, 'Código, Terminal y Navegador en el espacio 3');
+    assert.equal(es.ok, 'Armar');
+    // Solo apagar y armar el escritorio piden confirmación.
+    for (const a of [{ accion: 'modo', valor: 'oscuro' }, { accion: 'fondo' }, { accion: 'cancelar_apagado' }, { accion: 'no_molestar', valor: true }])
+        assert.equal(d(a).conf, '', a.accion);
+    assert.equal(A.needsConfirm({ accion: 'apagar', minutos: 1 }), true);
+    assert.equal(A.needsConfirm({ accion: 'escritorio' }), true);
+    assert.equal(A.needsConfirm({ accion: 'fondo' }), false);
+});
+
+// Un equipo de mentira: anota lo que se le pide.
+function fakeEnv() {
+    const log = [];
+    const env = {
+        log, cfg: { modo: 'oscuro', night: 0 }, bright: 70, hasBright: true, vol: 50, hasVol: true, dnd: false, shut: 0,
+        get: k => env.cfg[k],
+        set: o => { log.push(['set', o]); Object.assign(env.cfg, o); },
+        brightness: () => env.hasBright ? env.bright : -1,
+        setBrightness: p => { log.push(['brillo', p]); env.bright = p; },
+        volume: () => env.hasVol ? env.vol : -1,
+        setVolume: p => { log.push(['volumen', p]); env.vol = p; },
+        getDnd: () => env.dnd,
+        setDnd: on => { log.push(['dnd', on]); env.dnd = on; },
+        nextWall: () => ({ name: 'Salar', undo: () => log.push(['fondo atrás']) }),
+        open: (app, ws) => app === 'nada' ? null : { name: 'Zen Browser', ws: ws || 1, moved: !!ws },
+        shutdown: min => { env.shut = min; log.push(['apagar', min]); return () => { env.shut = 0; log.push(['no apagar']); }; },
+        cancelShutdown: () => {
+            if (!env.shut)
+                return null;
+            const m = env.shut;
+            env.shut = 0;
+            log.push(['cancelar']);
+            return () => { env.shut = m; };
+        },
+        desk: () => { log.push(['escritorio']); return 4; },
+        webSearch: q => log.push(['web', q]),
+        now: () => new Date(2026, 11, 25, 21, 0),
+        formato: () => '24'
+    };
+    return env;
+}
+
+test('execute_does_it_and_undo_puts_it_back', () => {
+    const env = fakeEnv();
+    let r = A.execute({ accion: 'modo', valor: 'claro' }, env);
+    assert.equal(env.cfg.modo, 'claro');
+    assert.equal(r.t, 'modo claro');
+    assert.equal(r.say, 'Listo, puse el modo claro. Los colores siguen saliendo del fondo.');
+    r.undo();
+    assert.equal(env.cfg.modo, 'oscuro');
+
+    r = A.execute({ accion: 'brillo', valor: 40 }, env);
+    assert.equal(env.bright, 40);
+    assert.equal(r.say, 'Bajé el brillo del monitor al 40 %.');
+    r.undo();
+    assert.equal(env.bright, 70);
+
+    r = A.execute({ accion: 'volumen', valor: 80 }, env);
+    assert.equal(r.say, 'Subí el volumen al 80 %.');
+    r.undo();
+    assert.equal(env.vol, 50);
+
+    r = A.execute({ accion: 'no_molestar', valor: true }, env);
+    assert.equal(env.dnd, true);
+    assert.equal(r.t, 'No molestar activado');
+    r.undo();
+    assert.equal(env.dnd, false);
+
+    r = A.execute({ accion: 'luz_calida', valor: true }, env);
+    assert.equal(env.cfg.night, 1);
+    r.undo();
+    assert.equal(env.cfg.night, 0);
+
+    r = A.execute({ accion: 'fondo' }, env);
+    assert.equal(r.say, 'Puse «Salar». Los colores de la shell ya siguen al fondo nuevo.');
+    r.undo();
+    assert.deepEqual(env.log.at(-1), ['fondo atrás']);
+});
+
+test('execute_without_undo_or_when_it_cannot', () => {
+    const env = fakeEnv();
+    env.hasBright = false;
+    let r = A.execute({ accion: 'brillo', valor: 40 }, env);
+    assert.equal(r.undo, null);
+    assert.equal(r.t, '');
+    assert.equal(r.say, 'No encontré un brillo que se pueda cambiar en esta pantalla.');
+    assert.ok(!env.log.some(l => l[0] === 'brillo'));
+
+    r = A.execute({ accion: 'abrir', app: 'zen', espacio: 2 }, env);
+    assert.equal(r.say, 'Abrí Zen Browser en el escritorio 2 y te llevé ahí.');
+    assert.equal(r.t, 'Zen Browser en el escritorio 2');
+    assert.equal(r.undo, null);
+    r = A.execute({ accion: 'abrir', app: 'nada' }, env);
+    assert.equal(r.say, 'No encontré «nada» entre tus apps.');
+
+    r = A.execute({ accion: 'cancelar_apagado' }, env);
+    assert.equal(r.say, 'No había ningún apagado programado.');
+    assert.equal(r.undo, null);
+
+    r = A.execute({ accion: 'apagar', minutos: 30 }, env);
+    assert.equal(env.shut, 30);
+    assert.equal(r.t, 'apagado a las 21:30');
+    r.undo();
+    assert.equal(env.shut, 0);
+
+    A.execute({ accion: 'apagar', minutos: 10 }, env);
+    r = A.execute({ accion: 'cancelar_apagado' }, env);
+    assert.equal(r.say, 'Listo, no se apaga.');
+    assert.equal(env.shut, 0);
+    r.undo();
+    assert.equal(env.shut, 10);
+
+    r = A.execute({ accion: 'escritorio' }, env);
+    assert.equal(r.t, 'escritorio para programar');
+    assert.equal(r.say, 'Abrí Código, Terminal y Navegador en el espacio 4.');
+
+    r = A.execute({ accion: 'buscar_fondos', texto: 'montañas' }, env);
+    assert.deepEqual(env.log.at(-1), ['web', 'montañas']);
+    assert.equal(r.say, 'Abrí Fondos → Web con «montañas».');
+});
+
+test('history_goes_to_the_model_without_cards_or_pending_answers', () => {
+    const msgs = [
+        { r: 'yo', t: 'hola' },
+        { r: 'ia', st: 'done', out: '¡Hola!' },
+        { r: 'yo', t: 'poné el modo claro' },
+        { r: 'ia', st: 'done', out: 'Listo.' },
+        { r: 'yo', t: '¿qué es Wayland?' },
+        { r: 'ia', st: 'think', out: '' }
+    ];
+    assert.deepEqual(plain(A.history(msgs)), [
+        { role: 'user', text: 'hola' }, { role: 'assistant', text: '¡Hola!' },
+        { role: 'user', text: 'poné el modo claro' }, { role: 'assistant', text: 'Listo.' },
+        { role: 'user', text: '¿qué es Wayland?' }
+    ]);
+    const long = [];
+    for (let i = 0; i < 30; i++)
+        long.push({ r: i % 2 ? 'ia' : 'yo', t: 'm' + i, out: 'm' + i, st: 'done' });
+    const h = plain(A.history(long));
+    assert.equal(h.length, A.HISTORY);
+    assert.equal(h[0].role, 'user');
+});
+
+test('suggestions_skip_what_was_asked_and_hide_while_answering', () => {
+    assert.deepEqual(plain(A.suggestions([])), plain(A.SUG).slice(0, 6));
+    const asked = [{ r: 'yo', t: 'Poné el modo claro' }, { r: 'ia', st: 'done' }];
+    assert.deepEqual(plain(A.suggestions(asked)), plain(A.SUG).filter(s => s !== 'Poné el modo claro').slice(0, 3));
+    assert.deepEqual(plain(A.suggestions([{ r: 'yo', t: 'x' }, { r: 'ia', st: 'stream' }])), []);
+    // En otro idioma se compara con lo que se ve.
+    const en = s => s === 'Cambiá el fondo' ? 'Change the wallpaper' : s;
+    assert.ok(!plain(A.suggestions([{ r: 'yo', t: 'change the wallpaper' }, { r: 'ia', st: 'done' }], en)).includes('Cambiá el fondo'));
+});
+
+test('ollama_commands_use_the_chosen_model', () => {
+    assert.equal(A.ollamaCommands('gemma3:4b', 'sin_ollama'), 'sudo pacman -S ollama\nsudo systemctl enable --now ollama\nollama pull gemma3:4b');
+    assert.equal(A.ollamaCommands('gemma3:4b', 'apagado'), 'sudo systemctl enable --now ollama\nollama pull gemma3:4b');
+});
+
+test('config_cloud_defaults_are_each_provider_first_model', () => {
+    assert.deepEqual(plain(C.NUBE), Object.fromEntries(plain(A.PROVIDERS).map(p => [p, A.PROV[p][2][0][0]])));
+    assert.equal(C.DEF.ia.modeloLocal, A.LM[0][0]);
+});
+
+test('engine_name_next_to_the_chip', () => {
+    const ia = plain(C.DEF.ia);
+    assert.equal(A.engineName('local', ia), 'Llama 3.2 3B, en tu equipo');
+    assert.equal(A.engineName('local', Object.assign({}, ia, { modeloLocal: 'mistral:7b' })), 'mistral:7b, en tu equipo');
+    assert.equal(A.engineName('nube', ia), 'Claude Sonnet 5.6');
+    assert.equal(A.engineName('nube', Object.assign({}, ia, { proveedor: 'openrouter', modeloNube: 'x/y' })), 'x/y');
+    assert.equal(A.engineName('reglas', ia), 'En tu equipo, sin modelo');
+    assert.equal(A.engineName('none', ia), '');
+});

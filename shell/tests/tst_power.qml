@@ -86,4 +86,20 @@ TestCase {
         // Cierra después de correr el comando.
         compare(caso.cierres, [1]);
     }
+
+    // Con un apagado programado por el asistente, arriba se ve a qué hora y se puede cancelar.
+    function test_scheduled_shutdown_card() {
+        const tarjeta = findChild(apagar, "programado");
+        verify(tarjeta);
+        verify(!tarjeta.visible);
+        Ia.apagado = new Date(2026, 11, 25, 21, 30).getTime();
+        verify(tarjeta.visible);
+        compare(findChild(apagar, "programado-texto").text, "Se apaga a las 21:30");
+        Quickshell.ejecutado = [];
+        waitForRendering(apagar);
+        mouseClick(findChild(apagar, "programado-cancelar"));
+        compare(Quickshell.ejecutado, [["shutdown", "-c"]]);
+        compare(Ia.apagado, 0);
+        verify(!tarjeta.visible);
+    }
 }

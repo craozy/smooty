@@ -116,6 +116,14 @@ test('every_text_is_in_the_dictionaries', () => {
     for (const o of [...R.CADA, ...R.ORDEN]) need(o[1], 'rotación');
     for (const d of [...F.DD, ...F.M3]) need(d, 'fechas');
     for (const d of ['Mayús', 'Espacio', 'Impr', 'Retroceso', 'Supr', 'flechas', 'Automática']) need(d, 'teclas');
+    const A = load(at('core/ia.js'));
+    for (const f of A.FUNCS) [f[1], f[2]].forEach(x => need(x, 'FUNCS'));
+    for (const p of A.PRIV) [p[1], p[2], p[4]].forEach(x => need(x, 'PRIV'));
+    for (const r of A.ROUTE) need(r[1], 'ROUTE');
+    for (const o of [...A.MOTORES, ...A.WHISPER]) need(o[1], 'motores');
+    for (const s of A.SUG) need(s, 'SUG');
+    for (const a of A.APPS) need(a[1], 'APPS');
+    need(A.PROV.openrouter[2][0][1], 'PROV');
     // Los nombres de los atajos los manda el núcleo.
     const binds = [...read('../core/src/config/binds.rs').matchAll(/^ {4}(?:action|mods_only)\(\s*"\w+",\s*"([^"]+)"/gm)];
     assert.ok(binds.length > 15, String(binds.length));
@@ -138,7 +146,7 @@ test('web_wallpaper_messages_from_the_core', () => {
 
 // Los textos de las propiedades que se ven pasan por I18n.
 test('no_visible_text_left_out', () => {
-    const NAMES = ['Smooty', 'Matugen', 'Linux', 'latam', 'const suma'];
+    const NAMES = ['Smooty', 'Matugen', 'Linux', 'latam', 'const suma', 'Ollama'];
     const loose = [];
     for (const f of files('.qml')) {
         read(f).split('\n').forEach((line, i) => {

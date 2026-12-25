@@ -16,7 +16,7 @@ test('sec_and_files_match_prototype', () => {
     assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), SEC);
     const files = {
         pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', modulos: 'Modulos', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
-        bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
+        bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', ia: 'IA', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
     };
     assert.deepEqual(Object.keys(plain(S.FILES)), Object.keys(files));
     for (const [k, f] of Object.entries(files)) {
@@ -30,7 +30,7 @@ test('groups_follow_the_prototype_and_cover_every_section', () => {
     assert.deepEqual(plain(S.GROUPS), [
         ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
         ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
-        ['Sistema', ['avisos', 'atajos', 'energia', 'apps', 'terminal', 'sistema']]
+        ['Sistema', ['avisos', 'atajos', 'energia', 'ia', 'apps', 'terminal', 'sistema']]
     ]);
     const SG = proto(html.match(/^const SG=(\[.*?\]);/m)[1]);
     // Mouse y Terminal no están en el prototipo.
@@ -64,9 +64,11 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
-        // Los fondos de la web y la rotación van a su parte de Apariencia.
-        if (card === 'web' || card === 'rot')
+        // Las partes del fondo van a Apariencia y las de la IA, a su sección.
+        if (['web', 'rot', 'esc', 'fav', 'anim', 'gen', 'pal'].includes(card))
             assert.equal(tab, 'apariencia', label);
+        else if (['iamotor', 'ialocal', 'ianube', 'iapriv', 'iafun'].includes(card))
+            assert.equal(tab, 'ia', label);
         else if (card !== undefined) {
             assert.equal(tab, 'modulos', label);
             assert.ok(card in S.ST, label);
@@ -77,8 +79,8 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
 test('st_is_the_prototype_one', () => {
     const ST = proto(html.match(/^const ST=(\{[\s\S]*?\]\});/m)[1]);
     assert.deepEqual(plain(S.ST), ST);
-    // Cada módulo de la barra tiene su tarjeta.
-    assert.deepEqual(Object.keys(S.ST).sort(), plain(C.MO_KEYS).sort());
+    // Cada módulo de la barra tiene su tarjeta, menos el asistente, que no tiene estilos.
+    assert.deepEqual(Object.keys(S.ST).sort(), plain(C.MO_KEYS).filter(k => k !== 'ia').sort());
     // Los estilos son los de la config, con el de fábrica primero.
     for (const [m, [key, styles]] of Object.entries(plain(S.ST))) {
         if (C.ENUMS[key] === undefined)

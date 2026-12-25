@@ -15,6 +15,9 @@ Item {
     // Tamaño del texto principal, en em.
     property real textSize: 1
     property string trailing: ""
+    // Lugar libre a la derecha, en px, para algo que se pone encima (la etiqueta del motor en el
+    // lanzador).
+    property real reserve: 0
     property bool selected: false
 
     readonly property bool hovered: area.containsMouse
@@ -54,7 +57,7 @@ Item {
         id: label
         objectName: "texto"
         x: ico.x + ico.width + .8 * it.em
-        width: (it.trailing !== "" ? side.x - .8 * it.em : it.width - .6 * it.em) - x
+        width: (it.trailing !== "" ? side.x - .8 * it.em : it.width - .6 * it.em - it.reserve) - x
         anchors.verticalCenter: parent.verticalCenter
         text: it.text
         size: it.textSize

@@ -313,6 +313,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 | Super + D | Centro de control | `panel toggle ctl` |
 | Super + V | portapapeles | `panel toggle clip` |
 | Super + N | Notificaciones | `panel toggle notes` |
+| Super + A | asistente de IA en la isla | `panel toggle ai` |
 | Super + coma | abrir o cerrar Ajustes | `settings toggle` |
 | Super + Q | cerrar la ventana activa | — |
 | Super + F | pantalla completa | — |
@@ -332,13 +333,13 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 
 Llamadas por IPC:
 
-- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ctl`, `notes`, `dash`, `clima`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
+- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ai` (o `asistente` o `ia`), `ctl`, `notes`, `dash`, `clima`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
-- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
+- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `ia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
 ## Ajustes
 
-Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 15 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
+Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 16 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
 
 Algunas cosas que conviene saber:
 
@@ -369,6 +370,26 @@ Algunas cosas que conviene saber:
 - **Energía y bloqueo:** bloquear, apagar la pantalla y suspender por inactividad, salvo con "Sin suspender" prendido. Antes de suspender siempre se bloquea (por inactividad, suspende recién cuando el compositor confirma que el bloqueo cubre todas las pantallas, o a los 300 ms), y `loginctl lock-session` también bloquea.
 - **Apps:** las apps predeterminadas. La terminal se guarda solo en Smooty (no hay un estándar) y la usan el atajo, el lanzador y las apps de terminal. El navegador, los archivos y el editor se cambian también en el sistema (`xdg-mime`, `xdg-settings`).
   - **Nautilus** llega como dependencia de `xdg-desktop-portal-gnome` (el portal que usa Niri) y no se puede desinstalar sin romperlo: si lo trajo una dependencia y está Folio, `smooty-core setup` lo saca del lanzador (una copia de su entrada con `NoDisplay=true` en `~/.local/share/applications/`) y deja Folio para abrir carpetas, si no había otra app elegida. Si instalaste Nautilus vos, queda.
+
+### Inteligencia artificial
+
+Ajustes → Inteligencia artificial (en Sistema, antes de Apps). Smooty usa dos motores: **Local**, con [Ollama](https://ollama.com) en tu equipo (`http://127.0.0.1:11434`), y **Nube**, con el proveedor que elijas (Anthropic, OpenAI, Google Gemini u OpenRouter) y su clave de API. Lo que sale de la PC lo hace el núcleo; la shell solo dibuja y decide.
+
+- **Motor:** Local, Nube o Automático (de fábrica): lo rápido y lo privado al local; lo pesado (textos largos, explicaciones, crear fondos) a la nube. Si el elegido no está, contesta el otro; si no hay ninguno, cada función dice "Sin motor" y cómo arreglarlo. "Así queda repartido" muestra qué motor contesta cada cosa con lo que hay ahora.
+- **Local:** si falta Ollama, "Instalar" muestra los comandos para pegar en una terminal (`sudo pacman -S ollama`, `sudo systemctl enable --now ollama` y `ollama pull <modelo>`) con "Copiar" y "Ya lo instalé". El modelo es uno de los sugeridos (Llama 3.2 3B, Gemma 3 4B o Qwen 2.5 7B, con lo que ocupan) o uno que ya bajaste. "Probar" hace una pregunta corta y dice cuánto tardó. "Whisper (dictado)": `base` o `small`.
+- **Nube:** el proveedor, la clave y el modelo. La clave va al llavero del sistema (`secret-tool`): no se guarda en `config.json`, el campo se vacía al tocar "Guardar" y después solo se ve cómo termina (`•••• abcd`). "Borrar" la saca del llavero.
+- **Nunca mandar a la nube:** capturas, portapapeles y avisos (prendidos de fábrica) van siempre al motor local, aunque no haya. El dictado es siempre local.
+- **Funciones:** un interruptor por función: el asistente, el lanzador que entiende frases, preguntar sobre la pantalla, el portapapeles, el dictado, el resumen de avisos, los fondos generados, la paleta por descripción y la ayuda en la terminal.
+- Cada respuesta lleva la etiqueta del motor que la dio: Local, Nube o Sin motor.
+- En `config.json` es `ia`: `motor` (`auto`, `local` o `nube`), `modeloLocal`, `proveedor` (`anthropic`, `openai`, `gemini` u `openrouter`), `modeloNube` (vacío: el primero del proveedor), `privCaptura`, `privClip` y `privAvisos` (`1` o `0`), `whisper` (`base` o `small`) y `funciones` (cada una `1` o `0`).
+
+**El asistente en la isla.** Super + A, o el módulo ✦ de la barra (se suma una vez a la derecha de una barra ya guardada; se saca en Barra superior como cualquiera), transforma la isla en un chat con sugerencias. La conversación queda en memoria mientras dure la sesión: cerrar el panel no la borra y "Conversación nueva" la empieza de cero (y corta la respuesta que estaba llegando). Las respuestas aparecen de a poco, con la etiqueta del motor.
+
+- Las órdenes comunes en castellano las entiende la shell sin modelo: "poné el modo claro/oscuro", "bajá el brillo al 40", "subí el volumen", "activá no molestar", "prendé la luz cálida", "cambiá el fondo" (el siguiente de Mis fondos), "fondos con montañas" (abre Fondos → Web con esa búsqueda), "abrí Zen en el escritorio 2" (la app instalada; navegador, terminal, archivos y editor son los de Ajustes → Apps), "apagá en 30 minutos", "cancelá el apagado" y "armame el escritorio para programar" (editor, terminal y navegador en el primer espacio libre).
+- Lo demás va al modelo, que contesta texto o una de esas acciones en JSON (`{"accion":"modo","valor":"claro"}`; el esquema está en `shell/core/ia.js`). La shell revisa la acción y nunca corre un comando libre: lo que no es de la lista se contesta con "Eso no lo sé hacer".
+- Cada acción muestra "Hecho: …" con "Deshacer" cuando se puede (el modo, el brillo, el volumen, no molestar, la luz cálida, el fondo y el apagado; abrir apps no se deshace). Apagar y armar el escritorio piden confirmación antes.
+- El apagado se programa con `shutdown -h +<minutos>` (logind) y se cancela con `shutdown -c`; el panel Apagar dice a qué hora se apaga y tiene "Cancelar".
+- En el lanzador, una orden que se entiende aparece arriba (las que piden confirmación se confirman ahí mismo) y cualquier otra frase de dos palabras o más ofrece "Preguntar a la IA: «…»", que abre el asistente.
 
 ### Idiomas
 
@@ -463,7 +484,7 @@ La contraseña va a `sudo` por la entrada. No se guarda ni sale en ningún mensa
 
 ### Lanzador
 
-Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una cuenta, y Enter copia el resultado. Las apps de terminal se abren con `<terminal> -e`, donde la terminal es la de Ajustes → Apps (o `kitty`). La variable `$TERMINAL` no se mira.
+Se escribe apenas se abre. Muestra hasta 6 apps; con `=` al principio hace una cuenta, y Enter copia el resultado. Con "Lanzador que entiende frases" (Ajustes → Inteligencia artificial) también entiende órdenes y preguntas: ver "Inteligencia artificial". Las apps de terminal se abren con `<terminal> -e`, donde la terminal es la de Ajustes → Apps (o `kitty`). La variable `$TERMINAL` no se mira.
 
 ### Portapapeles
 

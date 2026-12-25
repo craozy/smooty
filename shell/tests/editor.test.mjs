@@ -34,7 +34,7 @@ test('step_clamps', () => {
 });
 
 test('free_in_mo_order', () => {
-    assert.deepEqual(plain(E.free(mods())), ['title', 'sys', 'wea', 'tray', 'lang', 'set', 'pow']);
+    assert.deepEqual(plain(E.free(mods())), ['ia', 'title', 'sys', 'wea', 'tray', 'lang', 'set', 'pow']);
 });
 
 test('invalid_when_all_empty', () => {

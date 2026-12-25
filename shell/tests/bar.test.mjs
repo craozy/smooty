@@ -9,12 +9,15 @@ const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.met
 
 // Evalúa una expresión JS del prototipo.
 const proto = src => new Function(`return (${src})`)();
+// El asistente es `ai` en el prototipo y `ia` en la config.
+const pk = k => k === 'ia' ? 'ai' : k;
 
 test('modules_cover_every_config_key_with_the_prototype_selector', () => {
     const MO = proto(html.match(/const MO=(\{.*?\}),ZN=/)[1]);
     assert.deepEqual(Object.keys(plain(B.MO)), plain(C.MO_KEYS));
     for (const k of C.MO_KEYS)
-        assert.equal(B.MO[k][0], MO[k][2], k);
+        assert.equal(B.MO[k][0], MO[pk(k)][2], k);
+    assert.deepEqual(plain(C.MO_KEYS).map(pk), Object.keys(MO));
     assert.deepEqual(plain(B.ZONES), plain(C.ZONES));
 });
 
@@ -22,7 +25,7 @@ test('labels_match_prototype_mo', () => {
     const MO = proto(html.match(/const MO=(\{.*?\}),ZN=/)[1]);
     assert.deepEqual(Object.keys(plain(B.LABEL)), plain(C.MO_KEYS));
     for (const k of C.MO_KEYS)
-        assert.deepEqual(plain(B.LABEL[k]), MO[k].slice(0, 2), k);
+        assert.deepEqual(plain(B.LABEL[k]), MO[pk(k)].slice(0, 2), k);
 });
 
 test('lang_has_file', () => {
@@ -33,7 +36,7 @@ test('lang_has_file', () => {
 test('module_files_exist', () => {
     const files = {
         run: 'Run', tags: 'Tags', title: 'Title', clock: 'Clock', mus: 'Music', sys: 'Sys', wea: 'Weather',
-        tray: 'Tray', lang: 'Lang', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn', pow: 'Power'
+        tray: 'Tray', lang: 'Lang', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn', pow: 'Power', ia: 'AiBtn'
     };
     for (const [k, f] of Object.entries(files)) {
         assert.equal(B.file(k), `${f}.qml`);
@@ -43,7 +46,7 @@ test('module_files_exist', () => {
 });
 
 test('open_matches_prototype_data_open', () => {
-    assert.deepEqual(plain(B.OPEN), { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    assert.deepEqual(plain(B.OPEN), { ia: 'ai', run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' });
     // El del clima abre su panel en otro prototipo.
     const html3 = readFileSync(new URL('../../docs/prototipo/pronostico.html', import.meta.url), 'utf8');
     for (const [k, name] of Object.entries(plain(B.OPEN))) {
@@ -361,6 +364,8 @@ test('looks_are_each_module_style_and_the_options_that_change_its_width', () => 
     assert.deepEqual(l.tags, ['formas', 5]);
     for (const k of ['sys', 'run', 'title', 'wea', 'bell', 'pow', 'tray', 'lang', 'set'])
         assert.equal(l[k].length, 1, k);
+    // El asistente tiene un solo aspecto.
+    assert.deepEqual(l.ia, []);
     assert.equal(l.tray[0], 'iconos');
 });
 

@@ -11,7 +11,7 @@ var VERSION = '0.4';
 var GROUPS = [
     ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
     ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
-    ['Sistema', ['avisos', 'atajos', 'energia', 'apps', 'terminal', 'sistema']]
+    ['Sistema', ['avisos', 'atajos', 'energia', 'ia', 'apps', 'terminal', 'sistema']]
 ];
 
 // [clave, título, ícono], como `SEC` del prototipo, más Mouse y Terminal. En el orden de `GROUPS`.
@@ -28,6 +28,7 @@ var SEC = [
     ['avisos', 'Notificaciones', 'notifications'],
     ['atajos', 'Atajos', 'keyboard'],
     ['energia', 'Energía y bloqueo', 'lock_clock'],
+    ['ia', 'Inteligencia artificial', 'auto_awesome'],
     ['apps', 'Apps', 'apps'],
     ['terminal', 'Terminal', 'terminal'],
     ['sistema', 'Sistema', 'info']
@@ -47,13 +48,15 @@ var FILES = {
     atajos: 'sections/Atajos.qml',
     mouse: 'sections/Mouse.qml',
     energia: 'sections/Energia.qml',
+    ia: 'sections/IA.qml',
     apps: 'sections/Apps.qml',
     terminal: 'sections/Terminal.qml',
     sistema: 'sections/Sistema.qml'
 };
 
 // Lo que encuentra la búsqueda: [texto, sección, tarjeta de Módulos a la que baja (opcional; `web`
-// es la pestaña Web del fondo y `rot`, la rotación automática, en Apariencia)].
+// es la pestaña Web del fondo y `rot`, la rotación automática, en Apariencia; las `ia…`, los
+// grupos de Inteligencia artificial)].
 // El `IDX` del prototipo y lo nuevo de la etapa 4.
 var IDX = [
     ['Resolución', 'pantalla'], ['Frecuencia, Hz', 'pantalla'], ['Escala', 'pantalla'], ['Rotación', 'pantalla'],
@@ -71,7 +74,10 @@ var IDX = [
     ['Alto de la barra', 'barra'], ['Barra arriba o abajo', 'barra'],
     ['Reloj, fecha y segundos', 'modulos', 'clock'], ['Espacios, números', 'modulos', 'tags'],
     ['Fondo de pantalla', 'apariencia'], ['Fondos de la web', 'apariencia', 'web'],
-    ['Rotación de fondos', 'apariencia', 'rot'], ['Cambiar el fondo solo', 'apariencia', 'rot'], ['Wallhaven', 'apariencia', 'web'],
+    ['Rotación de fondos', 'apariencia', 'rot'], ['Cambiar el fondo solo', 'apariencia', 'rot'],
+    ['Fondo por escritorio', 'apariencia', 'esc'], ['Un fondo distinto por escritorio', 'apariencia', 'esc'],
+    ['Favoritos de la web', 'apariencia', 'fav'], ['Fondos animados', 'apariencia', 'anim'],
+    ['Pausar los fondos animados', 'apariencia', 'anim'], ['Wallhaven', 'apariencia', 'web'],
     ['Colores y tema', 'apariencia'], ['Modo claro u oscuro', 'apariencia'],
     ['Redondez', 'apariencia'], ['Opacidad', 'apariencia'], ['Desenfoque', 'apariencia'], ['Letra', 'apariencia'],
     ['Tamaño general', 'apariencia'],
@@ -82,6 +88,15 @@ var IDX = [
     ['Pantalla de inicio de sesión', 'energia'], ['Sesión predeterminada', 'energia'],
     ['Navegador predeterminado', 'apps'], ['Colores para otras apps', 'apps'],
     ['Ciudad del clima', 'sistema'], ['Restablecer', 'sistema'],
+    ['Inteligencia artificial', 'ia'], ['Motor de IA, local o nube', 'ia', 'iamotor'],
+    ['Ollama y modelo local', 'ia', 'ialocal'], ['Whisper, dictado', 'ia', 'ialocal'], ['Clave de API', 'ia', 'ianube'],
+    ['Proveedor de IA: Claude, OpenAI, Gemini, OpenRouter', 'ia', 'ianube'], ['Privacidad de la IA', 'ia', 'iapriv'],
+    ['Nunca mandar a la nube', 'ia', 'iapriv'], ['Asistente, Super + A', 'ia', 'iafun'],
+    ['Lanzador que entiende frases', 'ia', 'iafun'], ['Preguntar sobre la pantalla', 'ia', 'iafun'],
+    ['Acciones en el portapapeles', 'ia', 'iafun'], ['Dictado por voz', 'ia', 'iafun'], ['Resumen de avisos', 'ia', 'iafun'],
+    ['Ordenar ventanas con IA', 'ia', 'iafun'], ['Ayuda en la terminal', 'ia', 'iafun'],
+    ['Fondos generados con IA', 'apariencia', 'gen'], ['Crear un fondo con una descripción', 'apariencia', 'gen'],
+    ['Paleta por descripción', 'apariencia', 'pal'],
     ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
     ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
     ['Terminal predeterminada', 'apps'], ['Neovim', 'apps'], ['Zen Browser', 'apps'], ['Plantilla propia', 'apps'],

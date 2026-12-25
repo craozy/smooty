@@ -56,6 +56,11 @@ Singleton {
     property var web: K.initial().web
     property var webDl: K.initial().webDl
     property var webNew: K.initial().webNew
+    // Inteligencia artificial (ver ia.js y core.js): el último `ai_status`, cada clave guardada
+    // ({saved, last4, error}: la clave nunca vuelve entera) y la última prueba de cada motor.
+    property var ai: K.initial().ai
+    property var aiKeys: K.initial().aiKeys
+    property var aiTests: K.initial().aiTests
     // `fuente:id` del último resultado que se tocó.
     property string webLast: ""
     // Ese resultado todavía baja y se va a poner de fondo al terminar.
@@ -74,6 +79,15 @@ Singleton {
     signal webPicked
     // Cada `error` del núcleo; `source` vacío si no es de ninguna fuente.
     signal failed(string source, string msg)
+    // Lo que contesta la IA al pedido `id` de `aiAsk`: pedazos del texto mientras llega, y al
+    // final el texto completo, el motor que respondió ('local', 'nube' o 'ninguno') y el error.
+    // Cada pedido termina siempre con un `aiDone`: si el núcleo no está o se reinicia, sin motor
+    // (vacío) y con el error.
+    signal aiDelta(int id, string text)
+    signal aiDone(int id, string engine, string text, string error)
+    // Cómo va una imagen de `aiImage` y el dictado: el evento del núcleo, sin cambios.
+    signal aiImaged(var ev)
+    signal dictated(var ev)
     // El último error de cada fuente ({source: msg}), para que la sección lo muestre al abrirse
     // aunque haya llegado con ella cerrada (S4-R10). Se borra con el próximo pedido de ese tipo
     // (K.errorSource) o al cerrar el aviso (clearError).
@@ -85,6 +99,12 @@ Singleton {
     property var _estado: K.initial()
     // El `id` de la última búsqueda de fondos en la web.
     property int _webId: 0
+    // El `id` del último pedido a la IA, y los que esperan su `ai_done` (id → true).
+    property int _aiId: 0
+    property var _aiPend: ({})
+    // Cambia solo si cambia la configuración de la IA: el núcleo vuelve a decir cómo están los
+    // motores.
+    readonly property string _ia: Config.leido ? JSON.stringify(Config.c.ia) : ""
     // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
     // no está su miniatura. Al terminar se pone de fondo; uno anterior, no.
     property var _eleccion: null
@@ -101,7 +121,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -286,7 +306,7 @@ Singleton {
     // lo que llegue de una anterior no pisa esta. Sin núcleo, esas fuentes dan error.
     function webSearch(request) {
         const id = ++_webId;
-        _setWeb({ web: K.webSearching(_estado.web, id, request.sources, request.page) });
+        _setEstado({ web: K.webSearching(_estado.web, id, request.sources, request.page) });
         if (send(Object.assign({ cmd: "web_search", id: id }, request)))
             return;
         for (const source of request.sources)
@@ -295,7 +315,7 @@ Singleton {
 
     // Baja un resultado de `webSearch` a la carpeta de fondos.
     function webDownload(item) {
-        _setWeb({ webDl: K.webDownloading(_estado.webDl, item) });
+        _setEstado({ webDl: K.webDownloading(_estado.webDl, item) });
         if (!send({ cmd: "web_download", source: item.source, id: item.id, full: item.full, ext: item.ext }))
             _recibir(JSON.stringify({ ev: "web_download", source: item.source, id: item.id, state: "error", progress: 0, path: "", msg: I18n.t("El núcleo de Smooty no está corriendo.") }));
     }
@@ -344,13 +364,112 @@ Singleton {
         if (s === _estado)
             return;
         _eleccion = null;
-        _setWeb({ web: s.web, webDl: s.webDl });
+        _setEstado({ web: s.web, webDl: s.webDl });
     }
 
-    function _setWeb(cambios) {
+    // Cambia esas claves del estado y sus propiedades.
+    function _setEstado(cambios) {
         _estado = Object.assign({}, _estado, cambios);
         for (const k in cambios)
             root[k] = _estado[k];
+    }
+
+    // ---------- inteligencia artificial ----------
+
+    // Le pide algo a la IA (`task`: chat, clip, avisos, captura, paleta o cmd; `messages`:
+    // [{role, text, image}]). Devuelve el `id` de las señales `aiDelta` y `aiDone`. Sin núcleo,
+    // termina enseguida, sin motor y con el error.
+    function aiAsk(task, messages, system, json) {
+        const id = ++_aiId;
+        _aiPend = Object.assign({}, _aiPend, { [id]: true });
+        if (!send(K.aiAskRequest(id, task, messages, system, json)))
+            Qt.callLater(_aiFin, id, I18n.t("El núcleo de Smooty no está corriendo."));
+        return id;
+    }
+
+    // Ya no interesa la respuesta de `id`: no llega nada más de él.
+    function aiCancel(id) {
+        if (!_aiPend[id])
+            return;
+        _aiSoltar(id);
+        send({ cmd: "ai_cancel", id: id });
+    }
+
+    function aiStatus() {
+        send({ cmd: "ai_status" });
+    }
+
+    // Guarda la clave de `provider` en el llavero (vacía: la borra). No se guarda en ningún otro
+    // lado: vuelve solo si se guardó y cómo termina.
+    function aiKey(provider, key) {
+        if (!send({ cmd: "ai_key", provider: provider, key: key }))
+            _setEstado({ aiKeys: Object.assign({}, aiKeys, { [provider]: Object.assign({ saved: false, last4: "" }, aiKeys[provider], { error: I18n.t("El núcleo de Smooty no está corriendo.") }) }) });
+    }
+
+    // Prueba un motor: 'local' o 'nube'.
+    function aiTest(engine) {
+        _setEstado({ aiTests: K.aiTesting(_estado.aiTests, engine) });
+        if (!send({ cmd: "ai_test", engine: engine }))
+            _recibir(JSON.stringify({ ev: "ai_test", engine: engine, ok: false, ms: 0, error: I18n.t("El núcleo de Smooty no está corriendo.") }));
+    }
+
+    // Crea `n` fondos de `w` × `h` con la descripción `prompt`; avisa con `aiImaged`.
+    function aiImage(prompt, w, h, n) {
+        const id = ++_aiId;
+        send({ cmd: "ai_image", id: id, prompt: prompt, w: w, h: h, n: n });
+        return id;
+    }
+
+    // Empieza a escuchar, o termina y pasa a texto; avisa con `dictated`.
+    function dictate(on) {
+        send({ cmd: "dictate", on: on });
+    }
+
+    function _aiSoltar(id) {
+        const p = Object.assign({}, _aiPend);
+        delete p[id];
+        _aiPend = p;
+    }
+
+    // El pedido `id` termina sin respuesta, con el error `msg`.
+    function _aiFin(id, msg) {
+        if (!_aiPend[id])
+            return;
+        _aiSoltar(id);
+        aiDone(id, "", "", msg);
+    }
+
+    // El núcleo se reinició: lo que esperaba respuesta ya no la va a tener.
+    function _aiCortado() {
+        for (const id in _aiPend)
+            _aiFin(Number(id), I18n.t("Se reinició el núcleo de Smooty. Probá de nuevo."));
+        const t = _estado.aiTests;
+        for (const e in t) {
+            if (t[e].busy)
+                _recibir(JSON.stringify({ ev: "ai_test", engine: e, ok: false, ms: 0, error: I18n.t("Se reinició el núcleo de Smooty. Probá de nuevo.") }));
+        }
+    }
+
+    function _aiEvento(ev) {
+        switch (ev.ev) {
+        case "ai_delta":
+            if (_aiPend[ev.id])
+                aiDelta(ev.id, ev.text || "");
+            return true;
+        case "ai_done":
+            if (_aiPend[ev.id]) {
+                _aiSoltar(ev.id);
+                aiDone(ev.id, ev.engine || "ninguno", ev.text || "", ev.error || "");
+            }
+            return true;
+        case "ai_image":
+            aiImaged(ev);
+            return true;
+        case "dictate":
+            dictated(ev);
+            return true;
+        }
+        return false;
     }
 
     // Pantalla de inicio: el aspecto, y "Entrar sin contraseña" (la contraseña no se guarda).
@@ -408,6 +527,8 @@ Singleton {
             logind(ev.event);
             return;
         }
+        if (_aiEvento(ev))
+            return;
         const s = K.reduce(_estado, ev);
         const antes = _estado;
         _estado = s;
@@ -434,6 +555,10 @@ Singleton {
         if (_noche)
             send(JSON.parse(_noche));
     }
+    on_IaChanged: {
+        if (_ia)
+            aiStatus();
+    }
 
     Process {
         id: nucleo
@@ -447,6 +572,7 @@ Singleton {
         onStarted: {
             // Lo que se le pidió al núcleo anterior ya no va a llegar: queda con error.
             root._webCortado();
+            root._aiCortado();
             // Las fuentes que se miran no dependen de config.json.
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);

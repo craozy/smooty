@@ -103,3 +103,25 @@ test('terminal_command', () => {
     assert.deepEqual(plain(L.terminalCommand(['btop'], 'foot')),
         ['sh', '-c', 'exec foot -e "$@"', 'sh', 'btop']);
 });
+
+// El lanzador que entiende frases, como `aiHits` del prototipo.
+test('ai_rows_action_or_ask', () => {
+    const d = { l: 'Apagar en 30 minutos', i: 'power_settings_new' };
+    assert.deepEqual(plain(L.aiRows('apagá en 30 minutos', d, 'Pide confirmación')),
+        [{ t: 'Apagar en 30 minutos', i: 'power_settings_new', s: 'Pide confirmación', c: 0, icon: '', entry: null, ai: 'act', q: 'apagá en 30 minutos' }]);
+    assert.deepEqual(plain(L.aiRows('  qué es wayland ', null, '')),
+        [{ t: 'Preguntar a la IA: «qué es wayland»', i: 'auto_awesome', s: '', c: 0, icon: '', entry: null, ai: 'ask', q: 'qué es wayland' }]);
+    // Corto, una sola palabra o una cuenta: nada.
+    for (const q of ['', 'abc', 'firefox', '=2+2 y algo'])
+        assert.deepEqual(plain(L.aiRows(q, null, '')), [], q);
+    assert.deepEqual(plain(L.aiRows('zen', d, 'x')), []);
+});
+
+test('ai_rows_go_first_for_actions_or_without_apps', () => {
+    const apps = ['a', 'b', 'c', 'd', 'e', 'f'].map(t => ({ t }));
+    const act = [{ t: 'x', ai: 'act' }], ask = [{ t: 'y', ai: 'ask' }];
+    assert.deepEqual(plain(L.withAi(apps, act)).map(h => h.t), ['x', 'a', 'b', 'c', 'd', 'e']);
+    assert.deepEqual(plain(L.withAi(apps, ask)).map(h => h.t), ['a', 'b', 'c', 'd', 'e', 'y']);
+    assert.deepEqual(plain(L.withAi([], ask)).map(h => h.t), ['y']);
+    assert.equal(L.withAi(apps, []), apps);
+});

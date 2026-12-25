@@ -135,6 +135,28 @@ function hits(list, q, t) {
     };
 }
 
+// Las filas de la IA para lo escrito en `q`, como `aiHits` del prototipo: la acción `d` que
+// entendieron las reglas (ver ia.js `describe`; `note` va a la derecha) o, con dos palabras o
+// más, "Preguntar a la IA". Lo corto y las cuentas no llevan.
+function aiRows(q, d, note, t) {
+    const tr = t || I.es, s = q.trim();
+    if (s.length < 4 || s[0] === '=')
+        return [];
+    if (d)
+        return [{ t: d.l, i: d.i, s: note, c: 0, icon: '', entry: null, ai: 'act', q: s }];
+    if (s.split(/\s+/).length < 2)
+        return [];
+    return [{ t: tr('Preguntar a la IA: «{0}»', s), i: 'auto_awesome', s: '', c: 0, icon: '', entry: null, ai: 'ask', q: s }];
+}
+
+// Las filas de las apps con las de la IA: una acción, o todo si no hay apps, va arriba; si no,
+// abajo. Quedan seis como mucho.
+function withAi(hits, rows) {
+    if (!rows.length)
+        return hits;
+    return rows[0].ai === 'act' || !hits.length ? rows.concat(hits.slice(0, 5)) : hits.slice(0, 5).concat(rows);
+}
+
 // Cómo abrir una app de terminal en `term`, el comando de la terminal elegida.
 function terminalCommand(command, term) {
     return ['sh', '-c', 'exec ' + (term || 'kitty') + ' -e "$@"', 'sh'].concat(Array.from(command));
