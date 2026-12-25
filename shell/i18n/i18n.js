@@ -102,6 +102,13 @@ function message(lang, text) {
     const w = whole(lang, text);
     if (w !== null)
         return w;
+    // Las colas que agrega el núcleo ("O cambiá el motor…", "Para usar la nube…") se reconocen
+    // aunque lo de antes no termine en punto (un error de la nube, por ejemplo).
+    for (const re of TAILS) {
+        const m = re.exec(text);
+        if (m)
+            return message(lang, m[1]) + ' ' + message(lang, m[2]);
+    }
     // Varias oraciones unidas con espacios (como "Sin motor" del núcleo): de cada lugar, la tira
     // más larga de oraciones que sea un texto conocido (hay de dos oraciones), si no una sola.
     const parts = sentences(text, '.');
@@ -126,6 +133,12 @@ function message(lang, text) {
         return colon.map(part => message(lang, part)).join(' ');
     return text;
 }
+
+// Lo de antes (que no termina en punto) y la cola.
+var TAILS = [
+    /^(.*[^.]) (O cambiá el motor a Automático o (?:Nube|Local) en .+\.)$/,
+    /^(.*[^.]) (Para usar la nube, apagá su privacidad en .+\.)$/
+];
 
 // `text` partido después de cada `mark` seguido de un espacio y una mayúscula o «; cada parte
 // conserva su signo.

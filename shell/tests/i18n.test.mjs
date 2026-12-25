@@ -209,6 +209,12 @@ test('composed_no_engine_message_is_fully_translated', () => {
         'Or switch the engine to Automatic or Local in Settings → Artificial intelligence.');
     assert.equal(I.message('pt', r401), 'Sem motor: você escolheu o motor Nuvem. A chave da OpenAI não é válida ou não tem permissão. Confira em Configurações → Inteligência artificial. ' +
         'Ou mude o motor para Automático ou Local em Configurações → Inteligência artificial.');
+    // La cola se reconoce aunque el motivo de antes no termine en punto (un error de la nube).
+    const sinPunto = 'Sin motor: elegiste el motor Nube. OpenAI contestó con un error: Overloaded O cambiá el motor a Automático o Local en Ajustes → Inteligencia artificial.';
+    assert.equal(I.message('en', sinPunto), 'No engine: you chose the Cloud engine. OpenAI answered with an error: Overloaded ' +
+        'Or switch the engine to Automatic or Local in Settings → Artificial intelligence.');
+    assert.equal(I.message('en', 'Ollama: Connection refused Para usar la nube, apagá su privacidad en Ajustes → Inteligencia artificial.'),
+        'Ollama: Connection refused To use the cloud, turn off its privacy in Settings → Artificial intelligence.');
     // Un motivo que empieza con lo que cambia no se traga la oración de antes.
     assert.equal(I.message('en', 'Sin motor. Ollama no respondió a tiempo.'), 'No engine. Ollama didn\'t answer in time.');
     assert.equal(I.message('en', 'Sin motor. OpenRouter no respondió a tiempo.'), 'No engine. OpenRouter didn\'t answer in time.');

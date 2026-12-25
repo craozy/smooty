@@ -391,4 +391,11 @@ test('rules_en_un_n_depends_on_the_verb', () => {
     assert.deepEqual(intent('ponelo el brillo en un 30'), { accion: 'brillo', valor: 30 });
     assert.deepEqual(intent('subí el brillo a un 90'), { accion: 'brillo', valor: 90 });
     assert.deepEqual(intent('bajá el brillo un 5'), { accion: 'brillo', valor: 65 });
+    // "en un N" es cuánto más o menos solo con subir, bajar o aumentar; con cualquier otro
+    // verbo (o sin verbo), a cuánto.
+    for (const [t, accion] of [['poneme el brillo en un 30', 'brillo'], ['ponele el volumen en un 30', 'volumen'],
+        ['dejame el brillo en un 30', 'brillo'], ['ponga el brillo en un 30', 'brillo'], ['el brillo en un 30', 'brillo'],
+        ['quiero el volumen en un 30', 'volumen']])
+        assert.deepEqual(intent(t), { accion: accion, valor: 30 }, t);
+    assert.deepEqual(intent('subime el brillo en un 10'), { accion: 'brillo', valor: 80 });
 });
