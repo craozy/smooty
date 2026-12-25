@@ -14,6 +14,9 @@ QtObject {
     signal exited(int exitCode, int exitStatus)
 
     function write(data) { escrito.push(data); }
+    // Como Quickshell cuando el programa no arranca (FailedToStart, por ejemplo si no está
+    // instalado): solo deja de correr, sin `started` ni `exited`.
+    function noArranca() { running = false; }
 
     Component.onCompleted: {
         Stub.procesos.push(this);

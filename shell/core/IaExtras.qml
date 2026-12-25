@@ -79,9 +79,9 @@ Singleton {
             clip = Object.assign({}, clip, { busy: false, engine: chip(engine), error: engine === "ninguno" ? _sinMotor(ia.privClip === 1, error) : I18n.msg(error) || I18n.t("La IA no devolvió nada.") });
             return;
         }
-        // El resultado queda copiado.
-        copiar.enviar(F.COPY, out);
+        // El resultado queda copiado (si no se puede, `_sinCopiar` lo dice).
         clip = Object.assign({}, clip, { busy: false, out: out, engine: chip(engine), error: "" });
+        copiar.enviar(F.COPY, out);
     }
 
     // ---------- resumen de avisos ----------
@@ -197,9 +197,18 @@ Singleton {
         }
     }
 
+    function _sinCopiar() {
+        clip = Object.assign({}, clip, { error: I18n.t("No se pudo copiar con wl-copy.") });
+    }
+
     // Copia el resultado de una acción del portapapeles.
     Entrada {
         id: copiar
         objectName: "ia-copiar"
+        onFallo: root._sinCopiar()
+        onExited: code => {
+            if (code !== 0)
+                root._sinCopiar();
+        }
     }
 }

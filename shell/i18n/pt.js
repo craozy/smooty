@@ -1070,6 +1070,8 @@ var T = {
     // Funciones de la IA
     'El dictado está apagado en Ajustes → Inteligencia artificial.': 'O ditado está desligado em Configurações → Inteligência artificial.',
     'No se pudo escribir con wtype: el texto quedó copiado.': 'Não foi possível digitar com o wtype: o texto foi copiado.',
+    'No se pudo escribir con wtype ni copiar con wl-copy.': 'Não foi possível digitar com o wtype nem copiar com o wl-copy.',
+    'No se pudo copiar con wl-copy.': 'Não foi possível copiar com o wl-copy.',
     'Falta el motor local: instalá Ollama. Esto nunca va a la nube.': 'Falta o motor local: instale o Ollama. Isto nunca vai para a nuvem.',
     'La IA no devolvió nada.': 'A IA não devolveu nada.',
     'Instalá Ollama para resumir los avisos sin mandarlos a la nube.': 'Instale o Ollama para resumir as notificações sem enviá-las para a nuvem.',

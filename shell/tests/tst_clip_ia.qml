@@ -85,7 +85,7 @@ TestCase {
         const p = copia();
         if (!p || !p.running)
             return [];
-        compare(p.command, ["wl-copy"]);
+        compare(p.command, ["wl-copy", "--type", "text/plain"]);
         p.escrito = [];
         p.started();
         verify(!p.stdinEnabled);
@@ -196,6 +196,29 @@ TestCase {
         Stub.proceso.started();
         compare(uno(p, "estado-ia").text, "Se reinició el núcleo de Smooty. Probá de nuevo.");
         compare(mandado("ai_ask").length, 0);
+    }
+
+    // Sin wl-copy (no arranca o falla), el resultado se ve pero se avisa que no quedó copiado.
+    function test_si_no_se_puede_copiar_lo_dice() {
+        const p = abrir();
+        mouseClick(uno(p, "acciones-ia"));
+        mouseClick(uno(p, "accion-re"));
+        entero("3");
+        evento({ ev: "ai_done", id: mandado("ai_ask")[0].id, engine: "local", text: "Manda el link mañana.", error: "" });
+        verify(copia().running);
+        copia().noArranca();
+        compare(uno(p, "texto-ia").text, "Manda el link mañana.");
+        compare(uno(p, "estado-ia").text, "No se pudo copiar con wl-copy.");
+        // Arrancó y falló: lo mismo.
+        mouseClick(uno(p, "acciones-ia"));
+        mouseClick(uno(p, "accion-re"));
+        entero("3");
+        evento({ ev: "ai_done", id: mandado("ai_ask")[1].id, engine: "local", text: "Otra vez.", error: "" });
+        compare(uno(p, "estado-ia").text, "Copiado · Resumido");
+        copia().started();
+        copia().running = false;
+        copia().exited(1, 0);
+        compare(uno(p, "estado-ia").text, "No se pudo copiar con wl-copy.");
     }
 
     function test_la_respuesta_llega_con_el_panel_cerrado() {

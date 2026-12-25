@@ -139,15 +139,48 @@ TestCase {
         Dictado.start();
         Dictado.stop();
         evento({ ev: "dictate", state: "listo", level: 0, text: "hola", error: "" });
+        // wtype arrancó y falló.
+        compare(entrada(escribe()), ["hola"]);
         escribe().running = false;
         escribe().exited(1, 0);
-        compare(copia().command, ["wl-copy"]);
+        compare(copia().command, ["wl-copy", "--type", "text/plain"]);
         verify(copia().running);
         compare(entrada(copia()), ["hola"]);
         copia().running = false;
+        copia().exited(0, 0);
         verify(!enArgumentos("hola"));
         compare(Dictado.state, "error");
         compare(Dictado.error, "No se pudo escribir con wtype: el texto quedó copiado.");
+    }
+
+    // Sin wtype instalado, Quickshell no avisa `exited`: solo deja de correr. Igual queda copiado.
+    function test_wtype_que_no_arranca_queda_copiado() {
+        Dictado.start();
+        Dictado.stop();
+        evento({ ev: "dictate", state: "listo", level: 0, text: "hola", error: "" });
+        verify(escribe().running);
+        escribe().noArranca();
+        verify(copia().running);
+        compare(entrada(copia()), ["hola"]);
+        copia().running = false;
+        copia().exited(0, 0);
+        compare(Dictado.state, "error");
+        compare(Dictado.error, "No se pudo escribir con wtype: el texto quedó copiado.");
+        // Lo que no se escribió no queda esperando: un arranque tardío no lo escribe.
+        escribe().escrito = [];
+        escribe().started();
+        compare(escribe().escrito, [""]);
+    }
+
+    // Sin wtype ni wl-copy, lo dice.
+    function test_sin_wtype_ni_wl_copy_lo_dice() {
+        Dictado.start();
+        Dictado.stop();
+        evento({ ev: "dictate", state: "listo", level: 0, text: "hola", error: "" });
+        escribe().noArranca();
+        copia().noArranca();
+        compare(Dictado.state, "error");
+        compare(Dictado.error, "No se pudo escribir con wtype ni copiar con wl-copy.");
     }
 
     function test_mantener_con_start_y_stop() {

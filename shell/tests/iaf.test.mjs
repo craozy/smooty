@@ -143,7 +143,8 @@ test('dictation_wave_keeps_the_last_levels', () => {
     // Lo dictado se escribe con wtype, sin pasar por un shell y sin caracteres de control.
     // Lo dictado va por la entrada de wtype, nunca en sus argumentos (se verían en /proc).
     assert.deepEqual(plain(F.TYPE), ['wtype', '-']);
-    assert.deepEqual(plain(F.COPY), ['wl-copy']);
+    // Texto, sin que wl-copy adivine el tipo.
+    assert.deepEqual(plain(F.COPY), ['wl-copy', '--type', 'text/plain']);
     assert.equal(F.dictText(' hola\n\u001b[2Jchau\tlisto\u007f '), 'hola [2Jchau listo');
     assert.equal(F.dictText('\n\t '), '');
     assert.equal(F.dictText(null), '');

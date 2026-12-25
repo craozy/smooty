@@ -143,20 +143,35 @@ Singleton {
         onTriggered: root._descartar = false
     }
 
-    // Escribe lo dictado. Sin wtype, queda copiado y se avisa.
+    // Lo que no se pudo escribir queda copiado, y se avisa. El aviso va antes: si tampoco se
+    // puede copiar, el que queda es ese.
+    function _copiar() {
+        _fallo(I18n.t("No se pudo escribir con wtype: el texto quedó copiado."));
+        copiar.enviar(F.COPY, text);
+    }
+
+    function _sinCopiar() {
+        _fallo(I18n.t("No se pudo escribir con wtype ni copiar con wl-copy."));
+    }
+
+    // Escribe lo dictado. Sin wtype (no arranca o falla), queda copiado.
     Entrada {
         id: escribir
         objectName: "dictado-escribir"
+        onFallo: root._copiar()
         onExited: code => {
-            if (code === 0)
-                return;
-            copiar.enviar(F.COPY, root.text);
-            root._fallo(I18n.t("No se pudo escribir con wtype: el texto quedó copiado."));
+            if (code !== 0)
+                root._copiar();
         }
     }
 
     Entrada {
         id: copiar
         objectName: "dictado-copiar"
+        onFallo: root._sinCopiar()
+        onExited: code => {
+            if (code !== 0)
+                root._sinCopiar();
+        }
     }
 }

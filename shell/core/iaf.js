@@ -233,8 +233,8 @@ function dictText(text) {
 // (`wtype -` lee de ahí), nunca en los argumentos: se verían en /proc/<pid>/cmdline.
 var TYPE = ['wtype', '-'];
 
-// Copia lo que le llega por la entrada.
-var COPY = ['wl-copy'];
+// Copia lo que le llega por la entrada, como texto (sin el tipo, wl-copy lo adivina).
+var COPY = ['wl-copy', '--type', 'text/plain'];
 
 // ---------- captura ----------
 
