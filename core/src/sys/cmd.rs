@@ -103,6 +103,45 @@ fn failed(prog: &OsStr, status: ExitStatus) -> io::Error {
     io::Error::other(format!("{} terminó con {status}", prog.to_string_lossy()))
 }
 
+/// Lo que dejó un proceso: cómo salió, su stdout y su stderr.
+pub struct Output {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Corre `prog` con `args` y `input` en su entrada, y devuelve cómo salió y lo que
+/// escribió, salga con el código que salga. Si se pasa de `timeout`, se lo mata y el
+/// error es `TimedOut`.
+pub fn output(
+    prog: impl AsRef<OsStr>,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> io::Result<Output> {
+    let prog = prog.as_ref();
+    let deadline = Instant::now() + timeout;
+    let mut child = Command::new(prog)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    write_input(child.stdin.take(), input);
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let status = wait(&mut child, prog, deadline, timeout)?;
+    let collect = |rx: Receiver<Vec<u8>>| {
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| timed_out(prog, timeout))
+    };
+    Ok(Output {
+        status,
+        stdout: collect(stdout)?,
+        stderr: collect(stderr)?,
+    })
+}
+
 /// Corre `prog` con `args` y `input` en su entrada, y devuelve los bytes que escribió
 /// en stdout si salió con 0. Si salió con otro código, el error trae su stderr. Si se
 /// pasa de `timeout`, se lo mata y el error es `TimedOut`.

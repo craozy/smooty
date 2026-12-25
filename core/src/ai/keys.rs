@@ -59,18 +59,20 @@ pub fn store(ai: &Ai, provider: Provider, key: &str) -> Result<(), String> {
 pub fn lookup(ai: &Ai, provider: Provider) -> Result<Option<Secret>, String> {
     let mut args = vec!["lookup"];
     args.extend(attributes(provider));
-    match cmd::pipe(tool(ai)?, &args, b"", TIMEOUT) {
-        Ok(out) => {
-            let mut text = String::from_utf8(out).unwrap_or_default();
-            let key = text.trim().to_string();
-            cmd::wipe_string(&mut text);
-            Ok((!key.is_empty()).then_some(Secret(key)))
-        }
+    let out = cmd::output(tool(ai)?, &args, b"", TIMEOUT).map_err(explain)?;
+    let mut text = String::from_utf8(out.stdout).unwrap_or_default();
+    let key = text.trim().to_string();
+    cmd::wipe_string(&mut text);
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    match out.status.code() {
+        Some(0) => Ok((!key.is_empty()).then_some(Secret(key))),
         // Sin clave, `secret-tool lookup` sale con 1 sin decir nada.
-        Err(e) if e.kind() == ErrorKind::Other && e.to_string().contains("terminó con") => {
-            Ok(None)
-        }
-        Err(e) => Err(explain(e)),
+        Some(1) if stderr.is_empty() => Ok(None),
+        _ if stderr.is_empty() => Err(format!(
+            "No se pudo usar el llavero: secret-tool terminó con {}",
+            out.status
+        )),
+        _ => Err(format!("No se pudo usar el llavero: {stderr}")),
     }
 }
 
@@ -132,5 +134,10 @@ mod tests {
         assert!(err.contains("D-Bus"), "{err}");
         bin.remove("secret-tool");
         assert_eq!(lookup(&ai, Provider::OpenAi), Err(NO_TOOL.into()));
+        // Sin clave es salir con 1 sin decir nada; cualquier otro código es un error.
+        bin.script("secret-tool", "#!/bin/sh\nexit 1\n");
+        assert_eq!(lookup(&ai, Provider::OpenAi), Ok(None));
+        bin.script("secret-tool", "#!/bin/sh\nexit 2\n");
+        assert!(lookup(&ai, Provider::OpenAi).is_err());
     }
 }
