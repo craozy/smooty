@@ -200,9 +200,15 @@ TestCase {
         evento({ ev: "ai_key", provider: "anthropic", saved: false, last4: "", error: "" });
         verify(/^Sin guardar/.test(desc(uno("clave"))));
         compare(todos(seccion, "borrar-clave").length, 0);
-        // El error del llavero se muestra.
+        // El error del llavero se muestra aparte de si hay clave.
         evento({ ev: "ai_key", provider: "anthropic", saved: false, last4: "", error: "no está instalado secret-tool" });
-        compare(desc(uno("clave")), "no está instalado secret-tool");
+        compare(desc(uno("clave")), "Sin guardar. Se guarda en el llavero del sistema, nunca en texto plano.\nno está instalado secret-tool");
+        // Guardada, aunque la nube dé error: lo que dice `ai_key`, no el estado de la nube.
+        estado({ cloud: "error" });
+        evento({ ev: "ai_key", provider: "anthropic", saved: true, last4: "x9Qz", error: "El llavero no respondió." });
+        compare(desc(uno("clave")), "Guardada en el llavero · •••• x9Qz\nEl llavero no respondió.");
+        compare(todos(seccion, "borrar-clave").length, 1);
+        evento({ ev: "ai_key", provider: "anthropic", saved: false, last4: "", error: "" });
     }
 
     function test_06_cambiar_de_proveedor() {

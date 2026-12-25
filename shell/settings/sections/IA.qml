@@ -274,10 +274,11 @@ Column {
         W.SetRow {
             objectName: "fila-clave"
             label: I18n.t("Clave de API")
-            desc: seccion.clave.error ? I18n.msg(seccion.clave.error)
-                : seccion.clave.saved ? (seccion.clave.last4 ? I18n.t("Guardada en el llavero · •••• {0}", seccion.clave.last4) : I18n.t("Guardada en el llavero"))
-                : I18n.t("Sin guardar. Se guarda en el llavero del sistema, nunca en texto plano.")
-            descColor: seccion.clave.error ? Theme.of(seccion).err : Theme.of(seccion).dim
+            // Si hay clave lo dice `ai_key` (no el estado de la nube); un error del llavero va aparte.
+            desc: (seccion.clave.saved ? (seccion.clave.last4 ? I18n.t("Guardada en el llavero · •••• {0}", seccion.clave.last4) : I18n.t("Guardada en el llavero"))
+                : I18n.t("Sin guardar. Se guarda en el llavero del sistema, nunca en texto plano."))
+                + (seccion.clave.error ? "\n" + I18n.msg(seccion.clave.error) : "")
+            descColor: seccion.clave.error && !seccion.clave.saved ? Theme.of(seccion).err : Theme.of(seccion).dim
 
             W.TextBox {
                 id: campoClave
