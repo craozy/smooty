@@ -1051,5 +1051,6 @@ var T = {
     'Corregir': 'Fix',
     'Corregido': 'Fixed',
     'Más formal': 'More formal',
-    'la entrada es una imagen, no un texto': 'the entry is an image, not text'
+    'la entrada es una imagen, no un texto': 'the entry is an image, not text',
+    'Necesita un prompt de Smooty': 'Needs a Smooty prompt'
 };

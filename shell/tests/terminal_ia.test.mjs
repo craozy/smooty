@@ -19,13 +19,13 @@ function bash(lineas, propuesta, respuesta) {
         const marca = join(t, 'corrio');
         writeFileSync(join(t, 'smooty-core'), propuesta === null
             ? '#!/bin/sh\necho "No hay ningún motor disponible." >&2\nexit 1\n'
-            : `#!/bin/sh\nprintf '%s\\n' "$#|$1|$2|$3" > "${t}/args"\nprintf '%s\\n' '${propuesta.replace('MARCA', marca)}'\n`);
+            : `#!/bin/sh\nprintf '%s\\n' "$#|$1|$2|$3|$SHELL" > "${t}/args"\nprintf '%s\\n' '${propuesta.replace('MARCA', marca)}'\n`);
         chmodSync(join(t, 'smooty-core'), 0o755);
         // Un archivo de una letra: `?` no tiene que expandirse a él.
         writeFileSync(join(t, 'a'), '');
         const r = spawnSync('bash', ['--norc', '--noprofile', '-i', '-c', `. '${SH}'\n${lineas}\necho "salida=$?"`], {
             cwd: t, input: respuesta, encoding: 'utf8',
-            env: { PATH: t + ':/usr/bin:/bin', HOME: t, TERM: 'dumb' }
+            env: { PATH: t + ':/usr/bin:/bin', HOME: t, TERM: 'dumb', SHELL: '/usr/bin/fish' }
         });
         return {
             out: r.stdout, err: r.stderr, corrio: existsSync(marca),
@@ -56,7 +56,8 @@ test('bash_runs_only_after_yes', () => {
 
 test('bash_sends_the_whole_question_as_one_argument', () => {
     const r = bash('? qué ocupa más lugar', 'true', 'n\n');
-    assert.equal(r.args, '3|ai|cmd|qué ocupa más lugar');
+    // Con la shell que corre, para que el comando sea de bash y no de la shell de inicio.
+    assert.equal(r.args, '3|ai|cmd|qué ocupa más lugar|bash');
 });
 
 test('bash_without_a_suggestion_says_why_and_asks_nothing', () => {
@@ -74,10 +75,12 @@ test('bash_without_words_explains', () => {
 });
 
 test('fish_asks_before_running_and_only_runs_on_yes', () => {
-    assert.match(FISH, /smooty-core ai cmd "\$argv"/);
+    assert.match(FISH, /env SHELL=fish smooty-core ai cmd "\$argv"/);
     assert.match(FISH, /read -l -P '¿Ejecutar\? \[s\/N\] '/);
     // `?` se expande a la función al escribirlo.
     assert.match(FISH, /abbr -a -- '\?' _smooty_pregunta/);
+    // Desde fish 3.6, con la pregunta ya entre comillas y el cursor adentro.
+    assert.match(FISH, /abbr -a --set-cursor -- '\?' "_smooty_pregunta '%'"/);
     // El único `eval` es el de la respuesta afirmativa.
     const evals = FISH.split('\n').filter(l => /\beval\b/.test(l));
     assert.equal(evals.length, 1);

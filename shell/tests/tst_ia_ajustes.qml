@@ -268,4 +268,17 @@ TestCase {
         uno("whisper").picked("base");
         Motion.still = true;
     }
+
+    // `?` está en el prompt de Smooty: sin él, la fila lo dice y lleva a Terminal.
+    function test_08_la_terminal_necesita_el_prompt() {
+        Config.set("temas", Object.assign({}, Config.c.temas, { prompt: 0 }));
+        Motion.still = true;
+        compare(uno("falta-prompt").text, "Necesita un prompt de Smooty");
+        uno("ir-terminal").clicked();
+        compare(Settings.tab, "terminal");
+        Config.set("temas", Object.assign({}, Config.c.temas, { prompt: 1 }));
+        Motion.still = true;
+        compare(todos(seccion, "falta-prompt").length, 0);
+        compare(todos(seccion, "ir-terminal").length, 0);
+    }
 }

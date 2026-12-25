@@ -415,9 +415,29 @@ Column {
 
                 required property var modelData
 
+                // `?` está en el prompt de Smooty: sin él, la ayuda en la terminal no aparece.
+                readonly property bool sinPrompt: modelData[0] === "terminal" && Config.c.temas.prompt !== 1
+
                 label: I18n.t(modelData[1])
                 desc: I18n.t(modelData[2])
                 icon: seccion.iconos ? modelData[3] : ""
+
+                W.Label {
+                    objectName: "falta-prompt"
+                    visible: fun.sinPrompt
+                    text: I18n.t("Necesita un prompt de Smooty")
+                    color: Theme.err
+                    size: .86
+                    weight: 650
+                }
+
+                W.Btn {
+                    objectName: "ir-terminal"
+                    visible: fun.sinPrompt
+                    kind: "t"
+                    text: I18n.t("Terminal")
+                    onClicked: Settings.open("terminal", Settings.screen)
+                }
 
                 W.Switch {
                     objectName: "f-" + fun.modelData[0]

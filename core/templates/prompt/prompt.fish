@@ -8,7 +8,8 @@ if status is-interactive
             echo 'Escribí: ? <lo que querés hacer>' >&2
             return 2
         end
-        set -l cmd (smooty-core ai cmd "$argv"); or return 1
+        # El comando, para fish (no para la shell de inicio de sesión).
+        set -l cmd (env SHELL=fish smooty-core ai cmd "$argv"); or return 1
         test -n "$cmd"; or return 1
         echo "  $cmd"
         read -l -P '¿Ejecutar? [s/N] ' si; or return 1
@@ -19,8 +20,16 @@ if status is-interactive
                 return 1
         end
     end
-    # `?` se reemplaza por la función al escribirlo: así no se toma como comodín.
-    abbr -a -- '?' _smooty_pregunta
+    # `?` se reemplaza por la función al escribirlo: así no se toma como comodín. Desde fish 3.6,
+    # con la pregunta entre comillas y el cursor adentro.
+    set -l v (string split . -- $version)
+    if test "$v[1]" -gt 3 2>/dev/null; or begin
+            test "$v[1]" -eq 3 2>/dev/null; and test "$v[2]" -ge 6 2>/dev/null
+        end
+        abbr -a --set-cursor -- '?' "_smooty_pregunta '%'"
+    else
+        abbr -a -- '?' _smooty_pregunta
+    end
 end
 # La consola (Ctrl + Alt + F2) no tiene las letras de los bordes.
 if status is-interactive; and not contains -- "$TERM" linux dumb ''; and type -q starship
