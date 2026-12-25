@@ -242,9 +242,10 @@ Singleton {
         _ask = 0;
         _askMsg = -1;
         const e = engine === "local" || engine === "nube" ? engine : "none";
-        // Ningún motor: cómo arreglarlo.
+        // Ningún motor: por qué (lo dice el núcleo) y cómo arreglarlo.
         if (engine === "ninguno") {
-            msgs.set(i, { st: "done", e: e, out: I18n.t("No hay ningún motor disponible: falta Ollama y no hay una clave de API guardada."), card: "cfg", ct: I18n.t("Configurá un motor") });
+            const por = error ? I18n.msg(error) : I18n.t("No hay ningún motor disponible: falta Ollama y no hay una clave de API guardada.");
+            msgs.set(i, { st: "done", e: e, out: por, card: "cfg", ct: I18n.t("Configurá un motor") });
             return;
         }
         if (error && !text) {

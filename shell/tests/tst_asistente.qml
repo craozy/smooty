@@ -353,9 +353,15 @@ TestCase {
     function test_11_sin_motor_dice_como_arreglarlo() {
         escribir("contame un chiste");
         const id = mandado("ai_ask")[0].id;
-        evento({ ev: "ai_done", id: id, engine: "ninguno", text: "", error: "no hay motor" });
-        compare(en(ultimo(), "texto").text, "No hay ningún motor disponible: falta Ollama y no hay una clave de API guardada.");
+        // Dice por qué, con el motivo del núcleo, y cómo arreglarlo.
+        evento({ ev: "ai_done", id: id, engine: "ninguno", text: "", error: "Sin motor: elegiste el motor Local." });
+        compare(en(ultimo(), "texto").text, "Sin motor: elegiste el motor Local.");
         compare(en(ultimo(), "chip").text, "Sin motor");
+        compare(en(ultimo(), "texto-tarjeta").text, "Configurá un motor");
+        // Sin motivo, el texto de siempre.
+        escribir("contame otro");
+        evento({ ev: "ai_done", id: mandado("ai_ask")[1].id, engine: "ninguno", text: "", error: "" });
+        compare(en(ultimo(), "texto").text, "No hay ningún motor disponible: falta Ollama y no hay una clave de API guardada.");
         compare(en(ultimo(), "texto-tarjeta").text, "Configurá un motor");
         mouseClick(en(ultimo(), "abrir-ajustes"));
         compare(Settings.shown, true);
@@ -363,7 +369,7 @@ TestCase {
         Settings.close();
         // Un error de un motor que sí respondió: el error, sin tarjeta.
         escribir("otra cosa");
-        const id2 = mandado("ai_ask")[1].id;
+        const id2 = mandado("ai_ask")[2].id;
         evento({ ev: "ai_done", id: id2, engine: "local", text: "", error: "se pasó el tiempo" });
         compare(en(ultimo(), "texto").text, "se pasó el tiempo");
         compare(en(ultimo(), "tarjeta"), null);

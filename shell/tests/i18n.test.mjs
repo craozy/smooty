@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { load, plain } from './run.mjs';
 
 const at = path => new URL('../' + path, import.meta.url);
@@ -142,6 +142,35 @@ test('web_wallpaper_messages_from_the_core', () => {
     assert.deepEqual(missing, []);
     assert.equal(I.message('en', 'El sitio contestó con un error (503).'), 'The site answered with an error (503).');
     assert.equal(I.message('en', 'El sitio no respondió.'), 'The site did not respond.');
+});
+
+// Los mensajes de la IA que manda el núcleo (lo que dice "Sin motor" y los errores) también se
+// traducen. Se sacan de `core/src/ai` como los de los fondos de la web; lo que no es un mensaje
+// (encabezados, instrucciones para el modelo, nombres) no cuenta.
+test('ai_messages_from_the_core', t => {
+    assert.equal(I.message('en', 'Sin motor: elegiste el motor Local.'), 'No engine: you chose the Local engine.');
+    assert.equal(I.message('en', 'Falta la clave de OpenAI: guardala en Ajustes → Inteligencia artificial.'),
+        'The OpenAI key is missing: save it in Settings → Artificial intelligence.');
+    assert.equal(I.message('pt', 'No se pudo hablar con OpenRouter: se cortó'), 'Não foi possível falar com OpenRouter: se cortó');
+    const dir = at('../core/src/ai/');
+    if (!existsSync(dir)) {
+        t.diagnostic('core/src/ai todavía no está en esta rama: solo se revisan los ejemplos');
+        return;
+    }
+    const NO = [/^(Content-Type|Authorization):/, /^Respondé /, /^Smooty \{/, /^Google Gemini$/, /^Ajustes → Inteligencia artificial$/];
+    const msgs = new Set();
+    for (const f of readdirSync(dir).filter(f => f.endsWith('.rs') && !/^(tests|testing)\.rs$/.test(f))) {
+        const src = readFileSync(new URL(f, dir), 'utf8').split('#[cfg(test)]')[0];
+        for (const m of src.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+            const s = m[1];
+            if (/^[A-ZÁÉÍÓÚ¿]/.test(s) && s.includes(' ') && !s.includes('://') && !NO.some(r => r.test(s))) {
+                let n = 0;
+                msgs.add(s.replace(/\{[^}]*\}/g, () => '{' + n++ + '}'));
+            }
+        }
+    }
+    assert.ok(msgs.size > 20, String(msgs.size));
+    assert.deepEqual([...msgs].filter(m => !(m in I.DICT.en)), []);
 });
 
 // Los textos de las propiedades que se ven pasan por I18n.
