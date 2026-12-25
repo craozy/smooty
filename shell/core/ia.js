@@ -314,9 +314,10 @@ function intent(text, ctx) {
     for (const [k, w] of [['brillo', 'brillo'], ['volumen', 'volumen']]) {
         if (new RegExp('\\b' + w + '\\b').test(n) && (num !== null || /baj|sub|menos|mas/.test(n))) {
             const now = ctx && typeof ctx[k] === 'number' ? ctx[k] : 50, down = /baj|menos/.test(n);
-            // "un 10": cuánto más o menos; "al 10", "a un 10" (o un número solo): a cuánto.
-            // "a un 30", "al 30" o "en un 40" es a cuánto, aunque diga "un".
-            const un = /\b(a|al|en) un \d/.test(n) ? null : n.match(/\bun (\d{1,3})\b/);
+            // "a un 30" y "al 30" son a cuánto; "en un 40", a cuánto con poné o dejá y cuánto
+            // más o menos con subí o bajá; "un 10" solo, cuánto más o menos.
+            const absoluto = /\b(a|al) un \d/.test(n) || /\ben un \d/.test(n) && /\b(pone|ponelo|ponela|deja|dejalo|dejala)\b/.test(n);
+            const un = absoluto ? null : n.match(/\bun (\d{1,3})\b/);
             const valor = un ? now + (down ? -1 : 1) * +un[1] : num !== null ? num : now + (down ? -20 : 20);
             return validate({ accion: k, valor: valor });
         }

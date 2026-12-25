@@ -378,3 +378,14 @@ test('rules_a_un_n_is_absolute', () => {
     assert.deepEqual(intent('subí el volumen un 10'), { accion: 'volumen', valor: 60 });
     assert.deepEqual(intent('bajá el volumen al un 5'), { accion: 'volumen', valor: 5 });
 });
+
+test('rules_en_un_n_depends_on_the_verb', () => {
+    // Subir o bajar "en un N": cuánto más o menos; poner o dejar "en un N": a cuánto.
+    assert.deepEqual(intent('subí el volumen en un 10'), { accion: 'volumen', valor: 60 });
+    assert.deepEqual(intent('bajale el brillo en un 20'), { accion: 'brillo', valor: 50 });
+    assert.deepEqual(intent('aumentá el volumen en un 5'), { accion: 'volumen', valor: 55 });
+    assert.deepEqual(intent('dejá el volumen en un 15'), { accion: 'volumen', valor: 15 });
+    assert.deepEqual(intent('ponelo el brillo en un 30'), { accion: 'brillo', valor: 30 });
+    assert.deepEqual(intent('subí el brillo a un 90'), { accion: 'brillo', valor: 90 });
+    assert.deepEqual(intent('bajá el brillo un 5'), { accion: 'brillo', valor: 65 });
+});
