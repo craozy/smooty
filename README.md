@@ -52,6 +52,11 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `xdg-mime` y `xdg-settings` (de `xdg-utils`) | apps predeterminadas (Ajustes → Apps) y abrir la carpeta de fondos | la app queda elegida en Smooty, pero no en el sistema |
 | `cmp` (de `diffutils`) | no copiar dos veces el mismo fondo a la carpeta de fondos | el fondo se copia igual, pero si ya estaba puede quedar repetido como `nombre-2` |
 | `pipewire` y `pactl` (de `libpulse`) | reducción de ruido del micrófono | el núcleo avisa que falta |
+| `secret-tool` (de `libsecret`) | guardar y leer las claves de la IA en la nube en el llavero del sistema (nunca en texto plano) | Ajustes → Inteligencia artificial avisa "Falta secret-tool para guardar la clave en el llavero" y el motor Nube no anda: la IA usa solo el motor Local |
+| `ollama` (opcional) | el motor Local de la IA, en `127.0.0.1:11434` (y bajar un modelo: `ollama pull llama3.2:3b`) | Ajustes → Inteligencia artificial dice que Ollama "No está instalado" y muestra cómo instalarlo; con el motor Automático se usa la nube, y las funciones privadas dicen "Sin motor" con cómo instalarlo |
+| `pw-record` (de `pipewire`) | grabar el micrófono para el dictado | el dictado avisa "Falta pw-record para grabar el micrófono" |
+| `whisper-cli` (de `whisper-cpp`, opcional) | pasar a texto lo dictado, en la PC (con el modelo de `~/.local/share/smooty/whisper/`) | el dictado avisa "Falta whisper-cli para el dictado" con cómo instalarlo |
+| `wtype` | escribir lo dictado donde está el foco | lo dictado queda copiado y se avisa "No se pudo escribir con wtype: el texto quedó copiado." |
 | `noise-suppression-for-voice` (opcional) | el filtro de la reducción de ruido | la opción queda desactivada: "Hace falta noise-suppression-for-voice" |
 | `matugen` (opcional) | el motor de color "Matugen" de Apariencia | la opción queda desactivada: "Hace falta instalar matugen" |
 | `qt6-multimedia` | reproducir los fondos animados de video (`mp4`, `webm`, `mkv`) | se ven quietos en su primer cuadro y Apariencia avisa "Para que los videos se muevan hace falta qt6-multimedia"; los GIF se mueven igual |
@@ -93,13 +98,13 @@ Qué hace, en orden:
 
 1. **Revisa el equipo.** Corta si lo corrés como root, si no hay `pacman` o si no hay ningún compositor instalado.
 2. **Instala lo que falta** con `pacman`:
-   - `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, `wlsunset`, `xdg-utils`, `networkmanager`, `pipewire`, `wireplumber`, `libpulse`, `glib2`, `diffutils`, `xdg-desktop-portal-gtk`, `qt6-multimedia`, `ttf-jetbrains-mono`, `ttf-nunito` y `ttf-material-symbols-variable`;
+   - `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, `wlsunset`, `xdg-utils`, `networkmanager`, `pipewire`, `wireplumber`, `libpulse`, `glib2`, `diffutils`, `xdg-desktop-portal-gtk`, `libsecret`, `wtype`, `qt6-multimedia`, `ttf-jetbrains-mono`, `ttf-nunito` y `ttf-material-symbols-variable`;
    - `rust`, solo si no hay `cargo` (con `rustup` ya está);
    - `greetd` y `greetd-tuigreet`, salvo con `--no-greeter`;
    - `wlr-randr` y `wlopm`, solo si está Mango;
    - Quickshell de los repos o, si no está ahí, de AUR (hace falta `paru` o `yay`). Si ya hay `qs`, no lo toca;
    - `ttf-rubik-vf` de AUR. Si no se puede, sigue con un aviso;
-   - pregunta por los opcionales: `matugen`, `noise-suppression-for-voice`, `cava`, `ddcutil`, `starship` y `ffmpeg`.
+   - pregunta por los opcionales: `matugen`, `noise-suppression-for-voice`, `cava`, `ddcutil`, `starship`, `ollama`, `whisper-cpp` y `ffmpeg`.
 3. **Compila el núcleo** (`cargo build --release`). Si falla, no toca nada del sistema.
 4. **Copia Smooty:**
    - `smooty-core` y `smooty-greeter` en `/usr/local/bin/`;

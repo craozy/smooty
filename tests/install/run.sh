@@ -194,6 +194,23 @@ t_installs_and_switches_greetd() {
     [[ $(stat -c %a "$r/var/lib/smooty/greeter/restore.txt") == 644 ]] || falla "restore.txt no se puede leer"
 }
 
+# El README nombra en el paso 2 cada paquete que instala o que ofrece install.sh, y la
+# pregunta por los opcionales los nombra a todos.
+t_readme_and_question_name_every_package() {
+    : >"$T/salida"
+    local PAQUETES=() OPCIONALES=() paquete paso2 pregunta
+    eval "$(awk '/^(PAQUETES|OPCIONALES)=\(/,/\)/' "$REPO/install.sh")"
+    ((${#PAQUETES[@]} > 10 && ${#OPCIONALES[@]} > 3)) || falla "no se leyeron los paquetes de install.sh"
+    paso2=$(awk '/^2\. \*\*Instala lo que falta\*\*/,/^3\. /' "$REPO/README.md")
+    for paquete in "${PAQUETES[@]}" "${OPCIONALES[@]}"; do
+        grep -qF -- "\`$paquete\`" <<<"$paso2" || falla "el paso 2 del README no nombra $paquete"
+    done
+    pregunta=$(grep -F '¿Instalar también los opcionales?' "$REPO/install.sh")
+    for paquete in "${OPCIONALES[@]}"; do
+        grep -qF -- " $paquete (" <<<"$pregunta" || falla "la pregunta por los opcionales no nombra $paquete"
+    done
+}
+
 t_zen_gets_loader_and_policies() {
     local zen=$T/root/opt/zen-browser-bin etc=$T/root/etc/zen/policies hoy
     hoy=$(date +%F)
