@@ -21,6 +21,8 @@ Singleton {
     property string error: ""
     readonly property bool shown: state !== ""
     readonly property bool busy: state === "escuchando" || state === "procesando"
+    // Al bloquear se cortó un dictado: su resultado, cuando llegue, no se escribe.
+    property bool _descartar: false
 
     function toggle() {
         if (state === "escuchando")
@@ -62,6 +64,23 @@ Singleton {
     }
 
     function _evento(ev) {
+        // Lo que se cortó al bloquear: ni su paso a texto ni su resultado (que llega antes que
+        // cualquier dictado nuevo: el núcleo atiende de a uno).
+        if (_descartar) {
+            if (ev.state === "listo" || ev.state === "error") {
+                _descartar = false;
+                descarte.stop();
+            }
+            if (ev.state !== "escuchando" || state !== "escuchando")
+                return;
+        } else if (ev.state === "escuchando" && !busy && !Ctl.locked) {
+            // El núcleo empezó a escuchar (un pedido que estaba en cola): se ve el OSD.
+            ocultar.stop();
+            levels = [];
+            text = "";
+            error = "";
+            state = "escuchando";
+        }
         if (!busy)
             return;
         switch (ev.state) {
@@ -98,6 +117,8 @@ Singleton {
                 return;
             const escuchaba = root.state === "escuchando";
             root.state = "";
+            root._descartar = true;
+            descarte.restart();
             if (escuchaba)
                 Core.dictate(false);
         }
@@ -114,6 +135,14 @@ Singleton {
     Timer {
         id: ocultar
         onTriggered: root.state = ""
+    }
+
+    // Si lo descartado nunca termina (el núcleo se reinició), deja de esperarlo: el núcleo tarda
+    // como mucho 2 minutos en pasar a texto.
+    Timer {
+        id: descarte
+        interval: 130000
+        onTriggered: root._descartar = false
     }
 
     // Escribe lo dictado. Sin wtype, queda copiado y se avisa.

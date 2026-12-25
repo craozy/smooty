@@ -74,6 +74,7 @@ TestCase {
         Config.set("ia", Object.assign({}, Config.c.ia, { funciones: Object.assign({}, Config.c.ia.funciones, { dictado: 1 }) }));
         Motion.still = true;
         Dictado.state = "";
+        Dictado._descartar = false;
         Ctl.locked = false;
         Quickshell.ejecutado = [];
         Stub.proceso.escrito = [];
