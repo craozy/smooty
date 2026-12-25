@@ -225,6 +225,28 @@ TestCase {
         compare(Config.c.ia.modeloNube, "");
     }
 
+    // Una nube con error no cuenta como clave guardada; Enter en el campo es Guardar.
+    function test_06b_clave_con_error_y_enter() {
+        uno("proveedor").picked("gemini");
+        Motion.still = true;
+        estado({ cloud: "error", provider: "gemini" });
+        verify(/^Sin guardar/.test(desc(uno("clave"))));
+        compare(todos(seccion, "borrar-clave").length, 0);
+        const entrada = findChild(uno("clave"), "entrada");
+        entrada.forceActiveFocus();
+        uno("clave").text = "AIza-secreta";
+        keyClick(Qt.Key_Return);
+        compare(mandado("ai_key"), [{ cmd: "ai_key", provider: "gemini", key: "AIza-secreta" }]);
+        compare(uno("clave").text, "");
+        // Dejar el campo no guarda nada.
+        uno("clave").text = "AIza-otra";
+        entrada.focus = false;
+        compare(mandado("ai_key").length, 1);
+        uno("clave").text = "";
+        uno("proveedor").picked("anthropic");
+        Motion.still = true;
+    }
+
     function test_07_privacidad_y_funciones() {
         uno("privClip").toggled();
         compare(Config.c.ia.privClip, 0);

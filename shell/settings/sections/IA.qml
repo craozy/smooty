@@ -25,7 +25,8 @@ Column {
         const k = Core.aiKeys[ia.proveedor];
         if (k)
             return k;
-        const hay = st.provider === ia.proveedor && st.cloud !== "" && st.cloud !== "sin_clave";
+        // Una nube con error no cuenta: puede ser la clave.
+        const hay = st.provider === ia.proveedor && st.cloud === "ok";
         return { saved: hay, last4: "", error: "" };
     }
     readonly property var modelo: A.LM.find(m => m[0] === ia.modeloLocal) || null
@@ -284,6 +285,8 @@ Column {
                 width: 14 * Config.em
                 password: true
                 placeholder: seccion.clave.saved ? I18n.t("•••••••••••• guardada") : seccion.prov[1]
+                // Solo Enter guarda; dejar el campo, no.
+                onEntered: seccion.guardarClave()
             }
 
             W.Btn {
