@@ -29,6 +29,10 @@ Item {
 
     signal clicked
 
+    // Su nombre, y si es animado o creado con IA.
+    Accessible.role: Accessible.Button
+    Accessible.name: path !== "" ? W.spoken(path, I18n.t) : ""
+
     ClippingRectangle {
         anchors.fill: parent
         radius: pic.radius

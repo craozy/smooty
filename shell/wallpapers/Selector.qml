@@ -428,7 +428,7 @@ Column {
                 objectName: "procedencia"
                 width: parent.width
                 text: view.broken ? I18n.t("No pude abrir la imagen")
-                    : (view.entry && view.entry.own ? D.relHome(view.sel, Config.home) : I18n.t("Incluido en Smooty"))
+                    : (view.entry && view.entry.own ? (F.byAi(view.sel) ? I18n.t("Creado con IA") : D.relHome(view.sel, Config.home)) : I18n.t("Incluido en Smooty"))
                         + (view.delFondo ? "" : ". " + I18n.t("Los colores salen del tema fijo"))
                 size: .9
                 dim: true

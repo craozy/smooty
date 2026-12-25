@@ -141,3 +141,11 @@ test('when_an_animated_wallpaper_moves', () => {
     assert.equal(F.motion(true, false, 'ventana', false, false), 'play');
     assert.equal(F.motion(true, false, 'nunca', true, true), 'play');
 });
+
+test('wallpapers_made_by_the_ai', () => {
+    // Los guarda el núcleo como `ia-<fecha>-<hora>-<n>.png` en la carpeta de fondos.
+    assert.ok(F.byAi('/w/ia-20261225-101500-1.png'));
+    assert.ok(F.byAi('/w/ia-20261225-101500-12.png'));
+    for (const p of ['/w/ia-foto.png', '/w/mia-20261225-101500-1.png', '/w/ia-20261225-101500-1.jpg', '/ia-20261225-101500-1.png/x.png', '/w/ia-2026122-101500-1.png'])
+        assert.ok(!F.byAi(p), p);
+});

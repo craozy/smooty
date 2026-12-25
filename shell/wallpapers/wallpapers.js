@@ -173,3 +173,16 @@ function motion(isAnimated, still, pausa, windows, fullscreen) {
         return 'win';
     return 'play';
 }
+
+// Los fondos creados con IA: el núcleo los guarda en la carpeta como `ia-<fecha>-<hora>-<n>.png`
+// (por ejemplo `ia-20261225-101500-1.png`).
+function byAi(path) {
+    return /^ia-\d{8}-\d{6}-\d+\.png$/.test(path.replace(/^.*\//, ''));
+}
+
+// El nombre de una miniatura para leer (`nm` del prototipo): el del archivo y, si es animado o
+// creado con IA, eso. `t` traduce (I18n.t).
+function spoken(path, t) {
+    const extra = animated(path) ? t('animado') : byAi(path) ? t('creado con IA') : '';
+    return label(path) + (extra ? ', ' + extra : '');
+}

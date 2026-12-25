@@ -457,6 +457,24 @@ TestCase {
         compare(Config.c.fondoPropio, sinMiniatura);
     }
 
+    function test_wallpapers_made_by_the_ai_say_so() {
+        const ia = String(Qt.resolvedUrl("fixtures/ia-20261225-101500-1.png")).replace("file://", "");
+        evento({ ev: "wallpapers", dir: dir, files: [ia, video, cian], thumbs: { [video]: cian } });
+        const s = abrir();
+        const n = K.FONDOS.length;
+        compare(hijo(s, "miniatura-" + n).Accessible.name, "Ia 20261225 101500 1, creado con IA");
+        compare(hijo(s, "miniatura-" + (n + 1)).Accessible.name, "Mar #1, animado");
+        compare(hijo(s, "miniatura-" + (n + 2)).Accessible.name, "Cian");
+        const p = createTemporaryObject(foto, caso, { path: ia });
+        compare(p.Accessible.name, "Ia 20261225 101500 1, creado con IA");
+        // En el selector, de dónde salió.
+        Panels.toggle("fondos", "DP-1");
+        const sel = createTemporaryObject(selector, caso);
+        sel.panel = { close: () => Panels.close() };
+        sel.choose(ia);
+        compare(hijo(sel, "procedencia").text, "Creado con IA");
+    }
+
     function test_previews_show_the_first_frame() {
         poner(video);
         compare(Wallpapers.still(video), cian);

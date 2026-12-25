@@ -81,6 +81,8 @@ Item {
 
         signal picked(point punto)
 
+        Accessible.role: Accessible.Button
+        Accessible.name: path !== "" ? W.spoken(path, I18n.t) : ""
         width: thumbs.lado
         height: thumbs.lado
 
