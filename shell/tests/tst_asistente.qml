@@ -119,10 +119,10 @@ TestCase {
     }
 
     function test_01_estado_de_los_motores_al_leer_la_config() {
-        // Se pidió al leer config.json; un cambio de la IA lo vuelve a pedir.
+        // El núcleo mira config.json solo y avisa cómo quedaron los motores: la shell no lo pide.
         Config.set("ia", Object.assign({}, Config.c.ia, { motor: "local" }));
         Motion.still = true;
-        compare(mandado("ai_status").length, 1);
+        compare(mandado("ai_status").length, 0);
         compare(uno("motor").text, "Motor local");
         Config.set("ia", Object.assign({}, Config.c.ia, { motor: "auto" }));
         Motion.still = true;
@@ -519,5 +519,35 @@ TestCase {
         Pipewire.defaultAudioSink = null;
         mouseClick(en(ultimo(), "deshacer"));
         compare(en(ultimo(), "texto-tarjeta").text, "Deshecho: volumen al 30 %");
+    }
+
+    // Sin núcleo, o si se reinicia, las imágenes y el dictado terminan con error: nada se traba.
+    function test_22_imagenes_y_dictado_sin_nucleo() {
+        const vistos = [];
+        const fi = ev => vistos.push(["imagen", ev.state, ev.error]), fd = ev => vistos.push(["dictado", ev.state, ev.error]);
+        Core.aiImaged.connect(fi);
+        Core.dictated.connect(fd);
+        Stub.proceso.running = false;
+        const id = Core.aiImage("x", 1920, 1080, 4);
+        Core.dictate(true);
+        wait(0);
+        compare(vistos, [["imagen", "error", "El núcleo de Smooty no está corriendo."], ["dictado", "error", "El núcleo de Smooty no está corriendo."]]);
+        Stub.proceso.running = true;
+        vistos.length = 0;
+        // Pendientes cuando el núcleo se reinicia.
+        const id2 = Core.aiImage("y", 1920, 1080, 4);
+        Core.dictate(true);
+        evento({ ev: "dictate", state: "escuchando", level: .3, text: "", error: "" });
+        vistos.length = 0;
+        Stub.proceso.started();
+        compare(vistos, [["imagen", "error", "Se reinició el núcleo de Smooty. Probá de nuevo."], ["dictado", "error", "Se reinició el núcleo de Smooty. Probá de nuevo."]]);
+        // Una imagen que ya terminó no vuelve a avisar.
+        vistos.length = 0;
+        const id3 = Core.aiImage("z", 1920, 1080, 4);
+        evento({ ev: "ai_image", id: id3, state: "listo", paths: ["/f/a.png"], error: "" });
+        Stub.proceso.started();
+        compare(vistos.map(v => v[0] + ":" + v[1]), ["imagen:listo"]);
+        Core.aiImaged.disconnect(fi);
+        Core.dictated.disconnect(fd);
     }
 }

@@ -102,9 +102,10 @@ Singleton {
     // El `id` del último pedido a la IA, y los que esperan su `ai_done` (id → true).
     property int _aiId: 0
     property var _aiPend: ({})
-    // Cambia solo si cambia la configuración de la IA: el núcleo vuelve a decir cómo están los
-    // motores.
-    readonly property string _ia: Config.leido ? JSON.stringify(Config.c.ia) : ""
+    // Las imágenes de `aiImage` que todavía no terminaron (id → true) y si se está dictando: si
+    // el núcleo se reinicia, terminan con error.
+    property var _imgPend: ({})
+    property bool _dictando: false
     // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
     // no está su miniatura. Al terminar se pone de fondo; uno anterior, no.
     property var _eleccion: null
@@ -413,16 +414,36 @@ Singleton {
             _recibir(JSON.stringify({ ev: "ai_test", engine: engine, ok: false, ms: 0, error: I18n.t("El núcleo de Smooty no está corriendo.") }));
     }
 
-    // Crea `n` fondos de `w` × `h` con la descripción `prompt`; avisa con `aiImaged`.
+    // Crea `n` fondos de `w` × `h` con la descripción `prompt`; avisa con `aiImaged`. Sin núcleo
+    // (o si se reinicia), termina con error.
     function aiImage(prompt, w, h, n) {
         const id = ++_aiId;
-        send({ cmd: "ai_image", id: id, prompt: prompt, w: w, h: h, n: n });
+        _imgPend = Object.assign({}, _imgPend, { [id]: true });
+        if (!send({ cmd: "ai_image", id: id, prompt: prompt, w: w, h: h, n: n }))
+            Qt.callLater(_imgFin, id, I18n.t("El núcleo de Smooty no está corriendo."));
         return id;
     }
 
-    // Empieza a escuchar, o termina y pasa a texto; avisa con `dictated`.
+    // Empieza a escuchar, o termina y pasa a texto; avisa con `dictated`. Sin núcleo (o si se
+    // reinicia mientras dicta), termina con error.
     function dictate(on) {
-        send({ cmd: "dictate", on: on });
+        _dictando = on;
+        if (!send({ cmd: "dictate", on: on }))
+            Qt.callLater(_dictadoFin, I18n.t("El núcleo de Smooty no está corriendo."));
+    }
+
+    function _imgFin(id, msg) {
+        if (!_imgPend[id])
+            return;
+        const p = Object.assign({}, _imgPend);
+        delete p[id];
+        _imgPend = p;
+        aiImaged({ ev: "ai_image", id: id, state: "error", paths: [], error: msg });
+    }
+
+    function _dictadoFin(msg) {
+        _dictando = false;
+        dictated({ ev: "dictate", state: "error", level: 0, text: "", error: msg });
     }
 
     function _aiSoltar(id) {
@@ -441,8 +462,13 @@ Singleton {
 
     // El núcleo se reinició: lo que esperaba respuesta ya no la va a tener.
     function _aiCortado() {
+        const msg = I18n.t("Se reinició el núcleo de Smooty. Probá de nuevo.");
         for (const id in _aiPend)
-            _aiFin(Number(id), I18n.t("Se reinició el núcleo de Smooty. Probá de nuevo."));
+            _aiFin(Number(id), msg);
+        for (const id in _imgPend)
+            _imgFin(Number(id), msg);
+        if (_dictando)
+            _dictadoFin(msg);
         const t = _estado.aiTests;
         for (const e in t) {
             if (t[e].busy)
@@ -463,9 +489,17 @@ Singleton {
             }
             return true;
         case "ai_image":
+            if (ev.state !== "generando" && _imgPend[ev.id]) {
+                const p = Object.assign({}, _imgPend);
+                delete p[ev.id];
+                _imgPend = p;
+            }
             aiImaged(ev);
             return true;
         case "dictate":
+            // Terminado (listo o con error) ya no se está dictando.
+            if (ev.state === "listo" || ev.state === "error")
+                _dictando = false;
             dictated(ev);
             return true;
         }
@@ -554,10 +588,6 @@ Singleton {
     on_NocheChanged: {
         if (_noche)
             send(JSON.parse(_noche));
-    }
-    on_IaChanged: {
-        if (_ia)
-            aiStatus();
     }
 
     Process {

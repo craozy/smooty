@@ -32,9 +32,9 @@ TestCase {
         Stub.proceso.escrito = [];
         Stub.archivo.disco = '{"espacios": 7, "modo": "claro"}';
         Stub.archivo.loaded();
-        // Un pedido de cada uno, ya con lo que dice el archivo; y cómo están los motores de IA.
+        // Un pedido de cada uno, ya con lo que dice el archivo.
         const cmds = pedidos();
-        compare(cmds.map(p => p.cmd).sort(), ["ai_status", "night", "palette", "workspace_count"]);
+        compare(cmds.map(p => p.cmd).sort(), ["night", "palette", "workspace_count"]);
         compare(cmds.find(p => p.cmd === "workspace_count").n, 7);
         compare(cmds.find(p => p.cmd === "palette").dark, false);
         compare(cmds.find(p => p.cmd === "night"), { cmd: "night", on: false, warm: 60, city: "" });
