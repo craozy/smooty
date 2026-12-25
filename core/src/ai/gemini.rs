@@ -237,6 +237,14 @@ mod tests {
     }
 
     #[test]
+    fn error_bodies_are_read() {
+        assert_eq!(
+            crate::ai::error_message(&fixture_text("gemini-400.json")).as_deref(),
+            Some("API key not valid. Please pass a valid API key.")
+        );
+    }
+
+    #[test]
     fn images() {
         assert_eq!(aspect(3840, 2160), "16:9");
         assert_eq!(aspect(2560, 1080), "21:9");
