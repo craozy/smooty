@@ -127,6 +127,10 @@ TestCase {
         // Sin Ollama, lo privado no tiene motor: nunca va a la nube.
         estado({ ollama: "sin_ollama", cloud: "ok", images: true });
         compare(motores(), ["nube", "nube", "nube", "none", "local"]);
+        // Local elegido a mano y sin Ollama: ninguno, aunque haya nube.
+        uno("motor").picked("local");
+        Motion.still = true;
+        compare(motores(), ["none", "none", "none", "none", "local"]);
         uno("motor").picked("auto");
         Motion.still = true;
     }

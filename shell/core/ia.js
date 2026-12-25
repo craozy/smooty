@@ -109,8 +109,9 @@ function engineName(e, ia, t) {
 }
 
 // Qué motor respondería un pedido de tipo `kind`, como `eng` del prototipo. `st` es el último
-// `ai_status` del núcleo. Lo marcado como privado queda local aunque no haya; en Automático lo
-// rápido va al local y lo pesado a la nube; si el elegido no está, el otro. 'none': ninguno.
+// `ai_status` del núcleo. Lo marcado como privado queda local aunque no haya. Un motor elegido a
+// mano (Local o Nube) es el único: si no está, ninguno. En Automático lo rápido va al local y lo
+// pesado a la nube, y si ese no está, el otro. 'none': ninguno.
 function engine(kind, ia, st) {
     const s = st || {}, local = s.ollama === 'ok', nube = s.cloud === 'ok';
     if (kind === 'dict' || kind === 'dictado')
@@ -121,12 +122,14 @@ function engine(kind, ia, st) {
     // Crear fondos: solo en la nube, con un proveedor que haga imágenes.
     if (kind === 'gen')
         return ia.motor !== 'local' && nube && s.images ? 'nube' : 'none';
-    let e = ia.motor === 'local' ? 'local' : ia.motor === 'nube' ? 'nube' : kind === 'pesado' || kind === 'captura' ? 'nube' : 'local';
-    if (e === 'nube' && !nube)
-        e = local ? 'local' : 'none';
-    else if (e === 'local' && !local)
-        e = nube ? 'nube' : 'none';
-    return e;
+    if (ia.motor === 'local')
+        return local ? 'local' : 'none';
+    if (ia.motor === 'nube')
+        return nube ? 'nube' : 'none';
+    const e = kind === 'pesado' || kind === 'captura' ? 'nube' : 'local';
+    if (e === 'nube')
+        return nube ? 'nube' : local ? 'local' : 'none';
+    return local ? 'local' : nube ? 'nube' : 'none';
 }
 
 // El tipo de una pregunta del chat, para mostrar qué motor la contestaría (el núcleo decide).

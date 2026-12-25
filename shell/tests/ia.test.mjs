@@ -49,6 +49,15 @@ test('engine_follows_motor_privacy_and_what_is_there', () => {
     assert.equal(A.engine('rapido', ia, { ollama: 'apagado', cloud: 'ok' }), 'nube');
     assert.equal(A.engine('rapido', ia, { ollama: '', cloud: '' }), 'none');
     assert.equal(A.engine('rapido', Object.assign({}, ia, { motor: 'nube' }), both), 'nube');
+    // Un motor elegido a mano es el único: sin él, ninguno (el respaldo es solo de Automático).
+    const local = Object.assign({}, ia, { motor: 'local' }), nube = Object.assign({}, ia, { motor: 'nube' });
+    assert.equal(A.engine('rapido', local, { ollama: 'sin_ollama', cloud: 'ok' }), 'none');
+    assert.equal(A.engine('pesado', local, { ollama: 'apagado', cloud: 'ok' }), 'none');
+    assert.equal(A.engine('rapido', nube, { ollama: 'ok', cloud: 'sin_clave' }), 'none');
+    assert.equal(A.engine('pesado', nube, { ollama: 'ok', cloud: 'error' }), 'none');
+    // Lo privado sigue siendo local con el motor Nube.
+    assert.equal(A.engine('clip', nube, { ollama: 'ok', cloud: 'ok' }), 'local');
+    assert.equal(A.engine('captura', nube, { ollama: 'ok', cloud: 'ok' }), 'local');
     assert.equal(A.engine('pesado', Object.assign({}, ia, { motor: 'local' }), both), 'local');
     // Crear fondos: solo la nube con un proveedor que haga imágenes.
     assert.equal(A.engine('gen', ia, { ollama: 'ok', cloud: 'ok', images: false }), 'none');
