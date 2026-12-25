@@ -220,22 +220,48 @@ function validate(o) {
     }
 }
 
-// La respuesta del modelo: null si es texto; si es JSON (suelto o en un bloque ```), {action},
-// con la acción revisada o null si no es una de la lista.
-function fromModel(text) {
-    let s = String(text || '').trim();
-    const fence = s.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
-    if (fence)
-        s = fence[1].trim();
-    if (s[0] !== '{' && s[0] !== '[')
-        return null;
-    if (s[0] === '{' && s[s.length - 1] !== '}' && !fence)
-        return s.indexOf('}') < 0 ? { action: null } : null;
-    try {
-        return { action: validate(JSON.parse(s)) };
-    } catch (e) {
-        return { action: null };
+// El objeto JSON que empieza en `text[i]` (una `{`), como texto, o '' si no cierra.
+function objectAt(text, i) {
+    let depth = 0, str = false, esc = false;
+    for (let j = i; j < text.length; j++) {
+        const c = text[j];
+        if (str) {
+            if (esc)
+                esc = false;
+            else if (c === '\\')
+                esc = true;
+            else if (c === '"')
+                str = false;
+        } else if (c === '"') {
+            str = true;
+        } else if (c === '{') {
+            depth++;
+        } else if (c === '}' && --depth === 0) {
+            return text.slice(i, j + 1);
+        }
     }
+    return '';
+}
+
+// La respuesta del modelo: si trae un objeto JSON con "accion" (solo, en un bloque ``` o con
+// texto alrededor; el primero), {action} con la acción revisada, o null si no es una de la
+// lista. Si no, null: la respuesta es el texto, tal cual.
+function fromModel(text) {
+    const s = String(text || '');
+    for (let i = s.indexOf('{'); i >= 0; i = s.indexOf('{', i + 1)) {
+        const part = objectAt(s, i);
+        if (!part)
+            continue;
+        let o;
+        try {
+            o = JSON.parse(part);
+        } catch (e) {
+            continue;
+        }
+        if (o && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, 'accion'))
+            return { action: validate(o) };
+    }
+    return null;
 }
 
 // Las apps que se reconocen sin modelo: [cómo se nombran, nombre]. Las palabras de rol abren

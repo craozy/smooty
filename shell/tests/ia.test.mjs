@@ -108,12 +108,18 @@ test('the_model_can_only_answer_actions_from_the_list', () => {
     assert.deepEqual(plain(A.fromModel('{"accion":"modo","valor":"claro"}')), { action: { accion: 'modo', valor: 'claro' } });
     assert.deepEqual(plain(A.fromModel('```json\n{"accion": "volumen", "valor": 33.6}\n```')), { action: { accion: 'volumen', valor: 34 } });
     assert.deepEqual(plain(A.fromModel(' {"accion":"abrir","app":"Firefox","espacio":2,"extra":"rm -rf /"} ')), { action: { accion: 'abrir', app: 'Firefox', espacio: 2 } });
-    // JSON que no es una acción de la lista: no se hace nada.
-    for (const t of ['{"accion":"comando","cmd":"rm -rf ~"}', '{"accion":"apagar","minutos":0}', '{"accion":"abrir","app":""}',
-        '{"accion":"abrir","app":"a\\nb"}', '{"accion":"brillo","valor":"40"}', '{"accion":"modo","valor":"azul"}', '[1]', '{roto'])
+    // Con texto alrededor, o dentro de una lista: el primer objeto con "accion".
+    assert.deepEqual(plain(A.fromModel('Dale, lo pongo: {"accion":"modo","valor":"oscuro"} ¡listo!')), { action: { accion: 'modo', valor: 'oscuro' } });
+    assert.deepEqual(plain(A.fromModel('Mirá:\n```json\n{"accion":"no_molestar","valor":true}\n```\nY nada más.')), { action: { accion: 'no_molestar', valor: true } });
+    assert.deepEqual(plain(A.fromModel('{"x":{"y":"}"}} y después {"accion":"fondo"}')), { action: { accion: 'fondo' } });
+    assert.deepEqual(plain(A.fromModel('[{"accion":"luz_calida","valor":false}]')), { action: { accion: 'luz_calida', valor: false } });
+    // Un objeto con "accion" que no es de la lista: no se hace nada.
+    for (const t of ['{"accion":"comando","cmd":"rm -rf ~"}', 'Listo: {"accion":"apagar","minutos":0}', '{"accion":"abrir","app":""}',
+        '{"accion":"abrir","app":"a\\nb"}', '{"accion":"brillo","valor":"40"}', '{"accion":"modo","valor":"azul"}'])
         assert.deepEqual(plain(A.fromModel(t)), { action: null }, t);
-    // Texto común: es la respuesta.
-    for (const t of ['Wayland es…', 'Usá {llaves} así', ''])
+    // Todo lo demás es la respuesta, tal cual: listas, código, JSON sin "accion", llaves sueltas.
+    for (const t of ['Wayland es…', 'Usá {llaves} así', '', '[1, 2, 3] son los primeros', '[1]', '{roto',
+        '{"nombre":"Smooty"}', 'En JS: `function f() { return 1; }`', '```js\nconst a = { b: 1 };\n```', '"accion" suelto'])
         assert.equal(A.fromModel(t), null, t);
 });
 
