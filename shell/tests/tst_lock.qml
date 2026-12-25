@@ -619,6 +619,11 @@ TestCase {
         verify(!linea.visible);
         Config.set("rotado", Date.now() - 61 * 60000);
         verify(linea.visible);
+        // Sin la lista de la carpeta todavía no se sabe.
+        Core.wallpapers = { dir: "", files: [] };
+        verify(!linea.visible);
+        Core.wallpapers = { dir: "/home/prueba/Pictures/Wallpapers", files: [] };
+        verify(linea.visible);
         Config.set("rotar", "no");
         verify(!linea.visible);
         Config.set("rotado", 0);

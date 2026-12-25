@@ -3,9 +3,8 @@ import Quickshell
 import "core.js" as K
 import "rotacion.js" as R
 
-// La rotación automática de fondos, una sola en la shell: cuando se cumple el plazo pone el fondo
-// que sigue de Mis fondos (los incluidos y los de la carpeta), con el círculo desde el centro de cada monitor. Con la sesión bloqueada
-// espera a que se desbloquee. Elegir un fondo a mano empieza la cuenta de nuevo.
+// La rotación automática de fondos, una sola en la shell: a su hora pone el siguiente de Mis
+// fondos, con el círculo desde el centro de cada monitor. Ver rotacion.js.
 Scope {
     id: root
 
@@ -22,17 +21,22 @@ Scope {
     readonly property bool programada: espera.running
     readonly property int intervalo: espera.interval
 
-    // Los que faltan mostrar, al azar.
+    // Los que faltan mostrar, al azar, y la lista con la que se armó.
     property var _mazo: []
+    property var _antes: []
     // El fondo lo está poniendo la rotación: no es uno elegido a mano.
     property bool _propio: false
     property bool _mirando: false
     readonly property string _carpeta: c.carpeta
 
-    // Pone el que sigue y empieza la cuenta de nuevo. Con la sesión bloqueada, apagada, sin la
-    // lista de la carpeta o con menos de dos fondos, nada.
+    // Ahora no se cambia: el selector de fondos está abierto o un fondo de la web que se tocó
+    // todavía baja (ese gana). Al terminar se vuelve a mirar; la sesión bloqueada, aparte.
+    readonly property bool _ocupada: Panels.current === "fondos" || Core.webPending
+
+    // Pone el que sigue y empieza la cuenta de nuevo. Apagada, bloqueada, ocupada, sin la lista de
+    // la carpeta o con menos de dos fondos, nada.
     function siguiente() {
-        if (!on || !listo || Ctl.locked)
+        if (!on || !listo || Ctl.locked || _ocupada)
             return;
         const r = R.next(lista, actual, c.orden, _mazo, Math.random);
         if (r.path === "")
@@ -54,6 +58,11 @@ Scope {
         espera.stop();
         if (!on || !listo || lista.length < 2)
             return;
+        // Un último cambio en el futuro (el reloj volvió atrás) no deja esperar de más.
+        if (c.rotado > Date.now()) {
+            Config.set("rotado", Date.now());
+            return;
+        }
         const falta = due - Date.now();
         if (falta <= 0) {
             siguiente();
@@ -75,6 +84,7 @@ Scope {
             Core.unwatch("wallpapers");
             _mazo = [];
         }
+        _antes = lista;
     }
 
     onOnChanged: {
@@ -82,7 +92,12 @@ Scope {
         Qt.callLater(_revisar);
     }
     onDueChanged: Qt.callLater(_revisar)
-    onListaChanged: Qt.callLater(_revisar)
+    onListaChanged: {
+        _mazo = R.grow(_mazo, _antes, lista, Math.random);
+        _antes = lista;
+        Qt.callLater(_revisar);
+    }
+    on_OcupadaChanged: Qt.callLater(_revisar)
     onListoChanged: Qt.callLater(_revisar)
     on_CarpetaChanged: if (_mirando) Core.wallpaperDir(_carpeta)
     // El que se puso, a mano o por la rotación, ya no sale del mazo.
@@ -129,13 +144,19 @@ Scope {
         }
     }
 
-    // El núcleo nuevo vuelve a la carpeta de fábrica: se le dice cuál es.
     Connections {
         target: Core
 
+        // El núcleo nuevo vuelve a la carpeta de fábrica: se le dice cuál es.
         function onStarted() {
             if (root._mirando)
                 Core.wallpaperDir(root._carpeta);
+        }
+
+        // Tocar un fondo de la web es elegirlo a mano, aunque todavía baje.
+        function onWebPicked() {
+            if (root.on)
+                Config.set("rotado", Date.now());
         }
     }
 }

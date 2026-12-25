@@ -299,7 +299,7 @@ FocusScope {
         // `#lrot`: tocaba cambiar el fondo, pero con la sesión bloqueada la rotación espera.
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: R.dueNow(Config.c, view.now.getTime(), R.pool(K.FONDOS, Core.fondosDir, Core.wallpapers.files).length)
+            visible: R.dueNow(Config.c, view.now.getTime(), R.count(K.FONDOS, Core.fondosDir, Core.wallpapers))
             spacing: .45 * view.em
 
             // Solo cuando se ve.

@@ -424,4 +424,20 @@ TestCase {
         p.exited(1, 0);
         compare(rutas.count, 1);
     }
+
+    // Atenuada: el texto y los controles a .45, el fondo de la fila no; los controles van en una
+    // sola capa para que no se vean las piezas encimadas.
+    function test_row_dim() {
+        const texto = findChild(fila, "texto");
+        verify(texto);
+        compare(texto.opacity, 1);
+        compare(control.parent.opacity, 1);
+        fila.dim = true;
+        fuzzyCompare(texto.opacity, .45, .01);
+        fuzzyCompare(control.parent.opacity, .45, .01);
+        verify(control.parent.layer.enabled);
+        fila.dim = false;
+        compare(texto.opacity, 1);
+        verify(!control.parent.layer.enabled);
+    }
 }

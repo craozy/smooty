@@ -17,6 +17,8 @@ Item {
     property string icon: ""
     // Como `rx`: solo el contenido, de ancho entero.
     property bool full: false
+    // Atenuada (como `.rof`): el texto y los controles a .45; el fondo de la fila, no.
+    property bool dim: false
     // Los marca Group: primera y última fila a la vista.
     property bool first: false
     property bool last: false
@@ -87,6 +89,7 @@ Item {
     IconCircle {
         id: circle
         visible: !row.full && row.icon !== ""
+        opacity: row.dim ? .45 : 1
         x: row.padX
         y: row._top + (row._head - height) / 2
         icon: row.icon
@@ -96,6 +99,7 @@ Item {
         id: texts
         objectName: "texto"
         visible: !row.full
+        opacity: row.dim ? .45 : 1
         x: row.padX + row._icon
         y: row._top + (row._head - height) / 2
         width: Math.max(0, row.inner - row._icon - (row._wraps || row._need === 0 ? 0 : row.gap + row._need))
@@ -161,6 +165,9 @@ Item {
             }
         }
 
+        // En una sola capa: si no, se ven las piezas encimadas de cada control.
+        opacity: row.dim ? .45 : 1
+        layer.enabled: row.dim
         x: row.padX
         y: row.full ? row._top : row._wraps ? row._top + row._head + row.gap : row._top + (row._head - height) / 2
         width: Math.max(0, row.inner)

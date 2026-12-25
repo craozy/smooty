@@ -93,21 +93,6 @@ Column {
         onChosen: path => Config.set("carpeta", path)
     }
 
-    // Una fila de la rotación que, apagada, se ve atenuada entera (texto y control, no el fondo de
-    // la fila, como `.rof` del prototipo) y no responde.
-    component RotRow: W.SetRow {
-        id: fila
-
-        enabled: seccion.rota
-
-        Component.onCompleted: {
-            for (let i = 0; i < children.length; i++) {
-                if (children[i].objectName === "texto")
-                    children[i].opacity = Qt.binding(() => fila.enabled ? 1 : .45);
-            }
-        }
-    }
-
     // Si no se pudo leer o crear la carpeta de fondos.
     Fallo {
         fuente: "wallpapers"
@@ -238,23 +223,26 @@ Column {
                 }
             }
 
-            RotRow {
+            W.SetRow {
                 objectName: "fila-cada"
+                // Apagada, atenuada y sin responder.
+                dim: !seccion.rota
+                enabled: seccion.rota
                 label: I18n.t("Cada")
 
                 W.Seg {
                     objectName: "seg-cada"
                     options: I18n.opts(R.CADA)
                     current: seccion.c.cada
-                    enabled: seccion.rota
-                    opacity: enabled ? 1 : .45
-                    layer.enabled: !enabled
                     onPicked: v => Config.setAll(R.every(v, Date.now()))
                 }
             }
 
-            RotRow {
+            W.SetRow {
                 objectName: "orden"
+                // Apagada, atenuada y sin responder.
+                dim: !seccion.rota
+                enabled: seccion.rota
                 label: I18n.t("Orden")
                 desc: seccion.c.orden === "azar" ? I18n.t("No repite ninguno hasta mostrarlos todos") : I18n.t("Como están en la carpeta")
 
@@ -262,15 +250,15 @@ Column {
                     objectName: "seg-orden"
                     options: I18n.opts(R.ORDEN)
                     current: seccion.c.orden
-                    enabled: seccion.rota
-                    opacity: enabled ? 1 : .45
-                    layer.enabled: !enabled
                     onPicked: v => Config.set("orden", v)
                 }
             }
 
-            RotRow {
+            W.SetRow {
                 objectName: "fila-siguiente"
+                // Apagada, atenuada y sin responder.
+                dim: !seccion.rota
+                enabled: seccion.rota
                 label: I18n.t("Cambiar ahora")
                 desc: I18n.t("La cuenta empieza de nuevo")
 
@@ -278,8 +266,6 @@ Column {
                     objectName: "siguiente"
                     icon: seccion.iconos ? "skip_next" : ""
                     text: I18n.t("Siguiente")
-                    enabled: seccion.rota
-                    opacity: enabled ? 1 : .45
                     onClicked: Ctl.nextWall()
                 }
             }

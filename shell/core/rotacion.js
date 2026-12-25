@@ -1,5 +1,4 @@
 .pragma library
-.import "../bar/bar.js" as B
 .import "../i18n/i18n.js" as I
 
 // La rotación automática de fondos (`rNext` y `rTxt` del prototipo): qué fondo sigue, cuándo y
@@ -27,6 +26,11 @@ function changes(path, names, dir, now) {
     return i >= 0 ? { fondo: i, fondoPropio: '', semilla: 0, rotado: now } : { fondoPropio: path, semilla: 0, rotado: now };
 }
 
+// Cuántos recorre: 0 hasta que el núcleo dice qué hay en la carpeta (`Core.wallpapers`).
+function count(names, dir, wallpapers) {
+    return wallpapers.dir === '' ? 0 : pool(names, dir, wallpapers.files).length;
+}
+
 // Ya toca cambiar: prendida, con al menos dos fondos y pasada la hora.
 function dueNow(c, now, count) {
     return c.rotar === 'si' && count >= 2 && dueAt(c) <= now;
@@ -46,6 +50,19 @@ function shuffle(list, rand) {
 
 function without(bag, path) {
     return bag.filter(p => p !== path);
+}
+
+// El mazo `bag` con los fondos nuevos de la carpeta (los de `now` que no estaban en `before`)
+// metidos en lugares al azar. Vacío sigue vacío: se rearma con todos.
+function grow(bag, before, now, rand) {
+    if (bag.length === 0)
+        return [];
+    const out = bag.slice();
+    for (const p of now) {
+        if (before.indexOf(p) < 0 && out.indexOf(p) < 0)
+            out.splice(Math.floor(rand() * (out.length + 1)), 0, p);
+    }
+    return out;
 }
 
 // El fondo que sigue a `current` entre `files` (los de `pool`), y el mazo que queda. En orden,
@@ -81,6 +98,20 @@ function chip(c, t) {
     return tr('Cada {0}', tr(CADA.find(x => x[0] === c.cada)[1]));
 }
 
+function two(n) {
+    return (n < 10 ? '0' : '') + n;
+}
+
+// La hora de `d` como el reloj de la barra, sin segundos.
+function clock(d, formato, tr) {
+    let h = d.getHours(), suf = '';
+    if (formato === '12') {
+        suf = ' ' + tr(h < 12 ? 'a. m.' : 'p. m.');
+        h = h % 12 || 12;
+    }
+    return two(h) + ':' + two(d.getMinutes()) + suf;
+}
+
 // La línea de estado: `count` fondos para recorrer; `locked`, la sesión está bloqueada.
 function status(c, now, count, locked, t) {
     const tr = t || I.es;
@@ -93,7 +124,7 @@ function status(c, now, count, locked, t) {
         return tr('Toca cambiar: cambia apenas desbloquees.');
     if (c.cada === 'dia') {
         const d = new Date(due), hoy = new Date(now);
-        const time = B.clock(d, { formato: c.formato, segundos: 'no', fecha: 'no' }, t).time;
+        const time = clock(d, c.formato, tr);
         const text = d.toDateString() === hoy.toDateString() ? tr('Próximo cambio hoy a las {0}.', time) : tr('Próximo cambio mañana a las {0}.', time);
         // "p. m." ya termina con punto.
         return text.replace(/\.\.$/, '.');
@@ -108,5 +139,5 @@ function status(c, now, count, locked, t) {
 function note(count, t) {
     const tr = t || I.es;
     const rest = tr('Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.');
-    return count < 2 ? rest : tr('Usa los {0} fondos de tu carpeta.', count) + ' ' + rest;
+    return count < 2 ? rest : tr('Usa tus {0} fondos.', count) + ' ' + rest;
 }

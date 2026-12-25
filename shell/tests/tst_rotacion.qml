@@ -258,7 +258,7 @@ TestCase {
         compare(puesto(), incluidos[1]);
         const s = abrir("Apariencia");
         compare(hijo(s, "estado-rotacion").text, "Próximo cambio en 1 h.");
-        verify(hijo(s, "nota-rotacion").text.indexOf("Usa los 4 fondos de tu carpeta.") === 0);
+        verify(hijo(s, "nota-rotacion").text.indexOf("Usa tus 4 fondos.") === 0);
     }
 
     function test_hand_pick_restarts_the_count() {
@@ -283,7 +283,7 @@ TestCase {
         const grupo = hijo(s, "mc-rot");
         verify(grupo.visible);
         compare(hijo(s, "estado-rotacion").text, "Próximo cambio en 10 min.");
-        compare(hijo(s, "nota-rotacion").text, "Usa los 7 fondos de tu carpeta. Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.");
+        compare(hijo(s, "nota-rotacion").text, "Usa tus 7 fondos. Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.");
         // Siguiente: el que sigue, desde el centro, y la cuenta de nuevo.
         mouseClick(hijo(grupo, "siguiente"));
         compare(espia.count, 1);
@@ -415,5 +415,86 @@ TestCase {
         Config.set("calma", "si");
         Ctl.nextWall();
         verify(!chip.girando);
+    }
+
+    // Un fondo de la web que se tocó y todavía baja gana: la rotación no lo pisa.
+    function test_a_pending_web_pick_wins() {
+        prender({ orden: "orden", fondoPropio: archivos[0] }, 50 * minuto);
+        const r = rotar();
+        wait(50);
+        const bajado = Qt.resolvedUrl("fixtures/wallhaven-k7.png").toString().replace("file://", "");
+        Core.webPick({ source: "wallhaven", id: "rot1", full: "https://wallhaven.cc/rot1.png", ext: "png" }, "", "DP-1", null, null);
+        verify(Core.webPending);
+        // Tocar uno de la web empieza la cuenta de nuevo, como elegirlo a mano.
+        cerca(Config.c.rotado);
+        // Y aunque toque cambiar mientras baja, espera.
+        Config.set("rotado", Date.now() - 61 * minuto);
+        Motion.still = true;
+        wait(300);
+        Ctl.nextWall();
+        compare(espia.count, 0);
+        compare(Config.c.fondoPropio, archivos[0]);
+        evento({ ev: "web_download", source: "wallhaven", id: "rot1", state: "listo", progress: 1, path: bajado, msg: "" });
+        verify(!Core.webPending);
+        compare(Config.c.fondoPropio, bajado);
+        compare(espia.count, 1);
+        cerca(Config.c.rotado);
+        wait(300);
+        compare(Config.c.fondoPropio, bajado);
+        compare(espia.count, 1);
+        tryVerify(() => r.programada, 1000);
+    }
+
+    // Si la bajada falla, la rotación vuelve a mirar si toca.
+    function test_rechecks_after_a_failed_web_pick() {
+        prender({ orden: "orden", fondoPropio: archivos[0] }, 50 * minuto);
+        rotar();
+        wait(50);
+        Core.webPick({ source: "wallhaven", id: "rot2", full: "https://wallhaven.cc/rot2.png", ext: "png" }, "", "DP-1", null, null);
+        Config.set("rotado", Date.now() - 61 * minuto);
+        Motion.still = true;
+        wait(200);
+        compare(espia.count, 0);
+        evento({ ev: "web_download", source: "wallhaven", id: "rot2", state: "error", progress: 0, path: "", msg: "se cortó" });
+        tryCompare(espia, "count", 1, 2000);
+        compare(Config.c.fondoPropio, archivos[1]);
+    }
+
+    function test_a_future_last_change_is_now() {
+        prender({}, -5 * 60 * minuto);
+        const r = rotar();
+        tryVerify(() => Math.abs(Config.c.rotado - Date.now()) < 2000, 1000);
+        compare(espia.count, 0);
+        tryVerify(() => r.programada, 1000);
+    }
+
+    function test_waits_while_the_selector_is_open() {
+        prender({ orden: "orden", fondoPropio: archivos[0] }, 61 * minuto);
+        Panels.toggle("fondos", "DP-1");
+        compare(Panels.current, "fondos");
+        rotar();
+        wait(300);
+        Ctl.nextWall();
+        compare(espia.count, 0);
+        Panels.close();
+        tryCompare(espia, "count", 1, 2000);
+        compare(Config.c.fondoPropio, archivos[1]);
+    }
+
+    function test_current_one_deleted_from_the_folder() {
+        prender({ orden: "orden", fondoPropio: archivos[1] }, 10 * minuto);
+        const r = rotar();
+        evento({ ev: "wallpapers", dir: "/home/prueba/Pictures/Wallpapers", files: [archivos[0], archivos[2]] });
+        // En orden, sin saber dónde estaba, empieza por el primero.
+        Ctl.nextWall();
+        compare(puesto(), incluidos[0]);
+        // Al azar, el borrado no vuelve.
+        Config.set("orden", "azar");
+        Motion.still = true;
+        for (let i = 0; i < 12; i++) {
+            Ctl.nextWall();
+            verify(puesto() !== archivos[1]);
+        }
+        verify(r);
     }
 }

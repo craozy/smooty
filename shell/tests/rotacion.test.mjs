@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { load, plain } from './run.mjs';
 
 const R = load(new URL('../core/rotacion.js', import.meta.url));
@@ -112,7 +113,8 @@ test('chip_and_note_texts', () => {
     assert.equal(R.chip({ rotar: 'si', cada: 'dia' }), 'Una vez por día');
     assert.equal(R.chip({ rotar: 'si', cada: '180' }, en), 'Every 3 h');
     const fin = ' Los que bajes de Wallhaven se suman solos. Mientras la pantalla está bloqueada no cambia, y elegir uno a mano reinicia la cuenta.';
-    assert.equal(R.note(5), 'Usa los 5 fondos de tu carpeta.' + fin);
+    assert.equal(R.note(5), 'Usa tus 5 fondos.' + fin);
+    assert.equal(R.note(5, en), 'It uses your 5 wallpapers. ' + en(fin.slice(1)));
     assert.equal(R.note(1), fin.slice(1));
 });
 
@@ -140,4 +142,31 @@ test('due_while_locked', () => {
     assert.equal(R.dueNow(c, 1000 + 15 * MIN - 1, 4), false);
     assert.equal(R.dueNow(Object.assign({}, c, { rotar: 'no' }), 1000 + 20 * MIN, 4), false);
     assert.equal(R.dueNow(c, 1000 + 20 * MIN, 1), false);
+});
+
+test('new_wallpapers_join_the_bag_at_random_places', () => {
+    const viejos = ['/f/a.jpg', '/f/b.jpg', '/f/c.jpg'];
+    const nuevos = ['/f/n.jpg', ...viejos, '/f/m.jpg'];
+    // Con el mazo vacío no hace falta: se rearma con todos.
+    assert.deepEqual(plain(R.grow([], viejos, nuevos, Math.random)), []);
+    assert.deepEqual(plain(R.grow(['/f/b.jpg', '/f/c.jpg'], viejos, nuevos, () => 0)), ['/f/m.jpg', '/f/n.jpg', '/f/b.jpg', '/f/c.jpg']);
+    assert.deepEqual(plain(R.grow(['/f/b.jpg', '/f/c.jpg'], viejos, nuevos, () => .999)), ['/f/b.jpg', '/f/c.jpg', '/f/n.jpg', '/f/m.jpg']);
+    for (let s = 1; s < 20; s++) {
+        const r = plain(R.grow(['/f/b.jpg', '/f/c.jpg'], viejos, nuevos, seeded(s)));
+        assert.deepEqual([...r].sort(), ['/f/b.jpg', '/f/c.jpg', '/f/m.jpg', '/f/n.jpg']);
+        // Los que ya estaban siguen en su orden.
+        assert.ok(r.indexOf('/f/b.jpg') < r.indexOf('/f/c.jpg'));
+    }
+    // Lo que ya estaba en el mazo no se repite.
+    assert.deepEqual(plain(R.grow(['/f/n.jpg'], viejos, nuevos, () => .999)), ['/f/n.jpg', '/f/m.jpg']);
+});
+
+test('count_waits_for_the_folder', () => {
+    assert.equal(R.count(['cordillera', 'salar'], '/s/', { dir: '', files: [] }), 0);
+    assert.equal(R.count(['cordillera', 'salar'], '/s/', { dir: '/f', files: ['/f/a.jpg'] }), 3);
+});
+
+test('rotacion_js_does_not_use_the_bar', () => {
+    const src = readFileSync(new URL('../core/rotacion.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /bar\.js/);
 });
