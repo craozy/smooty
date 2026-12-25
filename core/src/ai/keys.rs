@@ -32,16 +32,20 @@ fn valid(key: &str) -> bool {
 
 const NO_KEYRING: &str = "No hay un llavero del sistema (Secret Service): instalá gnome-keyring (o KeePassXC con Secret Service) y volvé a entrar a la sesión.";
 
-/// Lo que dijo secret-tool al fallar, para la persona. Si nadie da el Secret Service
-/// (`org.freedesktop.secrets`: dbus-daemon lo nombra, dbus-broker dice "not activatable"),
-/// cómo conseguir uno.
+/// Lo que dijo secret-tool al fallar, para la persona. Si nadie da el Secret Service, cómo
+/// conseguir uno: `ServiceUnknown` (dbus-daemon: "was not provided by any .service files";
+/// dbus-broker: "is not activatable", a veces sin el nombre del error) o un nombre sin dueño.
+/// Lo demás (un llavero que tarda, que no deja o que no pudo arrancar) queda como está.
 fn keyring_error(stderr: &str) -> String {
     let no_service = [
-        "org.freedesktop.secrets",
         "ServiceUnknown",
-        "not activatable",
+        "was not provided by any .service files",
+        "is not activatable",
     ];
-    if no_service.iter().any(|s| stderr.contains(s)) {
+    let no_owner = (stderr.contains("NameHasNoOwner") || stderr.contains("has no owner"))
+        // Could not activate…: hubo quién lo dé, pero no pudo arrancar.
+        && !stderr.contains("activat");
+    if no_owner || no_service.iter().any(|s| stderr.contains(s)) {
         NO_KEYRING.into()
     } else {
         format!("No se pudo usar el llavero: {stderr}")
@@ -210,9 +214,25 @@ mod tests {
             assert_eq!(keyring_error(raw), NO_KEYRING, "{raw}");
         }
         assert_eq!(
-            keyring_error("secret-tool: otra cosa"),
-            "No se pudo usar el llavero: secret-tool: otra cosa"
+            keyring_error(
+                "GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: The name org.freedesktop.secrets has no owner"
+            ),
+            NO_KEYRING
         );
+        // Lo demás no es que falte el llavero: queda como está (un llavero que tarda en
+        // arrancar, uno que no deja, uno que se cayó al arrancar).
+        for raw in [
+            "secret-tool: otra cosa",
+            "secret-tool: Timeout was reached",
+            "GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: Rejected send message to org.freedesktop.secrets",
+            "GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.secrets': activation request failed: a concurrent deactivation request is already in progress",
+            "GDBus.Error:org.freedesktop.DBus.Error.Spawn.ChildExited: Process org.freedesktop.secrets exited with status 1",
+        ] {
+            assert_eq!(
+                keyring_error(raw),
+                format!("No se pudo usar el llavero: {raw}")
+            );
+        }
     }
 
     #[test]
