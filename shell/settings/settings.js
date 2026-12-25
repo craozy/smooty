@@ -53,7 +53,8 @@ var FILES = {
 };
 
 // Lo que encuentra la búsqueda: [texto, sección, tarjeta de Módulos a la que baja (opcional; `web`
-// es la pestaña Web del fondo y `rot`, la rotación automática, en Apariencia)].
+// es la pestaña Web del fondo, `fav` sus favoritos, `rot` la rotación automática y `esc` el fondo
+// por escritorio, en Apariencia)].
 // El `IDX` del prototipo y lo nuevo de la etapa 4.
 var IDX = [
     ['Resolución', 'pantalla'], ['Frecuencia, Hz', 'pantalla'], ['Escala', 'pantalla'], ['Rotación', 'pantalla'],
@@ -71,7 +72,9 @@ var IDX = [
     ['Alto de la barra', 'barra'], ['Barra arriba o abajo', 'barra'],
     ['Reloj, fecha y segundos', 'modulos', 'clock'], ['Espacios, números', 'modulos', 'tags'],
     ['Fondo de pantalla', 'apariencia'], ['Fondos de la web', 'apariencia', 'web'],
-    ['Rotación de fondos', 'apariencia', 'rot'], ['Cambiar el fondo solo', 'apariencia', 'rot'], ['Wallhaven', 'apariencia', 'web'],
+    ['Rotación de fondos', 'apariencia', 'rot'], ['Cambiar el fondo solo', 'apariencia', 'rot'],
+    ['Fondo por escritorio', 'apariencia', 'esc'], ['Un fondo distinto por escritorio', 'apariencia', 'esc'],
+    ['Favoritos de la web', 'apariencia', 'fav'], ['Wallhaven', 'apariencia', 'web'],
     ['Colores y tema', 'apariencia'], ['Modo claro u oscuro', 'apariencia'],
     ['Redondez', 'apariencia'], ['Opacidad', 'apariencia'], ['Desenfoque', 'apariencia'], ['Letra', 'apariencia'],
     ['Tamaño general', 'apariencia'],

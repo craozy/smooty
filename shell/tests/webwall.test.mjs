@@ -134,3 +134,37 @@ test('grid_columns_like_auto_fill', () => {
     assert.equal(W.columns(200, 16), 2);
     assert.equal(W.columns(0, 16), 1);
 });
+
+test('hearts_keep_a_favourite_without_downloading', () => {
+    const a = Object.assign(item('wallhaven', 'a'), { have: '/f/wallhaven-a.png' }), b = item('wallhaven', 'b', 1920, 1080);
+    let favs = plain(W.toggleFav([], a, ' montañas '));
+    // Lo que hace falta para verlo y bajarlo después, con lo que se buscó; sin `have`.
+    assert.deepEqual(favs, [{ source: 'wallhaven', id: 'a', title: 'a', query: 'montañas', thumb: 'https://x/a.jpg', full: 'https://x/a.png', w: 3840, h: 2160, ext: 'png' }]);
+    assert.ok(W.isFav(favs, a));
+    assert.ok(!W.isFav(favs, b));
+    // El último marcado va primero.
+    favs = plain(W.toggleFav(favs, b, ''));
+    assert.deepEqual(favs.map(W.key), ['wallhaven:b', 'wallhaven:a']);
+    // Tocarlo de nuevo lo saca.
+    assert.deepEqual(plain(W.toggleFav(favs, item('wallhaven', 'b'), 'x')).map(W.key), ['wallhaven:a']);
+});
+
+test('favourites_filter_by_text_and_resolution', () => {
+    const f = (id, title, query, w, h) => Object.assign(item('wallhaven', id, w, h), { title, query });
+    const favs = [f('a1', '', 'montañas nevadas', 3840, 2160), f('b2', 'Ciudad de noche', '', 1920, 1080), f('c3', '', 'mar', 2560, 1440)];
+    const ids = l => plain(l).map(x => x.id);
+    // Sin texto, todos los de la resolución o más.
+    assert.deepEqual(ids(W.favItems(favs, '', '1080p')), ['a1', 'b2', 'c3']);
+    assert.deepEqual(ids(W.favItems(favs, '', '1440p')), ['a1', 'c3']);
+    // El texto busca en el nombre, en lo que se buscó y en el id, sin mayúsculas ni tildes.
+    assert.deepEqual(ids(W.favItems(favs, 'MONTANAS', '1080p')), ['a1']);
+    assert.deepEqual(ids(W.favItems(favs, ' noche ', '1080p')), ['b2']);
+    assert.deepEqual(ids(W.favItems(favs, 'c3', '1080p')), ['c3']);
+    assert.deepEqual(ids(W.favItems(favs, 'noche', '4k')), []);
+    assert.equal(W.favMatches(favs, 'noche'), 1);
+    assert.equal(W.favMatches(favs, ''), 3);
+    // La resolución más baja en la que hay alguno que coincide, para el aviso sin resultados.
+    assert.deepEqual(plain(W.favLower(favs, 'noche', '4k')), ['1080p', 1]);
+    assert.deepEqual(plain(W.favLower(favs, '', '4k')), ['1440p', 2]);
+    assert.equal(W.favLower(favs, 'nada', '4k'), null);
+});

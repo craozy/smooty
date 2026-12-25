@@ -6,6 +6,7 @@ import "../../core/core.js" as KC
 import "../../core/dirs.js" as D
 import "../../core/gen.js" as G
 import "../../core/rotacion.js" as R
+import "../../wallpapers"
 import "../../widgets" as W
 import "../keys.js" as K
 import ".."
@@ -40,6 +41,7 @@ Column {
     readonly property int nuevos: pestana === "web" ? Math.max(0, Core.webNew.length - _vistos) : 0
     // La rotación automática, y la hora con la que se cuenta lo que falta para el próximo cambio.
     readonly property bool rota: c.rotar === "si"
+    readonly property bool porEspacio: c.porEspacio === "si"
     property real ahora: Date.now()
     // Cuántos fondos recorre: los incluidos y los de la carpeta.
     readonly property int rotables: R.pool(KC.FONDOS, Core.fondosDir, Core.wallpapers.files).length
@@ -53,12 +55,12 @@ Column {
             _vistos = Core.webNew.length;
     }
 
-    // "Fondos de la web" en la búsqueda de Ajustes lleva a la pestaña Web; la rotación, a Mis
-    // fondos, donde está su grupo.
+    // "Fondos de la web" y sus favoritos en la búsqueda de Ajustes llevan a la pestaña Web; la
+    // rotación y el fondo por escritorio, a Mis fondos, donde están.
     function _salto() {
-        if (Settings.jump === "mc-web")
+        if (Settings.jump === "mc-web" || Settings.jump === "mc-fav")
             pestana = "web";
-        else if (Settings.jump === "mc-rot")
+        else if (Settings.jump === "mc-rot" || Settings.jump === "mc-esc")
             pestana = "mis";
     }
 
@@ -157,6 +159,20 @@ Column {
                 objectName: "miniaturas"
                 width: parent.width
                 iconos: seccion.iconos
+            }
+        }
+
+        W.SetRow {
+            objectName: "mc-esc"
+            visible: seccion.pestana === "mis"
+            icon: seccion.iconos ? "desktop_windows" : ""
+            label: I18n.t("Un fondo distinto por escritorio")
+            desc: seccion.porEspacio ? I18n.t("Al cambiar de espacio cambia el fondo") : I18n.t("Todos los espacios usan el mismo")
+
+            W.Switch {
+                objectName: "sw-espacio"
+                checked: seccion.porEspacio
+                onToggled: Wallpapers.setPorEspacio(!seccion.porEspacio)
             }
         }
 
@@ -308,6 +324,35 @@ Column {
                     dim: true
                     wrapMode: Text.Wrap
                 }
+            }
+        }
+
+        // Con un fondo por escritorio, la rotación cambia solo el del espacio actual.
+        Row {
+            objectName: "nota-espacio"
+            visible: seccion.porEspacio
+            x: .3 * Config.em
+            width: parent.width - 2 * x
+            spacing: .5 * Config.em
+
+            Loader {
+                active: seccion.iconos
+                visible: active
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../../bar/Icon.qml"
+                onLoaded: {
+                    item.text = "desktop_windows";
+                    item.color = Qt.binding(() => Theme.dim);
+                    item.size = Qt.binding(() => 1.1 * Config.em);
+                }
+            }
+
+            W.Label {
+                width: parent.width - (seccion.iconos ? 1.6 * Config.em : 0)
+                text: I18n.t("Con un fondo por escritorio, cambia solo el del espacio en el que estás.")
+                size: .86
+                dim: true
+                wrapMode: Text.Wrap
             }
         }
 

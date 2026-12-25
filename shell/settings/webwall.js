@@ -137,3 +137,54 @@ function columns(width, em) {
     const gap = .4 * em, min = Math.min(10 * em, .4 * width);
     return min > 0 ? Math.max(1, Math.floor((width + gap) / (min + gap))) : 1;
 }
+
+// Favoritos de la web (`favoritos` de la configuración): los marcados con el corazón, de
+// cualquier búsqueda, para verlos y bajarlos después.
+
+function isFav(favs, item) {
+    return favs.some(f => key(f) === key(item));
+}
+
+// Lo marca (primero en la lista, con lo que se buscó) o, si ya estaba, lo saca.
+function toggleFav(favs, item, query) {
+    if (isFav(favs, item))
+        return favs.filter(f => key(f) !== key(item));
+    return [{
+        source: item.source, id: item.id, title: item.title || '', query: query.trim(),
+        thumb: item.thumb, full: item.full, w: item.w, h: item.h, ext: item.ext
+    }].concat(favs);
+}
+
+// Sin mayúsculas ni tildes.
+function fold(s) {
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
+function _matching(favs, text) {
+    const t = fold(text);
+    return favs.filter(f => !t || [f.title, f.query, f.id].some(s => fold(s).indexOf(t) >= 0));
+}
+
+function _fits(item, resKey) {
+    const r = res(resKey);
+    return item.w >= r[1] && item.h >= r[2];
+}
+
+// Los que coinciden con `text` (en el nombre, en lo que se buscó o en el id) y son de la
+// resolución pedida o más.
+function favItems(favs, text, resKey) {
+    return _matching(favs, text).filter(f => _fits(f, resKey));
+}
+
+// Cuántos coinciden con `text`, de cualquier resolución.
+function favMatches(favs, text) {
+    return _matching(favs, text).length;
+}
+
+// La primera resolución más baja que `resKey` en la que hay alguno que coincide, y cuántos:
+// [clave, cuántos]; null si no hay.
+function favLower(favs, text, resKey) {
+    const all = _matching(favs, text), i = RES.findIndex(r => r[0] === resKey);
+    const r = RES.slice(i + 1).find(x => all.some(f => _fits(f, x[0])));
+    return r ? [r[0], all.filter(f => _fits(f, r[0])).length] : null;
+}

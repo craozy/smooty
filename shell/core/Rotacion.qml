@@ -4,7 +4,8 @@ import "core.js" as K
 import "rotacion.js" as R
 
 // La rotación automática de fondos, una sola en la shell: a su hora pone el siguiente de Mis
-// fondos, con el círculo desde el centro de cada monitor. Ver rotacion.js.
+// fondos, con el círculo desde el centro de cada monitor. Con un fondo por escritorio, solo el
+// del espacio actual (Wallpapers se lo guarda). Ver rotacion.js.
 Scope {
     id: root
 
@@ -43,9 +44,12 @@ Scope {
             return;
         _mazo = r.bag;
         _propio = true;
+        // Con un fondo por escritorio cambia solo el del espacio actual: el del monitor con el foco.
+        const foco = c.porEspacio === "si" ? K.focusedOutput(Core.outputs) : "";
         for (let i = 0; i < Quickshell.screens.length; i++) {
             const s = Quickshell.screens[i];
-            Ctl.wallFrom(s.name, s.width / 2, s.height / 2);
+            if (foco === "" || s.name === foco)
+                Ctl.wallFrom(s.name, s.width / 2, s.height / 2);
         }
         _propio = false;
         Config.setAll(R.changes(r.path, K.FONDOS, Core.fondosDir, Date.now()));

@@ -153,7 +153,43 @@ test('stage_four_defaults', () => {
         assert.equal(clean({ [k]: 'x' })[k], 'x', k);
         assert.equal(clean({ [k]: 3 })[k], '', k);
     }
-    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'favoritos', 'fondosEspacio', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+});
+
+test('per_workspace_wallpaper_keys', () => {
+    // De fábrica todos los espacios usan el mismo.
+    assert.equal(def.porEspacio, 'no');
+    assert.deepEqual(def.fondosEspacio, {});
+    assert.deepEqual(plain(C.ENUMS.porEspacio), ['no', 'si']);
+    assert.equal(clean({ porEspacio: 'si' }).porEspacio, 'si');
+    assert.equal(clean({ porEspacio: true }).porEspacio, 'no');
+    // Espacio (de 1 a 99) → fondo de fábrica por su nombre o ruta de una imagen.
+    const ok = { 1: 'salar', 2: '/home/x/mar.png', 10: '~/Fondos/a.jpg' };
+    assert.deepEqual(clean({ fondosEspacio: ok }).fondosEspacio, { 1: 'salar', 2: '/home/x/mar.png', 10: '~/Fondos/a.jpg' });
+    const malos = { 0: 'salar', '-1': 'salar', x: 'salar', '01': 'salar', 100: 'salar', 3: '', 4: 7, 5: null, 6: ['a'] };
+    assert.deepEqual(clean({ fondosEspacio: { ...malos, 7: 'noche' } }).fondosEspacio, { 7: 'noche' });
+    assert.deepEqual(clean({ fondosEspacio: { 8: 'x'.repeat(4097) } }).fondosEspacio, {});
+    for (const bad of [null, 'a', 3, ['salar']]) assert.deepEqual(clean({ fondosEspacio: bad }).fondosEspacio, {}, JSON.stringify(bad));
+});
+
+test('web_favourites_key', () => {
+    assert.deepEqual(def.favoritos, []);
+    const fav = (id, extra) => ({ source: 'wallhaven', id, title: '', query: 'mar', thumb: 'https://th.wallhaven.cc/lg/' + id + '.jpg', full: 'https://w.wallhaven.cc/full/' + id + '.png', w: 3840, h: 2160, ext: 'png', ...extra });
+    assert.deepEqual(clean({ favoritos: [fav('a1'), fav('b2')] }).favoritos, [fav('a1'), fav('b2')]);
+    // Solo lo conocido; sin título ni búsqueda, vacíos.
+    const { title, query, ...sin } = fav('c3');
+    assert.deepEqual(clean({ favoritos: [{ ...sin, otra: 1 }] }).favoritos, [fav('c3', { query: '' })]);
+    assert.deepEqual(clean({ favoritos: [fav('c3', { title: 3, query: null })] }).favoritos, [fav('c3', { query: '' })]);
+    const malos = [
+        fav('d', { id: '' }), fav('d', { id: '../x' }), fav('d', { source: '' }), fav('d', { thumb: '' }),
+        fav('d', { full: 'file:///etc/passwd' }), fav('d', { w: 0 }), fav('d', { h: 1.5 }), fav('d', { ext: 'exe' }),
+        null, 'a1'
+    ];
+    for (const m of malos) assert.deepEqual(clean({ favoritos: [m] }).favoritos, [], JSON.stringify(m));
+    // Sin repetir (el primero gana) y hasta 200.
+    assert.deepEqual(clean({ favoritos: [fav('a1'), fav('a1', { w: 1920 })] }).favoritos, [fav('a1')]);
+    assert.equal(clean({ favoritos: Array.from({ length: 205 }, (_, i) => fav('f' + i)) }).favoritos.length, 200);
+    for (const bad of [null, 'a', { a: 1 }]) assert.deepEqual(clean({ favoritos: bad }).favoritos, [], JSON.stringify(bad));
 });
 
 test('sanitize_compound_keys', () => {

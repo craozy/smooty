@@ -10,6 +10,9 @@ var DEF = {
     // Rotación automática de fondos: prendida, cada cuántos minutos ('dia': una vez por día), en
     // qué orden y la hora del último cambio (ms desde 1970; 0: ninguno).
     rotar: 'no', cada: '60', orden: 'azar', rotado: 0,
+    // Un fondo distinto por escritorio: espacio → fondo de fábrica por su nombre o ruta de una
+    // imagen. Y los fondos de la web marcados con el corazón.
+    porEspacio: 'no', fondosEspacio: {}, favoritos: [],
     mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
     // Módulos vecinos que comparten isla (ver groups.js) y la línea entre ellos.
     grupos: [], divisor: 'si',
@@ -96,6 +99,7 @@ var ENUMS = {
     rotar: ['no', 'si'],
     cada: ['15', '30', '60', '180', 'dia'],
     orden: ['azar', 'orden'],
+    porEspacio: ['no', 'si'],
     fecha: ['si', 'no'],
     segundos: ['si', 'no'],
     formato: ['24', '12'],
@@ -218,6 +222,45 @@ function cleanPlantillas(raw) {
         .map(p => ({ entrada: p.entrada, salida: p.salida }));
 }
 
+// El fondo de cada espacio: claves de 1 a 99 y rutas o nombres no vacíos.
+function cleanFondosEspacio(raw) {
+    const out = {};
+    if (!isObject(raw))
+        return out;
+    for (const k of Object.keys(raw)) {
+        if (/^[1-9][0-9]?$/.test(k) && isText(raw[k]) && raw[k].length <= 4096)
+            out[k] = raw[k];
+    }
+    return out;
+}
+
+function isHttps(v) {
+    return typeof v === 'string' && v.length <= 2048 && v.indexOf('https://') === 0;
+}
+
+function isFav(f) {
+    return isObject(f) && isText(f.source) && /^[a-z]+$/.test(f.source) && isText(f.id) && /^[A-Za-z0-9_-]{1,64}$/.test(f.id) &&
+        isText(f.thumb) && f.thumb.length <= 2048 && isHttps(f.full) && Number.isInteger(f.w) && f.w > 0 && Number.isInteger(f.h) && f.h > 0 &&
+        ['jpg', 'png', 'webp'].indexOf(f.ext) >= 0;
+}
+
+function shortText(v) {
+    return typeof v === 'string' ? v.slice(0, 200) : '';
+}
+
+// Favoritos de la web: hasta 200 resultados, sin repetir, con lo que hace falta para verlos y
+// bajarlos (y el título y lo que se buscó, para filtrarlos). Se bajan solo de https.
+function cleanFavoritos(raw) {
+    const out = [], seen = {};
+    for (const f of Array.isArray(raw) ? raw : []) {
+        if (out.length >= 200 || !isFav(f) || seen[f.source + ':' + f.id])
+            continue;
+        seen[f.source + ':' + f.id] = true;
+        out.push({ source: f.source, id: f.id, title: shortText(f.title), query: shortText(f.query), thumb: f.thumb, full: f.full, w: f.w, h: f.h, ext: f.ext });
+    }
+    return out;
+}
+
 // Claves compuestas → su limpieza. Lo inválido se descarta.
 var COMPOUND = {
     mudas: cleanNames,
@@ -225,7 +268,9 @@ var COMPOUND = {
     temas: cleanTemas,
     atajos: cleanAtajos,
     pantallas: cleanPantallas,
-    plantillas: cleanPlantillas
+    plantillas: cleanPlantillas,
+    fondosEspacio: cleanFondosEspacio,
+    favoritos: cleanFavoritos
 };
 
 // Acepta un objeto o el texto de config.json. Siempre devuelve un objeto nuevo.

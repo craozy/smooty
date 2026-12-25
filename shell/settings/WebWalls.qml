@@ -8,7 +8,8 @@ import "webwall.js" as WW
 
 // Ajustes → Apariencia → Fondo, pestaña Web: busca fondos en Wallhaven (lo hace el núcleo) y baja a la carpeta de fondos el que se toca. Busca por primera vez al verse, y las
 // miniaturas de la web se cargan solo mientras se ve. Cerca del final de los resultados pide la
-// página siguiente (scroll infinito).
+// página siguiente (scroll infinito). El corazón de cada resultado lo guarda en Favoritos sin
+// bajarlo; el chip Favoritos muestra solo esos, y lo escrito los filtra en vez de buscar.
 Column {
     id: web
 
@@ -32,6 +33,9 @@ Column {
     readonly property int columns: grilla.cols
     readonly property real em: Config.em
     readonly property real rk: Config.c.redondez / 100
+    // Se ven solo los favoritos (de cualquier búsqueda): lo escrito los filtra, sin buscar.
+    property bool favoritos: false
+    readonly property var favs: Config.c.favoritos
     readonly property var mon: WW.monitor(Core.display.outputs, screen)
     readonly property string res: _resolucion(mon)
     // Lo que se buscó por última vez (no lo que se está escribiendo), para el encabezado.
@@ -44,8 +48,8 @@ Column {
     }
     // Ya se esperó a saber el monitor y no llegó: se busca con la de fábrica.
     property bool _sinMonitor: false
-    readonly property var status: WW.status(Core.web, sources)
-    readonly property var list: WW.items(Core.web, sources, res)
+    readonly property var status: favoritos ? { loading: false, loadingMore: false, errors: [], failed: false, more: false } : WW.status(Core.web, sources)
+    readonly property var list: favoritos ? WW.favItems(favs, query, res) : WW.items(Core.web, sources, res)
     // Cada resultado por su clave, para las miniaturas.
     readonly property var _porClave: {
         const m = {};
@@ -56,10 +60,15 @@ Column {
     // Esqueletos: una grilla entera mientras no hay nada, unos pocos al final mientras llega más.
     readonly property int skeletons: status.loading && list.length === 0 ? 12 : status.loading || status.loadingMore ? 6 : 0
     readonly property string lowerRes: WW.lower(res)
-    readonly property bool empty: Settings.webDone !== "" && !status.loading && !status.loadingMore && !status.failed && list.length === 0
+    readonly property bool empty: !favoritos && Settings.webDone !== "" && !status.loading && !status.loadingMore && !status.failed && list.length === 0
     readonly property bool more: status.more && !status.loading && !status.loadingMore && list.length > 0
     // Las fuentes a las que les falló la página siguiente: se avisa al final, no arriba.
-    readonly property var fallaMas: WW.failedMore(Core.web, sources)
+    readonly property var fallaMas: favoritos ? [] : WW.failedMore(Core.web, sources)
+    // En Favoritos, por qué no se ve ninguno: `ninguno` marcado, `texto` (nada coincide con lo
+    // escrito) o `res` (ninguno de la resolución elegida); vacío si se ve alguno.
+    readonly property string vacioFav: !favoritos || list.length > 0 ? "" : favs.length === 0 ? "ninguno" : WW.favMatches(favs, query) === 0 ? "texto" : "res"
+    // La resolución más baja en la que hay favoritos, y cuántos ([clave, cuántos]); null si no hay.
+    readonly property var favMasBaja: favoritos ? WW.favLower(favs, query, res) : null
     // Lo que se desplaza con los resultados (ver `_desplazable`).
     property Item _flick: null
     // Cuántos había al pedir la página siguiente (-1, ninguna pedida) y cuántas páginas seguidas
@@ -86,8 +95,23 @@ Column {
 
     function borrar() {
         campo.text = "";
-        buscar();
+        if (!favoritos)
+            buscar();
         campo.forceActiveFocus();
+    }
+
+    // Prende o apaga Favoritos. Al volver a los resultados, busca lo escrito si cambió.
+    function verFavoritos(on) {
+        espera.stop();
+        cursor = -1;
+        favoritos = on;
+        if (!on)
+            _alVerse();
+    }
+
+    // El corazón: lo guarda en Favoritos (con lo que se buscó) o lo saca.
+    function marcar(item) {
+        Config.set("favoritos", WW.toggleFav(favs, item, favoritos ? "" : buscada));
     }
 
     // La página que falló, con lo de antes a la vista.
@@ -140,7 +164,7 @@ Column {
     // Al verse, busca si lo que se ve no es lo último que se buscó. Sin saber el monitor (y sin
     // resolución elegida), primero lo pregunta y espera un poco a saberlo.
     function _alVerse() {
-        if (!shown)
+        if (!shown || favoritos)
             return;
         if (Core.display.outputs.length === 0)
             Core.queryDisplay();
@@ -221,7 +245,7 @@ Column {
     function _quizasMas() {
         _flick = _desplazable();
         // Mientras espera para buscar lo que se escribe, lo de antes ya no importa.
-        if (!shown || !more || parado || espera.running)
+        if (!shown || favoritos || !more || parado || espera.running)
             return;
         const f = _flick;
         if (f && grilla.mapToItem(f.contentItem, 0, grilla.height).y - (f.contentY + f.height) > 1.5 * (grilla.tileH + grilla.gap))
@@ -300,6 +324,7 @@ Column {
         readonly property real progress: dl ? dl.progress : 0
         readonly property bool chosen: path !== "" && web.actual === path
         readonly property bool focused: web.cursor === index
+        readonly property bool fav: WW.isFav(web.favs, item)
 
         // Si no está en la lista de fondos se pide: el núcleo contesta enseguida si ya está.
         function tocar() {
@@ -360,12 +385,12 @@ Column {
                 text: WW.size(tile.item)
             }
 
-            // `.ok`
+            // `.ok`: abajo a la derecha (arriba a la izquierda va el corazón).
             Rectangle {
                 objectName: "tilde"
                 visible: tile.path !== ""
-                x: .35 * web.em
-                y: .35 * web.em
+                x: parent.width - width - .35 * web.em
+                y: parent.height - height - .35 * web.em
                 width: 1.6 * web.em
                 height: width
                 radius: width / 2
@@ -498,6 +523,81 @@ Column {
             onClicked: tile.tocar()
         }
 
+        // `.hrt`: arriba a la izquierda, encima de todo. Marcado, relleno y del color terciario.
+        Rectangle {
+            id: corazon
+            objectName: "corazon"
+
+            readonly property bool on: tile.fav
+
+            x: .3 * web.em
+            y: .3 * web.em
+            width: 2.1 * web.em
+            height: width
+            radius: width / 2
+            color: on ? Theme.ter : "#bb000000"
+            Accessible.role: Accessible.Button
+            Accessible.name: on ? I18n.t("Quitar de favoritos") : I18n.t("Guardar en favoritos, sin bajarlo")
+
+            Behavior on color {
+                ColorAnimation { duration: Motion.still ? 0 : 200 }
+            }
+
+            // Al marcarlo, un salto.
+            NumberAnimation on scale {
+                id: salto
+                running: false
+                from: 1.3
+                to: 1
+                duration: 300
+                easing.type: Easing.OutBack
+            }
+
+            Loader {
+                id: iconoCorazon
+
+                readonly property bool lleno: corazon.on
+
+                // Marcado, relleno; si no, solo el borde.
+                function rellenar() {
+                    if (item)
+                        item.font.variableAxes = { "FILL": lleno ? 1 : 0, "wght": 600 };
+                }
+
+                anchors.centerIn: parent
+                active: web.iconos
+                source: "../bar/Icon.qml"
+                onLlenoChanged: rellenar()
+                onLoaded: {
+                    item.text = "favorite";
+                    item.color = Qt.binding(() => corazon.on ? Theme.onter : "white");
+                    item.size = Qt.binding(() => 1.2 * web.em);
+                    rellenar();
+                }
+            }
+
+            W.Label {
+                anchors.centerIn: parent
+                visible: !web.iconos
+                text: corazon.on ? "♥" : "♡"
+                color: corazon.on ? Theme.onter : "white"
+                weight: 700
+            }
+
+            MouseArea {
+                // Un poco más grande que el círculo, como `.hrt::after`.
+                anchors.fill: parent
+                anchors.margins: -.35 * web.em
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    const marca = !corazon.on;
+                    web.marcar(tile.item);
+                    if (marca && !Motion.still)
+                        salto.restart();
+                }
+            }
+        }
+
         W.Ease {
             id: radio
             kind: "sp"
@@ -587,11 +687,16 @@ Column {
                         if (text === Settings.webQuery)
                             return;
                         Settings.webQuery = text;
-                        espera.restart();
+                        // En Favoritos filtra enseguida, sin buscar.
+                        if (!web.favoritos)
+                            espera.restart();
                     }
                     // Sin cambiar lo escrito y con uno marcado, Enter lo toca; si no, busca.
                     onAccepted: {
-                        if (web.cursor >= 0 && Settings.webDone === web._pedido())
+                        if (web.favoritos) {
+                            if (web.cursor >= 0)
+                                web.tocarCursor();
+                        } else if (web.cursor >= 0 && Settings.webDone === web._pedido())
                             web.tocarCursor();
                         else
                             web.buscar();
@@ -649,6 +754,98 @@ Column {
                 current: web.res
                 onPicked: v => Settings.webRes = v
             }
+
+            // `.fch.fvc`: solo los marcados con el corazón, con cuántos hay.
+            Item {
+                id: chipFav
+                objectName: "mc-fav"
+
+                readonly property bool on: web.favoritos
+                readonly property int count: web.favs.length
+                readonly property color fg: on ? Theme.onpric : Theme.on
+
+                Accessible.role: Accessible.Button
+                Accessible.name: I18n.t("Mostrar solo los que marcaste con el corazón")
+                width: filaFav.implicitWidth + (on ? 1.75 : 2) * web.em
+                height: 2.75 * web.em
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: .9 * web.rk * web.em
+                    color: chipFav.on ? Theme.pric : areaFav.containsMouse ? Theme.s2 : "transparent"
+                    border.width: chipFav.on ? 0 : 1.5
+                    border.color: Theme.s3
+
+                    Behavior on color {
+                        ColorAnimation { duration: Motion.still ? 0 : 200 }
+                    }
+                }
+
+                Row {
+                    id: filaFav
+                    x: (chipFav.on ? .75 : 1) * web.em
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: .5 * web.em
+
+                    Loader {
+                        readonly property bool lleno: chipFav.on
+
+                        function rellenar() {
+                            if (item)
+                                item.font.variableAxes = { "FILL": lleno ? 1 : 0 };
+                        }
+
+                        active: web.iconos
+                        visible: active
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: "../bar/Icon.qml"
+                        onLlenoChanged: rellenar()
+                        onLoaded: {
+                            item.text = "favorite";
+                            item.color = Qt.binding(() => chipFav.fg);
+                            item.size = Qt.binding(() => 1.15 * web.em);
+                            rellenar();
+                        }
+                    }
+
+                    W.Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.t("Favoritos")
+                        color: chipFav.fg
+                        size: .92
+                        weight: 650
+                    }
+
+                    // `.mk`
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: chipFav.count > 0
+                        width: cuenta.implicitWidth + .8 * web.em
+                        height: cuenta.implicitHeight + .1 * web.em
+                        radius: .5 * web.em
+                        color: chipFav.on ? Theme.onpric : Theme.s3
+
+                        W.Label {
+                            id: cuenta
+                            objectName: "cuenta-favoritos"
+                            anchors.centerIn: parent
+                            text: chipFav.count
+                            color: chipFav.on ? Theme.pric : Theme.on
+                            size: .8
+                            weight: 750
+                            tabular: true
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: areaFav
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: web.verFavoritos(!web.favoritos)
+                }
+            }
         }
     }
 
@@ -700,8 +897,12 @@ Column {
             W.SetRow {
                 objectName: "encabezado"
                 textFormat: Text.PlainText
-                label: web.buscada !== "" ? I18n.t("Resultados para «{0}»", web.buscada) : I18n.t("Populares")
-                desc: web.status.loading ? I18n.t("Buscando…")
+                label: web.favoritos ? (web.query.trim() !== "" ? I18n.t("Favoritos con «{0}»", web.query.trim()) : I18n.t("Tus favoritos"))
+                    : web.buscada !== "" ? I18n.t("Resultados para «{0}»", web.buscada) : I18n.t("Populares")
+                desc: web.favoritos ? (web.favs.length === 0 ? ""
+                        : web.favs.length === 1 ? I18n.t("{0} de {1} guardado, de cualquier búsqueda", web.list.length, 1)
+                        : I18n.t("{0} de {1} guardados, de cualquier búsqueda", web.list.length, web.favs.length))
+                    : web.status.loading ? I18n.t("Buscando…")
                     : web.list.length === 0 ? ""
                     : web.list.length === 1 ? I18n.t("1 fondo de {0} o más", WW.label(web.res))
                     : I18n.t("{0} fondos de {1} o más", web.list.length, WW.label(web.res))
@@ -746,7 +947,7 @@ Column {
 
             W.SetRow {
                 full: true
-                visible: grilla.total > 0 || web.empty || web.fallaMas.length > 0 || web.parado && web.more
+                visible: grilla.total > 0 || web.empty || web.vacioFav !== "" || web.fallaMas.length > 0 || web.parado && web.more
 
                 Column {
                     width: parent.width
@@ -852,6 +1053,74 @@ Column {
                             kind: "t"
                             text: web.lowerRes !== "" ? I18n.t("Ver en {0}", WW.label(web.lowerRes)) : ""
                             onClicked: Settings.webRes = web.lowerRes
+                        }
+                    }
+
+                    // `.wempty` de Favoritos.
+                    Column {
+                        id: vacioFav
+
+                        readonly property string title: web.vacioFav === "ninguno" ? I18n.t("Todavía no marcaste ninguno")
+                            : web.vacioFav === "texto" ? I18n.t("Ningún favorito coincide con «{0}»", web.query.trim())
+                            : web.vacioFav === "res" ? I18n.t("Ninguno de tus favoritos es de {0}", WW.label(web.res)) : ""
+
+                        objectName: "vacio-favoritos"
+                        visible: web.vacioFav !== ""
+                        width: parent.width
+                        topPadding: 1.6 * web.em
+                        bottomPadding: 1.6 * web.em
+                        spacing: .35 * web.em
+
+                        Loader {
+                            active: web.iconos
+                            visible: active
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            source: "../bar/Icon.qml"
+                            onLoaded: {
+                                item.text = Qt.binding(() => web.vacioFav === "texto" ? "heart_broken" : web.vacioFav === "res" ? "photo_size_select_large" : "favorite");
+                                item.color = Qt.binding(() => Theme.pri);
+                                item.size = Qt.binding(() => 2.2 * web.em);
+                            }
+                        }
+
+                        W.Label {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            textFormat: Text.PlainText
+                            text: vacioFav.title
+                            weight: 700
+                            wrapMode: Text.Wrap
+                        }
+
+                        W.Label {
+                            objectName: "vacio-favoritos-texto"
+                            width: parent.width
+                            visible: text !== ""
+                            horizontalAlignment: Text.AlignHCenter
+                            text: web.vacioFav === "ninguno" ? I18n.t("Tocá el corazón de un fondo para guardarlo acá sin bajarlo.")
+                                : web.vacioFav === "texto" ? I18n.t("La búsqueda filtra por nombre dentro de tus favoritos.")
+                                : web.vacioFav === "res" && web.favMasBaja ? I18n.t("Hay {0} en {1} o más.", web.favMasBaja[1], WW.label(web.favMasBaja[0])) : ""
+                            dim: true
+                            wrapMode: Text.Wrap
+                        }
+
+                        Item {
+                            width: 1
+                            height: .05 * web.em
+                        }
+
+                        W.Btn {
+                            objectName: "ver-favoritos"
+                            visible: web.vacioFav === "ninguno" || web.vacioFav === "res" && web.favMasBaja !== null
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            kind: "t"
+                            text: web.vacioFav === "ninguno" ? I18n.t("Ver todos") : web.favMasBaja ? I18n.t("Ver en {0}", WW.label(web.favMasBaja[0])) : ""
+                            onClicked: {
+                                if (web.vacioFav === "ninguno")
+                                    web.verFavoritos(false);
+                                else
+                                    Settings.webRes = web.favMasBaja[0];
+                            }
                         }
                     }
 
