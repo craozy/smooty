@@ -141,6 +141,15 @@ TestCase {
         verify(!escribe() || !escribe().running);
     }
 
+    // Sin núcleo, Core avisa con un error y el OSD lo dice.
+    function test_sin_nucleo_dice_por_que() {
+        Stub.proceso.running = false;
+        Dictado.start();
+        tryCompare(Dictado, "state", "error");
+        compare(Dictado.error, "El núcleo de Smooty no está corriendo.");
+        Stub.proceso.running = true;
+    }
+
     function test_apagado_no_escucha() {
         Config.set("ia", Object.assign({}, Config.c.ia, { funciones: Object.assign({}, Config.c.ia.funciones, { dictado: 0 }) }));
         Motion.still = true;

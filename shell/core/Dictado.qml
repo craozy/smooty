@@ -40,8 +40,8 @@ Singleton {
             return;
         }
         state = "escuchando";
-        if (!Core.dictate(true))
-            _fallo(I18n.t("El núcleo de Smooty no está corriendo."));
+        // Sin núcleo, Core avisa con un `dictated` de error.
+        Core.dictate(true);
     }
 
     // Termina de escuchar y lo pasa a texto.
