@@ -103,6 +103,45 @@ fn failed(prog: &OsStr, status: ExitStatus) -> io::Error {
     io::Error::other(format!("{} terminó con {status}", prog.to_string_lossy()))
 }
 
+/// Lo que dejó un proceso: cómo salió, su stdout y su stderr.
+pub struct Output {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Corre `prog` con `args` y `input` en su entrada, y devuelve cómo salió y lo que
+/// escribió, salga con el código que salga. Si se pasa de `timeout`, se lo mata y el
+/// error es `TimedOut`.
+pub fn output(
+    prog: impl AsRef<OsStr>,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> io::Result<Output> {
+    let prog = prog.as_ref();
+    let deadline = Instant::now() + timeout;
+    let mut child = Command::new(prog)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    write_input(child.stdin.take(), input);
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let status = wait(&mut child, prog, deadline, timeout)?;
+    let collect = |rx: Receiver<Vec<u8>>| {
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| timed_out(prog, timeout))
+    };
+    Ok(Output {
+        status,
+        stdout: collect(stdout)?,
+        stderr: collect(stderr)?,
+    })
+}
+
 /// Corre `prog` con `args` y `input` en su entrada, y devuelve los bytes que escribió
 /// en stdout si salió con 0. Si salió con otro código, el error trae su stderr. Si se
 /// pasa de `timeout`, se lo mata y el error es `TimedOut`.
@@ -194,6 +233,29 @@ pub fn which(prog: &str, path: Option<&str>) -> Option<PathBuf> {
 /// Si `prog` está en el `PATH` de este proceso.
 pub fn installed(prog: &str) -> bool {
     which(prog, std::env::var("PATH").ok().as_deref()).is_some()
+}
+
+/// Escribe el programa `path` con `text` (entero, con su `#!`) para las pruebas. Lo
+/// escribe un subproceso: si lo abriera este proceso, un `fork` de otra prueba podría
+/// heredar el archivo abierto y el programa fallaría al arrancar con "Text file busy".
+#[cfg(test)]
+pub(crate) fn write_program(path: &std::path::Path, text: &str) {
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            "cat > \"$0.new\" && chmod 755 \"$0.new\" && mv \"$0.new\" \"$0\"",
+        ])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
 }
 
 #[cfg(test)]

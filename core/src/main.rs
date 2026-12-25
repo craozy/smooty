@@ -1,7 +1,9 @@
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
+use smooty_core::ai::{self, Ai, Prompt, Task};
 use smooty_core::color::Style;
 use smooty_core::compositor::{Env, Kind, detect};
 use smooty_core::config::{Gen, write};
@@ -18,7 +20,9 @@ const USAGE: &str = "uso: smooty-core serve | detect
        smooty-core config <compositor> < ajustes.json
        smooty-core greeter-config <compositor> [--layout <xkb>] [--qml <ruta>]
        smooty-core greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]
-       smooty-core greetd-config --command <comando> --user <usuario> < config.toml";
+       smooty-core greetd-config --command <comando> --user <usuario> < config.toml
+       smooty-core ai cmd <lo que querés hacer>
+       smooty-core ai ask <pregunta>";
 
 fn process_env() -> Env {
     std::env::vars_os()
@@ -261,6 +265,56 @@ fn zen_system(args: &[String]) -> ExitCode {
     }
 }
 
+/// `ai cmd <texto>`: imprime en una línea el comando que propone la IA (sin correrlo) o,
+/// si no hay, un aviso por la salida de errores y sale con 1. `ai ask <texto>`: imprime la
+/// respuesta a medida que llega.
+fn run_ai(args: &[String]) -> ExitCode {
+    let Some((sub, words)) = args.split_first() else {
+        return usage();
+    };
+    let text = words.join(" ");
+    if text.trim().is_empty() || !matches!(sub.as_str(), "cmd" | "ask") {
+        return usage();
+    }
+    let env = process_env();
+    let ai = Ai::from_env(&env);
+    if sub == "cmd" {
+        let shell = env
+            .get("SHELL")
+            .and_then(|s| Path::new(s).file_name()?.to_str())
+            .unwrap_or("bash");
+        return match ai::suggest_command(&ai, shell, &text) {
+            Ok(command) => {
+                println!("{command}");
+                ExitCode::SUCCESS
+            }
+            Err(msg) => {
+                eprintln!("{msg}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let mut out = std::io::stdout();
+    let answer = ai.ask(
+        &ai.config(),
+        Task::Chat,
+        &Prompt::text("", &text),
+        &AtomicBool::new(false),
+        &mut |piece| {
+            let _ = out.write_all(piece.as_bytes()).and_then(|()| out.flush());
+        },
+    );
+    if !answer.text.is_empty() {
+        println!();
+    }
+    if answer.error.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("{}", answer.error);
+        ExitCode::FAILURE
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -284,6 +338,7 @@ fn main() -> ExitCode {
         Some("greeter-config") => greeter_config(&args[1..]),
         Some("greeter-sync") => greeter_sync(&args[1..]),
         Some("greetd-config") => greetd_config(&args[1..]),
+        Some("ai") => run_ai(&args[1..]),
         _ => usage(),
     }
 }

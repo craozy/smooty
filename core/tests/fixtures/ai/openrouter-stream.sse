@@ -1,0 +1,11 @@
+: OPENROUTER PROCESSING
+
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-1766656800-abc123","provider":"Anthropic","model":"anthropic/claude-sonnet-5.6","object":"chat.completion.chunk","created":1766656800,"choices":[{"index":0,"delta":{"role":"assistant","content":"¡Hola"},"finish_reason":null,"native_finish_reason":null,"logprobs":null}]}
+
+data: {"id":"gen-1766656800-abc123","provider":"Anthropic","model":"anthropic/claude-sonnet-5.6","object":"chat.completion.chunk","created":1766656800,"choices":[{"index":0,"delta":{"role":"assistant","content":"! ¿En qué te ayudo?"},"finish_reason":"stop","native_finish_reason":"end_turn","logprobs":null}]}
+
+data: {"id":"gen-1766656800-abc123","provider":"Anthropic","model":"anthropic/claude-sonnet-5.6","object":"chat.completion.chunk","created":1766656800,"choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null,"native_finish_reason":null,"logprobs":null}],"usage":{"prompt_tokens":9,"completion_tokens":8,"total_tokens":17}}
+
+data: [DONE]

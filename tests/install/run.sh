@@ -162,7 +162,9 @@ t_installs_and_switches_greetd() {
     grep -q '^sudo pacman -S --needed --noconfirm .* xdg-desktop-portal-gtk ' "$T/log" || falla "falta xdg-desktop-portal-gtk"
     no_anotado '^sudo pacman -S .* (rust|wlr-randr) '
     grep -q '^sudo pacman -S --needed --noconfirm greetd greetd-tuigreet .* diffutils ' "$T/log" || falla "faltan greetd y diffutils"
-    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship"
+    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship ollama whisper-cpp"
+    # El llavero para las claves de la IA y `wtype` para escribir lo dictado.
+    grep -q '^sudo pacman -S --needed --noconfirm .* libsecret wtype ' "$T/log" || falla "faltan libsecret y wtype"
     anotado "cargo build --release --manifest-path $REPO/core/Cargo.toml"
     anotado "smooty-core setup --yes"
     # La pantalla se puede armar con cada compositor instalado (no se escribe nada).

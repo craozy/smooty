@@ -41,11 +41,12 @@ TODAY=$(date +%F)
 
 # Paquetes de los repos que hacen falta siempre (diffutils: `cmp`, que usa este guion;
 # xdg-desktop-portal-gtk: les dice a las apps si el sistema está en modo claro u oscuro, que
-# los portales de Hyprland y de wlroots no dan).
+# los portales de Hyprland y de wlroots no dan; libsecret: `secret-tool`, que guarda las
+# claves de la IA en el llavero; wtype: escribe lo dictado).
 PAQUETES=(
     grim wl-clipboard cliphist curl wf-recorder wlsunset xdg-utils
     networkmanager pipewire wireplumber libpulse glib2 diffutils
-    xdg-desktop-portal-gtk
+    xdg-desktop-portal-gtk libsecret wtype
     ttf-jetbrains-mono ttf-nunito ttf-material-symbols-variable
 )
 # Solo con la pantalla de inicio: greetd y su respaldo.
@@ -55,7 +56,7 @@ PAQUETES_MANGO=(wlr-randr wlopm)
 # Las letras que no están en los repos (se instalan con paru o yay, si hay).
 LETRAS_AUR=(ttf-rubik-vf)
 # Los opcionales: se ofrecen.
-OPCIONALES=(matugen noise-suppression-for-voice cava ddcutil starship)
+OPCIONALES=(matugen noise-suppression-for-voice cava ddcutil starship ollama whisper-cpp)
 
 YES=0
 DRY=0
@@ -254,7 +255,7 @@ fi
 for letra in "${LETRAS_AUR[@]}"; do
     pacman -Q "$letra" >/dev/null 2>&1 || aur "$letra" || aviso "No se pudo instalar $letra (está en AUR): instalalo a mano para tener esa letra."
 done
-if pregunta "¿Instalar también los opcionales? matugen (colores con Matugen), noise-suppression-for-voice (reducción de ruido del micrófono), cava (visualizador de Música), ddcutil (brillo de monitores externos) y starship (el prompt de la terminal) [s/N]" n; then
+if pregunta "¿Instalar también los opcionales? matugen (colores con Matugen), noise-suppression-for-voice (reducción de ruido del micrófono), cava (visualizador de Música), ddcutil (brillo de monitores externos), starship (el prompt de la terminal), ollama (la IA local) y whisper-cpp (el dictado) [s/N]" n; then
     run "${PACMAN[@]}" "${OPCIONALES[@]}" || aviso "No se pudieron instalar los opcionales: Smooty anda igual, esas opciones quedan desactivadas."
 fi
 HECHO+=("Paquetes instalados")
