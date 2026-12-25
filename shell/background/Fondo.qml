@@ -84,11 +84,14 @@ Item {
         }
     }
 
-    // La lista de la carpeta trae las miniaturas que se hicieron después.
+    // La lista de la carpeta trae las miniaturas que se hicieron después. Y un video que no se
+    // pudo reproducir se prueba de nuevo (el archivo pudo cambiar).
     Connections {
         target: Core
 
         function onWallpapersChanged() {
+            if (video.item && video.item.fallo)
+                video.item.reintentar();
             if (W.animated(root._destino)) {
                 root._poner();
                 circulo.reload();
@@ -131,7 +134,13 @@ Item {
         objectName: "gif"
         anchors.fill: parent
         cache: false
-        onSourceChanged: _medido = false
+        onSourceChanged: {
+            _medido = false;
+            // Donde se puede elegir el tamaño, el del GIF anterior no vale para este.
+            try {
+                sourceSize = undefined;
+            } catch (e) {}
+        }
         onStatusChanged: {
             if (status === Image.Ready && !_medido)
                 _limitar();

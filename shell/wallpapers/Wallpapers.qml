@@ -39,7 +39,8 @@ Singleton {
     // No está (mientras carga no se sabe todavía).
     readonly property bool sinMultimedia: video === null || video.status === Component.Error
 
-    // Los videos que el reproductor no pudo reproducir (ruta → true).
+    // Los videos que el reproductor no pudo reproducir (ruta → true). Se olvidan cuando cambia la
+    // carpeta: el archivo pudo cambiar, o la falla ser pasajera (cada fondo lo prueba de nuevo).
     property var fallas: ({})
 
     function marcarFalla(path, fallo) {
@@ -188,6 +189,14 @@ Singleton {
 
         function onCChanged() {
             root._guardar();
+        }
+    }
+
+    Connections {
+        target: Core
+
+        function onWallpapersChanged() {
+            root.fallas = {};
         }
     }
 

@@ -38,6 +38,12 @@ TestCase {
             property bool mueve
             property bool primero
             property bool fallo
+            property int reintentos: 0
+
+            function reintentar() {
+                reintentos++;
+                fallo = false;
+            }
         }
     }
 
@@ -232,6 +238,23 @@ TestCase {
         v.fallo = false;
         compare(f.motivo, "play");
         verify(v.mueve);
+    }
+
+    function test_a_failed_video_is_tried_again_when_the_folder_changes() {
+        poner(video);
+        const f = monitor();
+        const v = reproductor(f);
+        v.fallo = true;
+        compare(f.motivo, "fallo");
+        // Se reemplazó el archivo (o falló por un rato): la carpeta cambia y se prueba de nuevo.
+        evento({ ev: "wallpapers", dir: dir, files: [video, sinMiniatura, cian], thumbs: { [video]: cian } });
+        compare(v.reintentos, 1);
+        compare(Wallpapers.fallas, {});
+        compare(f.motivo, "play");
+        verify(v.mueve);
+        // Si vuelve a fallar, se dice de nuevo.
+        v.fallo = true;
+        compare(f.motivo, "fallo");
     }
 
     function test_videos_pause_while_the_session_is_locked() {
