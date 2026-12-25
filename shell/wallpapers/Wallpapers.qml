@@ -1,10 +1,12 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import "../core"
 import "../core/core.js" as K
 import "../core/rotacion.js" as R
 import "espacios.js" as E
+import "wallpapers.js" as W
 
 // Lo de los fondos que sigue con el panel cerrado: elegir una imagen de la persona y el fondo de
 // cada espacio (ver espacios.js).
@@ -26,6 +28,44 @@ Singleton {
     property string _actual: ""
     // Las islas de los espacios de cada barra: de su botón crece el fondo del espacio.
     property var _islas: []
+
+    // El reproductor de los fondos de video. QtMultimedia se carga acá, de a poco y una sola vez:
+    // si no está (falta qt6-multimedia) el componente da error, la shell sigue y los videos se ven
+    // quietos en su primer cuadro.
+    property Component video: Qt.createComponent("WallpaperVideo.qml", Component.Asynchronous)
+    readonly property bool multimedia: video !== null && video.status === Component.Ready
+    // No está (mientras carga no se sabe todavía).
+    readonly property bool sinMultimedia: video === null || video.status === Component.Error
+
+    // La imagen quieta de un fondo (ver wallpapers.js): la miniatura que mandó el núcleo o, si no
+    // está en la lista, donde la deja. Para las vistas que no se mueven y el primer cuadro.
+    function still(path) {
+        const s = W.stillOf(path, Core.wallpapers.thumbs);
+        return s !== "" || !W.animated(path) ? s : W.thumbOf(Config.home, path);
+    }
+
+    // El fondo que se ve en el monitor `screen`: el del espacio activo con un fondo por escritorio.
+    function pathOn(screen) {
+        return E.wallOf(Config.c, E.active(Core.outputFor(screen)), _ahora(), K.FONDOS, Core.fondosDir, Config.home);
+    }
+
+    // Si hay una ventana en pantalla completa (no minimizada) en el monitor `screen`.
+    function fullscreen(screen) {
+        const l = ToplevelManager.toplevels ? ToplevelManager.toplevels.values : [];
+        return l.some(t => t.fullscreen && !t.minimized && (t.screens || []).some(s => s && s.name === screen));
+    }
+
+    // Si se mueve el fondo `path` del monitor `screen`, o por qué no (ver `motion`): con
+    // "Pausar los fondos animados", las ventanas del espacio activo y movimiento reducido. Una en
+    // pantalla completa cuenta si el espacio tiene ventanas (si no, está en otro). Un video sin
+    // QtMultimedia, 'sinvideo'.
+    function motivo(screen, path) {
+        const o = Core.outputFor(screen);
+        const ws = o && o.workspaces ? o.workspaces.find(w => w.active) : null;
+        const ventanas = !!ws && ws.occupied === true;
+        const m = W.motion(W.animated(path), Motion.still, Config.c.pausaAnimados, ventanas, ventanas && fullscreen(screen));
+        return m !== "fijo" && !W.isGif(path) && sinMultimedia ? "sinvideo" : m;
+    }
 
     // El panel se queda con el teclado y tapa la ventana del sistema: se cierra mientras se
     // elige y vuelve con la imagen nueva.

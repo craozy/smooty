@@ -252,7 +252,7 @@ test('initial_has_the_stage_four_state', () => {
     assert.deepEqual(s.zen, { state: '', msg: '' });
     assert.deepEqual(s.nvim, { state: '', backup: '', msg: '' });
     assert.deepEqual(s.ruido, { available: false, on: false });
-    assert.deepEqual(s.wallpapers, { dir: '', files: [] });
+    assert.deepEqual(s.wallpapers, { dir: '', files: [], thumbs: {} });
 });
 
 test('reduce_stage_four_events', () => {
@@ -269,7 +269,7 @@ test('reduce_stage_four_events', () => {
         nvim: [{ state: 'preguntar', backup: '', msg: '' }, 'nvim'],
         cursor: [{ theme: 'Smooty-1', size: 24, preview: '/x', themes: ['Adwaita'], busy: false, msg: '' }, 'cursor'],
         ruido: [{ available: true, on: true }, 'ruido'],
-        wallpapers: [{ dir: '/h/Pictures/Wallpapers', files: ['a.jpg'] }, 'wallpapers']
+        wallpapers: [{ dir: '/h/Pictures/Wallpapers', files: ['a.jpg', 'b.mp4'], thumbs: { 'b.mp4': '/t/1.png' } }, 'wallpapers']
     };
     const s0 = K.initial();
     for (const [ev, [body, key]] of Object.entries(events)) {

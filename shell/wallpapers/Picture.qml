@@ -2,9 +2,10 @@ import QtQuick
 import Quickshell.Widgets
 import "../core"
 import "../widgets"
+import "wallpapers.js" as W
 
 // Un fondo del selector: la imagen recortada, su sombra si no es el elegido y la tilde del que
-// está puesto.
+// está puesto. De uno animado, su primer cuadro con el ícono de reproducir.
 Item {
     id: pic
 
@@ -24,6 +25,7 @@ Item {
 
     readonly property real em: Config.em
     readonly property real _dpr: Screen.devicePixelRatio
+    readonly property string _quieta: path !== "" ? W.stillOf(path, Core.wallpapers.thumbs) : ""
 
     signal clicked
 
@@ -37,7 +39,7 @@ Item {
             anchors.centerIn: parent
             width: pic.full.width
             height: pic.full.height
-            source: pic.near && pic.path !== "" ? "file://" + pic.path.split("/").map(encodeURIComponent).join("/") : ""
+            source: pic.near && pic._quieta !== "" ? "file://" + pic._quieta.split("/").map(encodeURIComponent).join("/") : ""
             sourceSize: Qt.size(Math.ceil(pic.full.width * pic._dpr), Math.ceil(pic.full.height * pic._dpr))
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
@@ -51,6 +53,38 @@ Item {
             Behavior on opacity {
                 NumberAnimation { duration: Motion.still ? 0 : 250 }
             }
+        }
+    }
+
+    // `.pl`: se mueve.
+    Rectangle {
+        objectName: "play"
+        visible: W.animated(pic.path)
+        anchors.centerIn: parent
+        width: 1.9 * pic.em
+        height: width
+        radius: width / 2
+        color: "#bb000000"
+
+        // Icon.qml pide Qt ≥ 6.7: sin él, un triángulo de texto.
+        Loader {
+            id: jugar
+            anchors.centerIn: parent
+            active: parent.visible
+            source: "../bar/Icon.qml"
+            onLoaded: {
+                item.text = "play_arrow";
+                item.color = "white";
+                item.size = Qt.binding(() => 1.3 * pic.em);
+            }
+        }
+
+        Label {
+            anchors.centerIn: parent
+            visible: jugar.status !== Loader.Ready
+            text: "▶"
+            color: "white"
+            size: .9
         }
     }
 

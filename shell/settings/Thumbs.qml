@@ -4,12 +4,14 @@ import "../core"
 import "../core/core.js" as K
 import "../wallpapers"
 import "../wallpapers/espacios.js" as E
+import "../wallpapers/wallpapers.js" as W
 import "../widgets"
 
 // Las miniaturas de los fondos, como `.thumbs`: los incluidos, los de la carpeta y el "+".
 // También se le puede soltar una imagen encima. Los bajados de la web en esta sesión dicen "Nuevo".
 // Con un fondo por escritorio, arriba van los espacios (`.wsc`): se elige uno y el fondo que se
-// toca es para él; cada miniatura dice con números a qué espacios va.
+// toca es para él; cada miniatura dice con números a qué espacios va. Los fondos animados se ven
+// en su primer cuadro (o un ícono, sin miniatura) con el ícono de reproducir.
 Item {
     id: thumbs
 
@@ -71,6 +73,9 @@ Item {
         property bool chosen: false
         property string path: ""
         property bool nuevo: false
+        readonly property bool animado: W.animated(path)
+        // Lo que se ve: la imagen, o el primer cuadro de uno animado.
+        readonly property string quieta: path !== "" ? W.stillOf(path, Core.wallpapers.thumbs) : ""
         // Los espacios a los que va, con un fondo por escritorio.
         readonly property var espacios: thumbs.porEspacio && path !== "" ? E.spacesOf(Config.c.fondosEspacio, path, thumbs.cuantos, K.FONDOS, Core.fondosDir, Config.home) : []
 
@@ -104,12 +109,63 @@ Item {
             color: Theme.s2
 
             Image {
+                objectName: "imagen"
                 anchors.fill: parent
-                visible: tile.path !== ""
-                source: tile.path !== "" ? "file://" + tile.path.split("/").map(encodeURIComponent).join("/") : ""
+                visible: tile.quieta !== ""
+                source: tile.quieta !== "" ? "file://" + tile.quieta.split("/").map(encodeURIComponent).join("/") : ""
                 sourceSize: Qt.size(200, 200)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+            }
+
+            // Un video sin miniatura (sin ffmpeg): un ícono.
+            Item {
+                objectName: "sin-miniatura"
+                anchors.fill: parent
+                visible: tile.animado && tile.quieta === ""
+
+                Loader {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: .66 * parent.height
+                    active: thumbs.iconos && parent.visible
+                    source: "../bar/Icon.qml"
+                    onLoaded: {
+                        item.text = "movie";
+                        item.color = Qt.binding(() => Theme.dim);
+                        item.size = Qt.binding(() => 1.3 * thumbs.em);
+                    }
+                }
+            }
+        }
+
+        // `.pl`: el ícono de reproducir de los que se mueven.
+        Rectangle {
+            objectName: "play"
+            visible: tile.animado
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: .4 * parent.height - height / 2
+            width: 1.45 * thumbs.em
+            height: width
+            radius: width / 2
+            color: "#bb000000"
+
+            Loader {
+                anchors.centerIn: parent
+                active: thumbs.iconos && parent.visible
+                source: "../bar/Icon.qml"
+                onLoaded: {
+                    item.text = "play_arrow";
+                    item.color = "white";
+                    item.size = Qt.binding(() => 1.1 * thumbs.em);
+                }
+            }
+
+            Label {
+                anchors.centerIn: parent
+                visible: !thumbs.iconos
+                text: "▶"
+                color: "white"
+                size: .7
             }
         }
 
@@ -222,7 +278,7 @@ Item {
                 color: Theme.s2
 
                 Image {
-                    readonly property string path: thumbs.muestras[chip.index] || ""
+                    readonly property string path: W.stillOf(thumbs.muestras[chip.index] || "", Core.wallpapers.thumbs)
 
                     anchors.fill: parent
                     source: path !== "" ? "file://" + path.split("/").map(encodeURIComponent).join("/") : ""

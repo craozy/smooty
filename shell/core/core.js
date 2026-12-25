@@ -67,7 +67,7 @@ function initial() {
         nvim: { state: '', backup: '', msg: '' },
         cursor: { theme: '', size: 24, preview: '', themes: [], busy: false, msg: '' },
         ruido: { available: false, on: false },
-        wallpapers: { dir: '', files: [] },
+        wallpapers: { dir: '', files: [], thumbs: {} },
         // Fondos de la web: lo de cada fuente para la última búsqueda que se le pidió
         // ({id, page, items, more, error, loading}), cada bajada por `fuente:id`
         // ({state, progress, path, msg}) y los bajados en esta sesión.

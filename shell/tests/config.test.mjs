@@ -172,6 +172,14 @@ test('per_workspace_wallpaper_keys', () => {
     for (const bad of [null, 'a', 3, ['salar']]) assert.deepEqual(clean({ fondosEspacio: bad }).fondosEspacio, {}, JSON.stringify(bad));
 });
 
+test('animated_wallpaper_pause_key', () => {
+    // De fábrica se pausan con una ventana en pantalla completa.
+    assert.equal(def.pausaAnimados, 'completa');
+    assert.deepEqual(plain(C.ENUMS.pausaAnimados), ['completa', 'ventana', 'nunca']);
+    assert.equal(clean({ pausaAnimados: 'nunca' }).pausaAnimados, 'nunca');
+    assert.equal(clean({ pausaAnimados: 'siempre' }).pausaAnimados, 'completa');
+});
+
 test('web_favourites_key', () => {
     assert.deepEqual(def.favoritos, []);
     const fav = (id, extra) => ({ source: 'wallhaven', id, title: '', query: 'mar', thumb: 'https://th.wallhaven.cc/lg/' + id + '.jpg', full: 'https://w.wallhaven.cc/full/' + id + '.png', w: 3840, h: 2160, ext: 'png', ...extra });

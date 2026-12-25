@@ -1,6 +1,7 @@
 import QtQuick
 import "../../core"
 import "../../core/core.js" as K
+import "../../wallpapers"
 import "../../widgets" as W
 import "../../widgets/widgets.js" as WJ
 import "../../bar/bar.js" as B
@@ -20,8 +21,9 @@ Column {
     // Icon.qml pide Qt ≥ 6.7: con un Qt más viejo (el de los tests) van sin íconos.
     readonly property bool iconos: Qt.createComponent("../../bar/Icon.qml").status === Component.Ready
     readonly property var orden: S.cards(Config.c.mods)
+    // El fondo, quieto (de uno animado, su primer cuadro).
     readonly property string tapiz: {
-        const p = Config.leido ? K.wallpaperPath(Config.c, Core.fondosDir, Config.home) : "";
+        const p = Config.leido ? Wallpapers.still(K.wallpaperPath(Config.c, Core.fondosDir, Config.home)) : "";
         return p ? "file://" + p.split("/").map(encodeURIComponent).join("/") : "";
     }
     // Clave → componente del módulo de la barra, o null si no carga.

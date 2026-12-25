@@ -7,6 +7,7 @@ import "../../core/dirs.js" as D
 import "../../core/gen.js" as G
 import "../../core/rotacion.js" as R
 import "../../wallpapers"
+import "../../wallpapers/wallpapers.js" as WP
 import "../../widgets" as W
 import "../keys.js" as K
 import ".."
@@ -45,6 +46,9 @@ Column {
     property real ahora: Date.now()
     // Cuántos fondos recorre: los incluidos y los de la carpeta.
     readonly property int rotables: R.pool(KC.FONDOS, Core.fondosDir, Core.wallpapers.files).length
+    // Si se mueve el fondo del monitor con el foco (el de Ajustes si no se sabe), o por qué no.
+    readonly property string pantalla: KC.focusedOutput(Core.outputs) || Settings.screen
+    readonly property string animado: Wallpapers.motivo(pantalla, Wallpapers.pathOn(pantalla))
 
     spacing: 1.4 * Config.em
 
@@ -56,12 +60,62 @@ Column {
     }
 
     // "Fondos de la web" y sus favoritos en la búsqueda de Ajustes llevan a la pestaña Web; la
-    // rotación y el fondo por escritorio, a Mis fondos, donde están.
+    // rotación, el fondo por escritorio y los fondos animados, a Mis fondos, donde están.
     function _salto() {
         if (Settings.jump === "mc-web" || Settings.jump === "mc-fav")
             pestana = "web";
-        else if (Settings.jump === "mc-rot" || Settings.jump === "mc-esc")
+        else if (["mc-rot", "mc-esc", "mc-anim"].indexOf(Settings.jump) >= 0)
             pestana = "mis";
+    }
+
+    // La línea de estado de los fondos animados (`aSt` del prototipo).
+    function _estadoAnimado(m) {
+        const b = t => "<b>" + I18n.t(t) + "</b>";
+        switch (m) {
+        case "calma":
+            return b("Quieto en el primer cuadro") + ": " + I18n.t("Movimiento reducido está encendido.");
+        case "sinvideo":
+            return b("Quieto en el primer cuadro") + ": " + I18n.t("falta qt6-multimedia para reproducir videos.");
+        case "fs":
+            return b("En pausa") + ": " + I18n.t("hay una ventana en pantalla completa.");
+        case "win":
+            return b("En pausa") + ": " + I18n.t("hay ventanas abiertas en este espacio.");
+        case "play":
+            return b("Se está moviendo.");
+        }
+        return porEspacio ? I18n.t("El fondo de este espacio es una imagen fija.") : I18n.t("El fondo de ahora es una imagen fija.");
+    }
+
+    // Un renglón de nota con su ícono, como `.wn`.
+    component Nota: Row {
+        id: nota
+
+        property string icono: ""
+        property alias text: texto.text
+        property alias textFormat: texto.textFormat
+
+        x: .3 * Config.em
+        width: parent.width - 2 * x
+        spacing: .5 * Config.em
+
+        Loader {
+            active: seccion.iconos
+            visible: active
+            source: "../../bar/Icon.qml"
+            onLoaded: {
+                item.text = Qt.binding(() => nota.icono);
+                item.color = Qt.binding(() => Theme.dim);
+                item.size = Qt.binding(() => 1.1 * Config.em);
+            }
+        }
+
+        W.Label {
+            id: texto
+            width: parent.width - (seccion.iconos ? 1.6 * Config.em : 0)
+            size: .86
+            dim: true
+            wrapMode: Text.Wrap
+        }
     }
 
     Component.onCompleted: {
@@ -362,6 +416,58 @@ Column {
             repeat: true
             running: seccion.rota && parent.visible
             onTriggered: seccion.ahora = Date.now()
+        }
+    }
+
+    // Los fondos animados, en Mis fondos: cuándo se pausan y si el de ahora se mueve.
+    Column {
+        objectName: "mc-anim"
+        width: parent.width
+        visible: seccion.pestana === "mis"
+        spacing: .7 * Config.em
+
+        W.Group {
+            width: parent.width
+            title: I18n.t("Fondos animados")
+
+            W.SetRow {
+                objectName: "fila-pausa"
+                label: I18n.t("Pausar los fondos animados")
+
+                W.Seg {
+                    objectName: "seg-pausa"
+                    options: I18n.opts(WP.PAUSA)
+                    current: seccion.c.pausaAnimados
+                    onPicked: v => Config.set("pausaAnimados", v)
+                }
+            }
+        }
+
+        // `#anst`: si se mueve el de ahora, o por qué no.
+        Nota {
+            objectName: "estado-animado"
+            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
+            textFormat: Text.StyledText
+            text: seccion._estadoAnimado(seccion.animado)
+        }
+
+        Nota {
+            objectName: "nota-bateria"
+            icono: "battery_charging_50"
+            text: I18n.t("Los fondos animados usan más batería.")
+        }
+
+        Nota {
+            objectName: "nota-animados"
+            icono: "movie"
+            text: I18n.t("Mis fondos acepta videos cortos y GIF: los que tienen el ícono de reproducir se mueven. Con Movimiento reducido quedan en el primer cuadro.")
+        }
+
+        Nota {
+            objectName: "sin-multimedia"
+            visible: Wallpapers.sinMultimedia
+            icono: "warning"
+            text: I18n.t("Para que los videos se muevan hace falta qt6-multimedia; mientras, se ven quietos.")
         }
     }
 

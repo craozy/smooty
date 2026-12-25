@@ -64,9 +64,9 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
-        // Los fondos de la web, sus favoritos, la rotación y el fondo por escritorio van a su
-        // parte de Apariencia.
-        if (['web', 'fav', 'rot', 'esc'].includes(card))
+        // Los fondos de la web, sus favoritos, la rotación, el fondo por escritorio y los fondos
+        // animados van a su parte de Apariencia.
+        if (['web', 'fav', 'rot', 'esc', 'anim'].includes(card))
             assert.equal(tab, 'apariencia', label);
         else if (card !== undefined) {
             assert.equal(tab, 'modulos', label);

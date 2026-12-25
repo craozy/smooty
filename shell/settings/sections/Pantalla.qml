@@ -4,6 +4,7 @@ import "../../core"
 import ".."
 import "../../core/core.js" as K
 import "../../core/gen.js" as G
+import "../../wallpapers"
 import "../../widgets" as W
 import "../display.js" as D
 
@@ -148,7 +149,8 @@ Column {
                 color: Theme.s2
 
                 Image {
-                    readonly property string path: Config.leido ? K.wallpaperPath(Config.c, Core.fondosDir, Config.home) : ""
+                    // Quieto: de uno animado, su primer cuadro.
+                    readonly property string path: Config.leido ? Wallpapers.still(K.wallpaperPath(Config.c, Core.fondosDir, Config.home)) : ""
 
                     anchors.fill: parent
                     source: path ? "file://" + path.split("/").map(encodeURIComponent).join("/") : ""

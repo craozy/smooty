@@ -13,6 +13,9 @@ var DEF = {
     // Un fondo distinto por escritorio: espacio → fondo de fábrica por su nombre o ruta de una
     // imagen. Y los fondos de la web marcados con el corazón.
     porEspacio: 'no', fondosEspacio: {}, favoritos: [],
+    // Cuándo se pausan los fondos animados: con una ventana en pantalla completa, con cualquier
+    // ventana en el espacio o nunca.
+    pausaAnimados: 'completa',
     mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
     // Módulos vecinos que comparten isla (ver groups.js) y la línea entre ellos.
     grupos: [], divisor: 'si',
@@ -100,6 +103,7 @@ var ENUMS = {
     cada: ['15', '30', '60', '180', 'dia'],
     orden: ['azar', 'orden'],
     porEspacio: ['no', 'si'],
+    pausaAnimados: ['completa', 'ventana', 'nunca'],
     fecha: ['si', 'no'],
     segundos: ['si', 'no'],
     formato: ['24', '12'],

@@ -8,7 +8,8 @@ import { load, plain } from './run.mjs';
 
 const C = load(new URL('../settings/chooser.js', import.meta.url));
 const cmd = (kind, tool) => plain(C.command(kind, tool, '/home/u/Pictures'));
-const FILTRO = '--file-filter=Imágenes | *.jpg *.jpeg *.png *.webp';
+// También videos cortos y GIF: los fondos animados.
+const FILTRO = '--file-filter=Imágenes y videos | *.jpg *.jpeg *.png *.webp *.gif *.mp4 *.webm *.mkv';
 
 test('zenity_commands', () => {
     assert.deepEqual(cmd('imagen', 'zenity'), ['zenity', '--file-selection', '--title=Elegir un fondo', FILTRO]);
@@ -17,7 +18,7 @@ test('zenity_commands', () => {
 });
 
 test('kdialog_commands', () => {
-    assert.deepEqual(cmd('imagen', 'kdialog'), ['kdialog', '--getopenfilename', '/home/u/Pictures', 'image/jpeg image/png image/webp']);
+    assert.deepEqual(cmd('imagen', 'kdialog'), ['kdialog', '--getopenfilename', '/home/u/Pictures', 'image/jpeg image/png image/webp image/gif video/mp4 video/webm video/x-matroska']);
     assert.deepEqual(cmd('carpeta', 'kdialog'), ['kdialog', '--getexistingdirectory', '/home/u/Pictures']);
     assert.deepEqual(cmd('archivo', 'kdialog'), ['kdialog', '--getopenfilename', '/home/u/Pictures']);
 });

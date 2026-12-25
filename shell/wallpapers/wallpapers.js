@@ -89,3 +89,87 @@ function offset(W, n, k, slat, gap, big) {
 function columns(W, min, gap) {
     return Math.max(1, Math.floor((W + gap) / (min + gap)));
 }
+
+// Fondos animados: videos cortos y GIF. Se mueven en bucle, sin sonido.
+var ANIMATED = ['mp4', 'webm', 'mkv', 'gif'];
+
+function _ext(path) {
+    const m = /\.(\w+)$/.exec(path.replace(/^.*\//, ''));
+    return m ? m[1].toLowerCase() : '';
+}
+
+function animated(path) {
+    return ANIMATED.indexOf(_ext(path)) >= 0;
+}
+
+function isGif(path) {
+    return _ext(path) === 'gif';
+}
+
+// Los bytes de `s` en UTF-8.
+function _utf8(s) {
+    const out = [];
+    for (const ch of s) {
+        const c = ch.codePointAt(0);
+        if (c < 0x80)
+            out.push(c);
+        else if (c < 0x800)
+            out.push(0xc0 | c >> 6, 0x80 | c & 63);
+        else if (c < 0x10000)
+            out.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63);
+        else
+            out.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63);
+    }
+    return out;
+}
+
+// FNV-1a de 64 bits de `s` (en UTF-8), en hexadecimal: la misma cuenta que `fnv64` del núcleo.
+// Va en cuatro pedazos de 16 bits, de abajo hacia arriba.
+function fnv64(s) {
+    let l = [0x2325, 0x8422, 0x9ce4, 0xcbf2];
+    for (const b of _utf8(s)) {
+        l[0] ^= b;
+        // Por el primo 2^40 + 0x1b3.
+        const t = l.map(x => x * 0x1b3);
+        t[2] += (l[0] & 0xff) << 8;
+        t[3] += (l[0] >> 8) + ((l[1] & 0xff) << 8);
+        for (let i = 0; i < 3; i++) {
+            t[i + 1] += Math.floor(t[i] / 0x10000);
+            t[i] %= 0x10000;
+        }
+        t[3] %= 0x10000;
+        l = t;
+    }
+    return l.slice().reverse().map(x => ('000' + x.toString(16)).slice(-4)).join('');
+}
+
+// Dónde deja el núcleo la miniatura (el primer cuadro) de un fondo animado.
+function thumbOf(home, path) {
+    return home + '/.cache/smooty/thumbs/' + fnv64(path) + '.png';
+}
+
+// La imagen quieta de un fondo, para miniaturas y vistas: la misma imagen o la miniatura que
+// mandó el núcleo (`thumbs`: ruta → miniatura). Sin miniatura, un GIF se ve en su primer cuadro
+// y un video no tiene ('': va un ícono).
+function stillOf(path, thumbs) {
+    if (!animated(path))
+        return path;
+    return thumbs && thumbs[path] || (isGif(path) ? path : '');
+}
+
+// "Pausar los fondos animados" (`pausaAnimados`).
+var PAUSA = [['completa', 'Con ventanas en pantalla completa'], ['ventana', 'Siempre que haya una ventana'], ['nunca', 'Nunca']];
+
+// Si se mueve el fondo (`aWhy` del prototipo): 'fijo' si no es animado, 'calma' con movimiento
+// reducido (queda el primer cuadro), 'fs' o 'win' en pausa por las ventanas del espacio, 'play'.
+function motion(isAnimated, still, pausa, windows, fullscreen) {
+    if (!isAnimated)
+        return 'fijo';
+    if (still)
+        return 'calma';
+    if (pausa === 'completa' && fullscreen)
+        return 'fs';
+    if (pausa === 'ventana' && windows)
+        return 'win';
+    return 'play';
+}
