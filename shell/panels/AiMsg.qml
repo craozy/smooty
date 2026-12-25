@@ -11,6 +11,7 @@ Item {
     required property int index
     required property string r
     required property string t
+    required property string img
     required property string st
     required property string e
     required property string out
@@ -27,7 +28,7 @@ Item {
     readonly property real pad: .95 * em
     readonly property real maxW: .9 * width
     // El ancho del texto sin cortar: los mensajes cortos quedan angostos.
-    readonly property real natural: Math.max(texto.visible ? texto.implicitWidth : 0, meta.visible ? meta.implicitWidth : 0, pensando.visible ? pensando.width : 0)
+    readonly property real natural: Math.max(texto.visible ? texto.implicitWidth : 0, meta.visible ? meta.implicitWidth : 0, pensando.visible ? pensando.width : 0, captura.visible ? captura.width : 0)
 
     objectName: yo ? "yo" : "ia"
     height: globo.height
@@ -47,6 +48,19 @@ Item {
             y: .65 * msg.em
             width: globo.width - 2 * msg.pad
             spacing: .5 * msg.em
+
+            // La captura adjunta, como `.msg.yo img`.
+            Image {
+                id: captura
+                objectName: "captura"
+                visible: msg.img !== ""
+                source: msg.img !== "" ? "file://" + msg.img.split("/").map(encodeURIComponent).join("/") : ""
+                height: visible ? 6 * msg.em : 0
+                width: visible ? Math.min(msg.maxW - 2 * msg.pad, implicitHeight > 0 ? height * implicitWidth / implicitHeight : height) : 0
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                sourceSize.height: 12 * msg.em
+            }
 
             // Los tres puntos mientras piensa.
             Row {

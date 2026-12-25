@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
 import "ia.js" as A
+import "iaf.js" as F
 import "core.js" as K
 import "apps.js" as Ap
 import "rotacion.js" as R
@@ -22,7 +23,8 @@ Singleton {
     // Icon.qml pide Qt ≥ 6.7; con menos, lo de la IA va sin íconos.
     readonly property bool iconos: Qt.createComponent("../bar/Icon.qml").status === Component.Ready
 
-    // La conversación. Cada mensaje: `r` ('yo' o 'ia'), `t` (lo escrito), `st` (de la IA:
+    // La conversación. Cada mensaje: `r` ('yo' o 'ia'), `t` (lo escrito), `img` (la captura
+    // adjunta, o vacío), `st` (de la IA:
     // 'think', 'stream' o 'done'), `e` (el motor: 'local', 'nube' o 'none'; 'reglas' si lo
     // entendió la shell sin modelo), `out` (la respuesta) y su tarjeta: `card` ('' , 'conf',
     // 'done', 'undone', 'no' o 'cfg'), `ct` (el texto), `ok` (el botón), `ci` (el ícono) y `undo`.
@@ -146,12 +148,30 @@ Singleton {
             _actuar(a, msgs.count - 1);
             return;
         }
+        _preguntar();
+    }
+
+    // Después de capturar un área: abre el asistente en el monitor `screen` y pregunta qué se ve
+    // en la imagen `path`, que va adjunta (el modelo tiene que ver imágenes).
+    function askShot(path, screen) {
+        if (!on || !path)
+            return;
+        if (Panels.current !== "ai")
+            Panels.toggle("ai", screen || Panels.focusedScreen());
+        msgs.append(_msg({ r: "yo", t: I18n.t(F.SHOT_Q), img: path }));
+        _preguntar();
+    }
+
+    // Le pasa la conversación al modelo. Con una captura adjunta, la conversación entera va como
+    // `captura`: si es privada, el núcleo la deja en el motor local.
+    function _preguntar() {
         _cortar();
+        const lista = _lista(), task = lista.some(m => m.img) ? "captura" : "chat";
         msgs.append(_msg({ r: "ia", st: "think" }));
         _askMsg = msgs.count - 1;
         _raw = "";
         // El mensaje que espera no va en la historia: todavía no terminó.
-        _ask = Core.aiAsk("chat", A.history(_lista()), A.systemPrompt(), false);
+        _ask = Core.aiAsk(task, A.history(lista), A.systemPrompt(), false);
     }
 
     // La tarjeta de confirmación del mensaje `i`: hacerlo o no.
@@ -200,14 +220,14 @@ Singleton {
     // ---------- adentro ----------
 
     function _msg(o) {
-        return Object.assign({ r: "ia", t: "", st: "done", e: "", out: "", card: "", ct: "", ok: "", ci: "", undo: false }, o);
+        return Object.assign({ r: "ia", t: "", img: "", st: "done", e: "", out: "", card: "", ct: "", ok: "", ci: "", undo: false }, o);
     }
 
     function _lista() {
         const out = [];
         for (let i = 0; i < msgs.count; i++) {
             const m = msgs.get(i);
-            out.push({ r: m.r, t: m.t, st: m.st, out: m.out });
+            out.push({ r: m.r, t: m.t, img: m.img, st: m.st, out: m.out });
         }
         return out;
     }

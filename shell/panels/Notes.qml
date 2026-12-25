@@ -55,6 +55,11 @@ Column {
         }
     }
 
+    // Con tres o más, el resumen de la IA.
+    AiSummary {
+        width: notes.width
+    }
+
     Column {
         width: notes.width
         spacing: .4 * Config.em

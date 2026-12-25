@@ -1,0 +1,151 @@
+import QtQuick
+import QtTest
+import Quickshell
+import Quickshell.Io
+import "../core"
+import "../panels"
+
+// Las acciones con IA del portapapeles: el ✦ en cada texto, Traducir · Resumir · Corregir · Más
+// formal, el pedido como `clip` (privado: el núcleo lo deja en el local) y el resultado copiado.
+TestCase {
+    id: caso
+    name: "PortapapelesIA"
+    when: windowShown
+    width: 500
+    height: 900
+    visible: true
+
+    Component {
+        id: portapapeles
+
+        Clip {
+            width: 420
+        }
+    }
+
+    readonly property bool sinIconos: Qt.createComponent("../bar/Icon.qml").status === Component.Error
+
+    function iconos(n) {
+        if (sinIconos)
+            for (let i = 0; i < n; i++)
+                ignoreWarning(new RegExp("Icon\\.qml.*variableAxes"));
+    }
+
+    function evento(o) {
+        Stub.proceso.stdout.read(JSON.stringify(o));
+    }
+
+    function mandado(cmd) {
+        return Stub.proceso.escrito.map(l => JSON.parse(l)).filter(p => p.cmd === cmd);
+    }
+
+    function todos(item, nombre, lista) {
+        const r = lista || [];
+        if (item.objectName === nombre && item.visible)
+            r.push(item);
+        for (let i = 0; i < item.children.length; i++)
+            todos(item.children[i], nombre, r);
+        return r;
+    }
+
+    function uno(item, nombre) {
+        const r = todos(item, nombre);
+        compare(r.length, 1, nombre);
+        return r[0];
+    }
+
+    function texto(id, t) {
+        return { id: id, kind: "text", text: t, image: "", info: "" };
+    }
+
+    function initTestCase() {
+        verify(IaExtras);
+        Stub.proceso.running = true;
+        Stub.archivo.disco = "{}";
+        Stub.archivo.loaded();
+        tryVerify(() => Config.leido);
+    }
+
+    function init() {
+        Config.set("ia", Object.assign({}, Config.c.ia, { funciones: Object.assign({}, Config.c.ia.funciones, { clip: 1 }) }));
+        Motion.still = true;
+        IaExtras.clip = { id: "", pinned: false, k: "", busy: false, out: "", engine: "", error: "" };
+        Quickshell.ejecutado = [];
+    }
+
+    // El panel con un texto, un color y una imagen: la lupa, dos círculos y tres "fijar".
+    function abrir() {
+        iconos(6);
+        const p = createTemporaryObject(portapapeles, caso);
+        evento({ ev: "clip", available: true, pins: [], items: [texto("3", "hola, te paso el link del repo mañana q hoy no llego"), texto("2", "#336699"),
+                { id: "1", kind: "image", text: "", image: "", info: "png 10x20" }] });
+        waitForRendering(p);
+        Stub.proceso.escrito = [];
+        return p;
+    }
+
+    function test_solo_los_textos_tienen_acciones() {
+        const p = abrir();
+        const filas = todos(p, "fila");
+        compare(filas.length, 3);
+        compare(todos(filas[0], "acciones-ia").length, 1);
+        compare(todos(filas[1], "acciones-ia").length, 0);
+        compare(todos(filas[2], "acciones-ia").length, 0);
+        compare(todos(p, "acciones").length, 0);
+    }
+
+    function test_apagado_no_se_ven() {
+        Config.set("ia", Object.assign({}, Config.c.ia, { funciones: Object.assign({}, Config.c.ia.funciones, { clip: 0 }) }));
+        Motion.still = true;
+        const p = abrir();
+        compare(todos(p, "acciones-ia").length, 0);
+    }
+
+    function test_traducir_va_como_clip_y_queda_copiado() {
+        const p = abrir();
+        mouseClick(uno(p, "acciones-ia"));
+        const acciones = uno(p, "acciones");
+        compare(todos(acciones, "accion-tr").length, 1);
+        compare(["tr", "re", "co", "fo"].map(k => uno(acciones, "accion-" + k).text), ["Traducir", "Resumir", "Corregir", "Más formal"]);
+        mouseClick(uno(acciones, "accion-tr"));
+        // Se cierra y pide como `clip`, con solo el texto.
+        compare(todos(p, "acciones").length, 0);
+        const pedido = mandado("ai_ask");
+        compare(pedido.length, 1);
+        compare(pedido[0].task, "clip");
+        compare(pedido[0].messages, [{ role: "user", text: "hola, te paso el link del repo mañana q hoy no llego" }]);
+        verify(/^Traducí el texto al inglés/.test(pedido[0].system));
+        compare(uno(p, "pensando-ia").text, "Pensando…");
+        // Llega de a pedazos y al final, con el motor local.
+        evento({ ev: "ai_delta", id: pedido[0].id, text: "Hi, I'll" });
+        evento({ ev: "ai_done", id: pedido[0].id, engine: "local", text: "\"Hi, I'll send you the repo link tomorrow.\"", error: "" });
+        compare(uno(p, "texto-ia").text, "Hi, I'll send you the repo link tomorrow.");
+        compare(uno(p, "estado-ia").text, "Copiado · Traducido");
+        compare(uno(p, "chip-ia").engine, "local");
+        compare(Quickshell.ejecutado, [["wl-copy", "--", "Hi, I'll send you the repo link tomorrow."]]);
+    }
+
+    function test_sin_motor_local_lo_dice_y_no_copia() {
+        const p = abrir();
+        mouseClick(uno(p, "acciones-ia"));
+        mouseClick(uno(p, "accion-co"));
+        const pedido = mandado("ai_ask")[0];
+        evento({ ev: "ai_done", id: pedido.id, engine: "ninguno", text: "", error: "Falta Ollama." });
+        compare(uno(p, "estado-ia").text, "Falta el motor local: instalá Ollama. Esto nunca va a la nube.");
+        compare(uno(p, "chip-ia").engine, "none");
+        compare(todos(p, "texto-ia").length, 0);
+        compare(Quickshell.ejecutado, []);
+    }
+
+    function test_la_respuesta_llega_con_el_panel_cerrado() {
+        const p = abrir();
+        mouseClick(uno(p, "acciones-ia"));
+        mouseClick(uno(p, "accion-re"));
+        const pedido = mandado("ai_ask")[0];
+        p.destroy();
+        wait(0);
+        evento({ ev: "ai_done", id: pedido.id, engine: "local", text: "Manda el link mañana.", error: "" });
+        compare(Quickshell.ejecutado, [["wl-copy", "--", "Manda el link mañana."]]);
+        compare(IaExtras.clip.out, "Manda el link mañana.");
+    }
+}

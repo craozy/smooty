@@ -66,3 +66,15 @@ test('script_tells_saved_from_copied', () => {
     assert.equal(run(3, 0), 1);
     assert.equal(run(0, 1), S.COPY_FAILED);
 });
+
+test('card_goes_below_the_area_or_above_and_stays_on_screen', () => {
+    // Debajo, centrada en el área.
+    assert.deepEqual(plain(S.cardPos({ x: 100, y: 100, w: 400, h: 200 }, 300, 60, 1920, 1080)), { x: 150, y: 312 });
+    // Sin lugar abajo: arriba.
+    assert.deepEqual(plain(S.cardPos({ x: 100, y: 900, w: 400, h: 150 }, 300, 60, 1920, 1080)), { x: 150, y: 828 });
+    // Toda la pantalla: adentro, abajo.
+    assert.deepEqual(plain(S.cardPos({ x: 0, y: 0, w: 1920, h: 1080 }, 300, 60, 1920, 1080)), { x: 810, y: 1008 });
+    // Pegada a un costado.
+    assert.equal(S.cardPos({ x: 1900, y: 10, w: 20, h: 20 }, 300, 60, 1920, 1080).x, 1612);
+    assert.equal(S.cardPos({ x: 0, y: 10, w: 20, h: 20 }, 300, 60, 1920, 1080).x, 8);
+});

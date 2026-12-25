@@ -76,7 +76,15 @@ test('th_is_the_prototype_theme_table', () => {
     const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
     const proto = vm.runInNewContext(`(${html.match(/^const TH=(\{.*?\});/m)[1]})`);
     assert.deepEqual(plain(C.TH), plain(proto));
-    assert.deepEqual(plain(C.ENUMS.tema), Object.keys(plain(C.TH)));
+    // Más el de la paleta por descripción.
+    assert.deepEqual(plain(C.ENUMS.tema), [...Object.keys(plain(C.TH)), 'ia']);
+});
+
+test('ia_palette_is_a_name_a_hue_and_a_chroma', () => {
+    assert.deepEqual(def.iaPal, []);
+    assert.deepEqual(clean({ iaPal: ['Lavanda', 295, 0.13] }).iaPal, ['Lavanda', 295, 0.13]);
+    for (const bad of [null, 'x', ['Lavanda', 295], ['', 295, 0.1], ['x', 400, 0.1], ['x', 10, 0.5], ['x', '10', 0.1], [3, 10, 0.1], ['x'.repeat(41), 10, 0.1]])
+        assert.deepEqual(clean({ iaPal: bad }).iaPal, [], JSON.stringify(bad));
 });
 
 test('sanitize_fondo_propio_is_a_string', () => {
@@ -153,7 +161,7 @@ test('stage_four_defaults', () => {
         assert.equal(clean({ [k]: 'x' })[k], 'x', k);
         assert.equal(clean({ [k]: 3 })[k], '', k);
     }
-    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'ia', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'ia', 'iaPal', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
 });
 
 test('sanitize_compound_keys', () => {

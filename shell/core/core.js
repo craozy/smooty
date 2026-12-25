@@ -91,7 +91,8 @@ function wallpaperPath(c, fondosDir, home) {
 
 // Pedido de paleta según la configuración. Con tema fijo no va imagen, y el motor es el de Smooty.
 function paletteRequest(c, fondosDir, th, home) {
-    const tema = th[c.tema];
+    // El tema `ia` es la paleta que armó la IA; sin ella, el de fábrica.
+    const tema = c.tema === 'ia' ? (c.iaPal.length === 3 ? c.iaPal : th.jacaranda) : th[c.tema];
     return {
         cmd: 'palette',
         path: c.fuente === 'tema' ? null : wallpaperPath(c, fondosDir, home),

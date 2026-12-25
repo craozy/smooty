@@ -314,6 +314,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 | Super + V | portapapeles | `panel toggle clip` |
 | Super + N | Notificaciones | `panel toggle notes` |
 | Super + A | asistente de IA en la isla | `panel toggle ai` |
+| Super + H | dictado: empieza a escuchar y otra vez termina | `dictate toggle` |
 | Super + coma | abrir o cerrar Ajustes | `settings toggle` |
 | Super + Q | cerrar la ventana activa | — |
 | Super + F | pantalla completa | — |
@@ -335,6 +336,7 @@ Llamadas por IPC:
 
 - `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ai` (o `asistente` o `ia`), `ctl`, `notes`, `dash`, `clima`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
+- `dictate toggle` empieza a escuchar, o termina y escribe lo dictado. `dictate start` y `dictate stop` sirven para mantener apretada la tecla en un compositor que avisa al soltar (en Hyprland, un `bindr` para `stop`).
 - `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `ia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
 ## Ajustes
@@ -390,6 +392,16 @@ Ajustes → Inteligencia artificial (en Sistema, antes de Apps). Smooty usa dos 
 - Cada acción muestra "Hecho: …" con "Deshacer" cuando se puede (el modo, el brillo, el volumen, no molestar, la luz cálida, el fondo y el apagado; abrir apps no se deshace). Apagar y armar el escritorio piden confirmación antes.
 - El apagado se programa con `shutdown -h +<minutos>` (logind) y se cancela con `shutdown -c`. Queda programado solo si `shutdown` termina bien; si falla, el asistente (o un aviso) dice por qué. El panel Apagar dice a qué hora se apaga y tiene "Cancelar"; al arrancar, la shell lee el apagado que ya tenga logind (`busctl get-property … ScheduledShutdown`).
 - En el lanzador (con el asistente prendido), una orden que se entiende aparece arriba (las que piden confirmación se confirman ahí mismo, con Esc para cancelar, y después el asistente muestra "Hecho") y cualquier otra frase de dos palabras o más ofrece "Preguntar a la IA: «…»", que abre el asistente.
+
+**Las demás funciones.** Lo privado va con su tipo de pedido (`clip`, `avisos`, `captura`) y el núcleo lo deja en el motor local mientras su casilla de "Nunca mandar a la nube" esté prendida, aunque no haya Ollama: en ese caso dice que falta el motor local.
+
+- **Preguntar sobre la pantalla:** después de capturar un área (Super + Mayús + S) aparece una tarjeta con la captura y "Preguntar a la IA" (se va sola a los 10 segundos). Abre el asistente con la captura adjunta y pregunta qué se ve; lo que sigue de esa charla también va como captura. Hace falta un modelo que vea imágenes.
+- **Portapapeles:** cada texto tiene un ✦ con Traducir, Resumir, Corregir y Más formal. El resultado queda copiado (`wl-copy`) y se ve debajo de la entrada con el motor que lo hizo.
+- **Resumen de avisos:** con tres avisos o más, una tarjeta "Resumen" arriba en el panel de notificaciones. Se pide al abrirlo y cuando cambian los avisos; con los mismos avisos queda el de antes, y el botón ↻ lo vuelve a pedir.
+- **Dictado:** Super + H empieza a escuchar y otra vez termina (no todos los compositores avisan al soltar una tecla: Niri no). Un OSD debajo de la barra muestra la onda del micrófono. El núcleo graba con `pw-record` y pasa a texto con `whisper-cli` (whisper.cpp), siempre en el equipo; lo dictado se escribe donde está el foco con `wtype`. Sin `wtype`, queda copiado. El modelo de whisper.cpp va en `~/.local/share/smooty/whisper/ggml-<modelo>.bin`; si falta, el OSD dice cómo bajarlo.
+- **Fondos generados:** Apariencia → Fondo → pestaña "Crear": una descripción, la resolución y "Generar" dan cuatro opciones, que el núcleo guarda en la carpeta de fondos (`ia-<fecha>-<n>.png`); tocar una la pone de fondo. Solo en la nube, con OpenAI o Google Gemini; si no, la pestaña dice qué falta.
+- **Paleta por descripción:** Apariencia → Color → "Describí tus colores". El modelo devuelve tono y croma, y la paleta se aplica al instante como un tema fijo más (en `config.json`, `tema: "ia"` e `iaPal: [nombre, tono, croma]`), con "Deshacer".
+- **Ayuda en la terminal:** con el prompt de Smooty prendido (Ajustes → Terminal), en bash, zsh o fish, `? <lo que querés hacer>` le pide un comando a `smooty-core ai cmd`, lo muestra y pregunta "¿Ejecutar? [s/N]". Solo lo corre con un sí; con cualquier otra cosa, o si no hay motor, no corre nada.
 
 ### Idiomas
 

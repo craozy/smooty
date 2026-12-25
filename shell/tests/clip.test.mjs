@@ -32,7 +32,9 @@ test('rows_pins_first_filter_and_cap', () => {
     assert.deepEqual(rows.map(r => r.pinned), [true, true, false, false, false, false, false]);
     assert.deepEqual(rows.map(r => r.id), ['a.txt', 'b.txt', '9', '8', '7', '6', '5']);
     assert.deepEqual(rows[1], {
-        id: 'b.txt', pinned: true, label: 'un café', sub: 'Texto', icon: 'content_copy', swatch: '', image: ''
+        id: 'b.txt', pinned: true, label: 'un café', sub: 'Texto', icon: 'content_copy', swatch: '', image: '',
+        // Lo copiado tal cual, para las acciones con IA.
+        kind: 'text', text: 'un café'
     });
     assert.deepEqual(plain(C.rows(clip, 'CAFE')).map(r => r.id), ['b.txt']);
     assert.equal(C.rows(clip, 'nada de esto').length, 0);

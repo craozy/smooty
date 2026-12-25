@@ -20,6 +20,12 @@ Singleton {
     // Se hizo una captura en ese monitor: el destello.
     signal flashed(string screen)
 
+    // La tarjeta después de capturar un área, con "Preguntar a la IA": la imagen, el monitor, el
+    // área (en px del monitor) y su medida; null si no se ve. Se va sola a los 10 s.
+    property var card: null
+    // El mouse está sobre la tarjeta: no se va.
+    property bool holding: false
+
     // La captura en curso: qué se le pide a grim y con qué se avisa.
     property var _toma: null
 
@@ -33,6 +39,20 @@ Singleton {
 
     function cancel() {
         selecting = false;
+    }
+
+    // Abre el asistente con la captura de la tarjeta.
+    function ask() {
+        const c = card;
+        if (!c)
+            return;
+        dismiss();
+        Ia.askShot(c.file, c.screen);
+    }
+
+    function dismiss() {
+        card = null;
+        holding = false;
     }
 
     // Captura el monitor con foco.
@@ -67,7 +87,8 @@ Singleton {
             value: S.geometry(monitor, r),
             screen: screenName,
             size: S.label(r),
-            symbol: "screenshot_region"
+            symbol: "screenshot_region",
+            rect: r
         }, S.DELAY);
     }
 
@@ -81,6 +102,7 @@ Singleton {
     }
 
     function _empezar(toma, espera) {
+        dismiss();
         busy = true;
         _toma = toma;
         demora.interval = espera;
@@ -106,6 +128,13 @@ Singleton {
         }
     }
 
+    // La tarjeta se va sola, salvo con el mouse encima.
+    Timer {
+        interval: 10000
+        running: root.card !== null && !root.holding
+        onTriggered: root.dismiss()
+    }
+
     // El destello lo dibuja la capa de cada monitor; recién cuando termina se libera.
     Timer {
         id: fin
@@ -127,6 +156,10 @@ Singleton {
                 return;
             }
             root.flashed(root._toma.screen);
+            // Un área, con el asistente y "Preguntar sobre la pantalla" prendidos: la tarjeta.
+            const t = root._toma, fn = Config.c.ia.funciones;
+            if (t.rect && fn.captura === 1 && fn.asistente === 1)
+                root.card = { file: t.file, screen: t.screen, x: t.rect.x, y: t.rect.y, w: t.rect.w, h: t.rect.h, size: t.size, copied: copiada };
             if (copiada)
                 root._avisar(I18n.t("Captura copiada"), I18n.t("{0}, también en {1}", root._toma.size, D.relHome(Dirs.shots, Config.home)), root._toma.symbol);
             else

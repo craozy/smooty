@@ -6,6 +6,8 @@ import "../../core/core.js" as KC
 import "../../core/dirs.js" as D
 import "../../core/gen.js" as G
 import "../../core/rotacion.js" as R
+import "../../core/iaf.js" as F
+import "../../panels" as P
 import "../../widgets" as W
 import "../keys.js" as K
 import ".."
@@ -32,7 +34,7 @@ Column {
         return r ? K.shown(r) : "";
     }
     property bool _mirando: false
-    // La pestaña del fondo: `mis` (Mis fondos) o `web`.
+    // La pestaña del fondo: `mis` (Mis fondos), `web` o `crear` (fondos creados con IA).
     property string pestana: "mis"
     // Cuántos de los bajados en esta sesión ya se vieron en Mis fondos: los demás se cuentan en
     // la pestaña mientras se mira la Web.
@@ -41,6 +43,10 @@ Column {
     // La rotación automática, y la hora con la que se cuenta lo que falta para el próximo cambio.
     readonly property bool rota: c.rotar === "si"
     property real ahora: Date.now()
+    // Las funciones de IA de esta sección: la pestaña Crear y la paleta por descripción.
+    readonly property bool crea: c.ia.funciones.crear === 1
+    readonly property bool paletaIa: c.ia.funciones.paleta === 1
+    readonly property var pal: IaExtras.paleta
     // Cuántos fondos recorre: los incluidos y los de la carpeta.
     readonly property int rotables: R.pool(KC.FONDOS, Core.fondosDir, Core.wallpapers.files).length
 
@@ -52,12 +58,16 @@ Column {
         if (pestana === "mis")
             _vistos = Core.webNew.length;
     }
+    // Si se apaga Crear mientras se mira, vuelve a Mis fondos.
+    onCreaChanged: if (!crea && pestana === "crear") pestana = "mis"
 
     // "Fondos de la web" en la búsqueda de Ajustes lleva a la pestaña Web; la rotación, a Mis
     // fondos, donde está su grupo.
     function _salto() {
         if (Settings.jump === "mc-web")
             pestana = "web";
+        else if (Settings.jump === "mc-gen" && seccion.crea)
+            pestana = "crear";
         else if (Settings.jump === "mc-rot")
             pestana = "mis";
     }
@@ -144,6 +154,7 @@ Column {
                 width: parent.width
                 iconos: seccion.iconos
                 options: [["mis", I18n.t("Mis fondos"), "photo_library", seccion.nuevos], ["web", I18n.t("Web"), "travel_explore", 0]]
+                    .concat(seccion.crea ? [["crear", I18n.t("Crear"), "auto_awesome", 0]] : [])
                 current: seccion.pestana
                 onPicked: v => seccion.pestana = v
             }
@@ -164,6 +175,13 @@ Column {
             objectName: "web"
             width: parent.width
             visible: seccion.pestana === "web"
+            iconos: seccion.iconos
+        }
+
+        Crear {
+            objectName: "mc-gen"
+            width: parent.width
+            visible: seccion.pestana === "crear"
             iconos: seccion.iconos
         }
 
@@ -329,6 +347,110 @@ Column {
         width: parent.width
         title: I18n.t("Color")
 
+        // La paleta por descripción, como `palRow` del prototipo: la IA devuelve tono y croma y
+        // se aplica al instante, con Deshacer.
+        W.SetRow {
+            objectName: "mc-pal"
+            visible: seccion.paletaIa
+            label: I18n.t("Describí tus colores")
+            desc: seccion.pal.last ? I18n.t("«{0}» → {1}", seccion.pal.q, seccion.pal.last[0]) : I18n.t("La IA arma una paleta y la aplica al instante")
+            textFormat: Text.PlainText
+
+            W.Field {
+                id: campoPaleta
+                objectName: "campo-paleta"
+                width: 14 * Config.em
+                h: 2.75
+                pad: .9
+                textSize: .95
+                icon: seccion.iconos ? "auto_awesome" : ""
+                placeholder: I18n.t("atardecer en la playa")
+                onAccepted: t => IaExtras.paletaPedir(t)
+            }
+
+            W.Btn {
+                objectName: "aplicar-paleta"
+                kind: "p"
+                enabled: !seccion.pal.busy
+                opacity: enabled ? 1 : .45
+                text: seccion.pal.busy ? I18n.t("Pensando…") : I18n.t("Aplicar")
+                onClicked: {
+                    if (campoPaleta.text.trim() === "")
+                        campoPaleta.forceActiveFocus();
+                    else
+                        IaExtras.paletaPedir(campoPaleta.text);
+                }
+            }
+        }
+
+        // La paleta aplicada (cinco muestras, el motor y Deshacer) o el error.
+        W.SetRow {
+            visible: seccion.paletaIa && !seccion.pal.busy && (seccion.pal.undo || seccion.pal.error !== "")
+            full: true
+
+            Item {
+                width: parent.width
+                height: Math.max(muestras.height, deshacer.height, errorPaleta.height)
+
+                Row {
+                    id: muestras
+                    visible: seccion.pal.undo && !!seccion.pal.last
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: .5 * Config.em
+
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Repeater {
+                            model: seccion.pal.last ? F.swatches(seccion.pal.last[1], seccion.pal.last[2]) : []
+
+                            Rectangle {
+                                required property string modelData
+                                required property int index
+
+                                objectName: "muestra-paleta"
+                                width: 1.6 * Config.em
+                                height: 1.6 * Config.em
+                                radius: index === 0 || index === 4 ? .8 * Config.em : .25 * Config.em
+                                color: modelData
+                            }
+                        }
+                    }
+
+                    P.EngineChip {
+                        objectName: "chip-paleta"
+                        anchors.verticalCenter: parent.verticalCenter
+                        engine: IaExtras.chip(seccion.pal.engine)
+                    }
+                }
+
+                W.Label {
+                    id: errorPaleta
+                    objectName: "error-paleta"
+                    visible: seccion.pal.error !== ""
+                    width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: seccion.pal.error
+                    color: Theme.err
+                    size: .9
+                    wrapMode: Text.Wrap
+                }
+
+                W.Btn {
+                    id: deshacer
+                    objectName: "deshacer-paleta"
+                    visible: seccion.pal.undo
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    kind: "t"
+                    icon: seccion.iconos ? "undo" : ""
+                    text: I18n.t("Deshacer")
+                    onClicked: IaExtras.paletaDeshacer()
+                }
+            }
+        }
+
         W.SetRow {
             label: I18n.t("Origen")
 
@@ -381,7 +503,10 @@ Column {
             label: I18n.t("Tema")
 
             W.Seg {
+                objectName: "seg-temas"
+                // Más el que armó la IA, si hay.
                 options: Object.keys(C.TH).map(k => [k, I18n.t(C.TH[k][0])])
+                    .concat(seccion.c.iaPal.length === 3 ? [["ia", seccion.c.iaPal[0]]] : seccion.c.tema === "ia" ? [["ia", I18n.t("Tu paleta")]] : [])
                 current: seccion.c.tema
                 onPicked: v => Config.set("tema", v)
             }

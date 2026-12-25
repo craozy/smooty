@@ -3,6 +3,7 @@ import "../core"
 import "../widgets"
 import "clip.js" as C
 import "tools.js" as T
+import "../core/iaf.js" as F
 
 // El portapapeles con historial y fijados, como `clip()`. Se maneja con el teclado igual que
 // el lanzador, y Supr borra la entrada elegida.
@@ -19,6 +20,9 @@ Column {
     // Lo buscado. Se copia del campo recién después de olvidar la elegida.
     property string _busqueda: ""
     readonly property var rows: C.rows(Core.clip, _busqueda, I18n.t)
+    // La entrada con las acciones con IA abiertas ({id, pinned}), o null.
+    property var _magia: null
+    readonly property bool magia: Config.c.ia.funciones.clip === 1
 
     spacing: .9 * Config.em
 
@@ -91,16 +95,109 @@ Column {
         Repeater {
             model: view.rows
 
-            ClipRow {
+            Column {
+                id: entrada
+
                 required property var modelData
                 required property int index
+                // Lo que hizo la IA con esta entrada, si fue la última.
+                readonly property var ia: IaExtras.clip.id === modelData.id && IaExtras.clip.pinned === modelData.pinned && IaExtras.clip.k !== "" ? IaExtras.clip : null
+                readonly property bool abierta: !!view._magia && view._magia.id === modelData.id && view._magia.pinned === modelData.pinned
 
-                objectName: "fila"
                 width: view.width
-                item: modelData
-                selected: index === view.sel
-                onClicked: view._copy(modelData)
-                onPin: Core.clipPin(modelData.id, modelData.pinned)
+                spacing: .2 * Config.em
+
+                ClipRow {
+                    objectName: "fila"
+                    width: view.width
+                    item: entrada.modelData
+                    selected: entrada.index === view.sel
+                    magic: view.magia && F.clipable(entrada.modelData)
+                    magicOpen: entrada.abierta
+                    onClicked: view._copy(entrada.modelData)
+                    onPin: Core.clipPin(entrada.modelData.id, entrada.modelData.pinned)
+                    onMagicClicked: view._magia = entrada.abierta ? null : { id: entrada.modelData.id, pinned: entrada.modelData.pinned }
+                }
+
+                // Traducir, resumir, corregir y más formal, como `.cbx`.
+                Flow {
+                    objectName: "acciones"
+                    x: 4 * Config.em
+                    width: view.width - x - .4 * Config.em
+                    visible: entrada.abierta
+                    spacing: .35 * Config.em
+                    bottomPadding: .35 * Config.em
+
+                    Repeater {
+                        model: F.CLIP
+
+                        Btn {
+                            required property var modelData
+
+                            objectName: "accion-" + modelData[0]
+                            height: 2.5 * Config.em
+                            text: I18n.t(modelData[1])
+                            onClicked: {
+                                view._magia = null;
+                                IaExtras.clipAction(entrada.modelData, modelData[0]);
+                            }
+                        }
+                    }
+                }
+
+                // Lo que hizo: pensando, el resultado (ya copiado) con su motor, o el error.
+                Row {
+                    objectName: "resultado-ia"
+                    x: 4 * Config.em
+                    width: view.width - x - .4 * Config.em
+                    visible: !!entrada.ia
+                    spacing: .45 * Config.em
+                    bottomPadding: .4 * Config.em
+
+                    Label {
+                        objectName: "pensando-ia"
+                        visible: !!entrada.ia && entrada.ia.busy
+                        text: I18n.t("Pensando…")
+                        dim: true
+                        size: .86
+                        weight: 650
+                    }
+
+                    Column {
+                        visible: !!entrada.ia && !entrada.ia.busy
+                        width: parent.width - (chipIa.visible ? chipIa.width + parent.spacing : 0)
+                        spacing: .15 * Config.em
+
+                        Label {
+                            objectName: "texto-ia"
+                            width: parent.width
+                            visible: text !== ""
+                            text: entrada.ia ? entrada.ia.out : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
+                            weight: 600
+                        }
+
+                        Label {
+                            objectName: "estado-ia"
+                            width: parent.width
+                            text: !entrada.ia ? "" : entrada.ia.error !== "" ? entrada.ia.error : I18n.t("Copiado · {0}", F.clipDone(entrada.ia.k, I18n.t))
+                            color: entrada.ia && entrada.ia.error !== "" ? Theme.err : Theme.dim
+                            size: .86
+                            weight: 600
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    EngineChip {
+                        id: chipIa
+                        objectName: "chip-ia"
+                        visible: !!entrada.ia && !entrada.ia.busy
+                        engine: entrada.ia ? entrada.ia.engine : "none"
+                    }
+                }
             }
         }
     }

@@ -6,6 +6,8 @@ var DEF = {
     barra: 'islas', costados: 'pestanas', ncolor: 'negro', nancho: 280, lente: 'no', lugar: 'arriba', abrir: 'transforma', rebote: 50, velocidad: 100, redondez: 100,
     alto: 40, separacion: 8, opacidad: 86, blur: 'si', escala: 100, letra: 'Google Sans Flex',
     fuente: 'wallpaper', fondo: 0, fondoPropio: '', semilla: 0, estilo: 'vibrante', modo: 'oscuro', tema: 'jacaranda',
+    // La paleta que armó la IA con una descripción (el tema `ia`): [nombre, tono, croma]; vacía, ninguna.
+    iaPal: [],
     calma: 'no',
     // Rotación automática de fondos: prendida, cada cuántos minutos ('dia': una vez por día), en
     // qué orden y la hora del último cambio (ms desde 1970; 0: ninguno).
@@ -104,7 +106,7 @@ var ENUMS = {
     semilla: [0, 1, 2, 3],
     estilo: ['sobrio', 'vibrante', 'intenso'],
     modo: ['oscuro', 'claro'],
-    tema: Object.keys(TH),
+    tema: Object.keys(TH).concat(['ia']),
     calma: ['si', 'no'],
     rotar: ['no', 'si'],
     cada: ['15', '30', '60', '180', 'dia'],
@@ -258,6 +260,14 @@ function cleanIa(raw) {
     return out;
 }
 
+// La paleta de la IA: [nombre, tono de 0 a 360, croma de 0 a 0,2]; si no, ninguna.
+function cleanIaPal(raw) {
+    const ok = Array.isArray(raw) && raw.length === 3 && typeof raw[0] === 'string' && raw[0].trim() !== '' &&
+        raw[0].length <= 40 && typeof raw[1] === 'number' && raw[1] >= 0 && raw[1] <= 360 &&
+        typeof raw[2] === 'number' && raw[2] >= 0 && raw[2] <= .2;
+    return ok ? raw.slice() : [];
+}
+
 // Claves compuestas → su limpieza. Lo inválido se descarta.
 var COMPOUND = {
     mudas: cleanNames,
@@ -266,7 +276,8 @@ var COMPOUND = {
     atajos: cleanAtajos,
     pantallas: cleanPantallas,
     plantillas: cleanPlantillas,
-    ia: cleanIa
+    ia: cleanIa,
+    iaPal: cleanIaPal
 };
 
 // Acepta un objeto o el texto de config.json. Siempre devuelve un objeto nuevo.

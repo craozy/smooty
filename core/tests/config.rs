@@ -370,11 +370,12 @@ fn lua_body_has_start_monitors_keyboard_borders_blur_binds() {
 fn lua_binds_no_duplicates() {
     let (lines, errors) = binds::lua_lines(&BTreeMap::new(), &apps());
     assert_eq!(errors, Vec::<String>::new());
-    // 19 filas sueltas, 2 de 4 flechas y 2 de 9 espacios.
-    assert_eq!(lines.len(), 19 + 2 * 4 + 2 * 9);
+    // 20 filas sueltas, 2 de 4 flechas y 2 de 9 espacios.
+    assert_eq!(lines.len(), 20 + 2 * 4 + 2 * 9);
     for line in [
         "hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(\"kitty\"))",
         "hl.bind(\"SUPER + A\", hl.dsp.exec_cmd(\"qs -c smooty ipc call panel toggle ai\"))",
+        "hl.bind(\"SUPER + H\", hl.dsp.exec_cmd(\"qs -c smooty ipc call dictate toggle\"))",
         "hl.bind(\"SUPER + comma\", hl.dsp.exec_cmd(\"qs -c smooty ipc call settings toggle\"))",
         "hl.bind(\"SHIFT + Print\", hl.dsp.exec_cmd(\"qs -c smooty ipc call shot screen\"))",
         "hl.bind(\"SUPER + Q\", hl.dsp.window.close())",

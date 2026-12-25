@@ -51,6 +51,24 @@ Scope {
         }
     }
 
+    // `dictate toggle` (Super + H: empieza a escuchar y otra vez termina), y `dictate start` y
+    // `dictate stop` para mantener apretado en un compositor que avisa al soltar la tecla.
+    IpcHandler {
+        target: "dictate"
+
+        function toggle(): void {
+            Dictado.toggle();
+        }
+
+        function start(): void {
+            Dictado.start();
+        }
+
+        function stop(): void {
+            Dictado.stop();
+        }
+    }
+
     // `settings toggle` y `settings open <sección>` (una clave de las secciones, o `fondo`).
     IpcHandler {
         target: "settings"

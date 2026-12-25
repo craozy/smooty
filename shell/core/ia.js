@@ -515,7 +515,7 @@ function history(msgs) {
     const out = [];
     for (const m of msgs) {
         if (m.r === 'yo')
-            out.push({ role: 'user', text: m.t });
+            out.push(m.img ? { role: 'user', text: m.t, image: m.img } : { role: 'user', text: m.t });
         else if (m.st === 'done' && m.out)
             out.push({ role: 'assistant', text: m.out });
     }

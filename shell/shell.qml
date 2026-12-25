@@ -11,7 +11,7 @@ ShellRoot {
     // Recibe las notificaciones del escritorio.
     NotifServer {}
 
-    // Atajos: `qs -c smooty ipc call <blanco> <función>` (panel, shot, rec, lock).
+    // Atajos: `qs -c smooty ipc call <blanco> <función>` (panel, shot, rec, lock, dictate).
     Ipc {}
 
     // La pantalla de bloqueo cubre todos los monitores.
@@ -51,6 +51,11 @@ ShellRoot {
 
             // Para elegir el área de una captura.
             ShotOverlay {
+                screen: monitor.modelData
+            }
+
+            // El OSD del dictado.
+            DictadoCapa {
                 screen: monitor.modelData
             }
         }

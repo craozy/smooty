@@ -49,3 +49,16 @@ function failBody(stderr, t) {
     const lines = String(stderr).split('\n').map(l => l.trim()).filter(l => l !== '');
     return lines.length ? lines[lines.length - 1] : (t || I.es)('Revisá que estén instalados grim y wl-clipboard.');
 }
+
+// Dónde va la tarjeta de "Preguntar a la IA" (`w` × `h`) en un monitor de `W` × `H`, como
+// `shotAI` del prototipo: debajo del área `r`, si no entra arriba, y si tampoco, adentro del
+// área abajo; centrada y sin salirse de la pantalla.
+function cardPos(r, w, h, W, H) {
+    const G = 8, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    let y = r.y + r.h + 12;
+    if (y + h > H - G)
+        y = r.y - h - 12;
+    if (y < G)
+        y = clamp(r.y + r.h - h - 12, G, Math.max(G, H - h - G));
+    return { x: clamp(r.x + r.w / 2 - w / 2, G, Math.max(G, W - w - G)), y: y };
+}

@@ -54,6 +54,17 @@ test('palette_request_for_a_fixed_theme_has_no_path', () => {
     assert.deepEqual(r, { cmd: 'palette', path: null, hue: 22, chroma: 0.15, seed: 2, style: 'intenso', dark: false, engine: 'smooty' });
 });
 
+test('palette_request_with_the_ia_theme_uses_its_hue_and_chroma', () => {
+    const r = req({ fuente: 'tema', tema: 'ia', iaPal: ['Lavanda', 295, 0.13] });
+    assert.equal(r.path, null);
+    assert.equal(r.hue, 295);
+    assert.equal(r.chroma, 0.13);
+    // Sin paleta guardada, la de fábrica.
+    const d = req({ fuente: 'tema', tema: 'ia' });
+    assert.equal(d.hue, 302);
+    assert.equal(d.chroma, 0.14);
+});
+
 test('start_commands_ask_for_workspaces_and_palette', () => {
     const c = C.sanitize({ espacios: 7, fondoPropio: '~/x.jpg' });
     const cmds = plain(K.startCommands(c, DIR, C.TH, HOME, 'niri'));
