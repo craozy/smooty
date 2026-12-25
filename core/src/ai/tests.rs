@@ -188,10 +188,21 @@ fn ollama_cloud_models_do_not_count_as_local() {
     assert_eq!(got.engine, "ninguno");
     assert!(got.error.contains("nube de Ollama"), "{}", got.error);
     assert!(bin.names().is_empty(), "{:?}", bin.names());
-    // En automático, lo que no es privado puede usarlo.
+    // En automático tampoco cuenta como local: contesta la nube elegida…
+    bin.config(r#"{"modeloLocal":"gemma4:cloud"}"#);
+    bin.key("anthropic", KEY);
+    bin.fixture("anthropic", "anthropic-stream.sse", 200);
+    let (got, _) = ask(&bin, Task::Chat, "hola");
+    assert_eq!(got.engine, "nube");
+    assert_eq!(bin.names(), ["anthropic"]);
+    // …y sin clave, "Sin motor" con el mismo aviso.
+    let bin = FakeBin::new();
+    bin.fixture("ollama-chat", "ollama-chat.ndjson", 200);
     bin.config(r#"{"modeloLocal":"gemma4:cloud"}"#);
     let (got, _) = ask(&bin, Task::Chat, "hola");
-    assert_eq!(got.engine, "local");
+    assert_eq!(got.engine, "ninguno");
+    assert!(got.error.contains("nube de Ollama"), "{}", got.error);
+    assert!(bin.names().is_empty(), "{:?}", bin.names());
 }
 
 #[test]

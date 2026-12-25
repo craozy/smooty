@@ -714,11 +714,9 @@ impl Ai {
         let private = route::private(task, cfg);
         let mut reasons = Vec::new();
         for engine in route::order(task, cfg, prompt) {
-            // Lo privado y el motor Local no salen de la PC, tampoco por la nube de Ollama.
-            if engine == Engine::Local
-                && (private || cfg.motor == Motor::Local)
-                && ollama::is_cloud_model(&cfg.local_model)
-            {
+            // Un modelo de la nube de Ollama nunca es el motor local: el chip «Local»
+            // siempre dice la verdad.
+            if engine == Engine::Local && ollama::is_cloud_model(&cfg.local_model) {
                 reasons.push(format!(
                     "El modelo local «{}» corre en la nube de Ollama: elegí uno bajado a esta PC (por ejemplo «ollama pull {}») en Ajustes → Inteligencia artificial.",
                     cfg.local_model,
