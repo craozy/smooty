@@ -21,13 +21,21 @@ Card {
     onVisibleChanged: if (visible) IaExtras.resumir(false)
     Component.onCompleted: if (visible) IaExtras.resumir(false)
 
+    // Si los avisos cambian seguido (uno que se actualiza varias veces), se resume una vez que
+    // se quedan quietos.
     Connections {
         target: Notifs
 
         function onListChanged() {
             if (tarjeta.visible)
-                IaExtras.resumir(false);
+                espera.restart();
         }
+    }
+
+    Timer {
+        id: espera
+        interval: 1500
+        onTriggered: if (tarjeta.visible) IaExtras.resumir(false)
     }
 
     Item {
