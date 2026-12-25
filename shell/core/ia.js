@@ -300,6 +300,9 @@ function cap(s) {
 // conteste el modelo. `ctx` tiene el brillo y el volumen de ahora (para "subí"/"bajá").
 function intent(text, ctx) {
     const s = String(text || '').trim(), n = T.nrm(s), N = n.match(/\d{1,3}/), num = N ? +N[0] : null;
+    // Las preguntas ("¿cómo bajo el brillo?", "explicame…") las contesta el modelo.
+    if (s[0] === '¿' || /^(como|que|cual|cuales|cuanto|cuando|donde|quien|por que|porque|explica\w*|decime|sabes)\b/.test(n))
+        return null;
     const off = /desactiv|apaga|saca|quita|sin /.test(n);
     const wm = s.match(/^(?:busc\S*\s+)?(?:fondos?|wallpapers?)\s+(?:con|de)\s+(.+)$/i);
     if (wm)
@@ -310,8 +313,11 @@ function intent(text, ctx) {
         return { accion: 'modo', valor: 'oscuro' };
     for (const [k, w] of [['brillo', 'brillo'], ['volumen', 'volumen']]) {
         if (new RegExp('\\b' + w + '\\b').test(n) && (num !== null || /baj|sub|menos|mas/.test(n))) {
-            const now = ctx && typeof ctx[k] === 'number' ? ctx[k] : 50;
-            return validate({ accion: k, valor: num !== null ? num : now + (/baj|menos/.test(n) ? -20 : 20) });
+            const now = ctx && typeof ctx[k] === 'number' ? ctx[k] : 50, down = /baj|menos/.test(n);
+            // "un 10": cuánto más o menos; "al 10" (o un número solo): a cuánto.
+            const un = n.match(/\bun (\d{1,3})\b/);
+            const valor = un ? now + (down ? -1 : 1) * +un[1] : num !== null ? num : now + (down ? -20 : 20);
+            return validate({ accion: k, valor: valor });
         }
     }
     if (/no molestar/.test(n))

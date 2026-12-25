@@ -355,3 +355,17 @@ test('scheduled_shutdown_from_logind', () => {
     for (const t of ['(st) "" 0', '(st) "poweroff" 1766999000000000', '(st) "reboot" 1767001800000000', 'roto', ''])
         assert.equal(A.scheduled(t, now), 0, t);
 });
+
+test('rules_leave_questions_to_the_model', () => {
+    for (const s of ['¿cómo bajo el brillo?', '¿Qué es el modo oscuro?', 'cómo pongo el modo claro', 'qué hace no molestar',
+        'explicame la luz cálida', '¿por qué se apaga en 30 minutos?', 'decime cómo cambiar el fondo', '¿cuál es el volumen?'])
+        assert.equal(A.intent(s, ctx), null, s);
+});
+
+test('rules_un_n_is_relative', () => {
+    assert.deepEqual(intent('bajá el brillo un 10'), { accion: 'brillo', valor: 60 });
+    assert.deepEqual(intent('subí el volumen un 20 %'), { accion: 'volumen', valor: 70 });
+    assert.deepEqual(intent('subí el brillo un 50', { brillo: 70, volumen: 0 }), { accion: 'brillo', valor: 100 });
+    // Sin "un", el número es a cuánto.
+    assert.deepEqual(intent('bajá el brillo al 10'), { accion: 'brillo', valor: 10 });
+});
