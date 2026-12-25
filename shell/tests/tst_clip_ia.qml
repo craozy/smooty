@@ -71,6 +71,26 @@ TestCase {
         Motion.still = true;
         IaExtras.clip = { id: "", pinned: false, k: "", busy: false, out: "", engine: "", error: "" };
         Quickshell.ejecutado = [];
+        if (copia())
+            copia().running = false;
+    }
+
+    function copia() {
+        return Stub.procesos.find(p => p.objectName === "ia-copiar");
+    }
+
+    // Lo copiado: lo que recibió wl-copy por su entrada al arrancar (nunca en sus argumentos,
+    // que se verían en /proc/<pid>/cmdline mientras sirve el portapapeles).
+    function copiado() {
+        const p = copia();
+        if (!p || !p.running)
+            return [];
+        compare(p.command, ["wl-copy"]);
+        p.escrito = [];
+        p.started();
+        verify(!p.stdinEnabled);
+        p.running = false;
+        return p.escrito;
     }
 
     // El núcleo contesta el texto entero de la entrada `id`.
@@ -133,7 +153,8 @@ TestCase {
         compare(uno(p, "texto-ia").text, "Hi, I'll send you the repo link tomorrow.");
         compare(uno(p, "estado-ia").text, "Copiado · Traducido");
         compare(uno(p, "chip-ia").engine, "local");
-        compare(Quickshell.ejecutado, [["wl-copy", "--", "Hi, I'll send you the repo link tomorrow."]]);
+        compare(copiado(), ["Hi, I'll send you the repo link tomorrow."]);
+        compare(Quickshell.ejecutado, []);
     }
 
     function test_sin_motor_local_lo_dice_y_no_copia() {
@@ -152,6 +173,7 @@ TestCase {
         compare(uno(p, "estado-ia").text, "Ollama no está respondiendo.");
         compare(uno(p, "chip-ia").engine, "none");
         compare(todos(p, "texto-ia").length, 0);
+        compare(copiado(), []);
         compare(Quickshell.ejecutado, []);
     }
 
@@ -185,7 +207,8 @@ TestCase {
         p.destroy();
         wait(0);
         evento({ ev: "ai_done", id: pedido.id, engine: "local", text: "Manda el link mañana.", error: "" });
-        compare(Quickshell.ejecutado, [["wl-copy", "--", "Manda el link mañana."]]);
+        compare(copiado(), ["Manda el link mañana."]);
+        compare(Quickshell.ejecutado, []);
         compare(IaExtras.clip.out, "Manda el link mañana.");
     }
 }

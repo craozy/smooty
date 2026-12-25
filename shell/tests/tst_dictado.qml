@@ -53,6 +53,24 @@ TestCase {
         return Stub.procesos.find(p => p.objectName === "dictado-escribir");
     }
 
+    function copia() {
+        return Stub.procesos.find(p => p.objectName === "dictado-copiar");
+    }
+
+    // Lo que recibe `p` por su entrada al arrancar; después la cierra.
+    function entrada(p) {
+        p.escrito = [];
+        p.started();
+        verify(!p.stdinEnabled);
+        return p.escrito;
+    }
+
+    // Si `texto` aparece en los argumentos de algún programa (se vería en /proc/<pid>/cmdline).
+    function enArgumentos(texto) {
+        const tiene = c => (Array.isArray(c) ? c : (c && c.command) || []).some(a => String(a).indexOf(texto) >= 0);
+        return Stub.procesos.some(p => tiene(p.command)) || Quickshell.ejecutado.some(tiene);
+    }
+
     function dictado() {
         for (let i = 0; i < ipc.data.length; i++) {
             if (ipc.data[i].target === "dictate")
@@ -107,8 +125,10 @@ TestCase {
         evento({ ev: "dictate", state: "procesando", level: 0, text: "", error: "" });
         evento({ ev: "dictate", state: "listo", level: 0, text: "Bajá el brillo al 40", error: "" });
         compare(uno(osd, "texto-dictado").text, "Bajá el brillo al 40");
-        compare(escribe().command, ["wtype", "--", "Bajá el brillo al 40"]);
+        compare(escribe().command, ["wtype", "-"]);
         verify(escribe().running);
+        compare(entrada(escribe()), ["Bajá el brillo al 40"]);
+        verify(!enArgumentos("Bajá el brillo"));
         escribe().running = false;
         escribe().exited(0, 0);
         tryVerify(() => !osd.visible);
@@ -121,7 +141,11 @@ TestCase {
         evento({ ev: "dictate", state: "listo", level: 0, text: "hola", error: "" });
         escribe().running = false;
         escribe().exited(1, 0);
-        compare(Quickshell.ejecutado, [["wl-copy", "--", "hola"]]);
+        compare(copia().command, ["wl-copy"]);
+        verify(copia().running);
+        compare(entrada(copia()), ["hola"]);
+        copia().running = false;
+        verify(!enArgumentos("hola"));
         compare(Dictado.state, "error");
         compare(Dictado.error, "No se pudo escribir con wtype: el texto quedó copiado.");
     }
@@ -163,7 +187,7 @@ TestCase {
         Dictado.start();
         Dictado.stop();
         evento({ ev: "dictate", state: "listo", level: 0, text: "hola\u001b[2J\nchau", error: "" });
-        compare(escribe().command, ["wtype", "--", "hola [2J chau"]);
+        compare(entrada(escribe()), ["hola [2J chau"]);
         escribe().running = false;
         Dictado.state = "";
         Dictado.start();
@@ -200,7 +224,7 @@ TestCase {
         evento({ ev: "dictate", state: "escuchando", level: 0.5, text: "", error: "" });
         Dictado.stop();
         evento({ ev: "dictate", state: "listo", level: 0, text: "lo nuevo", error: "" });
-        compare(escribe().command, ["wtype", "--", "lo nuevo"]);
+        compare(entrada(escribe()), ["lo nuevo"]);
         escribe().running = false;
     }
 

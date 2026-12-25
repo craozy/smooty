@@ -80,7 +80,7 @@ Singleton {
             return;
         }
         // El resultado queda copiado.
-        Quickshell.execDetached(["wl-copy", "--", out]);
+        copiar.enviar(F.COPY, out);
         clip = Object.assign({}, clip, { busy: false, out: out, engine: chip(engine), error: "" });
     }
 
@@ -195,5 +195,11 @@ Singleton {
                 root.crear = Object.assign({}, root.crear, { state: "error", paths: [], error: I18n.msg(ev.error || "") });
             }
         }
+    }
+
+    // Copia el resultado de una acción del portapapeles.
+    Entrada {
+        id: copiar
+        objectName: "ia-copiar"
     }
 }

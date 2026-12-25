@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "iaf.js" as F
 
 // El dictado, siempre local: el núcleo graba el micrófono y lo pasa a texto con whisper.cpp; lo
@@ -95,8 +94,7 @@ Singleton {
             text = F.dictText(ev.text);
             state = "listo";
             if (text !== "") {
-                escribir.command = F.typeCommand(text);
-                escribir.running = true;
+                escribir.enviar(F.TYPE, text);
             }
             ocultar.interval = Motion.still ? 1 : 1200;
             ocultar.restart();
@@ -146,14 +144,19 @@ Singleton {
     }
 
     // Escribe lo dictado. Sin wtype, queda copiado y se avisa.
-    Process {
+    Entrada {
         id: escribir
         objectName: "dictado-escribir"
         onExited: code => {
             if (code === 0)
                 return;
-            Quickshell.execDetached(["wl-copy", "--", root.text]);
+            copiar.enviar(F.COPY, root.text);
             root._fallo(I18n.t("No se pudo escribir con wtype: el texto quedó copiado."));
         }
+    }
+
+    Entrada {
+        id: copiar
+        objectName: "dictado-copiar"
     }
 }

@@ -229,10 +229,12 @@ function dictText(text) {
     return String(text || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/ {2,}/g, ' ').trim();
 }
 
-// Escribe lo dictado donde está el foco, sin pasar por un shell.
-function typeCommand(text) {
-    return ['wtype', '--', String(text)];
-}
+// Escribe lo dictado donde está el foco, sin pasar por un shell. El texto va por la entrada
+// (`wtype -` lee de ahí), nunca en los argumentos: se verían en /proc/<pid>/cmdline.
+var TYPE = ['wtype', '-'];
+
+// Copia lo que le llega por la entrada.
+var COPY = ['wl-copy'];
 
 // ---------- captura ----------
 
