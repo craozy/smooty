@@ -34,6 +34,9 @@ const FFMPEG_TIMEOUT: Duration = Duration::from_secs(30);
 /// Las miniaturas de Smooty que no son de ningún fondo de la carpeta se borran pasado este tiempo.
 const PRUNE_AGE: Duration = Duration::from_secs(30 * 86400);
 
+/// Una miniatura que se usa se renueva si tiene más que esto.
+const TOUCH_AGE: Duration = Duration::from_secs(86400);
+
 /// Cuenta para que cada temporal tenga su nombre, aunque se hagan varias a la vez.
 static TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -127,11 +130,23 @@ impl Thumbs {
     }
 
     /// La miniatura de `video`, si ya está y no es más vieja que el video.
+    /// Usarla la renueva (una vez por día como mucho): así `prune` borra solo las que nadie usa,
+    /// también las de fondos puestos que no están en la lista de la carpeta.
     pub fn ready(&self, video: &str) -> Option<String> {
         let changed = fs::metadata(video).and_then(|m| m.modified()).ok()?;
         let thumb = self.path(video);
         let made = fs::metadata(&thumb).and_then(|m| m.modified()).ok()?;
-        (made >= changed).then(|| thumb.to_string_lossy().into_owned())
+        if made < changed {
+            return None;
+        }
+        let now = SystemTime::now();
+        if now.duration_since(made).is_ok_and(|age| age > TOUCH_AGE) {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&thumb)
+                .and_then(|f| f.set_modified(now));
+        }
+        Some(thumb.to_string_lossy().into_owned())
     }
 
     /// La miniatura de `video`: la que hay o una nueva. Sin ffmpeg, o si falla, ninguna (y no
@@ -389,7 +404,8 @@ impl Folder {
                 made = true;
             }
         }
-        if asked.is_none() {
+        // Una lista vacía (o una carpeta que no se pudo leer) no dice qué sobra.
+        if asked.is_none() && !files.is_empty() {
             self.thumbs.prune(&files, SystemTime::now());
         }
         if made {
@@ -695,6 +711,56 @@ mod tests {
         put(tmp.path(), "roto.mkv", 200);
         assert_eq!(Thumbs::new(&env).make(&video), None);
         assert_eq!(runs(&bin), 2);
+    }
+
+    #[test]
+    fn a_thumb_in_use_is_not_pruned() {
+        // La de un fondo puesto (la pide la paleta) que no está entre los listados: usarla la
+        // renueva, así no se borra.
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let thumbs = Thumbs::new(&Env::from([("HOME".into(), home.display().to_string())]));
+        put(tmp.path(), "puesto.mp4", 100);
+        let video = path(tmp.path(), "puesto.mp4");
+        let thumb = thumbs.path(&video);
+        std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+        let now = SystemTime::now();
+        File::create(&thumb)
+            .unwrap()
+            .set_modified(now - Duration::from_secs(40 * 86400))
+            .unwrap();
+        assert!(thumbs.ready(&video).is_some());
+        thumbs.prune(&[], now);
+        assert!(thumb.exists());
+    }
+
+    #[test]
+    fn an_empty_listing_prunes_nothing() {
+        // La carpeta vacía (o que no se pudo leer, por ejemplo un disco sin montar) no dice qué
+        // miniaturas sobran.
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let dir = tmp.path().join("fondos");
+        std::fs::create_dir(&dir).unwrap();
+        let viejo = home.join(".cache/smooty/thumbs/0123456789abcdef.png");
+        std::fs::create_dir_all(viejo.parent().unwrap()).unwrap();
+        File::create(&viejo)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(40 * 86400))
+            .unwrap();
+        let (tx, got, thread) = start(&home);
+        tx.send(WallMsg::Dir(dir.to_str().unwrap().into())).unwrap();
+        tx.send(WallMsg::Watch(true)).unwrap();
+        assert!(next(&got).1.is_empty());
+        // Lo que se limpia va después de mandar la lista.
+        thread::sleep(Duration::from_millis(300));
+        assert!(viejo.exists());
+        // Con algo en la carpeta, sí.
+        put(&dir, "a.png", 100);
+        assert_eq!(next(&got).1.len(), 1);
+        drop(tx);
+        thread.join().unwrap();
+        assert!(!viejo.exists());
     }
 
     #[test]
