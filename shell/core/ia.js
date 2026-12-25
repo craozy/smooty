@@ -313,11 +313,15 @@ function intent(text, ctx) {
         return { accion: 'modo', valor: 'oscuro' };
     for (const [k, w] of [['brillo', 'brillo'], ['volumen', 'volumen']]) {
         if (new RegExp('\\b' + w + '\\b').test(n) && (num !== null || /baj|sub|menos|mas/.test(n))) {
-            const now = ctx && typeof ctx[k] === 'number' ? ctx[k] : 50, down = /baj|menos/.test(n);
+            // Solo los verbos: "bajo" o "alto" pueden ser adjetivos ("el brillo está bajo").
+            const sube = /\b(subi|subile|subilo|subila|subime|sube|subir|aumenta|aumentale|aumentalo|aumentame|aumentar)\b/.test(n);
+            const baja = /\b(baja|bajale|bajalo|bajala|bajame|bajar)\b/.test(n);
+            const pone = /\b(pone|ponelo|ponela|poneme|ponele|ponga|deja|dejalo|dejala|dejame|dejale)\b/.test(n);
+            const now = ctx && typeof ctx[k] === 'number' ? ctx[k] : 50, down = baja || /\bmenos\b/.test(n);
             // "a un 30" y "al 30" son a cuánto; "en un 40", cuánto más o menos con subir, bajar o
-            // aumentar y a cuánto con cualquier otro verbo (o sin verbo); "un 10" solo, cuánto
-            // más o menos.
-            const absoluto = /\b(a|al) un \d/.test(n) || /\ben un \d/.test(n) && !/\b(sub|baj|aument)/.test(n);
+            // aumentar y a cuánto con poner o dejar (que ganan) o sin esos verbos; "un 10" solo,
+            // cuánto más o menos.
+            const absoluto = /\b(a|al) un \d/.test(n) || /\ben un \d/.test(n) && (pone || !sube && !baja);
             const un = absoluto ? null : n.match(/\bun (\d{1,3})\b/);
             const valor = un ? now + (down ? -1 : 1) * +un[1] : num !== null ? num : now + (down ? -20 : 20);
             return validate({ accion: k, valor: valor });

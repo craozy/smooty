@@ -165,6 +165,17 @@ TestCase {
         compare(uno(p, "estado-ia").text, "la entrada es una imagen, no un texto");
     }
 
+    // Si el núcleo se reinicia mientras se espera el texto entero, termina con error.
+    function test_reinicio_del_nucleo_corta_el_pedido_del_texto() {
+        const p = abrir();
+        mouseClick(uno(p, "acciones-ia"));
+        mouseClick(uno(p, "accion-tr"));
+        compare(mandado("clip_text").length, 1);
+        Stub.proceso.started();
+        compare(uno(p, "estado-ia").text, "Se reinició el núcleo de Smooty. Probá de nuevo.");
+        compare(mandado("ai_ask").length, 0);
+    }
+
     function test_la_respuesta_llega_con_el_panel_cerrado() {
         const p = abrir();
         mouseClick(uno(p, "acciones-ia"));

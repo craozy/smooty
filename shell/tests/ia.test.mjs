@@ -398,4 +398,9 @@ test('rules_en_un_n_depends_on_the_verb', () => {
         ['quiero el volumen en un 30', 'volumen']])
         assert.deepEqual(intent(t), { accion: accion, valor: 30 }, t);
     assert.deepEqual(intent('subime el brillo en un 10'), { accion: 'brillo', valor: 80 });
+    // "bajo" o "alto" como adjetivo no son verbos; con poné o dejá, gana eso.
+    assert.deepEqual(intent('el brillo está bajo, ponelo en un 60'), { accion: 'brillo', valor: 60 });
+    assert.deepEqual(intent('el brillo está bajo, subilo un 10'), { accion: 'brillo', valor: 80 });
+    assert.deepEqual(intent('subí el volumen, dejalo en un 30'), { accion: 'volumen', valor: 30 });
+    assert.deepEqual(intent('bajá el volumen en un 10'), { accion: 'volumen', valor: 40 });
 });

@@ -182,6 +182,35 @@ TestCase {
         Ctl.locked = false;
     }
 
+    // Bloquear, desbloquear y volver a dictar antes de que termine lo descartado: lo viejo no se
+    // escribe y el OSD sigue con el dictado nuevo.
+    function test_lo_descartado_no_se_escribe_en_el_nuevo() {
+        Dictado.start();
+        Ctl.locked = true;
+        Ctl.locked = false;
+        Dictado.start();
+        compare(Dictado.state, "escuchando");
+        evento({ ev: "dictate", state: "procesando", level: 0, text: "", error: "" });
+        compare(Dictado.state, "escuchando");
+        evento({ ev: "dictate", state: "listo", level: 0, text: "lo de antes", error: "" });
+        verify(!escribe() || !escribe().running);
+        compare(Dictado.state, "escuchando");
+        // El dictado nuevo sí.
+        evento({ ev: "dictate", state: "escuchando", level: 0.5, text: "", error: "" });
+        Dictado.stop();
+        evento({ ev: "dictate", state: "listo", level: 0, text: "lo nuevo", error: "" });
+        compare(escribe().command, ["wtype", "--", "lo nuevo"]);
+        escribe().running = false;
+    }
+
+    // Si el núcleo empieza a escuchar sin que la shell lo sepa (un pedido en cola), se ve el OSD.
+    function test_el_osd_sigue_al_nucleo() {
+        evento({ ev: "dictate", state: "escuchando", level: 0.2, text: "", error: "" });
+        compare(Dictado.state, "escuchando");
+        Dictado.toggle();
+        compare(mandado("dictate"), [{ cmd: "dictate", on: false }]);
+    }
+
     function test_bloqueado_no_escucha() {
         Ctl.locked = true;
         Dictado.toggle();

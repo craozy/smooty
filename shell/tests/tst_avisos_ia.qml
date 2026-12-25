@@ -119,8 +119,10 @@ TestCase {
         compare(mandado("ai_ask").length, 1);
         iconos(1);
         aviso(4, "Steam", "Actualizaciones", "3 juegos");
+        // Espera a que dejen de llegar avisos.
+        compare(mandado("ai_ask").length, 1);
+        tryVerify(() => mandado("ai_ask").length === 2, 3000);
         compare(mandado("ai_cancel").length, 1);
-        compare(mandado("ai_ask").length, 2);
         compare(mandado("ai_ask")[1].messages[0].text.split("\n").length, 4);
     }
 
@@ -131,7 +133,15 @@ TestCase {
         iconos(3);
         const p = createTemporaryObject(notas, caso);
         evento({ ev: "ai_done", id: mandado("ai_ask")[0].id, engine: "local", text: "Tres avisos.", error: "" });
+        Notifs.update(Notifs.list[0].key, { body: "ahora" });
+        Notifs.update(Notifs.list[0].key, { body: "ahora con" });
         Notifs.update(Notifs.list[0].key, { body: "ahora con texto" });
+        // Una sola vez, después de un momento sin cambios.
+        compare(mandado("ai_ask").length, 1);
+        wait(1000);
+        compare(mandado("ai_ask").length, 1);
+        tryVerify(() => mandado("ai_ask").length === 2, 3000);
+        wait(1700);
         compare(mandado("ai_ask").length, 2);
         verify(mandado("ai_ask")[1].messages[0].text.indexOf("ahora con texto") >= 0);
     }
