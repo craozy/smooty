@@ -267,6 +267,8 @@ pub enum Event {
         others: Vec<String>,
         chooser: String,
         fonts: Vec<String>,
+        /// Para las miniaturas (el primer cuadro) de los fondos animados.
+        ffmpeg: bool,
     },
     /// El cursor. `theme` es el tema en uso (vacío: el que ya hubiera); `preview`, la carpeta
     /// de la muestra; `themes`, los instalados; `busy`, que se está dibujando.

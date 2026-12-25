@@ -74,6 +74,10 @@ Column {
         switch (m) {
         case "calma":
             return b("Quieto en el primer cuadro") + ": " + I18n.t("Movimiento reducido está encendido.");
+        case "sinnada":
+            return b("No se ve") + ": " + I18n.t("para mostrar videos hacen falta qt6-multimedia o ffmpeg.");
+        case "bloqueo":
+            return b("En pausa") + ": " + I18n.t("la sesión está bloqueada.");
         case "fallo":
             return b("No se mueve") + ": " + I18n.t("no se pudo reproducir el video.");
         case "sinvideo":
@@ -126,6 +130,8 @@ Column {
         _mirando = true;
         _vistos = Core.webNew.length;
         _salto();
+        // Para saber si se pueden reproducir videos.
+        Wallpapers.cargarVideo();
     }
     Component.onDestruction: Core.unwatch("wallpapers")
 
@@ -448,7 +454,7 @@ Column {
         // `#anst`: si se mueve el de ahora, o por qué no.
         Nota {
             objectName: "estado-animado"
-            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fallo: "error", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
+            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fallo: "error", sinnada: "error", bloqueo: "pause_circle", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
             textFormat: Text.StyledText
             text: seccion._estadoAnimado(seccion.animado)
         }

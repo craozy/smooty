@@ -105,6 +105,8 @@ TestCase {
     function cleanup() {
         Panels.close();
         Wallpapers.video = original;
+        Ctl.locked = false;
+        evento({ ev: "caps", os: "Linux", matugen: false, rnnoise: false, nvim: false, starship: false, zen: "", others: [], chooser: "", fonts: [], ffmpeg: true });
         Motion.still = false;
     }
 
@@ -230,6 +232,65 @@ TestCase {
         v.fallo = false;
         compare(f.motivo, "play");
         verify(v.mueve);
+    }
+
+    function test_qtmultimedia_is_loaded_only_when_a_video_needs_it() {
+        Wallpapers.video = null;
+        poner(gif);
+        const f = monitor();
+        tryCompare(f, "vivo", gif, 3000);
+        compare(Wallpapers.video, null);
+        verify(!Wallpapers.sinMultimedia);
+        poner(video);
+        tryCompare(f, "vivo", video, 3000);
+        verify(Wallpapers.video !== null);
+        // Apariencia también lo carga, para decir si está.
+        Wallpapers.video = null;
+        abrir();
+        verify(Wallpapers.video !== null);
+    }
+
+    function test_videos_pause_while_the_session_is_locked() {
+        poner(video);
+        const f = monitor();
+        const v = reproductor(f);
+        Ctl.locked = true;
+        compare(f.motivo, "bloqueo");
+        verify(!v.mueve);
+        Ctl.locked = false;
+        verify(v.mueve);
+        poner(gif);
+        tryCompare(f, "vivo", gif, 3000);
+        Ctl.locked = true;
+        verify(hijo(f, "gif").paused);
+    }
+
+    function test_a_late_first_frame_comes_in_without_the_circle() {
+        const otra = cian.replace("cian", "magenta");
+        poner(otra);
+        const f = monitor();
+        tryCompare(f.reveal, "shownReady", true, 3000);
+        ignoreWarning(new RegExp("Cannot open: file:///home/prueba/\\.cache/smooty/thumbs/[0-9a-f]{16}\\.png"));
+        poner(sinMiniatura);
+        tryCompare(f, "vivo", sinMiniatura, 3000);
+        tryVerify(() => f.reveal.failed, 3000);
+        // Llega la miniatura con el video ya moviéndose: se pone abajo, sin el círculo encima.
+        let creciendo = false;
+        f.reveal.radiusChanged.connect(() => creciendo = creciendo || f.reveal.radius > 0 && f.reveal.radius < f.reveal.maxRadius);
+        evento({ ev: "wallpapers", dir: dir, files: [video, sinMiniatura, cian], thumbs: { [video]: cian, [sinMiniatura]: otra.replace("magenta", "cuadrantes") } });
+        tryVerify(() => String(f.reveal.shown) === url(otra.replace("magenta", "cuadrantes")), 3000);
+        verify(!creciendo);
+        compare(f.vivo, sinMiniatura);
+    }
+
+    function test_without_ffmpeg_nor_qtmultimedia_it_says_videos_cannot_be_shown() {
+        Wallpapers.video = Qt.createComponent("fixtures/NoExiste.qml");
+        evento({ ev: "caps", os: "Linux", matugen: false, rnnoise: false, nvim: false, starship: false, zen: "", others: [], chooser: "", fonts: [], ffmpeg: false });
+        poner(video);
+        const f = monitor();
+        compare(f.motivo, "sinnada");
+        const s = abrir();
+        compare(hijo(s, "estado-animado").text, "<b>No se ve</b>: para mostrar videos hacen falta qt6-multimedia o ffmpeg.");
     }
 
     function test_reduced_motion_keeps_the_first_frame() {

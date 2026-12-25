@@ -29,13 +29,19 @@ Singleton {
     // Las islas de los espacios de cada barra: de su botón crece el fondo del espacio.
     property var _islas: []
 
-    // El reproductor de los fondos de video. QtMultimedia se carga acá, de a poco y una sola vez:
-    // si no está (falta qt6-multimedia) el componente da error, la shell sigue y los videos se ven
-    // quietos en su primer cuadro.
-    property Component video: Qt.createComponent("WallpaperVideo.qml", Component.Asynchronous)
+    // El reproductor de los fondos de video. QtMultimedia se carga recién cuando hace falta (el
+    // primer video que se ve, o al abrir Apariencia), de a poco y una sola vez: si no está (falta
+    // qt6-multimedia) el componente da error, la shell sigue y los videos se ven quietos en su
+    // primer cuadro.
+    property Component video: null
     readonly property bool multimedia: video !== null && video.status === Component.Ready
-    // No está (mientras carga no se sabe todavía).
-    readonly property bool sinMultimedia: video === null || video.status === Component.Error
+    // No está (sin cargar, o mientras carga, no se sabe todavía).
+    readonly property bool sinMultimedia: video !== null && video.status === Component.Error
+    function cargarVideo() {
+        if (video === null)
+            video = Qt.createComponent("WallpaperVideo.qml", Component.Asynchronous);
+    }
+
     // Los videos que el reproductor no pudo reproducir (ruta → true).
     property var fallas: ({})
 
@@ -71,15 +77,22 @@ Singleton {
     // Si se mueve el fondo `path` del monitor `screen`, o por qué no (ver `motion`): con
     // "Pausar los fondos animados", las ventanas del espacio activo y movimiento reducido. Una en
     // pantalla completa cuenta si el espacio tiene ventanas (si no, está en otro). Un video sin
-    // QtMultimedia, 'sinvideo'; uno que el reproductor no pudo reproducir, 'fallo'.
+    // QtMultimedia, 'sinvideo' ('sinnada' si tampoco hay ffmpeg para su primer cuadro); uno que el
+    // reproductor no pudo reproducir, 'fallo'. Con la sesión bloqueada, 'bloqueo'.
     function motivo(screen, path) {
         const o = Core.outputFor(screen);
         const ws = o && o.workspaces ? o.workspaces.find(w => w.active) : null;
         const ventanas = !!ws && ws.occupied === true;
         const m = W.motion(W.animated(path), Motion.still, Config.c.pausaAnimados, ventanas, ventanas && fullscreen(screen));
-        if (m === "fijo" || W.isGif(path))
+        if (m === "fijo")
             return m;
-        return sinMultimedia ? "sinvideo" : fallas[path] ? "fallo" : m;
+        if (!W.isGif(path)) {
+            if (sinMultimedia)
+                return Core.caps && Core.caps.ffmpeg === false ? "sinnada" : "sinvideo";
+            if (fallas[path])
+                return "fallo";
+        }
+        return Ctl.locked && m !== "calma" ? "bloqueo" : m;
     }
 
     // El panel se queda con el teclado y tapa la ventana del sistema: se cierra mientras se

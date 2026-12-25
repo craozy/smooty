@@ -103,6 +103,7 @@ pub fn caps(env: &Env) -> Event {
         others: others(&running()),
         chooser: chooser.unwrap_or_default().into(),
         fonts: fonts(path),
+        ffmpeg: has("ffmpeg"),
     }
 }
 
@@ -169,6 +170,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn caps_says_if_ffmpeg_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::from([("PATH".to_string(), dir.path().display().to_string())]);
+        let there = |env: &Env| matches!(caps(env), Event::Caps { ffmpeg: true, .. });
+        assert!(!there(&env));
+        let path = dir.path().join("ffmpeg");
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(there(&env));
     }
 
     #[test]

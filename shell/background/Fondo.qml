@@ -60,6 +60,8 @@ Item {
             return;
         if (circulo.failed || circulo.path === "" || String(circulo.shown) === String(circulo.source))
             _vivo = W.animated(_destino) ? _destino : "";
+        if (_vivo !== "" && !W.isGif(_vivo))
+            Wallpapers.cargarVideo();
     }
 
     on_EstadoChanged: _poner()
@@ -100,7 +102,9 @@ Item {
         id: circulo
         anchors.fill: parent
         origin: root.origin
-        still: Motion.still
+        // Si el que va ya se está moviendo (llegó tarde su primer cuadro), sin círculo: quedaría
+        // encima del video.
+        still: Motion.still || root._vivo !== "" && root._vivo === root._destino
         onRevealingChanged: root._mirar()
         onShownChanged: root._mirar()
         onFailedChanged: root._mirar()
