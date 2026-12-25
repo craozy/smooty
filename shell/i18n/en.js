@@ -1050,5 +1050,6 @@ var T = {
     'Resumido': 'Summarized',
     'Corregir': 'Fix',
     'Corregido': 'Fixed',
-    'Más formal': 'More formal'
+    'Más formal': 'More formal',
+    'la entrada es una imagen, no un texto': 'the entry is an image, not text'
 };

@@ -25,8 +25,12 @@ test('only_text_goes_to_the_clip_actions', () => {
 });
 
 test('clip_request_has_the_order_and_only_the_text', () => {
-    const r = plain(F.clipAsk('tr', 'hola, te paso el link'));
-    assert.match(r.system, /^Traducí el texto al inglés/);
+    const r = plain(F.clipAsk('tr', 'hola, te paso el link', 'es'));
+    assert.match(r.system, /^Si el texto está en castellano, traducilo al inglés; si está en otro idioma, traducilo al castellano\./);
+    // Con la shell en otro idioma, va y viene entre ese y el castellano.
+    assert.match(F.clipAsk('tr', 'x', 'en').system, /^Si el texto está en inglés, traducilo al castellano; si está en otro idioma, traducilo al inglés\./);
+    assert.match(F.clipAsk('tr', 'x', 'pt').system, /^Si el texto está en portugués, traducilo al castellano; si está en otro idioma, traducilo al portugués\./);
+    assert.match(F.clipAsk('co', 'x', 'en').system, /^Corregí/);
     assert.match(r.system, /Devolvé solo el texto resultante/);
     assert.deepEqual(r.messages, [{ role: 'user', text: 'hola, te paso el link' }]);
     // Lo muy largo se corta.

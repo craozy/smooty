@@ -56,8 +56,16 @@ var CLIP = [
     ['fo', 'Más formal', 'Más formal', 'work']
 ];
 
+// Traducir va y viene entre el idioma de la shell y el castellano; en una shell en castellano,
+// con el inglés. Un texto en otro idioma va al de la shell.
+var TRADUCIR = {
+    es: 'Si el texto está en castellano, traducilo al inglés; si está en otro idioma, traducilo al castellano.',
+    en: 'Si el texto está en inglés, traducilo al castellano; si está en otro idioma, traducilo al inglés.',
+    pt: 'Si el texto está en portugués, traducilo al castellano; si está en otro idioma, traducilo al portugués.'
+};
+
 var CLIP_ORDEN = {
-    tr: 'Traducí el texto al inglés. Si ya está en inglés, traducilo al castellano.',
+    tr: TRADUCIR.es,
     re: 'Resumí el texto en una o dos oraciones, en el mismo idioma.',
     co: 'Corregí la ortografía, la puntuación y la gramática del texto, sin cambiar lo que dice ni el idioma.',
     fo: 'Reescribí el texto con un tono más formal, en el mismo idioma.'
@@ -78,9 +86,10 @@ function clipable(item) {
     return s !== '' && !/^#[0-9a-f]{6}$/i.test(s);
 }
 
-// El pedido de la acción `k` sobre `text`: {system, messages}.
-function clipAsk(k, text) {
-    return { system: CLIP_ORDEN[k] + CLIP_SISTEMA, messages: [{ role: 'user', text: String(text).slice(0, CLIP_MAX) }] };
+// El pedido de la acción `k` sobre `text` con la shell en `lang`: {system, messages}.
+function clipAsk(k, text, lang) {
+    const orden = k === 'tr' ? TRADUCIR[lang] || TRADUCIR.es : CLIP_ORDEN[k];
+    return { system: orden + CLIP_SISTEMA, messages: [{ role: 'user', text: String(text).slice(0, CLIP_MAX) }] };
 }
 
 function clipDone(k, t) {

@@ -52,8 +52,20 @@ Singleton {
             return;
         if (_clipId)
             Core.aiCancel(_clipId);
-        const r = F.clipAsk(k, item.text);
+        _clipId = 0;
+        // Primero el texto entero: la lista trae solo una vista de una línea.
         clip = { id: item.id, pinned: item.pinned, k: k, busy: true, out: "", engine: "", error: "" };
+        Core.clipText(item.id, item.pinned);
+    }
+
+    function _clipTexto(ev) {
+        if (!clip.busy || _clipId || ev.id !== clip.id || ev.pinned !== clip.pinned)
+            return;
+        if (ev.error || !String(ev.text || "").trim()) {
+            clip = Object.assign({}, clip, { busy: false, error: I18n.msg(ev.error || "") || I18n.t("La IA no devolvió nada.") });
+            return;
+        }
+        const r = F.clipAsk(clip.k, ev.text, I18n.lang);
         _clipId = Core.aiAsk("clip", r.messages, r.system, false);
     }
 
@@ -154,6 +166,10 @@ Singleton {
                 root._resFin(engine, text, error);
             else if (id === root._palId)
                 root._palFin(engine, text, error);
+        }
+
+        function onClipTexted(ev) {
+            root._clipTexto(ev);
         }
 
         function onAiImaged(ev) {

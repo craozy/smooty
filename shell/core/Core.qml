@@ -88,6 +88,8 @@ Singleton {
     // Cómo va una imagen de `aiImage` y el dictado: el evento del núcleo, sin cambios.
     signal aiImaged(var ev)
     signal dictated(var ev)
+    // El texto entero de una entrada del portapapeles (`clipText`): el evento, sin cambios.
+    signal clipTexted(var ev)
     // El último error de cada fuente ({source: msg}), para que la sección lo muestre al abrirse
     // aunque haya llegado con ella cerrada (S4-R10). Se borra con el próximo pedido de ese tipo
     // (K.errorSource) o al cerrar el aviso (clearError).
@@ -198,6 +200,13 @@ Singleton {
 
     function clipPin(id, pinned) {
         send({ cmd: "clip_pin", id: id, pinned: pinned });
+    }
+
+    // Pide el texto entero de una entrada (la lista trae una vista de 100 letras); contesta
+    // `clipTexted`. Sin núcleo, enseguida y con el error.
+    function clipText(id, pinned) {
+        if (!send({ cmd: "clip_text", id: id, pinned: pinned }))
+            Qt.callLater(clipTexted, { ev: "clip_text", id: id, pinned: pinned, text: "", error: I18n.t("El núcleo de Smooty no está corriendo.") });
     }
 
     // Empieza o para la grabación del monitor `output` en el archivo `path`. Devuelve si el
@@ -563,6 +572,10 @@ Singleton {
         }
         if (_aiEvento(ev))
             return;
+        if (ev.ev === "clip_text") {
+            clipTexted(ev);
+            return;
+        }
         const s = K.reduce(_estado, ev);
         const antes = _estado;
         _estado = s;

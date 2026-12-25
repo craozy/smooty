@@ -73,6 +73,11 @@ TestCase {
         Quickshell.ejecutado = [];
     }
 
+    // El núcleo contesta el texto entero de la entrada `id`.
+    function entero(id) {
+        evento({ ev: "clip_text", id: id, pinned: false, text: "hola, te paso el link del repo mañana q hoy no llego", error: "" });
+    }
+
     // El panel con un texto, un color y una imagen: la lupa, dos círculos y tres "fijar".
     function abrir() {
         iconos(6);
@@ -108,13 +113,19 @@ TestCase {
         compare(todos(acciones, "accion-tr").length, 1);
         compare(["tr", "re", "co", "fo"].map(k => uno(acciones, "accion-" + k).text), ["Traducir", "Resumir", "Corregir", "Más formal"]);
         mouseClick(uno(acciones, "accion-tr"));
-        // Se cierra y pide como `clip`, con solo el texto.
+        // Se cierra y primero pide el texto entero: la lista trae una vista de 100 letras.
         compare(todos(p, "acciones").length, 0);
+        compare(mandado("clip_text"), [{ cmd: "clip_text", id: "3", pinned: false }]);
+        compare(mandado("ai_ask").length, 0);
+        compare(uno(p, "pensando-ia").text, "Pensando…");
+        const entero = "hola, te paso el link del repo mañana q hoy no llego\n" + "y además ".repeat(30) + "\nchau";
+        evento({ ev: "clip_text", id: "3", pinned: false, text: entero, error: "" });
+        // Pide como `clip`, con solo el texto entero.
         const pedido = mandado("ai_ask");
         compare(pedido.length, 1);
         compare(pedido[0].task, "clip");
-        compare(pedido[0].messages, [{ role: "user", text: "hola, te paso el link del repo mañana q hoy no llego" }]);
-        verify(/^Traducí el texto al inglés/.test(pedido[0].system));
+        compare(pedido[0].messages, [{ role: "user", text: entero }]);
+        verify(/^Si el texto está en castellano, traducilo al inglés/.test(pedido[0].system));
         compare(uno(p, "pensando-ia").text, "Pensando…");
         // Llega de a pedazos y al final, con el motor local.
         evento({ ev: "ai_delta", id: pedido[0].id, text: "Hi, I'll" });
@@ -129,6 +140,7 @@ TestCase {
         const p = abrir();
         mouseClick(uno(p, "acciones-ia"));
         mouseClick(uno(p, "accion-co"));
+        entero("3");
         const pedido = mandado("ai_ask")[0];
         evento({ ev: "ai_done", id: pedido.id, engine: "ninguno", text: "", error: "Falta Ollama." });
         compare(uno(p, "estado-ia").text, "Falta el motor local: instalá Ollama. Esto nunca va a la nube.");
@@ -137,10 +149,21 @@ TestCase {
         compare(Quickshell.ejecutado, []);
     }
 
+    function test_si_no_es_texto_lo_dice_y_no_pregunta() {
+        const p = abrir();
+        mouseClick(uno(p, "acciones-ia"));
+        waitForRendering(p);
+        mouseClick(uno(p, "accion-fo"));
+        evento({ ev: "clip_text", id: "3", pinned: false, text: "", error: "la entrada es una imagen, no un texto" });
+        compare(mandado("ai_ask").length, 0);
+        compare(uno(p, "estado-ia").text, "la entrada es una imagen, no un texto");
+    }
+
     function test_la_respuesta_llega_con_el_panel_cerrado() {
         const p = abrir();
         mouseClick(uno(p, "acciones-ia"));
         mouseClick(uno(p, "accion-re"));
+        entero("3");
         const pedido = mandado("ai_ask")[0];
         p.destroy();
         wait(0);

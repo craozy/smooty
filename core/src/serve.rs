@@ -743,6 +743,9 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::ClipPin { id, pinned } => {
                 let _ = clips.send(ClipMsg::Pin { id, pinned });
             }
+            Command::ClipText { id, pinned } => {
+                let _ = clips.send(ClipMsg::Text { id, pinned });
+            }
             Command::Rec {
                 on: true,
                 output,

@@ -248,6 +248,14 @@ pub enum Event {
         pins: Vec<ClipItem>,
         items: Vec<ClipItem>,
     },
+    /// El texto entero de una entrada del portapapeles (hasta 8000 letras), para las acciones
+    /// con IA; `error` si no es texto o no está.
+    ClipText {
+        id: String,
+        pinned: bool,
+        text: String,
+        error: String,
+    },
     /// Grabación de pantalla: `path` es el archivo y `tool`, el programa que graba.
     Rec {
         on: bool,
@@ -455,6 +463,11 @@ pub enum Command {
         id: String,
         pinned: bool,
     },
+    /// Pide el texto entero de una entrada (`pinned` si es un fijado): contesta `clip_text`.
+    ClipText {
+        id: String,
+        pinned: bool,
+    },
     /// Empieza a grabar `output` en `path` (`on`), o para la grabación.
     Rec {
         on: bool,
@@ -638,6 +651,27 @@ mod tests {
                 output: "DP-1".into(),
                 path: "/v/a.mp4".into()
             }
+        );
+    }
+
+    #[test]
+    fn clip_text_parses_and_serializes() {
+        assert_eq!(
+            parse(r#"{"cmd":"clip_text","id":"12","pinned":false}"#),
+            Command::ClipText {
+                id: "12".into(),
+                pinned: false
+            }
+        );
+        let event = Event::ClipText {
+            id: "12".into(),
+            pinned: false,
+            text: "hola\nchau".into(),
+            error: String::new(),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"ev":"clip_text","id":"12","pinned":false,"text":"hola\nchau","error":""}"#
         );
     }
 
