@@ -3,11 +3,12 @@
 //! de la carpeta de la sesión que se borra al terminar.
 
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -158,18 +159,32 @@ fn tools(ai: &Ai, model: &str) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     Ok((record, whisper, model_file))
 }
 
+/// Un archivo nuevo para el audio en `dir`, que solo la persona puede leer. Nunca uno que
+/// ya estaba (ni un enlace que dejó otro): se crea con `create_new`.
+fn audio_file(dir: &Path) -> io::Result<PathBuf> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let file = dir.join(format!("smooty-dictado-{}-{n}.wav", std::process::id()));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&file)
+        {
+            Ok(_) => return Ok(file),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn start(ai: &Ai, record: &Path) -> Result<Recording, String> {
-    let file = ai
+    let dir = ai
         .runtime
-        .join(format!("smooty-dictado-{}.wav", std::process::id()));
-    // Solo la persona puede leerlo.
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&file)
-        .map_err(|e| format!("No se pudo empezar a grabar: {e}"))?;
+        .as_deref()
+        .ok_or("No se puede grabar: falta la carpeta privada de la sesión (XDG_RUNTIME_DIR).")?;
+    let file = audio_file(dir).map_err(|e| format!("No se pudo empezar a grabar: {e}"))?;
     let child = Command::new(record)
         .args(["--rate", RATE, "--channels", "1", "--format", "s16"])
         .arg(&file)
@@ -184,17 +199,95 @@ fn start(ai: &Ai, record: &Path) -> Result<Recording, String> {
     Ok(Recording { child, file })
 }
 
-fn transcribe(whisper: &Path, model: &Path, file: &Path) -> Result<String, String> {
-    let model = model.to_string_lossy();
-    let file = file.to_string_lossy();
-    let out = cmd::run(
-        whisper,
-        &["-m", &model, "-f", &file, "-l", "auto", "-nt", "-np"],
-        TRANSCRIBE,
-    )
-    .map_err(|e| format!("No se pudo pasar a texto: {e}"))?;
-    match clean(&out) {
-        text if text.is_empty() => Err("No se escuchó nada.".into()),
+/// Por qué no hubo texto.
+enum Stop {
+    /// Se cerró el núcleo: no hay a quién contarle.
+    Closed,
+    Failed(String),
+}
+
+fn kill(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Pasa `file` a texto con whisper-cli. Mientras tanto sigue atento a `rx`: si se cierra,
+/// mata a whisper-cli enseguida; un `true` que llega queda en `again` para después.
+fn transcribe(
+    whisper: &Path,
+    model: &Path,
+    file: &Path,
+    rx: &Receiver<bool>,
+    again: &mut bool,
+) -> Result<String, Stop> {
+    let fail = |e: &dyn std::fmt::Display| Stop::Failed(format!("No se pudo pasar a texto: {e}"));
+    let mut child = Command::new(whisper)
+        .args([
+            "-m".as_ref(),
+            model.as_os_str(),
+            "-f".as_ref(),
+            file.as_os_str(),
+        ])
+        .args(["-l", "auto", "-nt", "-np"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| fail(&e))?;
+    let (out_tx, out_rx) = mpsc::channel();
+    if let Some(mut stdout) = child.stdout.take() {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stdout.read_to_end(&mut buf);
+            let _ = out_tx.send(buf);
+        });
+    }
+    let (err_tx, err_rx) = mpsc::channel();
+    if let Some(stderr) = child.stderr.take() {
+        thread::spawn(move || {
+            let _ = err_tx.send(cmd::tail(stderr, 2048));
+        });
+    }
+    let deadline = Instant::now() + TRANSCRIBE;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(e) => {
+                kill(&mut child);
+                return Err(fail(&e));
+            }
+        }
+        match rx.try_recv() {
+            Ok(true) => *again = true,
+            Ok(false) | Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => {
+                kill(&mut child);
+                return Err(Stop::Closed);
+            }
+        }
+        if Instant::now() > deadline {
+            kill(&mut child);
+            return Err(fail(&"tardó demasiado"));
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let out = out_rx
+        .recv_timeout(Duration::from_secs(1))
+        .unwrap_or_default();
+    if !status.success() {
+        let err = err_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap_or_default();
+        let err = String::from_utf8_lossy(&err).trim().to_string();
+        return Err(if err.is_empty() {
+            fail(&format!("whisper-cli terminó con {status}"))
+        } else {
+            fail(&err)
+        });
+    }
+    match clean(&String::from_utf8_lossy(&out)) {
+        text if text.is_empty() => Err(Stop::Failed("No se escuchó nada.".into())),
         text => Ok(text),
     }
 }
@@ -210,7 +303,18 @@ pub fn run(ai: &Ai, rx: Receiver<bool>, emit: &dyn Fn(Event)) {
             error,
         })
     };
-    while let Ok(on) = rx.recv() {
+    // Un pedido de escuchar que llegó mientras se pasaba a texto.
+    let mut again = false;
+    loop {
+        let on = if again {
+            again = false;
+            true
+        } else {
+            match rx.recv() {
+                Ok(on) => on,
+                Err(_) => return,
+            }
+        };
         if !on {
             continue;
         }
@@ -261,9 +365,11 @@ pub fn run(ai: &Ai, rx: Receiver<bool>, emit: &dyn Fn(Event)) {
         recording.stop(ai);
         if finish {
             send("procesando", 0.0, String::new(), String::new());
-            match transcribe(&whisper, &model_file, &recording.file) {
+            match transcribe(&whisper, &model_file, &recording.file, &rx, &mut again) {
                 Ok(text) => send("listo", 0.0, text, String::new()),
-                Err(e) => send("error", 0.0, String::new(), e),
+                Err(Stop::Failed(e)) => send("error", 0.0, String::new(), e),
+                // Al soltarse se borra el audio.
+                Err(Stop::Closed) => return,
             }
         }
         // Al soltarse se borra el audio.
@@ -439,6 +545,71 @@ printf '\n [BLANK_AUDIO]\n Hola, esto es una prueba.\n'
         worker.join().unwrap();
         assert!(!states(&events).iter().any(|s| s == "procesando"));
         assert!(!bin.path().join("whisper.args").exists());
+    }
+
+    #[test]
+    fn closing_while_transcribing_stops_whisper() {
+        let bin = ready();
+        bin.script(
+            "whisper-cli",
+            "#!/bin/sh\nPATH=/usr/bin:/bin\necho $$ > \"@DIR@/whisper.pid\"\nexec sleep 30\n",
+        );
+        let (tx, events, worker) = spawn(&bin);
+        tx.send(true).unwrap();
+        wait_for(&events, "escuchando");
+        tx.send(false).unwrap();
+        wait_for(&events, "procesando");
+        let pid_file = bin.path().join("whisper.pid");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !pid_file.exists() {
+            assert!(Instant::now() < deadline, "whisper no arrancó");
+            thread::sleep(Duration::from_millis(20));
+        }
+        let start = Instant::now();
+        drop(tx);
+        worker.join().unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            start.elapsed()
+        );
+        let pid = fs::read_to_string(&pid_file).unwrap();
+        assert!(
+            !Path::new("/proc").join(pid.trim()).exists(),
+            "whisper sigue corriendo"
+        );
+    }
+
+    #[test]
+    fn without_a_private_runtime_dir_it_does_not_record() {
+        let bin = ready();
+        let mut env = bin.env();
+        env.remove("XDG_RUNTIME_DIR");
+        let ai = Ai::from_env(&env);
+        let (tx, rx) = mpsc::channel();
+        let events = Mutex::new(Vec::new());
+        tx.send(true).unwrap();
+        drop(tx);
+        run(&ai, rx, &|e| events.lock().unwrap().push(e));
+        let got = events.into_inner().unwrap();
+        assert!(
+            matches!(&got[..], [Event::Dictate { state, error, .. }] if state == "error" && error.contains("XDG_RUNTIME_DIR")),
+            "{got:?}"
+        );
+        assert!(!bin.path().join("pw.args").exists(), "no grabó nada");
+    }
+
+    #[test]
+    fn the_audio_file_is_never_an_existing_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = audio_file(dir.path()).unwrap();
+        let second = audio_file(dir.path()).unwrap();
+        assert_ne!(first, second);
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&first).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]

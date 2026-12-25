@@ -25,7 +25,7 @@ mod tests {
     fn pieces(fixture: &str) -> Vec<Piece> {
         fixture_text(fixture)
             .lines()
-            .map(openai::piece)
+            .map(|line| openai::piece(line, "OpenRouter"))
             .filter(|p| *p != Piece::Skip)
             .collect()
     }
@@ -42,7 +42,7 @@ mod tests {
         assert_eq!(
             pieces("openrouter-midstream-error.sse"),
             [Piece::Error(
-                "El proveedor contestó con un error: Provider disconnected unexpectedly".into()
+                "OpenRouter contestó con un error: Provider disconnected unexpectedly".into()
             )]
         );
     }

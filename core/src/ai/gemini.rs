@@ -256,7 +256,7 @@ mod tests {
         let http = image_http("AIza-x", "un faro", 3840, 2160);
         assert_eq!(
             http.url,
-            format!("{BASE}gemini-nano-banana-2.1:generateContent")
+            format!("{BASE}gemini-nano-banana-3:generateContent")
         );
         let body: Value = serde_json::from_str(http.body.as_deref().unwrap()).unwrap();
         assert_eq!(

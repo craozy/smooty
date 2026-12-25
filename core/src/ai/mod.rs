@@ -40,7 +40,7 @@ pub mod models {
     pub const OPENROUTER: &str = "anthropic/claude-sonnet-5.6";
     /// Los que crean imágenes.
     pub const OPENAI_IMAGE: &str = "gpt-image-2.6-flare";
-    pub const GEMINI_IMAGE: &str = "gemini-nano-banana-2.1";
+    pub const GEMINI_IMAGE: &str = "gemini-nano-banana-3";
     /// El modelo de whisper.cpp para el dictado.
     pub const WHISPER: &str = "base";
 }
@@ -144,7 +144,7 @@ impl Provider {
     fn piece(self, line: &str) -> Piece {
         match self {
             Provider::Anthropic => anthropic::piece(line),
-            Provider::OpenAi | Provider::OpenRouter => openai::piece(line),
+            Provider::OpenAi | Provider::OpenRouter => openai::piece(line, self.label()),
             Provider::Gemini => gemini::piece(line),
         }
     }
@@ -597,8 +597,8 @@ fn run_stream(
 pub struct Ai {
     pub home: PathBuf,
     path: Option<String>,
-    /// Donde van los temporales del dictado.
-    runtime: PathBuf,
+    /// La carpeta privada de la sesión (`XDG_RUNTIME_DIR`), donde va el audio del dictado.
+    runtime: Option<PathBuf>,
     /// La carpeta de fondos elegida (`""` es la de fábrica).
     wall_dir: Mutex<String>,
 }
@@ -608,7 +608,7 @@ impl Ai {
         let runtime = env
             .get("XDG_RUNTIME_DIR")
             .filter(|dir| !dir.is_empty())
-            .map_or_else(std::env::temp_dir, PathBuf::from);
+            .map(PathBuf::from);
         Ai {
             home: PathBuf::from(env.get("HOME").map_or("", String::as_str)),
             path: env.get("PATH").cloned(),
@@ -864,15 +864,52 @@ fn cmd_system(shell: &str) -> String {
     )
 }
 
-/// La primera línea de comando de una respuesta, sin marcas de código ni `$ `.
+/// `text` sin secuencias de la terminal (colores, títulos) ni caracteres de control,
+/// salvo los saltos de línea; los tabuladores quedan como espacios.
+fn strip_terminal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\x1b' => match chars.next() {
+                // CSI: hasta la letra final.
+                Some('[') => {
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: hasta BEL o ESC \.
+                Some(']') => {
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\n' => out.push('\n'),
+            '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// La primera línea de comando de una respuesta, sin marcas de código ni `$ `. Si la
+/// primera línea presenta algo (termina en `:`), es texto y no hay comando.
 pub fn command_line(text: &str) -> Option<String> {
+    let text = strip_terminal(text);
     let line = text
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.starts_with("```"))?;
     let line = line.trim_matches('`').trim();
     let line = line.strip_prefix("$ ").unwrap_or(line).trim();
-    (!line.is_empty() && line != "NO").then(|| line.to_string())
+    (!line.is_empty() && line != "NO" && !line.ends_with(':')).then(|| line.to_string())
 }
 
 /// `smooty-core ai cmd`: el comando que propone la IA para `text`, o un aviso.

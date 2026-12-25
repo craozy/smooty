@@ -63,8 +63,8 @@ pub fn http(model: &str, key: &str, prompt: &Prompt) -> Http {
 }
 
 /// Lo que trae una línea: el texto de `choices[0].delta.content`, o el `error` que
-/// OpenRouter manda a mitad de camino.
-pub fn piece(line: &str) -> Piece {
+/// OpenRouter manda a mitad de camino (`who` es quién contesta).
+pub fn piece(line: &str, who: &str) -> Piece {
     let Some(data) = sse_data(line) else {
         return Piece::Skip;
     };
@@ -73,7 +73,7 @@ pub fn piece(line: &str) -> Piece {
     };
     if let Some(error) = v.get("error") {
         let msg = error["message"].as_str().unwrap_or("sin detalle");
-        return Piece::Error(format!("El proveedor contestó con un error: {msg}"));
+        return Piece::Error(format!("{who} contestó con un error: {msg}"));
     }
     match v["choices"][0]["delta"]["content"].as_str() {
         Some(text) if !text.is_empty() => Piece::Text(text.into()),
@@ -154,7 +154,7 @@ mod tests {
     fn stream_yields_text_until_done() {
         let pieces: Vec<Piece> = fixture_text("openai-stream.sse")
             .lines()
-            .map(piece)
+            .map(|line| piece(line, "OpenAI"))
             .filter(|p| *p != Piece::Skip)
             .collect();
         assert_eq!(

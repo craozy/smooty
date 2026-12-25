@@ -323,6 +323,17 @@ fn command_suggestions_are_one_line() {
     assert_eq!(command_line("$ ls -la\n"), Some("ls -la".into()));
     assert_eq!(command_line("`ls`"), Some("ls".into()));
     assert_eq!(command_line("NO"), None);
+    // Sin secuencias de la terminal ni caracteres de control.
+    assert_eq!(
+        command_line("\x1b[31mls -la\x1b[0m\x07"),
+        Some("ls -la".into())
+    );
+    assert_eq!(
+        command_line("echo \x1b]0;título\x07hola"),
+        Some("echo hola".into())
+    );
+    // Una primera línea que presenta algo es texto, no un comando.
+    assert_eq!(command_line("Podés usar este comando:\nls -la"), None);
     assert_eq!(command_line("\n\n"), None);
 
     let bin = FakeBin::new();
