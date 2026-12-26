@@ -111,6 +111,9 @@ TestCase {
 
     // El panel, como lo pone PanelHost cuando AltTab abre `alt`.
     function mostrar() {
+        // El de antes queda como el fantasma de PanelItem: apagado.
+        if (panel)
+            panel.enabled = false;
         panel = createTemporaryObject(cPanel, caso);
         panel.panel = { name: "alt", transient: false, close: () => Panels.close() };
         tryVerify(() => panel.activeFocus);
@@ -140,6 +143,7 @@ TestCase {
         evento({ ev: "compositor", name: "niri" });
         Hyprland.toplevels = { values: [] };
         AltTab._soltado = 0;
+        AltTab._avisa = false;
         Stub.proceso.running = true;
         ToplevelManager.toplevels = { values: [] };
         activados = [];
@@ -152,6 +156,7 @@ TestCase {
     function cleanup() {
         AltTab.cancel();
         AltTab.plazo = 4000;
+        AltTab.autoIr = 450;
         panel = null;
     }
 
@@ -293,6 +298,85 @@ TestCase {
         compare(mandados("close_window"), []);
     }
 
+    // En Niri, Sway y MangoWC el compositor no avisa al soltar Alt: en un Alt + Tab rápido (Alt
+    // suelto antes de que la shell tome el teclado y ninguna tecla después), al rato va a la
+    // anterior.
+    function test_rapido_sin_aviso_de_soltar_va_a_la_anterior() {
+        compare(AltTab.autoIr, 450);
+        AltTab.autoIr = 100;
+        for (const c of ["niri", "sway", "mango"]) {
+            Stub.proceso.escrito = [];
+            evento({ ev: "compositor", name: c });
+            blanco("alttab").next();
+            mostrar();
+            compare(Panels.current, "alt", c);
+            tryCompare(Panels, "current", "", 1000);
+            compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }], c);
+        }
+    }
+
+    // Con Alt apretado, Tab otra vez (el atajo de nuevo) sigue como siempre.
+    function test_rapido_con_alt_apretado_y_tab() {
+        AltTab.autoIr = 150;
+        blanco("alttab").next();
+        mostrar();
+        blanco("alttab").next();
+        wait(400);
+        compare(Panels.current, "alt");
+        compare(AltTab.sel, 2);
+        verify(AltTab.kb);
+        keyRelease(Qt.Key_Alt);
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "d" }]);
+    }
+
+    // Cualquier tecla (también soltar una) o mover el puntero sobre el selector lo frena.
+    function test_rapido_se_frena_con_una_tecla_o_el_puntero() {
+        AltTab.autoIr = 150;
+        blanco("alttab").next();
+        mostrar();
+        keyRelease(Qt.Key_Shift);
+        wait(400);
+        compare(Panels.current, "alt");
+        AltTab.cancel();
+        blanco("alttab").next();
+        mostrar();
+        mouseMove(panel, 20, 5);
+        mouseMove(panel, 40, 8);
+        mouseMove(panel, 60, 12);
+        wait(400);
+        compare(Panels.current, "alt");
+        compare(mandados("focus_window"), []);
+    }
+
+    // Hyprland avisa al soltar Alt: no hace falta adivinar. Tampoco donde el compositor ya avisó
+    // alguna vez (`alttab release`).
+    function test_rapido_no_en_hyprland_ni_con_aviso() {
+        AltTab.autoIr = 100;
+        evento({ ev: "compositor", name: "hyprland" });
+        blanco("alttab").next();
+        mostrar();
+        wait(300);
+        compare(Panels.current, "alt");
+        AltTab.cancel();
+        evento({ ev: "compositor", name: "sway" });
+        blanco("alttab").release();
+        wait(AltTab.junto + 50);
+        blanco("alttab").next();
+        mostrar();
+        wait(300);
+        compare(Panels.current, "alt");
+        compare(mandados("focus_window"), []);
+    }
+
+    // Abierto desde Ajustes o con `panel toggle`, nunca.
+    function test_rapido_no_sin_el_atajo() {
+        AltTab.autoIr = 100;
+        AltTab.start(false, "");
+        mostrar();
+        wait(300);
+        compare(Panels.current, "alt");
+    }
+
     // Con `panel toggle alt` (sin `start`), la anterior elegida y sin esperar a Alt.
     function test_panel_toggle_elige_la_anterior() {
         AltTab.sel = 3;
@@ -353,6 +437,19 @@ TestCase {
         }
         compare(Panels.current, "alt");
         tryCompare(Panels, "current", "", 2000);
+    }
+
+    // Si se vuelve a abrir mientras el anterior todavía se va, el anterior no lo cierra.
+    function test_el_que_se_va_no_cierra_el_nuevo() {
+        blanco("alttab").next();
+        const viejo = mostrar();
+        AltTab.cancel();
+        blanco("alttab").next();
+        viejo.enabled = false;
+        panel = createTemporaryObject(cPanel, caso);
+        tryVerify(() => panel.activeFocus);
+        wait(50);
+        compare(Panels.current, "alt");
     }
 
     function test_perder_el_foco_cierra() {

@@ -71,8 +71,10 @@ Item {
         return !!antes && (Math.abs(antes.x - p.x) > .5 || Math.abs(antes.y - p.y) > .5);
     }
 
+    // Uno que ya se va (el fantasma de un panel que se volvió a abrir enseguida) está apagado: ese
+    // no cierra el nuevo.
     function _perdio() {
-        if (!view.activeFocus && AltTab.open)
+        if (!view.activeFocus && view.enabled && AltTab.open)
             AltTab.cancel();
     }
 
@@ -160,10 +162,19 @@ Item {
         event.accepted = true;
     }
     Keys.onReleased: event => {
+        AltTab.touch();
         if (event.key === Qt.Key_Alt) {
             event.accepted = true;
             AltTab.released();
         }
+    }
+
+    // Debajo de todo: el puntero que se mueve entre las ventanas también cuenta (ver `movido`).
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        onPositionChanged: mouse => view.movido(mapToItem(view, mouse.x, mouse.y))
     }
 
     Column {

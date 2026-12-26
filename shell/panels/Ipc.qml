@@ -36,7 +36,7 @@ Scope {
         }
 
         function release(): void {
-            AltTab.released();
+            AltTab.compositorReleased();
         }
     }
 

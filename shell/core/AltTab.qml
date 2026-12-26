@@ -25,6 +25,11 @@ Singleton {
     // Un `released` que llega con el selector cerrado vale para un `next` que llegue hasta tantos
     // ms después: en un Alt + Tab rápido las dos llamadas pueden llegar en cualquier orden.
     property int junto: 300
+    // Donde el compositor no avisa al soltar Alt (Niri, Sway, MangoWC), un Alt + Tab rápido (Alt
+    // suelto antes de que la shell tomara el teclado) no se nota: si tantos ms después de abrirlo
+    // con el atajo no llegó ninguna tecla (ni apretada ni soltada), ni otro Alt + Tab, ni el
+    // puntero se movió encima, va a la elegida. Con Alt apretado sin tocar nada ese rato, también.
+    property int autoIr: 450
 
     readonly property bool open: Panels.current === "alt"
     // Las ventanas que ve Quickshell.
@@ -53,6 +58,10 @@ Singleton {
     property bool _abriendo: false
     // Cuándo llegó un `released` con el selector cerrado (ms desde 1970).
     property real _soltado: 0
+    // El compositor avisa al soltar Alt: es Hyprland (el núcleo pone ahí `alttab release`) o ya
+    // llegó alguna vez `alttab release`.
+    property bool _avisa: false
+    readonly property bool avisaAlSoltar: _avisa || Core.compositor === "hyprland"
     // Las ventanas de Quickshell.Hyprland ({lista: [{address, wayland}]}), solo en Hyprland.
     property QtObject _hyprland: null
     readonly property bool _esHyprland: Core.compositor === "hyprland"
@@ -76,6 +85,8 @@ Singleton {
         start(true, "");
         if (open && d < 0 && list.length > 1)
             _elegir(list.length - 1);
+        if (open && !avisaAlSoltar)
+            irSolo.restart();
     }
 
     // Abre en el monitor `screen` (vacío o uno que no está: el que tiene el foco o el primero)
@@ -120,6 +131,12 @@ Singleton {
             Panels.close();
     }
 
+    // `alttab release`: el compositor avisa que se soltó Alt.
+    function compositorReleased() {
+        _avisa = true;
+        released();
+    }
+
     // Se soltó Alt: va a la elegida si se abrió con Alt + Tab. Con el selector cerrado, lo anota
     // para el `next` que puede llegar enseguida.
     function released() {
@@ -137,8 +154,10 @@ Singleton {
         touch();
     }
 
-    // Llegó una tecla: vuelve a esperar a que se suelte Alt.
+    // Llegó una tecla, otro Alt + Tab o se movió el puntero: Alt sigue apretado (ya no va solo a
+    // la elegida) y vuelve a esperar a que se suelte.
     function touch() {
+        irSolo.stop();
         if (kb && open)
             reloj.restart();
         else
@@ -201,8 +220,18 @@ Singleton {
         kb = false;
         _habia = false;
         reloj.stop();
+        irSolo.stop();
     }
     onKbChanged: touch()
+
+    Timer {
+        id: irSolo
+        interval: root.autoIr
+        onTriggered: {
+            if (root.kb && root.open)
+                root.go(root.sel);
+        }
+    }
 
     Timer {
         id: reloj
