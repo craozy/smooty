@@ -6,7 +6,8 @@ import "tempo.js" as T
 // El temporizador y el Pomodoro, todo en la shell: siguen con el panel cerrado (no después de
 // reiniciar la shell). Al terminar una etapa, avisa y la siguiente queda en pausa. Con «No molestar
 // durante la concentración», No molestar se prende mientras corre una concentración y después
-// vuelve a como estaba.
+// vuelve a como estaba. Lo de antes queda en `pdndAntes` de la config: si la shell se cierra en
+// medio, al volver a arrancar (shell.qml lo crea) No molestar vuelve igual.
 Singleton {
     id: root
 
@@ -25,8 +26,6 @@ Singleton {
     // Terminó el temporizador ('T') o una etapa del Pomodoro ('P'): la isla late.
     signal ended(string kind)
 
-    // No molestar como estaba antes de la concentración (0 o 1); null si no se tocó.
-    property var _dnd: null
     property real _last: 0
     // Cambia si cambian los minutos o los ciclos.
     readonly property string _durs: [c.foco, c.corto, c.largo, c.ciclos].join()
@@ -76,16 +75,15 @@ Singleton {
         _noMolestar();
     }
 
+    // Hasta leer config.json no se sabe qué había antes.
     function _noMolestar() {
+        if (!Config.leido)
+            return;
         const quiere = c.pdnd === "si" && pomo.run && pomo.ph === "foco";
-        if (quiere && _dnd === null) {
-            _dnd = c.dnd;
-            Notifs.setDnd(true);
-        } else if (!quiere && _dnd !== null) {
-            const antes = _dnd;
-            _dnd = null;
-            Notifs.setDnd(antes === 1);
-        }
+        if (quiere && c.pdndAntes < 0)
+            Config.setAll({ pdndAntes: c.dnd, dnd: 1 });
+        else if (!quiere && c.pdndAntes >= 0)
+            Config.setAll({ dnd: c.pdndAntes, pdndAntes: -1 });
     }
 
     // Pasa el tiempo, como `tmTick` del prototipo: de a 2 s como mucho por vuelta.
@@ -128,8 +126,12 @@ Singleton {
             pomo = P;
     }
 
-    // Después: No molestar también es de la config.
+    // Después: No molestar también es de la config. Al leer config.json, una marca que quedó de
+    // antes (la shell se cerró en medio de una concentración) devuelve No molestar.
     on_PdndChanged: Qt.callLater(_noMolestar)
+    readonly property bool _leido: Config.leido
+    on_LeidoChanged: Qt.callLater(_noMolestar)
+    Component.onCompleted: Qt.callLater(_noMolestar)
 
     Timer {
         interval: 250

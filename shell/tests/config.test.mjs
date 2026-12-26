@@ -470,3 +470,11 @@ test('updates_join_an_older_bar_once_before_the_status', () => {
     // Los módulos que la persona cambió antes de leer ganan.
     assert.deepEqual(plain(C.leer(viejo, { mods: { izq: [], cen: [], der: ['set'] } })).c.mods, { izq: [], cen: [], der: ['set'] });
 });
+
+// La marca de No molestar del Pomodoro: -1 (nada que devolver), 0 o 1 (lo que había antes).
+test('dnd_before_focus_marker', () => {
+    assert.equal(def.pdndAntes, -1);
+    assert.deepEqual(plain(C.ENUMS.pdndAntes), [-1, 0, 1]);
+    assert.equal(clean({ pdndAntes: 1 }).pdndAntes, 1);
+    assert.equal(clean({ pdndAntes: '0' }).pdndAntes, -1);
+});

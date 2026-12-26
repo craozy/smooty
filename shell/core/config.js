@@ -38,6 +38,9 @@ var DEF = {
     actualiz: 'icono', ocultarAct: 'si', revisar: '6', incAur: 'si',
     trafico: 'ambos', unidad: 'mb',
     tempo: 'anillo', foco: 25, corto: 5, largo: 15, ciclos: 4, pdnd: 'si',
+    // No molestar como estaba antes de la concentración que lo prendió (0 o 1); -1: nada que
+    // devolver. Se guarda por si la shell se cierra en medio (ver Temporizador).
+    pdndAntes: -1,
     auris: 'ambos',
     // Etapa 2: clima, notificaciones y luz cálida.
     city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60,
@@ -155,6 +158,7 @@ var ENUMS = {
     unidad: ['mb', 'mbit'],
     tempo: ['anillo', 'texto', 'pildora'],
     pdnd: ['si', 'no'],
+    pdndAntes: [-1, 0, 1],
     auris: ['ambos', 'icono', 'ocultar'],
     cancion: ['si', 'no'],
     volnum: ['si', 'no'],

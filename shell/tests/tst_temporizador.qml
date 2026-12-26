@@ -70,7 +70,15 @@ TestCase {
         return true;
     }
 
+    // No molestar se anota en la config: hasta leerla, no se toca.
+    function initTestCase() {
+        verify(Config);
+        Stub.archivo.loadFailed(FileViewError.FileNotFound);
+        verify(Config.leido);
+    }
+
     function init() {
+        Config.set("pdndAntes", -1);
         Config.set("lengua", "es");
         Config.set("tempo", "anillo");
         Config.set("pdnd", "si");
@@ -101,6 +109,8 @@ TestCase {
         verify(Temporizador.pomo.run);
         compare(Temporizador.active, "P");
         compare(Config.c.dnd, 1);
+        // Lo de antes queda anotado en la config, por si la shell se cierra en medio.
+        compare(Config.c.pdndAntes, 0);
         // En pausa, No molestar vuelve; al seguir, se prende otra vez.
         Temporizador.pomoGo();
         compare(Config.c.dnd, 0);
@@ -114,6 +124,7 @@ TestCase {
         compare(Temporizador.pomo.ph, "corto");
         verify(!Temporizador.pomo.run);
         compare(Config.c.dnd, 0);
+        compare(Config.c.pdndAntes, -1);
         Temporizador.pomoGo();
         // En el descanso no se prende.
         compare(Config.c.dnd, 0);
