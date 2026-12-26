@@ -62,7 +62,7 @@ W.Group {
 
     W.SetRow {
         label: I18n.t("Ocultar la barra en juegos de pantalla completa")
-        desc: I18n.t("Vuelve al salir del juego")
+        desc: I18n.t("Con cualquier ventana en pantalla completa mientras está encendido; vuelve al salir")
 
         W.Switch {
             objectName: "jBarra"

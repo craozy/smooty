@@ -32,7 +32,7 @@ artefacto 1798289643-0920). El prototipo es la referencia de aspecto, textos y m
 ## Modo juego
 - Súper + G, mosaico en el centro de control y píldora junto al reloj (con el panel de qué cambió).
   Prende No molestar, pausa los fondos animados, apaga animaciones y desenfoque, perfil de energía
-  Rendimiento, frecuencia variable siempre y esconde la barra con un juego en pantalla completa
+  Rendimiento, frecuencia variable siempre y esconde la barra con una ventana en pantalla completa mientras está prendido (un juego nativo de Steam no siempre se reconoce como juego, así que vale cualquiera)
   (opción, prendida). Al apagarlo vuelve todo, salvo lo que se cambió a mano mientras tanto; si la
   shell se reinicia con el modo prendido, se restaura lo anterior (marca guardada, como el Pomodoro).
 - «Prender solo con un juego en pantalla completa» (apagado de fábrica): Steam (`steam_app_*`),

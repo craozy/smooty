@@ -60,10 +60,11 @@ test('fullscreen_window_in_sight_on_a_monitor', () => {
     // En otro escritorio, o en otro monitor, no.
     assert.equal(J.completaEn([ventana('steam_app_1', { workspace: '2' })], outputs, 'DP-1'), false);
     assert.equal(J.completaEn([ventana('steam_app_1')], outputs, 'HDMI-A-1'), false);
-    // El escritorio puede venir por su id, su número o su nombre.
-    assert.equal(J.completaEn([ventana('a', { output: 'HDMI-A-1', workspace: '7' })], outputs, 'HDMI-A-1'), true);
+    // El escritorio viene por su número (o su nombre, en Sway); el id no (en Niri es de todos los
+    // monitores y puede coincidir con el número de otro escritorio).
     assert.equal(J.completaEn([ventana('a', { output: 'HDMI-A-1', workspace: '3' })], outputs, 'HDMI-A-1'), true);
     assert.equal(J.completaEn([ventana('a', { output: 'HDMI-A-1', workspace: 'tres' })], outputs, 'HDMI-A-1'), true);
+    assert.equal(J.completaEn([ventana('a', { output: 'HDMI-A-1', workspace: '7' })], outputs, 'HDMI-A-1'), false);
     // Sin saber los escritorios del monitor, la que está en él.
     assert.equal(J.completaEn([ventana('a', { output: 'X' })], outputs, 'X'), true);
     assert.equal(J.completaEn([ventana('a', { fullscreen: false })], outputs, 'DP-1'), false);

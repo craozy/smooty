@@ -1349,7 +1349,7 @@ var T = {
     'Encender solo al abrir un juego': 'Turn on by itself when a game opens',
     'Con Steam o con cualquier juego en pantalla completa; se apaga al cerrarlo': 'With Steam or any fullscreen game; it turns off when you close it',
     'Ocultar la barra en juegos de pantalla completa': 'Hide the bar in fullscreen games',
-    'Vuelve al salir del juego': 'It comes back when you leave the game',
+    'Con cualquier ventana en pantalla completa mientras está encendido; vuelve al salir': 'With any fullscreen window while it\'s on; it comes back when you leave',
     'Mientras está encendido: No molestar, los fondos animados en pausa, sin desenfoque ni animaciones en la shell, perfil Rendimiento y frecuencia variable siempre. Al apagarlo vuelve todo como estaba, salvo lo que hayas cambiado a mano.': 'While it\'s on: Do not disturb, animated wallpapers paused, no blur or animations in the shell, Performance profile and variable refresh rate always. When you turn it off everything goes back as it was, except what you changed by hand.',
     'el Modo juego está encendido.': 'Game mode is on.',
     'Perfil de energía, rendimiento': 'Power profile, performance',

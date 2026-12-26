@@ -29,12 +29,13 @@ function hayJuego(windows, lista) {
 }
 
 // Si hay una ventana en pantalla completa a la vista en el monitor `screen`: en él y en su
-// escritorio activo (que el núcleo nombra por su id, su número o su nombre).
+// escritorio activo. El núcleo nombra el escritorio de la ventana por su número (o su nombre, en
+// Sway); el id no sirve: en Niri es de todos los monitores.
 function completaEn(windows, outputs, screen) {
     const o = (outputs || []).find(x => x.output === screen);
     const ws = o && o.workspaces ? o.workspaces.find(x => x.active) : null;
     return (windows || []).some(w => w.fullscreen === true && w.output === screen &&
-        (!ws || [ws.id, String(ws.index), ws.name].indexOf(String(w.workspace)) >= 0));
+        (!ws || [String(ws.index), ws.name].indexOf(String(w.workspace)) >= 0));
 }
 
 // Hay una marca con No molestar: el modo juego lo tiene.

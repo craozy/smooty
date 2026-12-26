@@ -1349,7 +1349,7 @@ var T = {
     'Encender solo al abrir un juego': 'Ligar sozinho ao abrir um jogo',
     'Con Steam o con cualquier juego en pantalla completa; se apaga al cerrarlo': 'Com a Steam ou qualquer jogo em tela cheia; desliga ao fechá-lo',
     'Ocultar la barra en juegos de pantalla completa': 'Ocultar a barra em jogos em tela cheia',
-    'Vuelve al salir del juego': 'Volta ao sair do jogo',
+    'Con cualquier ventana en pantalla completa mientras está encendido; vuelve al salir': 'Com qualquer janela em tela cheia enquanto está ligado; volta ao sair',
     'Mientras está encendido: No molestar, los fondos animados en pausa, sin desenfoque ni animaciones en la shell, perfil Rendimiento y frecuencia variable siempre. Al apagarlo vuelve todo como estaba, salvo lo que hayas cambiado a mano.': 'Enquanto está ligado: Não perturbe, papéis de parede animados em pausa, sem desfoque nem animações no shell, perfil Desempenho e taxa variável sempre. Ao desligar, tudo volta a como estava, exceto o que você mudou à mão.',
     'el Modo juego está encendido.': 'o Modo jogo está ligado.',
     'Perfil de energía, rendimiento': 'Perfil de energia, desempenho',
