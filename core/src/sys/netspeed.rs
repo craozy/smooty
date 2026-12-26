@@ -192,15 +192,40 @@ fn read_sample(proc: &Path) -> (String, Option<String>, BTreeMap<String, (u64, u
     (boot, iface, parse_dev(&read("net/dev")))
 }
 
+/// La fecha local, preguntada como mucho una vez por minuto. Si preguntarla falla, queda la
+/// última que se supo (la de UTC cambiaría el día a otra hora que la medianoche local); sin
+/// ninguna todavía, la de UTC.
+#[derive(Default)]
+struct LocalDate {
+    known: Option<(String, Instant)>,
+}
+
+impl LocalDate {
+    /// La fecha en `now`; `ask` la pregunta (con `None` si no se pudo).
+    fn get(&mut self, now: Instant, ask: &dyn Fn() -> Option<String>) -> &str {
+        let due = self
+            .known
+            .as_ref()
+            .is_none_or(|(_, at)| now.duration_since(*at) >= DATE_EVERY);
+        if due {
+            let day = ask()
+                .or_else(|| self.known.take().map(|(day, _)| day))
+                .unwrap_or_else(date::utc_today);
+            self.known = Some((day, now));
+        }
+        self.known.as_ref().map_or("", |(day, _)| day.as_str())
+    }
+}
+
 /// Mide mientras está prendido (`true` por `rx`), una muestra cada `tick`, hasta que se
 /// suelta el `Sender`. Lo del día se guarda en `saved` cada minuto, al apagarse y al
-/// terminar. `today` da la fecha local.
+/// terminar. `today` pregunta la fecha local (ver [`LocalDate`]).
 pub fn run(
     proc: &Path,
     saved: Option<&Path>,
     rx: &Receiver<bool>,
     emit: &dyn Fn(Event),
-    today: &dyn Fn() -> String,
+    today: &dyn Fn() -> Option<String>,
     tick: Duration,
 ) {
     let mut meter = Meter::new(saved.map(Today::load).unwrap_or_default());
@@ -211,7 +236,7 @@ pub fn run(
     };
     let mut on = false;
     let mut saved_at = Instant::now();
-    let mut date: Option<(String, Instant)> = None;
+    let mut date = LocalDate::default();
     loop {
         if !on {
             match rx.recv() {
@@ -221,13 +246,7 @@ pub fn run(
             continue;
         }
         let now = Instant::now();
-        if date
-            .as_ref()
-            .is_none_or(|(_, at)| now.duration_since(*at) >= DATE_EVERY)
-        {
-            date = Some((today(), now));
-        }
-        let day = date.as_ref().map(|(d, _)| d.as_str()).unwrap_or_default();
+        let day = date.get(now, today);
         let (boot, iface, counters) = read_sample(proc);
         emit(meter.sample(day, &boot, iface.as_deref(), &counters, now));
         if now.duration_since(saved_at) >= SAVE_EVERY {
@@ -259,7 +278,7 @@ pub fn worker(env: Env, rx: Receiver<bool>, emit: &dyn Fn(Event)) {
         saved.as_deref(),
         &rx,
         emit,
-        &date::today,
+        &date::local_today,
         TICK,
     );
 }
@@ -476,6 +495,31 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
     }
 
     #[test]
+    fn the_local_date_is_asked_each_minute_and_kept_if_it_fails() {
+        let t0 = Instant::now();
+        let mut date = LocalDate::default();
+        assert_eq!(date.get(t0, &|| Some("2026-12-26".into())), "2026-12-26");
+        // Antes del minuto no vuelve a preguntar.
+        assert_eq!(
+            date.get(t0 + Duration::from_secs(30), &|| panic!(
+                "no tenía que preguntar"
+            )),
+            "2026-12-26"
+        );
+        // Si `date` falla, queda la última fecha local (no la de UTC).
+        assert_eq!(date.get(t0 + DATE_EVERY, &|| None), "2026-12-26");
+        assert_eq!(
+            date.get(t0 + DATE_EVERY * 2, &|| Some("2026-12-27".into())),
+            "2026-12-27"
+        );
+        // Sin ninguna todavía, la de UTC.
+        let mut date = LocalDate::default();
+        let utc = date.get(t0, &|| None).to_string();
+        assert_eq!(utc.len(), 10, "{utc}");
+        assert_eq!(&utc[4..5], "-");
+    }
+
+    #[test]
     fn today_is_saved_and_read_back() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".config/smooty/trafico.json");
@@ -552,7 +596,7 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
                     Some(&saved),
                     &rx,
                     &emit,
-                    &|| "2026-12-26".into(),
+                    &|| Some("2026-12-26".into()),
                     Duration::from_millis(30),
                 );
             })
