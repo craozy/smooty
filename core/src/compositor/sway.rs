@@ -175,6 +175,8 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
     if reply["success"] != true {
         return Err(io::Error::other("Sway rechazó la suscripción"));
     }
+    // Los eventos se leen en otro hilo: una ráfaga se atiende con una sola consulta.
+    let (events, _shut) = super::pump(events, receive)?;
     let mut queries = connect(env)?;
     loop {
         let workspaces = request(&mut queries, GET_WORKSPACES, "")?;
@@ -186,7 +188,7 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
         if !emit(state) {
             return Ok(());
         }
-        receive(&mut events)?;
+        super::wait_burst(&events, |_| true)?;
     }
 }
 

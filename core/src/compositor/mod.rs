@@ -6,7 +6,11 @@ pub mod niri;
 pub mod sway;
 
 use std::collections::{BTreeMap, HashMap};
-use std::io;
+use std::io::{self, BufReader};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 
 use serde::Serialize;
 
@@ -206,6 +210,60 @@ fn numeric_id(id: &str) -> io::Result<u64> {
     })
 }
 
+/// Espera un mensaje de `rx` que cumpla `relevant` y descarta, sin esperar, los que ya
+/// estaban en cola: una ráfaga (un título que cambia muchas veces, varias ventanas que se
+/// abren juntas) se atiende con una sola consulta. Un error de la cola, o que se corte,
+/// vuelve como error.
+pub(crate) fn wait_burst<T>(
+    rx: &Receiver<io::Result<T>>,
+    relevant: impl Fn(&T) -> bool,
+) -> io::Result<()> {
+    let closed = || io::Error::new(io::ErrorKind::UnexpectedEof, "se cortaron los eventos");
+    loop {
+        let message = rx.recv().map_err(|_| closed())??;
+        if relevant(&message) {
+            break;
+        }
+    }
+    loop {
+        match rx.try_recv() {
+            Ok(message) => drop(message?),
+            Err(TryRecvError::Empty) => return Ok(()),
+            Err(TryRecvError::Disconnected) => return Err(closed()),
+        }
+    }
+}
+
+/// Cierra el socket al soltarse: así termina el hilo de [`pump`].
+pub(crate) struct Shut(UnixStream);
+
+impl Drop for Shut {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
+}
+
+/// Lee mensajes de `stream` con `read` en un hilo propio y los pasa por el canal, hasta el
+/// primer error (que también pasa). El hilo termina cuando se suelta el [`Shut`].
+pub(crate) fn pump<T: Send + 'static>(
+    stream: UnixStream,
+    mut read: impl FnMut(&mut BufReader<UnixStream>) -> io::Result<T> + Send + 'static,
+) -> io::Result<(Receiver<io::Result<T>>, Shut)> {
+    let shut = Shut(stream.try_clone()?);
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        loop {
+            let message = read(&mut reader);
+            let failed = message.is_err();
+            if tx.send(message).is_err() || failed {
+                return;
+            }
+        }
+    });
+    Ok((rx, shut))
+}
+
 /// Nombre corto de una distribución, para la isla: `Spanish` → `ES`.
 pub fn short_layout(name: &str) -> String {
     match LAYOUTS.iter().find(|(_, known, _)| *known == name) {
@@ -338,6 +396,58 @@ mod tests {
         let mut list = vec![listed("x", false, 0), listed("y", true, 1)];
         recency.stamp(&mut list, 5_000);
         assert_eq!(used(&list), [("x", 4_999), ("y", 5_000)]);
+    }
+
+    #[test]
+    fn a_burst_of_events_is_one_wait() {
+        let (tx, rx) = std::sync::mpsc::channel::<io::Result<&str>>();
+        for event in [
+            "submap>>x",
+            "openwindow>>1",
+            "windowtitle>>1",
+            "windowtitle>>1",
+        ] {
+            tx.send(Ok(event)).unwrap();
+        }
+        // Espera al primero que cuenta y descarta lo que ya había llegado.
+        wait_burst(&rx, |e| !e.starts_with("submap")).unwrap();
+        assert!(rx.try_recv().is_err());
+        // Lo que llega después es otra ráfaga.
+        tx.send(Ok("closewindow>>1")).unwrap();
+        wait_burst(&rx, |_| true).unwrap();
+        // Un error en la cola, o que se corte, también se avisa.
+        tx.send(Ok("windowtitle>>1")).unwrap();
+        tx.send(Err(io::ErrorKind::BrokenPipe.into())).unwrap();
+        assert_eq!(
+            wait_burst(&rx, |_| true).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        drop(tx);
+        assert_eq!(
+            wait_burst(&rx, |_| true).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+    }
+
+    #[test]
+    fn pump_reads_until_the_socket_is_shut() {
+        use std::io::{BufRead, Write};
+        let (mut ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (rx, shut) = pump(theirs, |reader| {
+            let mut line = String::new();
+            match reader.read_line(&mut line)? {
+                0 => Err(io::ErrorKind::UnexpectedEof.into()),
+                _ => Ok(line),
+            }
+        })
+        .unwrap();
+        ours.write_all(b"uno\ndos\n").unwrap();
+        assert_eq!(rx.recv().unwrap().unwrap(), "uno\n");
+        assert_eq!(rx.recv().unwrap().unwrap(), "dos\n");
+        // Al soltarlo se cierra el socket: el hilo termina y el canal se corta.
+        drop(shut);
+        let _ = rx.recv();
+        assert!(rx.recv().is_err());
     }
 
     #[test]

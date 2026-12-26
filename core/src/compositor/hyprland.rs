@@ -1,6 +1,6 @@
 //! Adaptador de Hyprland.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -145,9 +145,16 @@ pub fn relevant(line: &str) -> bool {
 /// lo recibe descarta lo repetido). Vuelve con Ok cuando `emit` devuelve false; si no,
 /// solo con un error.
 pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
-    // Se escucha antes de la primera consulta para no perder eventos entre medio.
-    let mut events = BufReader::new(connect(env, ".socket2.sock")?);
-    let mut line = Vec::new();
+    // Se escucha antes de la primera consulta para no perder eventos entre medio. Los
+    // eventos se leen en otro hilo: una ráfaga se atiende con una sola consulta.
+    let (events, _shut) = super::pump(connect(env, ".socket2.sock")?, |reader| {
+        let mut line = Vec::new();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        // Un título con UTF-8 cortado no tiene que tirar la conexión.
+        Ok(String::from_utf8_lossy(&line).into_owned())
+    })?;
     loop {
         let monitors = query(env, "j/monitors")?;
         let active = query(env, "j/activewindow")?;
@@ -167,16 +174,7 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
             return Ok(());
         }
 
-        loop {
-            line.clear();
-            if events.read_until(b'\n', &mut line)? == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            // Un título con UTF-8 cortado no tiene que tirar la conexión.
-            if relevant(&String::from_utf8_lossy(&line)) {
-                break;
-            }
-        }
+        super::wait_burst(&events, |line| relevant(line))?;
     }
 }
 
