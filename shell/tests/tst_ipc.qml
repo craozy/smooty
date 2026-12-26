@@ -47,7 +47,7 @@ TestCase {
     }
 
     function test_objetivos() {
-        compare(blancos().map(o => o.target).sort(), ["alttab", "atajos", "dictate", "lock", "panel", "rec", "settings", "shot"]);
+        compare(blancos().map(o => o.target).sort(), ["alttab", "atajos", "dictate", "emojis", "juego", "lock", "panel", "rec", "settings", "shot"]);
     }
 
     function test_settings_toggle_y_open() {
@@ -107,6 +107,20 @@ TestCase {
         blanco("lock").lock();
         verify(Ctl.locked);
         compare(Panels.current, "");
+    }
+
+    // Super + . y Super + G.
+    function test_emojis_y_juego() {
+        Stub.archivo.loadFailed(FileViewError.FileNotFound);
+        blanco("emojis").toggle();
+        compare(Panels.current, "emoji");
+        compare(Panels.shown.screen, "HDMI-A-1");
+        blanco("emojis").toggle();
+        compare(Panels.current, "");
+        blanco("juego").toggle();
+        verify(ModoJuego.on);
+        blanco("juego").toggle();
+        verify(!ModoJuego.on);
     }
 
     function test_close() {

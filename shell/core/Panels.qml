@@ -15,6 +15,13 @@ Singleton {
     // Un panel de paso (OSD, aviso) se muestra un rato en ese monitor.
     signal flashed(string name, string screen)
 
+    // Un monitor terminó de cerrar sus paneles (PanelHost no tiene ninguno en pantalla): la barra
+    // ya soltó el teclado y el compositor se lo devuelve a la ventana.
+    signal settled(string screen)
+
+    // Lo que dice el aviso corto (`tip` del prototipo): un ícono, el texto y, si va, un emoji.
+    property var tipNow: ({ icon: "", text: "", emoji: "" })
+
     // Con la sesión bloqueada no hace nada. Abrir un panel de verdad deja de elegir el área
     // de una captura.
     function toggle(name, screen) {
@@ -46,6 +53,12 @@ Singleton {
 
     function flash(name) {
         flashed(name, focusedScreen());
+    }
+
+    // Muestra un momento el aviso corto, debajo del reloj (Tip.qml).
+    function tip(icon, text, emoji) {
+        tipNow = { icon: icon, text: text, emoji: emoji || "" };
+        flash("tip");
     }
 
     // El nombre del monitor principal (el primero); vacío si no hay monitores.

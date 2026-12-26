@@ -33,6 +33,9 @@ ShellRoot {
     readonly property int _auriculares: Auriculares.level
     // Devuelve No molestar si la shell se cerró en medio de una concentración del Pomodoro.
     readonly property string _temporizador: Temporizador.active
+    // Devuelve lo de antes si la shell se cerró con el modo juego prendido, y lo prende solo con
+    // un juego (si se eligió).
+    readonly property bool _modoJuego: ModoJuego.on
 
     // La configuración del compositor la arma Gen.
     Component.onCompleted: Gen.start()

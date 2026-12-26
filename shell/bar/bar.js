@@ -72,9 +72,9 @@ function zoneIndex(mods, key) {
     return ZONES.findIndex(z => (mods[z] || []).indexOf(key) >= 0);
 }
 
-// Lo mismo para un selector; la grabación va en el centro.
+// Lo mismo para un selector; la grabación y el modo juego van en el centro.
 function zoneOf(mods, sel) {
-    return sel === '#rec' ? 1 : zoneIndex(mods, Object.keys(MO).find(k => MO[k][0] === sel));
+    return sel === '#rec' || sel === '#p-game' ? 1 : zoneIndex(mods, Object.keys(MO).find(k => MO[k][0] === sel));
 }
 
 // La máscara cubre toda la pantalla solo con un panel de verdad abierto, así el clic afuera

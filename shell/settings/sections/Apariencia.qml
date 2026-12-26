@@ -96,6 +96,8 @@ Column {
             return b("En pausa") + ": " + I18n.t("hay una ventana en pantalla completa.");
         case "win":
             return b("En pausa") + ": " + I18n.t("hay ventanas abiertas en este espacio.");
+        case "juego":
+            return b("En pausa") + ": " + I18n.t("el Modo juego está encendido.");
         case "play":
             return b("Se está moviendo.");
         }
@@ -470,7 +472,7 @@ Column {
         // `#anst`: si se mueve el de ahora, o por qué no.
         Nota {
             objectName: "estado-animado"
-            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fallo: "error", sinnada: "error", bloqueo: "pause_circle", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
+            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fallo: "error", sinnada: "error", bloqueo: "pause_circle", juego: "sports_esports", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
             textFormat: Text.StyledText
             text: seccion._estadoAnimado(seccion.animado)
         }

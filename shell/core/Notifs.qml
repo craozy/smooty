@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../panels/notifs.js" as N
+import "juego.js" as J
 
 // Notificaciones y su historial, guardado en ~/.config/smooty/avisos.json.
 Singleton {
@@ -93,15 +94,11 @@ Singleton {
         });
     }
 
-    // A mano (Control, Ajustes, la IA). En medio de una concentración del Pomodoro, lo de antes
-    // anotado en `pdndAntes` pasa a ser esto: al terminar (o al volver a arrancar) queda lo último
-    // que se eligió (ver Temporizador).
+    // A mano (Control, Ajustes, la IA). En medio de una concentración del Pomodoro o con el modo
+    // juego, lo de antes anotado en `pdndAntes` o en `gmPrev` pasa a ser esto: al terminar (o al
+    // volver a arrancar) queda lo último que se eligió (ver Temporizador y juego.js).
     function setDnd(on) {
-        const v = on ? 1 : 0;
-        if (Config.c.pdndAntes >= 0)
-            Config.setAll({ dnd: v, pdndAntes: v });
-        else
-            Config.set("dnd", v);
+        Config.setAll(J.dndAMano(Config.c, on ? 1 : 0));
     }
 
     function _soltar(key) {

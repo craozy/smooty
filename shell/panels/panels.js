@@ -22,12 +22,17 @@ var DF = {
     net: { s: '#p-net', w: 24, a: 'r', file: 'SpeedPanel.qml' },
     tim: { s: '#p-tim', w: 24, a: 'r', file: 'TempoPanel.qml' },
     // Tanda 4. Alt + Tab pide su ancho según el estilo y cuántas ventanas hay (ver alttab.js).
+    // El modo juego sale de su píldora; los emojis, del reloj (la isla `#emo` del prototipo), y
+    // el aviso corto (`tip`), también, y dura 1,9 s.
     alt: { s: '#p-clock', w: 40, a: 'c', file: 'CambiarVentana.qml', mid: 1 },
-    keys: { s: '#p-clock', w: 60, a: 'c', file: 'Chuleta.qml', mid: 1 }
+    keys: { s: '#p-clock', w: 60, a: 'c', file: 'Chuleta.qml', mid: 1 },
+    game: { s: '#p-game', w: 25, a: 'c', file: 'JuegoPanel.qml' },
+    emoji: { s: '#p-clock', w: 25, a: 'c', file: 'EmojiPanel.qml' },
+    tip: { s: '#p-clock', w: 20, a: 'c', file: 'Tip.qml', tr: 1900 }
 };
 
 // Otros nombres que se aceptan por IPC.
-var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai', ventanas: 'alt', chuleta: 'keys', atajos: 'keys' };
+var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai', ventanas: 'alt', chuleta: 'keys', atajos: 'keys', emojis: 'emoji', juego: 'game' };
 
 function has(o, k) {
     return Object.prototype.hasOwnProperty.call(o, k);
@@ -50,5 +55,5 @@ function duration(name, c) {
 
 // Los paneles donde se escribe apenas se abren: con ellos la barra pide todo el teclado.
 function typing(name) {
-    return name === 'run' || name === 'clip' || name === 'ai';
+    return name === 'run' || name === 'clip' || name === 'ai' || name === 'emoji';
 }

@@ -55,11 +55,6 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     const IDX = proto(html.match(/^const IDX=(\[.*?\]);/m)[1]);
     // Lo que el prototipo suma después con la tanda 3.
     const [t3, t4] = [...html.matchAll(/^IDX\.push\((.*)\);$/gm)].map(m => proto('[' + m[1] + ']'));
-    // De la tanda 4, por ahora lo de Alt + Tab y la chuleta: lo de los emojis (`emo`) y el modo
-    // juego (`gm`) llega con sus secciones.
-    const mine = t4.filter(x => x[2] !== 'emo' && x[2] !== 'gm');
-    assert.deepEqual(mine.map(x => x[0]), ['Alt + Tab, cambiar de ventana', 'Vista previa de las ventanas',
-        'Selector de ventanas: íconos o lista', 'Solo las ventanas de este escritorio', 'Chuleta de atajos']);
     const extra = [
         ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
         ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
@@ -73,7 +68,9 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     // El tercer dato del prototipo es la tarjeta de Módulos (o la pestaña Web) a la que salta.
     // Por ahora solo Wallhaven: "Wallhaven y Wallhalla" del prototipo es "Wallhaven".
     const idx = IDX.map(x => x[0] === 'Wallhaven y Wallhalla' ? ['Wallhaven', ...x.slice(1)] : x);
-    assert.deepEqual(plain(S.IDX), [...idx, ...extra, ...t3, ...mine]);
+    // La tanda 4 entera: Alt + Tab, los emojis, la chuleta y el modo juego.
+    assert.equal(t4.length, 12);
+    assert.deepEqual(plain(S.IDX), [...idx, ...extra, ...t3, ...t4]);
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
@@ -84,6 +81,10 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
             assert.equal(tab, 'ia', label);
         else if (card === 'altab')
             assert.equal(tab, 'ventanas', label);
+        else if (card === 'emo')
+            assert.equal(tab, 'atajos', label);
+        else if (card === 'gm')
+            assert.equal(tab, 'energia', label);
         else if (card !== undefined) {
             assert.equal(tab, 'modulos', label);
             assert.ok(card in S.ST, label);

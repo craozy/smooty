@@ -57,7 +57,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `ollama` (opcional) | el motor Local de la IA, en `127.0.0.1:11434` (y bajar un modelo: `ollama pull llama3.2:3b`) | Ajustes → Inteligencia artificial dice que Ollama "No está instalado" y muestra cómo instalarlo; con el motor Automático se usa la nube, y las funciones privadas dicen "Sin motor" con cómo instalarlo |
 | `pw-record` (de `pipewire`) | grabar el micrófono para el dictado | el dictado avisa "Falta pw-record para grabar el micrófono" |
 | `whisper-cli` (de `whisper-cpp`, opcional) | pasar a texto lo dictado, en la PC (con el modelo de `~/.local/share/smooty/whisper/`) | el dictado avisa "Falta whisper-cli para el dictado" con cómo instalarlo |
-| `wtype` | escribir lo dictado donde está el foco | lo dictado queda copiado y se avisa "No se pudo escribir con wtype: el texto quedó copiado." |
+| `wtype` | escribir lo dictado y el emoji elegido donde está el foco | lo dictado queda copiado y se avisa "No se pudo escribir con wtype: el texto quedó copiado."; el emoji queda copiado y se avisa "No se pudo escribir: quedó copiado" |
 | `noise-suppression-for-voice` (opcional) | el filtro de la reducción de ruido | la opción queda desactivada: "Hace falta noise-suppression-for-voice" |
 | `matugen` (opcional) | el motor de color "Matugen" de Apariencia | la opción queda desactivada: "Hace falta instalar matugen" |
 | `qt6-multimedia` | reproducir los fondos animados de video (`mp4`, `webm`, `mkv`) | se ven quietos en su primer cuadro y Apariencia avisa "Para que los videos se muevan hace falta qt6-multimedia"; los GIF se mueven igual |
@@ -565,6 +565,23 @@ Muestra todos los atajos, en grupos (Ventanas, Escritorios, Apps, Capturas, Sist
 - La captura también queda copiada. Para capturar un área se arrastra dentro de un monitor; Esc cancela.
 - Se graba el monitor con el foco, sin audio. Al parar, el grabador recibe `INT` para que cierre bien el archivo. Al cerrar o recargar la shell, Quickshell mata con `KILL` a `sh`, el intermediario con que lanzó el núcleo: el núcleo ve que se cerró su entrada y para igual la grabación con `INT` (y el vigía del portapapeles). Si al que matan es el núcleo mismo (un `kill -9`, un cuelgue), el grabador sigue hasta el próximo arranque del núcleo, que lo para con `INT` y avisa "Grabación guardada".
 
+### Emojis
+
+Super + . abre el selector debajo del reloj (también desde Ajustes → Atajos → Selector de emojis → Probar). Busca por nombre y palabras en castellano y, si la shell está en otro idioma, también en ese; sin buscar, muestra Recientes y las categorías (caras, gestos, corazones, animales, comida, viajes, objetos, símbolos, banderas y kaomoji). Desde el campo: las flechas mueven, Enter elige, Tab y Mayús + Tab cambian de categoría y Esc cierra. Los seis círculos de abajo eligen el tono de piel de las manos y las personas.
+
+- **Al elegir:** con "Escribir" (de fábrica) el panel se cierra, el teclado vuelve a la ventana y `wtype` lo escribe donde está el foco; el emoji va por la entrada estándar de `wtype` (`wtype -`), nunca en sus argumentos. Si no hay una ventana con el foco, si se eligió "Copiar" o si `wtype` falla, queda copiado con `wl-copy` y lo avisa un cartelito debajo del reloj.
+- **Recientes:** los últimos 24, en `~/.config/smooty/emojis.json`. Se borran en Ajustes → Atajos.
+- **Los datos:** `shell/data/emojis.json`, con los nombres y las palabras de CLDR en castellano (con las de Latinoamérica), inglés y portugués, en el orden de Unicode. Lo arma `node tools/emojis.mjs`, que baja `emoji-test.txt` y las anotaciones de CLDR (cambiando `EMOJI` y `CLDR` en el guion se pasa a otra versión). Son datos de Unicode, Inc., con la licencia de `shell/data/LICENSE-UNICODE.txt`.
+
+### Modo juego
+
+Super + G, el mosaico ancho del Centro de control o Ajustes → Energía → Rendimiento y juegos lo prenden y lo apagan. Mientras está prendido, una píldora "Modo juego" al lado del reloj abre un panel con lo que cambió y un botón para apagarlo.
+
+- **Qué hace:** prende No molestar, pausa los fondos animados donde están, apaga las animaciones y el desenfoque de la shell, pide a `power-profiles-daemon` el perfil Rendimiento y pone la frecuencia variable en Siempre en cada monitor (como Ajustes → Pantalla, ya confirmado). Con "Ocultar la barra en juegos de pantalla completa" (de fábrica), la barra se va por el borde mientras haya cualquier ventana en pantalla completa a la vista (no solo las que cuentan como juego: un juego nativo de Steam no siempre trae `steam_app_`) y vuelve al salir.
+- **Al apagarlo** vuelve todo como estaba, salvo lo que cambiaste a mano mientras tanto (si pasaste a Ahorro, queda Ahorro). Lo de antes se guarda en `gmPrev` de `config.json`: si la shell se cierra con el modo prendido, al volver a arrancar se devuelve todo (el perfil y la frecuencia variable, cuando el núcleo dice cómo están). No molestar lo comparte con el Pomodoro: el que termina primero no lo apaga.
+- **Prender solo** ("Encender solo al abrir un juego", apagado de fábrica): se prende con una ventana en pantalla completa de Steam (app id `steam_app_…`), de `gamescope` o de una app de la lista `juegos` de `config.json` (por su app id), y se apaga al cerrarla. Si lo apagás a mano con el juego abierto, no se vuelve a prender hasta el próximo juego.
+- **El perfil de energía** también se elige en Ajustes → Energía (Ahorro · Equilibrado · Rendimiento). Sin `power-profiles-daemon` la fila lo dice y el modo juego no toca el perfil.
+
 ### Bloqueo
 
 Se bloquea con el atajo, con Bloquear en Apagar, con el botón del Centro de control, por inactividad, con `loginctl lock-session` o antes de suspender. Solo la contraseña correcta desbloquea (se comprueba con PAM, configuración `login`); Esc borra lo escrito. La primera vez probalo teniendo a mano otra consola (Ctrl+Alt+F3): si la shell se cae con la sesión bloqueada, el compositor deja la pantalla bloqueada.
@@ -716,6 +733,7 @@ Smooty incluye, con cambios donde se indica, partes de estos proyectos. Cada lic
 | [Omarchy](https://github.com/basecamp/omarchy) | cómo se arma el tema de Neovim (`core/templates/nvim-theme.lua`) | MIT |
 | [LazyVim starter](https://github.com/LazyVim/starter) | la base de la configuración de Neovim | Apache-2.0 |
 | [fx-autoconfig](https://github.com/MrOtherGuy/fx-autoconfig) | el cargador de scripts de Zen, sin cambios (`core/assets/zen/`) | MPL-2.0 |
+| [Unicode](https://www.unicode.org/) (emoji-test.txt y CLDR) | los emojis, su orden y sus nombres y palabras en castellano, inglés y portugués (`shell/data/emojis.json`, armado con `tools/emojis.mjs`) | Unicode License v3 (`shell/data/LICENSE-UNICODE.txt`) |
 
 ## Licencia
 

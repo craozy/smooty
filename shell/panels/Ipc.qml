@@ -111,4 +111,22 @@ Scope {
             Settings.open(section, "");
         }
     }
+
+    // `emojis toggle`: abre o cierra el selector de emojis (Super + .) en el monitor con el foco.
+    IpcHandler {
+        target: "emojis"
+
+        function toggle(): void {
+            Panels.toggle("emoji", Panels.focusedScreen());
+        }
+    }
+
+    // `juego toggle`: prende o apaga el modo juego (Super + G).
+    IpcHandler {
+        target: "juego"
+
+        function toggle(): void {
+            ModoJuego.toggle();
+        }
+    }
 }

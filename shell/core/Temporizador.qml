@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import "tempo.js" as T
+import "juego.js" as J
 
 // El temporizador y el Pomodoro, todo en la shell: siguen con el panel cerrado (no después de
 // reiniciar la shell) y, como uno de cocina, durante la suspensión: lo que corre tiene la hora en
@@ -9,7 +10,8 @@ import "tempo.js" as T
 // durante la concentración», No molestar se prende mientras corre una concentración y después
 // vuelve a como estaba. Lo de antes queda en `pdndAntes` de la config: si la shell se cierra en
 // medio, al volver a arrancar (shell.qml lo crea) No molestar vuelve igual. Si se cambia a mano en
-// medio, queda lo que se eligió (ver `setDnd` en Notifs).
+// medio, queda lo que se eligió (ver `setDnd` en Notifs). Con el modo juego, el que termina
+// primero le pasa al otro lo de antes (ver juego.js).
 Singleton {
     id: root
 
@@ -95,9 +97,9 @@ Singleton {
             return;
         const quiere = c.pdnd === "si" && pomo.run && pomo.ph === "foco";
         if (quiere && c.pdndAntes < 0)
-            Config.setAll({ pdndAntes: c.dnd, dnd: 1 });
+            Config.setAll(J.pomodoroToma(c));
         else if (!quiere && c.pdndAntes >= 0)
-            Config.setAll({ dnd: c.pdndAntes, pdndAntes: -1 });
+            Config.setAll(J.pomodoroSuelta(c));
     }
 
     // Pasa el tiempo hasta `ahora` (ms; de fábrica, la hora). Si el reloj del sistema volvió

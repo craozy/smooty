@@ -114,9 +114,13 @@ var IDX = [
     ['Unidad: MB/s o Mbit/s', 'modulos', 'net'], ['Temporizador', 'modulos', 'tim'],
     ['Pomodoro, concentración y descansos', 'modulos', 'tim'], ['No molestar durante la concentración', 'modulos', 'tim'],
     ['Batería de los auriculares', 'modulos', 'ctl'], ['Auriculares Bluetooth, conectar', 'bluetooth'],
+    // Tanda 4: Alt + Tab, los emojis, la chuleta y el modo juego.
     ['Alt + Tab, cambiar de ventana', 'ventanas', 'altab'], ['Vista previa de las ventanas', 'ventanas', 'altab'],
     ['Selector de ventanas: íconos o lista', 'ventanas', 'altab'], ['Solo las ventanas de este escritorio', 'ventanas', 'altab'],
-    ['Chuleta de atajos', 'atajos']
+    ['Selector de emojis', 'atajos', 'emo'], ['Emojis: escribir o copiar', 'atajos', 'emo'], ['Tono de piel de los emojis', 'atajos', 'emo'],
+    ['Chuleta de atajos', 'atajos'],
+    ['Modo juego', 'energia', 'gm'], ['Perfil de energía, rendimiento', 'energia', 'gm'],
+    ['Encender el modo juego con Steam', 'energia', 'gm'], ['Ocultar la barra en juegos', 'energia', 'gm']
 ];
 
 // Ajustes → Módulos, como `ST` del prototipo: módulo → [clave de la config, [[estilo, nombre]],

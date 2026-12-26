@@ -343,6 +343,20 @@ TestCase {
         verify(host.busy);
     }
 
+    // Cuando no queda ningún panel en pantalla, avisa: la barra ya soltó el teclado (los emojis
+    // esperan eso para escribir).
+    function test_settled_when_nothing_is_left() {
+        const avisos = [];
+        const anotar = s => avisos.push(s);
+        Panels.settled.connect(anotar);
+        Panels.toggle("ctl", "DP-1");
+        Panels.close();
+        compare(avisos, []);
+        tryVerify(() => !host.busy, 3000);
+        compare(avisos, ["DP-1"]);
+        Panels.settled.disconnect(anotar);
+    }
+
     // Al abrirse uno en otro monitor, el de este suelta el teclado.
     function test_another_screen_takes_over() {
         Panels.toggle("run", "DP-1");
