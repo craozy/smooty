@@ -25,10 +25,11 @@ Singleton {
     // Un `released` que llega con el selector cerrado vale para un `next` que llegue hasta tantos
     // ms después: en un Alt + Tab rápido las dos llamadas pueden llegar en cualquier orden.
     property int junto: 300
-    // Donde el compositor no avisa al soltar Alt (Niri, Sway, MangoWC), un Alt + Tab rápido (Alt
-    // suelto antes de que la shell tomara el teclado) no se nota: si tantos ms después de abrirlo
-    // con el atajo no llegó ninguna tecla (ni apretada ni soltada), ni otro Alt + Tab, ni el
-    // puntero se movió encima, va a la elegida. Con Alt apretado sin tocar nada ese rato, también.
+    // Mientras el compositor no avisó al soltar Alt (Niri, Sway y MangoWC no lo hacen; Hyprland,
+    // hasta que se ve que sí), un Alt + Tab rápido (Alt suelto antes de que la shell tomara el
+    // teclado) no se nota: si tantos ms después de abrirlo con el atajo no llegó ninguna tecla (ni
+    // apretada ni soltada), ni otro Alt + Tab, ni el puntero se movió encima, va a la elegida. Con
+    // Alt apretado sin tocar nada ese rato, también.
     property int autoIr: 450
 
     readonly property bool open: Panels.current === "alt"
@@ -56,12 +57,13 @@ Singleton {
     property bool _habia: false
     // Lo abre `start`; si se abre de otra forma (`panel toggle alt`), es como desde Ajustes.
     property bool _abriendo: false
-    // Cuándo llegó un `released` con el selector cerrado (ms desde 1970).
+    // Cuándo llegó un `alttab release` con el selector cerrado (ms desde 1970).
     property real _soltado: 0
-    // El compositor avisa al soltar Alt: es Hyprland (el núcleo pone ahí `alttab release`) o ya
-    // llegó alguna vez `alttab release`.
+    // El compositor avisa al soltar Alt: ya llegó `alttab release` en un Alt + Tab (en esta
+    // sesión). Que sea Hyprland, donde el núcleo pone ese atajo, no alcanza: no se sabe si el
+    // compositor lo manda después de Tab hasta verlo.
     property bool _avisa: false
-    readonly property bool avisaAlSoltar: _avisa || Core.compositor === "hyprland"
+    readonly property bool avisaAlSoltar: _avisa
     // Las ventanas de Quickshell.Hyprland ({lista: [{address, wayland}]}), solo en Hyprland.
     property QtObject _hyprland: null
     readonly property bool _esHyprland: Core.compositor === "hyprland"
@@ -78,7 +80,9 @@ Singleton {
             return;
         }
         if (Date.now() - _soltado < junto) {
+            // El aviso de soltar Alt de este Alt + Tab, llegado antes que el atajo.
             _soltado = 0;
+            _avisa = true;
             go(d < 0 ? list.length - 1 : A.first(list));
             return;
         }
@@ -131,19 +135,22 @@ Singleton {
             Panels.close();
     }
 
-    // `alttab release`: el compositor avisa que se soltó Alt.
+    // `alttab release`: el compositor avisa que se soltó Alt. En un Alt + Tab abierto con el
+    // atajo, va a la elegida y dice que el compositor avisa (`avisaAlSoltar`). Con el selector
+    // cerrado, lo anota para el `next` que puede llegar enseguida.
     function compositorReleased() {
-        _avisa = true;
-        released();
+        if (kb && open) {
+            _avisa = true;
+            go(sel);
+        } else if (!open) {
+            _soltado = Date.now();
+        }
     }
 
-    // Se soltó Alt: va a la elegida si se abrió con Alt + Tab. Con el selector cerrado, lo anota
-    // para el `next` que puede llegar enseguida.
+    // Se soltó Alt (la shell lo vio con el teclado): va a la elegida si se abrió con Alt + Tab.
     function released() {
         if (kb && open)
             go(sel);
-        else if (!open)
-            _soltado = Date.now();
     }
 
     // Cierra la ventana elegida; el panel sigue abierto con las demás.

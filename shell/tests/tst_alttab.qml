@@ -376,24 +376,51 @@ TestCase {
         compare(mandados("focus_window"), []);
     }
 
-    // Hyprland avisa al soltar Alt: no hace falta adivinar. Tampoco donde el compositor ya avisó
-    // alguna vez (`alttab release`).
-    function test_rapido_no_en_hyprland_ni_con_aviso() {
+    // Que sea Hyprland no alcanza: hasta que el compositor avise de verdad que se soltó Alt en un
+    // Alt + Tab (`alttab release`), también ahí va solo a la anterior al rato.
+    function test_rapido_tambien_en_hyprland_hasta_que_avisa() {
         AltTab.autoIr = 100;
         evento({ ev: "compositor", name: "hyprland" });
+        verify(!AltTab.avisaAlSoltar);
         blanco("alttab").next();
         mostrar();
-        wait(300);
-        compare(Panels.current, "alt");
-        AltTab.cancel();
-        evento({ ev: "compositor", name: "sway" });
+        tryCompare(Panels, "current", "", 1000);
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+        verify(!AltTab.avisaAlSoltar);
+    }
+
+    // Un aviso de soltar Alt sin un Alt + Tab (Alt solo, en una app) no cuenta: no dice si el
+    // compositor avisa después de Tab.
+    function test_un_aviso_suelto_no_cuenta() {
+        AltTab.autoIr = 100;
+        evento({ ev: "compositor", name: "hyprland" });
         blanco("alttab").release();
         wait(AltTab.junto + 50);
+        verify(!AltTab.avisaAlSoltar);
         blanco("alttab").next();
         mostrar();
-        wait(300);
-        compare(Panels.current, "alt");
-        compare(mandados("focus_window"), []);
+        tryCompare(Panels, "current", "", 1000);
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+    }
+
+    // Con el aviso recibido en un Alt + Tab, ya no adivina (en cualquier compositor), toda la sesión.
+    function test_rapido_no_despues_de_un_aviso_en_un_alt_tab() {
+        AltTab.autoIr = 100;
+        for (const c of ["hyprland", "sway"]) {
+            AltTab._avisa = false;
+            Stub.proceso.escrito = [];
+            evento({ ev: "compositor", name: c });
+            blanco("alttab").next();
+            blanco("alttab").release();
+            compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }], c);
+            verify(AltTab.avisaAlSoltar, c);
+            wait(AltTab.junto + 50);
+            blanco("alttab").next();
+            mostrar();
+            wait(300);
+            compare(Panels.current, "alt", c);
+            AltTab.cancel();
+        }
     }
 
     // Abierto desde Ajustes o con `panel toggle`, nunca.
