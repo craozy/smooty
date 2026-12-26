@@ -293,6 +293,7 @@ TestCase {
         compare(Actualizaciones.out.get(0).line, "$ sudo pacman -Syu --noconfirm");
         compare(Actualizaciones.out.get(1).kind, "b");
         compare(Actualizaciones.out.get(2).kind, "i");
+        evento({ ev: "pkg_out", id: id, line: "$ paru -Sua --noconfirm" });
         // Termina con el kernel: en 0, aviso y «conviene reiniciar».
         estado(id, "ok", { pct: 100, reboot: true });
         compare(Actualizaciones.count, 0);
@@ -362,6 +363,7 @@ TestCase {
         const id = actualizar("clave");
         estado(id, "corriendo", { phase: "instalando", pct: 50 });
         compare(a.count, 3);
+        evento({ ev: "pkg_out", id: id, line: "$ paru -Sua --noconfirm" });
         estado(id, "ok", { pct: 100 });
         compare(a.count, 0);
         lista([], [], { checking: true });
@@ -393,10 +395,25 @@ TestCase {
     function test_sin_kernel_no_pide_reiniciar() {
         const id = actualizar("clave");
         estado(id, "corriendo", { phase: "instalando", pct: 50 });
+        evento({ ev: "pkg_out", id: id, line: "$ paru -Sua --noconfirm" });
         estado(id, "ok", { pct: 100, reboot: false });
         verify(!hay("up-reiniciar"));
         compare(Notifs.list[0].title, "Sistema actualizado");
         compare(Notifs.list[0].body, "3 paquetes actualizados");
+    }
+
+    // La tarjeta incluía lo de AUR pero el núcleo no lo corrió (se apagó «Incluir AUR» o ya no
+    // estaba el ayudante): cuenta solo lo que corrió y lo de AUR queda pendiente.
+    function test_cuenta_lo_que_de_verdad_corrio() {
+        const id = actualizar("clave");
+        estado(id, "corriendo", { phase: "instalando", pct: 50 });
+        evento({ ev: "pkg_out", id: id, line: "(1/2) upgrading mesa" });
+        compare(uno("up-cuantos").text, "3 paquetes");
+        estado(id, "ok", { pct: 100, reboot: false });
+        compare(uno("up-listo").text, "Listo: 2 paquetes actualizados");
+        compare(Notifs.list[0].body, "2 paquetes actualizados");
+        compare(Actualizaciones.list.aur.map(p => p.name), ["paru-bin"]);
+        compare(Actualizaciones.count, 1);
     }
 
     // pacman actualizó el kernel y después falló lo de AUR: el error y «conviene reiniciar».

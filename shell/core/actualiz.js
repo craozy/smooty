@@ -86,11 +86,24 @@ function summary(list, c, helper, t) {
         tr('{0} para bajar', mib(list, t)) + (hasKernel(list) ? tr(' · incluye el kernel') : '');
 }
 
-// Lo de una actualización recién pedida, que todavía prueba la contraseña: `n` paquetes,
-// `kernel` si está entre ellos. Después sigue como una instalación (ver Trabajo y `withState` en
-// paquetes.js).
-function jobFields(n, kernel) {
-    return { n: n, kernel: kernel, state: 'validando', phase: '', pct: 0, error: '', apps: [], reboot: false };
+// Lo de una actualización recién pedida, que todavía prueba la contraseña: `n` paquetes (`aur` de
+// ellos de AUR), `kernel` si está entre ellos. Después sigue como una instalación (ver Trabajo y
+// `withState` en paquetes.js); `aurRan` dice si el núcleo llegó a correr lo de AUR.
+function jobFields(n, kernel, aur) {
+    return { n: n, aur: aur, aurRan: false, kernel: kernel, state: 'validando', phase: '', pct: 0, error: '', apps: [], reboot: false };
+}
+
+// La actualización después de la línea `line` de la salida: el núcleo manda el comando de AUR
+// (`$ paru -Sua --noconfirm`) justo antes de correrlo.
+function withLine(job, line) {
+    if (!job || !job.aur || job.aurRan || !/^\$ \S+ -Sua --noconfirm$/.test(line))
+        return job;
+    return Object.assign({}, job, { aurRan: true });
+}
+
+// Cuántos paquetes se actualizaron de verdad: los de los repos y, si corrió, lo de AUR.
+function done(job) {
+    return job.n - (job.aurRan ? 0 : job.aur || 0);
 }
 
 // El aviso al terminar. `msg` traduce el error del núcleo.
@@ -99,7 +112,7 @@ function notice(job, t, msg) {
     if (job.state === 'ok')
         return {
             summary: tr(job.reboot ? 'Sistema actualizado: conviene reiniciar' : 'Sistema actualizado'),
-            body: job.reboot ? tr('Se actualizó el kernel') : job.n === 1 ? tr('1 paquete actualizado') : tr('{0} paquetes actualizados', job.n),
+            body: job.reboot ? tr('Se actualizó el kernel') : done(job) === 1 ? tr('1 paquete actualizado') : tr('{0} paquetes actualizados', done(job)),
             symbol: 'system_update_alt'
         };
     if (job.state === 'mal')

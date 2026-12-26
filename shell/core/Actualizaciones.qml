@@ -29,8 +29,6 @@ Singleton {
     signal wrong
 
     property bool _pedido: false
-    // Si la actualización que corre incluye lo de AUR.
-    property bool _aur: false
     property var _vaciada: null
 
     // Revisa ya, si no se está revisando.
@@ -47,8 +45,8 @@ Singleton {
         if (running || Core.pkgBusy || count === 0)
             return false;
         wrongPending = false;
-        _aur = U.aur(list, Config.c, Core.pkgHelper).length > 0;
-        trabajo.start(Core.updRun(password, _aur), U.jobFields(count, kernel), U.commands(list, Config.c, Core.pkgHelper)[0]);
+        const aur = U.aur(list, Config.c, Core.pkgHelper).length;
+        trabajo.start(Core.updRun(password, aur > 0), U.jobFields(count, kernel, aur), U.commands(list, Config.c, Core.pkgHelper)[0]);
         return true;
     }
 
@@ -74,10 +72,10 @@ Singleton {
                 root.wrongPending = true;
         }
         onUpdated: j => {
-            // Recién actualizado, en 0; lo de AUR queda si no se incluyó (o no había con qué).
+            // Recién actualizado, en 0; lo de AUR queda si no corrió.
             if (j.state === "ok") {
                 const l = root.list;
-                root._vaciada = Object.assign({}, l, { repo: [], aur: root._aur ? [] : l.aur, download: 0, checked: Date.now(), checking: false, error: "" });
+                root._vaciada = Object.assign({}, l, { repo: [], aur: j.aurRan ? [] : l.aur, download: 0, checked: Date.now(), checking: false, error: "" });
             }
         }
     }
@@ -88,6 +86,12 @@ Singleton {
         function onUpdChanged() {
             root._pedido = false;
             root._vaciada = null;
+        }
+
+        // El comando de AUR en la salida: el núcleo lo corre.
+        function onPkg(ev) {
+            if (ev.ev === "pkg_out" && trabajo.job && ev.id === trabajo.job.id)
+                trabajo.job = U.withLine(trabajo.job, String(ev.line));
         }
     }
 }

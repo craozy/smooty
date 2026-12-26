@@ -96,8 +96,8 @@ test('download_and_summary_texts', () => {
 // Actualizar todo sigue con lo mismo que una instalación de Paquetes (`withState` y `busy` de
 // paquetes.js), que además guarda si conviene reiniciar.
 test('update_job_keeps_the_reboot_and_never_goes_back', () => {
-    let j = Object.assign({ id: 7 }, U.jobFields(5, true));
-    assert.deepEqual(plain(j), { id: 7, n: 5, kernel: true, state: 'validando', phase: '', pct: 0, error: '', apps: [], reboot: false });
+    let j = Object.assign({ id: 7 }, U.jobFields(5, true, 0));
+    assert.deepEqual(plain(j), { id: 7, n: 5, aur: 0, aurRan: false, kernel: true, state: 'validando', phase: '', pct: 0, error: '', apps: [], reboot: false });
     j = Q.withState(j, { ev: 'pkg_state', id: 7, state: 'corriendo', phase: 'descargando', pct: 40 });
     j = Q.withState(j, { ev: 'pkg_state', id: 7, state: 'corriendo', phase: 'instalando', pct: 30 });
     assert.equal(j.pct, 40);
@@ -113,8 +113,31 @@ test('update_job_keeps_the_reboot_and_never_goes_back', () => {
     assert.equal(U.withState, undefined);
 });
 
+// Lo que de verdad se actualizó: lo de AUR cuenta solo si el núcleo lo corrió (manda su comando a
+// la salida justo antes).
+test('update_counts_what_actually_ran', () => {
+    let j = Object.assign({ id: 7 }, U.jobFields(5, false, 2));
+    assert.equal(U.done(j), 3);
+    j = U.withLine(j, '(1/3) upgrading mesa...');
+    assert.equal(U.done(j), 3);
+    assert.equal(U.withLine(j, '$ sudo pacman -Syu --noconfirm'), j);
+    j = U.withLine(j, '$ paru -Sua --noconfirm');
+    assert.equal(j.aurRan, true);
+    assert.equal(U.done(j), 5);
+    assert.equal(U.done(U.withLine(Object.assign({ id: 7 }, U.jobFields(5, false, 2)), '$ yay -Sua --noconfirm')), 5);
+    // Sin AUR en la tarjeta, nada cambia.
+    const sin = Object.assign({ id: 8 }, U.jobFields(4, false, 0));
+    assert.equal(U.withLine(sin, '$ paru -Sua --noconfirm'), sin);
+    assert.equal(U.done(sin), 4);
+    // El aviso usa lo que corrió.
+    const ok = Object.assign({}, Object.assign({ id: 9 }, U.jobFields(5, false, 2)), { state: 'ok' });
+    assert.equal(U.notice(ok).body, '3 paquetes actualizados');
+    assert.equal(U.notice(U.withLine(ok, '$ paru -Sua --noconfirm')).body, '5 paquetes actualizados');
+    assert.equal(U.notice(Object.assign({}, Object.assign({ id: 9 }, U.jobFields(2, false, 1)), { state: 'ok' })).body, '1 paquete actualizado');
+});
+
 test('update_notices', () => {
-    const ok = Object.assign({ id: 1 }, U.jobFields(23, false), { state: 'ok' });
+    const ok = Object.assign({ id: 1 }, U.jobFields(23, false, 0), { state: 'ok' });
     assert.deepEqual(plain(U.notice(ok)), { summary: 'Sistema actualizado', body: '23 paquetes actualizados', symbol: 'system_update_alt' });
     assert.deepEqual(plain(U.notice(Object.assign({}, ok, { n: 1 }))).body, '1 paquete actualizado');
     assert.deepEqual(plain(U.notice(Object.assign({}, ok, { reboot: true }))), { summary: 'Sistema actualizado: conviene reiniciar', body: 'Se actualizó el kernel', symbol: 'system_update_alt' });

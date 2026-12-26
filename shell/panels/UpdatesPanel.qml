@@ -154,7 +154,7 @@ Column {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             text: root.job && root.job.state === "ok"
-                ? I18n.t("Se actualizaron {0} paquetes", root.job.n) + (root.job.reboot ? I18n.t(". Conviene reiniciar: se actualizó el kernel") : "")
+                ? I18n.t("Se actualizaron {0} paquetes", U.done(root.job)) + (root.job.reboot ? I18n.t(". Conviene reiniciar: se actualizó el kernel") : "")
                 : I18n.t("No hay paquetes para actualizar")
             size: .86
             dim: true
@@ -545,6 +545,7 @@ Column {
         }
 
         Mono {
+            objectName: "up-cuantos"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: root.job ? I18n.t("{0} paquetes", root.job.n) : ""
@@ -578,7 +579,7 @@ Column {
         hecho: root.job !== null && root.job.state === "ok"
         nombre: root.job && root.job.state === "error" ? "up-fallo" : "up-listo"
         texto: !root.job ? "" : root.job.state === "error" ? I18n.msg(root.job.error) || I18n.t("Falló la actualización")
-            : I18n.t("Listo: {0} paquetes actualizados", root.job.n)
+            : I18n.t("Listo: {0} paquetes actualizados", U.done(root.job))
 
         Btn {
             objectName: "up-ver"
