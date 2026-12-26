@@ -53,6 +53,14 @@ function duration(name, c) {
     return k && DF[k].tr ? DF[k].tr : 0;
 }
 
+// Los paneles que se abren por atajo y toman el teclado aunque haya una ventana en pantalla
+// completa (Alt + Tab, la chuleta y los emojis): con ellos la barra pasa a la capa de arriba de
+// todo, porque Sway (y Hyprland y Niri con una de verdad) esconden la capa Top debajo de esa ventana.
+function over(name) {
+    const k = resolve(name);
+    return k === 'alt' || k === 'keys' || k === 'emoji';
+}
+
 // Los paneles donde se escribe apenas se abren: con ellos la barra pide todo el teclado.
 function typing(name) {
     return name === 'run' || name === 'clip' || name === 'ai' || name === 'emoji';

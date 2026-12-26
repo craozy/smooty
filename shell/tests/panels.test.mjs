@@ -41,6 +41,18 @@ test('df_matches_prototype', () => {
     });
 });
 
+test('over_fullscreen_only_the_ones_that_take_the_keyboard', () => {
+    // Alt + Tab, la chuleta y los emojis toman el teclado al abrirse por atajo: tienen que verse
+    // sobre una ventana en pantalla completa.
+    assert.deepEqual(Object.keys(plain(P.DF)).filter(k => P.over(k)).sort(), ['alt', 'emoji', 'keys']);
+    assert.equal(P.over(''), false);
+    assert.equal(P.over('ventanas'), true);
+    assert.equal(P.over('toString'), false);
+    // La barra, que los aloja, sube a Overlay solo con uno de ellos y vuelve a Top.
+    const bar = readFileSync(new URL('../bar/Bar.qml', import.meta.url), 'utf8');
+    assert.match(bar, /WlrLayershell\.layer: capa\.encima \? WlrLayer\.Overlay : WlrLayer\.Top/);
+});
+
 test('resolve_alias_and_unknown', () => {
     for (const k of Object.keys(plain(P.DF))) assert.equal(P.resolve(k), k);
     assert.deepEqual(plain(P.ALIAS), { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai', ventanas: 'alt', chuleta: 'keys', atajos: 'keys', emojis: 'emoji', juego: 'game' });

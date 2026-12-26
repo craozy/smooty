@@ -48,6 +48,11 @@ PanelWindow {
         alto: bar.alto
         sep: bar.sep
     }
+    // Alt + Tab, la chuleta y los emojis toman el teclado: tienen que verse también sobre una
+    // ventana en pantalla completa, que tapa la capa Top.
+    readonly property Capa capa: Capa {
+        screenName: bar.screen ? bar.screen.name : ""
+    }
 
     anchors {
         left: true
@@ -58,6 +63,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.namespace: "smooty-barra"
+    WlrLayershell.layer: capa.encima ? WlrLayer.Overlay : WlrLayer.Top
     // Con un panel de verdad abierto, todo el teclado: con OnDemand el compositor no lo da hasta
     // un clic, y un panel abierto por atajo o por la isla no se cerraría con Esc (ni se podría
     // escribir en el lanzador o el portapapeles). `host.typing` es parte de `host.opened`.
