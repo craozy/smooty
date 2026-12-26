@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prototipo de Smooty</title>
-<meta name="claude:search" content="Prototipo interactivo de una shell de escritorio para Wayland: una barra de islas que se transforman en paneles con animación de resorte. Trae un asistente de IA con un motor local y otro en la nube que cambia ajustes y ordena ventanas, un lanzador que entiende frases y busca e instala paquetes de los repos oficiales y de AUR, dictado, resumen de avisos y fondos creados a partir de una descripción. En Ajustes se ordena la barra, se elige el estilo de cada módulo y se buscan, rotan y animan fondos. Estilo Material 3 Expressive, tipo rice de Linux.">
+<meta name="claude:search" content="Prototipo interactivo de una shell de escritorio para Wayland: una barra de islas que se transforman en paneles con animación de resorte. Trae un asistente de IA con un motor local y otro en la nube que cambia ajustes y ordena ventanas, un lanzador que entiende frases y busca e instala paquetes de los repos oficiales y de AUR, dictado, resumen de avisos y fondos creados a partir de una descripción. Suma módulos de actualizaciones del sistema con la salida embebida, velocidad de internet en vivo, temporizador y Pomodoro, y la batería de los auriculares Bluetooth. En Ajustes se ordena la barra, se elige el estilo de cada módulo y se buscan, rotan y animan fondos. Estilo Material 3 Expressive, tipo rice de Linux.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..800&display=swap">
@@ -107,7 +107,7 @@ body.sep:not(.continua) #bar .pill.jl::after{content:'';position:absolute;left:0
 .mu[data-s=ambiente]::before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(60% 140% at 16% 50%,color-mix(in oklab,oklch(.66 .17 calc(var(--mh) + 40)) 64%,transparent),transparent),radial-gradient(75% 160% at 82% 40%,color-mix(in oklab,oklch(.52 .16 var(--mh)) 60%,transparent),transparent)}
 .sv{position:relative;display:flex;align-items:center;gap:.3rem;transition:--v var(--ds) var(--es)}
 .vm .sk{display:none;width:2.4rem;height:1.1rem;overflow:visible}.sk .l{fill:none;stroke:var(--pri);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}.sk .a{fill:color-mix(in oklab,var(--pri) 28%,transparent)}
-.vm[data-s=iconos] .vt:not(.vp),.vm[data-s=anillo] .vt,.vm[data-s=onda] .vt{display:none}
+.vm[data-s=iconos] .vt:not(.vp,.hpv),.vm[data-s=anillo] .vt,.vm[data-s=onda] .vt{display:none}
 .vm[data-s=onda] .sk{display:block}.vm[data-s=texto] .sv+.sv{margin-left:.25rem}
 .vm[data-s=anillo]{gap:.3rem;padding:0 .4rem}
 .vm[data-s=anillo] .sv{width:calc(var(--bar) - .55rem);height:calc(var(--bar) - .55rem);justify-content:center}
@@ -458,6 +458,56 @@ body.calma *{transition:none!important;animation:none!important}
 .pkst{display:flex;align-items:center;gap:.6rem;font-weight:650}.pkst .dim{margin-left:auto;font-weight:500}
 .pkpb{margin:0;max-height:9rem;overflow:auto;padding:.6rem .8rem;border-radius:.8rem;background:var(--surface);font:500 .78rem/1.5 'JetBrains Mono',monospace;white-space:pre}
 .pkhint{display:flex;flex-wrap:wrap;gap:.4rem;padding:.2rem .3rem .4rem}.pkhint button{padding:.35rem .8rem;border-radius:1rem;background:var(--s2);font:600 .85rem 'JetBrains Mono',monospace}
+/* actualizaciones: ícono con número, solo número o punto */
+.up{gap:.4rem}.upn{min-width:1.25rem;height:1.25rem;padding:0 .35rem;border-radius:1rem;background:var(--ter);color:var(--onter);font-size:.8rem;display:grid;place-items:center;font-weight:750}.upn:empty{display:none}
+.up[data-s=numero] .upi{display:none}.up[data-s=numero]:has(.upn:empty) .upi{display:inline-block}
+.up[data-s=numero]{padding-right:.3rem}.up[data-s=numero]:has(.upn:empty){padding-right:.85rem}
+.up[data-s=numero] .upn{height:calc(var(--bar) - .6rem);min-width:calc(var(--bar) - .6rem);padding:0 .75rem;border-radius:calc((var(--bar) - .6rem)/2*min(1,var(--rk)));background:var(--pri);color:var(--onpri);font-size:.94rem}
+.up[data-s=punto]{position:relative}.up[data-s=punto] .upn{position:absolute;left:calc(50% + .22rem);top:calc(50% - .72rem);width:.6rem;height:.6rem;min-width:0;padding:0;font-size:0;box-shadow:0 0 0 2px var(--surface)}
+.up.run .upi{animation:upb 1.1s ease-in-out infinite}@keyframes upb{50%{translate:0 .18rem}}
+/* velocidad de internet */
+.nt{gap:.55rem}.nv{display:flex;align-items:center;gap:.2rem}.nv b{font-weight:800;color:var(--pri)}.nvu b{color:var(--ter)}
+.nv .num{min-width:4.6rem}.nti,.nsk{display:none}
+.nt[data-s=bajada] .nvu{display:none}
+.nt[data-s=grafico]{gap:.45rem}.nt[data-s=grafico] .nv{display:none}.nt[data-s=grafico] .nti{display:inline-block;color:var(--pri)}.nt[data-s=grafico] .nsk{display:block;width:3.4rem;height:1.25rem;overflow:visible}
+.sk .u{fill:none;stroke:var(--ter);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+/* temporizador: anillo, texto o píldora con barra */
+.tm{gap:.45rem}.tmr{position:relative;display:grid;place-items:center}
+.tmr svg{display:none;position:absolute;inset:0;width:100%;height:100%;rotate:-90deg;overflow:visible}.tmr circle{fill:none;stroke-width:3.4}.tmr .k{stroke:var(--s3)}.tmr .p{stroke:var(--pri);stroke-linecap:round}
+.tmt{display:none;font-weight:700}.tm.on .tmt{display:inline}.tm.ps .tmt{opacity:.55}
+.tm.on[data-s=anillo]{padding:0 .8rem 0 .25rem}.tm.on[data-s=anillo] .tmr{width:calc(var(--bar) - .5rem);height:calc(var(--bar) - .5rem)}.tm.on[data-s=anillo] svg{display:block}.tm.on[data-s=anillo] .tmr .i{font-size:.95rem}
+.tm.on[data-s=pildora]{padding:0 .3rem 0 .75rem}
+.tm.on[data-s=pildora] .tmt{display:grid;place-items:center;position:relative;overflow:hidden;height:calc(var(--bar) - .6rem);padding:0 .8rem .12rem;border-radius:calc((var(--bar) - .6rem)/2*min(1,var(--rk)));background:var(--pric);color:var(--onpric)}
+.tm.on[data-s=pildora] .tmt::after{content:'';position:absolute;left:.55rem;bottom:.3rem;height:3px;width:calc((100% - 1.1rem)*var(--tp,0)/100);border-radius:2px;background:currentColor}
+.tm.br .tmr .p{stroke:var(--ter)}.tm.br[data-s=pildora] .tmt{background:var(--ter);color:var(--onter)}.tm.br .tmr .i{color:var(--ter)}
+.tm.pz{animation:tmpz .75s var(--es) 3}@keyframes tmpz{40%{scale:1.16;background:var(--pri);color:var(--onpri)}}
+/* auriculares en el estado */
+.hp.lo .i,.hp.lo .vt{color:var(--err)}
+/* panel de actualizaciones */
+.upk{display:flex;align-items:center;gap:.5rem}.upk .btn{height:2.4rem;min-width:2.4rem;padding:0}.upk .think{padding:0}
+.upl{display:grid;gap:.1rem;max-height:min(19rem,42vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--s3) transparent;margin:0 -.4rem;padding:0 .4rem}
+.upr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.7rem;align-items:center;min-height:2.4rem;padding:.25rem .6rem;border-radius:calc(.9rem*var(--rk));font-weight:600}.upr:hover{background:var(--s1)}
+.upr .mono{font-size:.78rem;color:var(--dim);white-space:nowrap}.upr .mono b{color:var(--pri);font-weight:650}
+.upr .kn{font-size:.72rem;font-weight:750;padding:.05rem .45rem;margin-left:.4rem;border-radius:.5rem;background:var(--pric);color:var(--onpric)}
+.upok{display:grid;justify-items:center;gap:.4rem;padding:1.4rem 1rem;text-align:center}.upok>.i{font-size:2.4rem;color:var(--pri)}
+/* panel de velocidad */
+.ncd{display:grid;gap:.35rem;padding:.85rem 1rem}.ncd .nvv{font-size:1.5rem;font-weight:800;margin-left:auto}.ncd .nl{font-weight:650}.ncd .nl b{color:var(--pri)}.ncd.u .nl b{color:var(--ter)}
+.nbig{width:100%;height:3.6rem;display:block;overflow:visible}.ncd.u .sk .l{stroke:var(--ter)}.ncd.u .sk .a{fill:color-mix(in oklab,var(--ter) 28%,transparent)}
+/* panel del temporizador */
+.tmbig{position:relative;width:min(15rem,80%);aspect-ratio:1;justify-self:center;display:grid;place-items:center}
+.tmbig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.tmbig .k{fill:none;stroke:var(--s2);stroke-width:3.5}.tmbig .p{fill:none;stroke:var(--pri);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.tmbig.br .p{stroke:var(--ter)}.tmbig>div{position:relative;display:grid;justify-items:center;gap:.25rem;text-align:center}.tmbig>div>span{font-size:.88rem;max-width:11rem}.tmbig b{font-size:3.1rem;font-weight:800;letter-spacing:-.03em;line-height:1}
+.tmc{display:flex;gap:.4rem;justify-content:center}.tmc i{width:.6rem;height:.6rem;border-radius:50%;background:var(--s3);transition:background .2s,scale var(--ds) var(--es)}.tmc i.on{background:var(--pri)}.tmc i.at{background:var(--pri);scale:1.35}
+.tmk{display:grid;grid-template-columns:3.6rem minmax(0,1fr) 3.6rem;gap:.4rem}.tmk .btn{height:3.4rem;width:100%;padding:0}.tmk .btn.p{border-radius:1.7rem}.tmk .btn.p.on{border-radius:calc(1rem*var(--rk))}
+.tmp{flex-wrap:nowrap;gap:.3rem}.tmp .fch{flex:1 1 0;justify-content:center;padding:0 .4rem;white-space:nowrap}
+.tmin{height:2.75rem;padding:0 .4rem 0 1rem;flex:1 1 9rem}.tmin input{font:600 1rem 'JetBrains Mono',monospace}.tmin.bad{box-shadow:inset 0 0 0 2px var(--err)}
+.tmk .btn:disabled{opacity:.38;pointer-events:none}
+.tmx{justify-self:center;padding:.3rem .8rem;border-radius:1rem;font-size:.8rem;font-weight:600;color:var(--dim);opacity:.75;box-shadow:inset 0 0 0 1px var(--s3)}.tmx:hover{opacity:1}.tmx[aria-pressed=true]{opacity:1;color:var(--ter);box-shadow:inset 0 0 0 1.5px var(--ter)}
+/* auriculares: batería por pieza */
+.hpc{display:grid;grid-template-columns:2.6rem minmax(0,1fr);gap:.1rem .8rem;align-items:center;padding:.7rem .9rem}.hpc .tx{display:grid}
+.hpl{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem}
+.hpb{display:inline-flex;align-items:center;gap:.4rem;height:2rem;padding:0 .7rem 0 .55rem;border-radius:1rem;background:var(--s2);font-size:.86rem;font-weight:650}
+.hpb i{width:.45rem;height:1rem;border-radius:.2rem;background:linear-gradient(to top,var(--pri) calc(var(--v)*1%),var(--s3) 0)}.hpb.lo i{background:linear-gradient(to top,var(--err) calc(var(--v)*1%),var(--s3) 0)}.hpb.lo{color:var(--err)}
 </style>
 </head>
 <body class="blur">
@@ -475,7 +525,7 @@ body.calma *{transition:none!important;animation:none!important}
   </div>
   <div>
     <button class="pill mu" id="mus" data-open="music" aria-label="Música"><span class="mc" id="mcov"><svg class="rg" viewBox="0 0 40 40" aria-hidden="true"><circle class="k" cx="20" cy="20" r="17.5"/><circle class="p" cx="20" cy="20" r="17.5" pathLength="100" stroke-dasharray="0 100"/></svg><span class="cv"></span></span><span class="eq" id="eq"><s></s><s></s><s></s><s></s><s></s></span><span id="song" class="cut sg"></span></button>
-    <button class="pill vm stat" id="p-ctl" data-open="ctl" aria-label="Centro de control"><span class="sv" id="gwifi"><span class="i" id="iwifi">wifi</span><span class="num vt" id="wifip"></span></span><span class="sv" id="gvol"><span class="i" id="ivol">volume_up</span><span id="volp" class="num vt vp"></span></span><span class="sv ba" id="gbat"><span class="i" id="ibat">battery_5_bar</span><span class="num vt" id="batp"></span></span></button>
+    <button class="pill vm stat" id="p-ctl" data-open="ctl" aria-label="Centro de control"><span class="sv" id="gwifi"><span class="i" id="iwifi">wifi</span><span class="num vt" id="wifip"></span></span><span class="sv" id="gvol"><span class="i" id="ivol">volume_up</span><span id="volp" class="num vt vp"></span></span><span class="sv hp" id="ghp"><span class="i">headphones</span><span class="num vt hpv" id="hpp"></span></span><span class="sv ba" id="gbat"><span class="i" id="ibat">battery_5_bar</span><span class="num vt" id="batp"></span></span></button>
     <button class="pill bl" id="p-bell" data-open="notes" aria-label="Notificaciones"><span class="i bli" id="ibell">notifications</span><span class="badge" id="nb"></span></button>
     <button class="pill aj" id="p-set" data-open="set" aria-label="Ajustes"><span class="i aji">tune</span><span class="i ajg">settings</span><span class="ajt">Ajustes</span></button>
   </div>
@@ -487,6 +537,9 @@ body.calma *{transition:none!important;animation:none!important}
   <div class="pill we" id="p-wea"><span class="wew"><span class="i">partly_cloudy_day</span><span class="num">26°</span></span><span class="wed num">máx 31° · mín 19°</span></div>
   <div class="pill tr" id="p-tray" aria-label="Bandeja"><span class="trw"><span class="i">forum</span><span class="i">sports_esports</span><span class="i">cloud_done</span></span><span class="i trc">chevron_left</span></div>
   <div class="pill lg" id="p-lang" aria-label="Idioma del teclado: español"><span class="i lgi">keyboard</span><span class="lgt">ES</span></div>
+  <button class="pill up" id="p-upd" data-open="upd" aria-label="Actualizaciones"><span class="i upi">system_update_alt</span><span class="num upn"></span></button>
+  <button class="pill nt" id="p-net" data-open="net" aria-label="Velocidad de internet"><span class="i nti">speed</span><span class="nv"><b>↓</b><span class="num ndv"></span></span><span class="nv nvu"><b>↑</b><span class="num nuv"></span></span><svg class="sk nsk" viewBox="0 0 40 16" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/><path class="u"/></svg></button>
+  <button class="pill tm" id="p-tim" data-open="tim" aria-label="Temporizador"><span class="tmr"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="k" cx="20" cy="20" r="17.5"/><circle class="p" cx="20" cy="20" r="17.5" pathLength="100" stroke-dasharray="0 100"/></svg><span class="i">timer</span></span><span class="num tmt"></span></button>
   <button class="pill pw" id="p-pow" data-open="pow" aria-label="Apagar"><span class="i">power_settings_new</span><span class="pwt">Apagar</span></button>
 </div>
 <section id="cfg" aria-label="Ajustes">
@@ -520,13 +573,14 @@ body.calma *{transition:none!important;animation:none!important}
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),lerp=(a,b,t)=>a+(b-a)*t;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),ic=n=>`<span class="i">${n}</span>`;
 /* ---------- configuración ---------- */
-const DEF={barra:'islas',lugar:'arriba',abrir:'transforma',rebote:50,velocidad:100,redondez:100,alto:40,separacion:8,opacidad:86,blur:'si',escala:100,letra:'Google Sans Flex',fuente:'wallpaper',fondo:0,semilla:0,estilo:'vibrante',modo:'oscuro',tema:'jacaranda',calma:'no',mods:{izq:['run','tags','title'],cen:['clock'],der:['ai','mus','tray','ctl','bell','set']},fecha:'si',segundos:'no',formato:'24',tags:'formas',cancion:'si',volnum:'si',reloj:'clasico',musica:'clasico',estado:'iconos',sistema:'texto',bateria:'si',lanzador:'icono',titulo:'texto',clima:'clasico',avisos:'insignia',campana:'si',apagar:'icono',bandeja:'iconos',idioma:'texto',ajustes:'icono',grupos:[],divisor:'si',rotar:'no',cada:'60',orden:'azar',porEsc:'no',fe:null,pausa:'completa'};
+const DEF={barra:'islas',lugar:'arriba',abrir:'transforma',rebote:50,velocidad:100,redondez:100,alto:40,separacion:8,opacidad:86,blur:'si',escala:100,letra:'Google Sans Flex',fuente:'wallpaper',fondo:0,semilla:0,estilo:'vibrante',modo:'oscuro',tema:'jacaranda',calma:'no',mods:{izq:['run','tags','title'],cen:['clock'],der:['ai','mus','tray','upd','ctl','bell','set']},fecha:'si',segundos:'no',formato:'24',tags:'formas',cancion:'si',volnum:'si',reloj:'clasico',musica:'clasico',estado:'iconos',sistema:'texto',bateria:'si',lanzador:'icono',titulo:'texto',clima:'clasico',avisos:'insignia',campana:'si',apagar:'icono',bandeja:'iconos',idioma:'texto',ajustes:'icono',grupos:[],divisor:'si',rotar:'no',cada:'60',orden:'azar',porEsc:'no',fe:null,pausa:'completa',actualiz:'icono',ocultarAct:'si',revisar:'6',incAur:'si',trafico:'ambos',unidad:'mb',tempo:'anillo',foco:25,corto:5,largo:15,ciclos:4,pdnd:'si',auris:'ambos'};
 let C=structuredClone(DEF);try{C={...DEF,...JSON.parse(localStorage.getItem('smooty')||localStorage.getItem('islas')||'{}')}}catch{}
-const MO={ai:['Asistente','auto_awesome','#p-ai'],run:['Launcher','apps','#p-run'],tags:['Espacios','workspaces','#tags'],title:['Título de ventana','title','#title'],clock:['Fecha y hora','schedule','#p-clock'],mus:['Música','music_note','#mus'],sys:['Uso del sistema','memory','#p-sys'],wea:['Clima','partly_cloudy_day','#p-wea'],tray:['Bandeja','widgets','#p-tray'],lang:['Idioma del teclado','keyboard','#p-lang'],ctl:['Red, volumen y batería','wifi','#p-ctl'],bell:['Notificaciones','notifications','#p-bell'],set:['Ajustes','tune','#p-set'],pow:['Apagar','power_settings_new','#p-pow']},ZN=[['izq','Izquierda'],['cen','Centro'],['der','Derecha']];
+const MO={ai:['Asistente','auto_awesome','#p-ai'],upd:['Actualizaciones','system_update_alt','#p-upd'],net:['Velocidad de internet','speed','#p-net'],tim:['Temporizador','timer','#p-tim'],run:['Launcher','apps','#p-run'],tags:['Espacios','workspaces','#tags'],title:['Título de ventana','title','#title'],clock:['Fecha y hora','schedule','#p-clock'],mus:['Música','music_note','#mus'],sys:['Uso del sistema','memory','#p-sys'],wea:['Clima','partly_cloudy_day','#p-wea'],tray:['Bandeja','widgets','#p-tray'],lang:['Idioma del teclado','keyboard','#p-lang'],ctl:['Red, volumen y batería','wifi','#p-ctl'],bell:['Notificaciones','notifications','#p-bell'],set:['Ajustes','tune','#p-set'],pow:['Apagar','power_settings_new','#p-pow']},ZN=[['izq','Izquierda'],['cen','Centro'],['der','Derecha']];
 /* estilos por módulo: clave en C, opciones y nombre de la tarjeta */
 const ST={tags:['tags',[['formas','Formas'],['pildoras','Píldoras'],['numeros','Números'],['rastro','Rastro']],'Espacios'],clock:['reloj',[['clasico','Clásico'],['pildora','Píldora'],['insignia','Insignia']],'Reloj'],mus:['musica',[['clasico','Clásico'],['mini','Mini'],['ambiente','Ambiente']],'Música'],ctl:['estado',[['iconos','Íconos'],['texto','Texto'],['anillo','Anillo']],'Estado: red, volumen y batería'],sys:['sistema',[['texto','Texto'],['anillo','Anillo'],['onda','Onda']],'Sistema: CPU y GPU'],
  run:['lanzador',[['icono','Ícono'],['texto','Texto'],['puntos','Puntos']],'Launcher'],title:['titulo',[['texto','Texto'],['icono','Con ícono'],['pildora','Píldora']],'Título de ventana'],wea:['clima',[['clasico','Clásico'],['pildora','Píldora'],['detalle','Detalle']],'Clima'],bell:['avisos',[['insignia','Insignia'],['punto','Punto'],['contador','Contador']],'Notificaciones'],
- pow:['apagar',[['icono','Ícono'],['acento','Acento'],['texto','Texto']],'Apagar'],tray:['bandeja',[['iconos','Íconos'],['recuadros','Recuadros'],['plegada','Plegada']],'Bandeja'],lang:['idioma',[['texto','Texto'],['icono','Con ícono'],['pildora','Píldora']],'Idioma del teclado'],set:['ajustes',[['icono','Ícono'],['giro','Giro'],['texto','Texto']],'Ajustes']};
+ pow:['apagar',[['icono','Ícono'],['acento','Acento'],['texto','Texto']],'Apagar'],tray:['bandeja',[['iconos','Íconos'],['recuadros','Recuadros'],['plegada','Plegada']],'Bandeja'],lang:['idioma',[['texto','Texto'],['icono','Con ícono'],['pildora','Píldora']],'Idioma del teclado'],set:['ajustes',[['icono','Ícono'],['giro','Giro'],['texto','Texto']],'Ajustes'],
+ upd:['actualiz',[['icono','Ícono con número'],['numero','Solo número'],['punto','Punto']],'Actualizaciones'],net:['trafico',[['ambos','Bajada y subida'],['bajada','Solo bajada'],['grafico','Gráfico']],'Velocidad de internet'],tim:['tempo',[['anillo','Anillo'],['texto','Texto'],['pildora','Píldora con barra']],'Temporizador y Pomodoro']};
 for(const m in ST){const[k,o]=ST[m];if(!o.some(x=>x[0]===C[k]))C[k]=DEF[k]}
 {const seen=new Set(),m=C.mods||{};C.mods={};for(const[z]of ZN)C.mods[z]=(Array.isArray(m[z])?m[z]:[]).filter(k=>MO[k]&&!seen.has(k)&&seen.add(k));if(!seen.size)C.mods=structuredClone(DEF.mods)}
 if(!['si','no'].includes(C.divisor))C.divisor='si';if(!['si','no'].includes(C.rotar))C.rotar='no';if(!['15','30','60','180','dia'].includes(String(C.cada)))C.cada='60';C.cada=String(C.cada);if(!['azar','orden'].includes(C.orden))C.orden='azar';if(!['si','no'].includes(C.porEsc))C.porEsc='no';if(!['completa','ventana','nunca'].includes(C.pausa))C.pausa='completa';gnorm();
@@ -777,7 +831,7 @@ function pvTick(dt,t){if(tab!=='modulos'||!$('#cfg').classList.contains('on')||!
  $$('#setb .pv .eq').forEach(q=>[...q.children].forEach((e,i)=>e.style.transform=`scaleY(${lvl(i,5,t,1)})`));
  $$('#setb .pv .mc .p').forEach(c=>c.setAttribute('stroke-dasharray',`${((t/80)%100).toFixed(1)} 100`));
  const V=[74+10*Math.sin(t/2300),52+24*Math.sin(t/1500),78-5*Math.sin(t/4100)],S=[fC(t),fG(t)];
- $$('#setb .pv.vm').forEach(el=>{const q=el.classList.contains('stat'),v=q?V:S;el.querySelectorAll('.sv').forEach((g,i)=>{g.style.setProperty('--v',v[i].toFixed(1));const x=g.querySelector('.vt'),s=Math.round(v[i])+' %';if(x&&x.textContent!==s)x.textContent=s;if(!q)skSet(g,Array.from({length:14},(_,j)=>(i?fG:fC)(t-(13-j)*240)))})});
+ $$('#setb .pv.vm').forEach(el=>{const q=el.classList.contains('stat'),v=q?V:S;el.querySelectorAll('.sv:not(.hp)').forEach((g,i)=>{g.style.setProperty('--v',v[i].toFixed(1));const x=g.querySelector('.vt'),s=Math.round(v[i])+' %';if(x&&x.textContent!==s)x.textContent=s;if(!q)skSet(g,Array.from({length:14},(_,j)=>(i?fG:fC)(t-(13-j)*240)))})});
  return !still()&&!document.hidden}
 function goCard(m){requestAnimationFrame(()=>{const c=$('#mc-'+m);if(!c)return;c.scrollIntoView({block:'start',behavior:still()?'auto':'smooth'});const st=document.documentElement.style;if(!still())try{c.animate([{transform:'scale(.97)'},{transform:'none'}],{duration:parseFloat(st.getPropertyValue('--ds'))*1000,easing:st.getPropertyValue('--es')})}catch{}})}
 function popEl(e){if(still())return;const st=document.documentElement.style;try{e.animate([{transform:'scale(.9)'},{transform:'none'}],{duration:parseFloat(st.getPropertyValue('--ds'))*1000,easing:st.getPropertyValue('--es')})}catch{}}
@@ -790,7 +844,7 @@ function anim(w,out){if(still())return null;const s=$('#p-set'),p=(vis(s)?s:$('#
 function power(){return head('Apagar')+sdRow()+`<div class="list">${[['lock','Bloquear','lock'],['bedtime','Suspender','fake'],['restart_alt','Reiniciar','fake'],['power_settings_new','Apagar','fake']].map(([i,l,a])=>`<button class="it" data-act="${a}"><span class="ico">${ic(i)}</span><span>${l}</span></button>`).join('')}</div><p class="dim sm">En la demo solo funciona Bloquear.</p>`}
 /* ordenar la barra: los módulos se deslizan a su nuevo lugar */
 /* si no entra, esconde lo menos importante en vez de superponerlo */
-const FIT=['#title','#song','#p-wea','#p-lang','#p-tray','#p-sys','#volp','#cdate','#p-ai','#mus','#p-run'];
+const FIT=['#title','#song','#p-net','#p-wea','#p-lang','#p-tray','#p-sys','#ghp','#volp','#p-upd','#cdate','#p-ai','#mus','#p-run'];
 function fit(){FIT.forEach(s=>$(s).classList.remove('nf'));const bad=()=>{joinUI();const a=$$('#bar .pill').filter(e=>e.offsetWidth),T=$('#title'),j=C.barra!=='continua';return a.some((e,i)=>i&&e.offsetLeft<a[i-1].offsetLeft+a[i-1].offsetWidth+(j&&e.classList.contains('jl')?-1:2))||a.length&&(a[0].offsetLeft<0||a.at(-1).offsetLeft+a.at(-1).offsetWidth>$('#bar').clientWidth+1)||T.offsetWidth&&T.closest('#bar')&&T.offsetWidth<64};for(const s of FIT){if(!bad())break;if($(s).closest('#bar'))$(s).classList.add('nf')}joinUI();isl()}
 /* módulos agrupados: sin fondo propio (gi) y pegados al vecino visible del mismo grupo (jl) */
 function joinUI(){const G=new Map();C.grupos.forEach((g,i)=>g.forEach(m=>G.set(m,i)));for(const m in MO)if(!zoneOf(m))$(MO[m][2]).classList.remove('gi','jl');
@@ -1264,6 +1318,8 @@ document.addEventListener('pointerdown',e=>{const b=dBtn(e);if(!b||!AIS.f.dict||
 document.addEventListener('pointerup',()=>{if(dP){clearTimeout(dP);dP=0;dStart();setTimeout(dStop,1800)}else if(DI.on&&!DI.down)dStop()});
 /* puesta en marcha: el asistente se suma una vez a la barra de quien ya tenía la suya guardada */
 if(C.iaMig!==1){if(!ZN.some(([z])=>C.mods[z].includes('ai')))C.mods.der.unshift('ai');C.iaMig=1;gnorm()}
+/* tanda 3: las actualizaciones se suman una vez, antes del estado */
+if(C.t3Mig!==1){if(!ZN.some(([z])=>C.mods[z].includes('upd'))){const d=C.mods.der,g=gOf('ctl'),i=d.indexOf(g?g[0]:'ctl');d.splice(i<0?d.length:i,0,'upd')}C.t3Mig=1;gnorm()}
 if(Array.isArray(C.iaPal)&&C.iaPal.length===3)TH.ia=C.iaPal;else{delete C.iaPal;if(C.tema==='ia')C.tema='jacaranda'}
 $('#p-ai').hidden=!AIS.f.asis;
 document.fonts?.ready.then(()=>{fit();pvFit()});addEventListener('resize',()=>{fit();center();place();wins();moveTag();pvFit()});
@@ -1342,6 +1398,149 @@ document.addEventListener('keydown',e=>{const t=e.target;if(!t||!t.id)return;
  if((t.id==='q'||t.id==='pq'||t.id==='pkpw')&&e.key==='Tab'){e.preventDefault();e.stopPropagation();lTab(PQ.tab==='apps'?'paq':'apps',PQ.q);return}
  if(t.id==='pq'){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();const n=Math.max(1,PQ.hits.length);PQ.sel=(PQ.sel+(e.key==='ArrowDown'?1:-1)+n)%n;pkR();$('#pres .sel')?.scrollIntoView({block:'nearest'})}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();$(`#pres [data-pk="${PQ.sel}"]`)?.click()}}
  else if(t.id==='pkpw'){if(e.key==='Enter'){e.preventDefault();e.stopPropagation();pkGo()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();PQ.v=null;pkPaint();$('#pq')?.focus()}}},true);
+/* ---------- tanda 3: actualizaciones, velocidad de internet, temporizador y auriculares ---------- */
+for(const[k,o]of[['revisar',['1','6','24']],['unidad',['mb','mbit']],['ocultarAct',['si','no']],['incAur',['si','no']],['pdnd',['si','no']],['auris',['ambos','icono','ocultar']]])if(!o.includes(String(C[k])))C[k]=DEF[k];
+for(const[k,a,b]of[['foco',5,60],['corto',1,15],['largo',5,30],['ciclos',2,8]])C[k]=cl(Math.round(+C[k]||DEF[k]),a,b);
+const t3cfg=m=>`<button class="btn sq" data-mcfg="${m}" aria-label="Ajustes del módulo" title="Ajustes del módulo">${ic('tune')}</button>`,thk=l=>`<span class="think" role="status" aria-label="${l}"><s></s><s></s><s></s></span>`;
+/* actualizaciones: checkupdates (pacman-contrib) para los repos oficiales y paru -Qua (o yay) para AUR. [nombre, versión instalada, nueva, repo] */
+const UPO=[['linux','6.18.1.arch1-1','6.18.2.arch1-1','core'],['linux-firmware','20251125-1','20251211-1','core'],['systemd','258.2-1','258.3-1','core'],['glibc','2.42+r33-1','2.42+r41-1','core'],['openssl','3.6.0-1','3.6.1-1','core'],['curl','8.17.0-1','8.18.0-1','core'],['git','2.52.0-1','2.52.1-1','core'],['python','3.14.2-1','3.14.2-2','core'],['mesa','1:25.3.1-1','1:25.3.2-1','extra'],['nvidia-utils','580.105.08-1','580.119.02-1','extra'],['firefox','146.0-1','146.0.1-1','extra'],['pipewire','1:1.4.9-1','1:1.4.10-1','extra'],['wireplumber','0.5.12-1','0.5.13-1','extra'],['hyprland','0.52.2-1','0.53.0-1','extra'],['qt6-base','6.10.1-1','6.10.1-2','extra'],['mpv','1:0.41.0-1','1:0.41.0-2','extra'],['noto-fonts-emoji','1:2.051-1','1:2.053-1','extra'],['lib32-mesa','1:25.3.1-1','1:25.3.2-1','multilib'],['steam','1.0.0.85-2','1.0.0.85-3','multilib']];
+const UPA=[['zen-browser-bin','1.18.2b-1','1.18.3b-1','aur'],['paru-bin','2.1.0-1','2.1.0-2','aur'],['proton-ge-custom-bin','1:10.25-1','1:10.26-1','aur'],['wlogout','1.2.2-1','1.2.2-2','aur']];
+const UP={o:UPO.slice(),a:UPA.slice(),last:Date.now()-12*6e4,chk:0,v:'list',job:null,bad:0,n:-1};
+const upAur=()=>C.incAur==='si',upN=()=>UP.o.length+(upAur()?UP.a.length:0),upK=()=>UP.o.some(p=>p[0]==='linux');
+const upCmd=()=>['sudo pacman -Syu --noconfirm',...(upAur()&&UP.a.length?['paru -Sua --noconfirm']:[])];
+const upMiB=()=>Math.round((UP.o.length?612.4:0)+(upAur()?UP.a.length*41.3:0)).toLocaleString('es-AR')+' MiB';
+const agoT=ms=>{const m=Math.floor(ms/6e4);return m<1?'recién':m<60?`hace ${m} min`:`hace ${Math.floor(m/60)} h`},durT=m=>{m=Math.max(1,m);return m>=60?`${Math.floor(m/60)} h${m%60?` ${m%60} min`:''}`:`${m} min`};
+const upRow=p=>`<div class="upr" role="listitem"><span class="cut">${esc(p[0])}${p[0]==='linux'?'<span class="kn">kernel</span>':''}</span><span class="mono">${esc(p[1])} → <b>${esc(p[2])}</b></span><span class="pkr${p[3]==='aur'?' aur':''}">${p[3]}</span></div>`;
+function upP(){DF.upd.w=UP.v==='run'?34:30;if(UP.job&&UP.v==='run')return upRun();if(UP.v==='conf'&&upN())return upConf();const n=upN(),j=UP.job,ok=j&&j.st==='ok';
+ const chk=`<div class="upk dim sm">${ic('schedule')}<span class="grow">${UP.chk?'Buscando actualizaciones…':`Revisado ${agoT(Date.now()-UP.last)} · la próxima en ${durT(+C.revisar*60-Math.floor((Date.now()-UP.last)/6e4))}`}</span><button class="btn" data-up="chk" aria-label="Buscar actualizaciones ahora" title="Buscar ahora"${UP.chk?' disabled':''}>${UP.chk?thk('Buscando'):ic('refresh')}</button></div>`;
+ if(!n)return head('Actualizaciones',t3cfg('upd'))+`<div class="upok">${ic('check_circle')}<b>Está todo al día</b><span class="dim sm">${ok?`Se actualizaron ${j.n} paquetes${j.k?'. Conviene reiniciar: se actualizó el kernel':''}`:'No hay paquetes para actualizar'}</span>${ok&&j.k?`<button class="btn t" data-open="pow">${ic('restart_alt')}Reiniciar</button>`:''}</div>`+chk+(!upAur()&&UP.a.length?`<p class="dim sm">AUR tiene ${UP.a.length} pendientes, pero no se incluye: lo cambiás en Ajustes del módulo.</p>`:'');
+ return head(`${n} actualizaciones`,t3cfg('upd'))+chk+`<div class="upl" role="list" aria-label="Paquetes para actualizar"><div class="pkh dim sm">${ic('verified')}Repos oficiales · ${UP.o.length}</div>${UP.o.length?UP.o.map(upRow).join(''):'<div class="dim sm" style="padding:.3rem .6rem .5rem">Nada en core, extra ni multilib.</div>'}${upAur()?`<div class="pkh dim sm">${ic('groups')}AUR · ${UP.a.length}</div>${UP.a.length?UP.a.map(upRow).join(''):'<div class="dim sm" style="padding:.3rem .6rem .5rem">Nada en AUR.</div>'}`:''}</div>`+
+ `<div class="row"><span class="dim sm grow">${upMiB()} para bajar${upAur()?'':' · sin AUR'}</span><button class="btn p" data-up="all">${ic('system_update_alt')}Actualizar todo</button></div>`}
+function upConf(){const A=upAur()&&UP.a.length;
+ return head('Actualizar todo')+`<div class="pkv"><div class="pkc"><span class="ico">${ic('system_update_alt')}</span><span class="pkt"><b class="cut">${upN()} paquetes</b></span><span></span><span class="dim sm">${UP.o.length} de los repos oficiales${A?` y ${UP.a.length} de AUR`:''} · ${upMiB()} para bajar${upK()?' · incluye el kernel':''}</span></div>
+ ${A?`<div class="pkw">${ic('warning')}<span>Con <code class="mono">--noconfirm</code> los paquetes de AUR se compilan sin mostrarte qué cambió en su PKGBUILD. Si alguno cambió de mantenedor, miralo antes en Paquetes.</span></div>`:''}
+ <pre class="iacmd">${esc(upCmd().join('\n'))}</pre>
+ <div class="pkpw"><div class="field${UP.bad?' bad':''}">${ic('lock')}<input id="uppw" type="password" data-focus placeholder="Contraseña de sudo" aria-label="Contraseña de sudo" autocomplete="off"></div><button class="btn p" data-up="go">${ic('system_update_alt')}Actualizar</button></div>
+ <span class="dim sm">${UP.bad?'<b style="color:var(--err)">Contraseña incorrecta.</b> ':''}La contraseña se le pasa a sudo durante esta actualización${A?', también cuando paru la pide':''}: no se guarda ni queda en ningún registro.</span>
+ <div class="row"><button class="btn" data-up="back">${ic('arrow_back')}Volver</button></div></div>`}
+function upRun(){const j=UP.job,ok=j.st==='ok';
+ return `<div class="pkv"><div class="pkst">${ok?ic('check_circle'):thk('Actualizando')}<span id="upst">${ok?'Sistema actualizado':esc(j.fase)}</span><span class="dim sm mono">${j.n} paquetes</span></div>
+ <div class="pkbar" aria-hidden="true"><s id="upbar" style="width:${j.pct}%"></s></div>
+ <pre class="pko" id="upo" aria-live="polite">${j.out.map(pkLn).join('\n')}</pre>
+ ${ok?`<div class="acard done">${ic('check_circle')}<b>Listo: ${j.n} paquetes actualizados</b><button class="btn" data-up="ok">Ver estado</button></div>${j.k?`<div class="acard">${ic('restart_alt')}<b>Conviene reiniciar: se actualizó el kernel</b><button class="btn t" data-open="pow">Reiniciar</button></div>`:''}`:'<span class="dim sm">Podés cerrar el panel: la actualización sigue y te avisa cuando termina.</span>'}</div>`}
+function upLines(){const o=UP.o,a=upAur()?UP.a:[],n=o.length,k=upK(),L=[],add=(f,t)=>L.push([f,t]),f=p=>`${p[0]}-${p[2]}`;
+ if(n){add('Sincronizando las bases de datos',':: Synchronizing package databases...');for(const r of['core','extra','multilib'])add('',` ${r} downloading...`);add('',':: Starting full system upgrade...');add('','resolving dependencies...');add('','looking for conflicting packages...');add('','');add('',`Packages (${n}) ${o.map(f).join('  ')}`);add('','');add('','Total Download Size:    612.40 MiB');add('','Total Installed Size:  2184.73 MiB');add('','Net Upgrade Size:        14.06 MiB');add('','');add('',':: Proceed with installation? [Y/n] ');
+  add(`Descargando ${upMiB()}`,':: Retrieving packages...');o.forEach(p=>add('',` ${f(p)}-x86_64 downloading...`));
+  add('Verificando','checking keyring...');add('','checking package integrity...');add('','loading package files...');add('','checking for file conflicts...');add('','checking available disk space...');
+  add(`Actualizando ${n} paquetes`,':: Processing package changes...');o.forEach((p,i)=>add('',`(${i+1}/${n}) upgrading ${p[0]}`));
+  const H=['Arming ConditionNeedsUpdate...',...(k?['Updating module dependencies...','Updating linux initcpios...']:[]),'Reloading system manager configuration...','Restarting marked services...','Updating icon theme caches...','Updating the desktop file MIME type cache...'];
+  add('Últimos ajustes',':: Running post-transaction hooks...');H.forEach((h,i)=>{const ini=h.includes('initcpios');add(ini?'Regenerando el initramfs':'',`(${i+1}/${H.length}) ${h}`);if(ini){add('',"==> Building image from preset: /etc/mkinitcpio.d/linux.preset: 'default'");add('','==> Image generation successful')}})}
+ if(a.length){add('',`$ paru -Sua --noconfirm`);add('Resolviendo AUR',':: Resolving dependencies...');add('','');add('',`Aur (${a.length})  ${a.map(f).join('  ')}`);add('','');add('',':: Downloading PKGBUILDs...');add('',' PKGBUILDs up to date');
+  a.forEach(p=>{add(`Compilando ${p[0]}`,`==> Making package: ${p[0]} ${p[2]} (${new Date().toUTCString().slice(0,16)})`);add('','==> Retrieving sources...');add('','==> Validating source files with sha256sums...');add('','==> Entering fakeroot environment...');add('','==> Starting package()...');add('',`==> Finished making: ${p[0]} ${p[2]}`)});
+  add('Instalando lo de AUR',':: Processing package changes...');a.forEach((p,i)=>add('',`(${i+1}/${a.length}) upgrading ${p[0]}`));add('',':: Running post-transaction hooks...');add('','(1/1) Arming ConditionNeedsUpdate...')}
+ return L.map(([f,t],i)=>[f,Math.round((i+1)/L.length*100),t])}
+function upPaint(){redraw('upd');const o=$('#upo');if(o)o.scrollTop=o.scrollHeight}
+function upGo(){const i=$('#uppw'),pw=i?i.value:'';if(!pw){i&&i.focus();return}
+ if(i)i.value='';if(pw.length<3){UP.bad=1;upPaint();setTimeout(()=>$('#uppw')?.focus(),0);return}UP.bad=0;
+ const L=upLines(),A=upAur(),j=UP.job={out:[`$ ${upCmd()[0]}`],pct:0,fase:'Empezando…',st:'run',i:0,n:upN(),k:upK()};UP.v='run';upPaint();upSync();
+ const step=()=>{if(UP.job!==j)return;if(j.i>=L.length){j.st='ok';j.pct=100;UP.o=[];if(A)UP.a=[];UP.last=Date.now();upSync();upPaint();
+   NT=NT.filter(x=>x.t!=='Actualizaciones');push({i:'system_update_alt',t:j.k?'Sistema actualizado: conviene reiniciar':'Sistema actualizado',b:j.k?'Se actualizó el kernel':`${j.n} paquetes actualizados`,h:'ahora'});return}
+  const[f,pc,t]=L[j.i++];if(f)j.fase=f+'…';j.pct=pc;j.out.push(t);
+  const o=$('#upo');if(o){const end=o.scrollTop+o.clientHeight>=o.scrollHeight-8;o.insertAdjacentHTML('beforeend','\n'+pkLn(t));if(end)o.scrollTop=o.scrollHeight;$('#upbar').style.width=pc+'%';$('#upst').textContent=j.fase}
+  setTimeout(step,still()?20:t.includes('downloading')?240:/Making package|initcpios|Starting package/.test(t)?650:60+Math.random()*90)};
+ setTimeout(step,still()?0:300)}
+/* la isla: el número salta cuando cambia; sin pendientes se esconde (si está marcado) cuando su panel ya se cerró */
+function upSync(){const e=$('#p-upd'),n=upN(),t=n?String(n):'',b=e.querySelector('.upn'),r=!!(UP.job&&UP.job.st==='run');if(b.textContent!==t){b.textContent=t;if(UP.n>=0)popEl(b)}UP.n=n;e.classList.toggle('run',r);
+ e.setAttribute('aria-label',r?'Actualizaciones: actualizando':n?`Actualizaciones: ${n} pendientes`:'Actualizaciones: todo al día');
+ const h=C.ocultarAct==='si'&&!n&&!r&&!PN.some(p=>p.n==='upd');if(e.hidden!==h){e.hidden=h;fit()}}
+/* velocidad de internet: tráfico simulado, en ráfagas; con movimiento reducido cambia más despacio */
+const NS={d:0,u:0,td:0,tu:0,H:{d:Array(60).fill(0),u:Array(60).fill(0)},tg:[0,0],bt:0,k:0};
+function nStep(){const on=R.wifi;if(NS.bt--<=0){const r=Math.random();NS.tg=r<.2?[8e6+Math.random()*3.2e7,2e5+Math.random()*1.4e6]:r<.65?[4e5+Math.random()*2.6e6,5e4+Math.random()*4e5]:[2e4+Math.random()*2e5,8e3+Math.random()*8e4];NS.bt=2+Math.floor(Math.random()*6)}
+ const k=still()?.2:.6,j=still()?.02:.2;for(const[x,i]of[['d',0],['u',1]]){NS[x]=on?Math.max(0,lerp(NS[x],NS.tg[i],k)*(1+(Math.random()-.5)*j)):0;NS.H[x].push(NS[x]);NS.H[x].shift()}NS.td+=NS.d;NS.tu+=NS.u}
+const n1=v=>v.toLocaleString('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1});
+const nF=v=>C.unidad==='mbit'?(v*8>=1e6?`${n1(v*8/1e6)} Mbit/s`:`${Math.round(v*8/1e3)} kbit/s`):v>=1e6?`${n1(v/1e6)} MB/s`:`${Math.round(v/1e3)} KB/s`;
+const nT=v=>v>=1e9?`${n1(v/1e9)} GB`:`${Math.round(v/1e6)} MB`,nN=a=>{const m=Math.max(...a,1)*1.15;return a.map(v=>v/m*100)};
+function nIsl(){const d=nF(NS.d),u=nF(NS.u);for(const e of $$('.nt')){const a=e.querySelector('.ndv'),b=e.querySelector('.nuv');if(a.textContent!==d)a.textContent=d;if(b.textContent!==u)b.textContent=u;
+  const g=e.querySelector('.nsk');if(g&&g.getClientRects().length){const[x,y]=skp(nN(NS.H.d.slice(-20))),[,z]=skp(nN(NS.H.u.slice(-20)));g.children[0].setAttribute('d',x);g.children[1].setAttribute('d',y);g.children[2].setAttribute('d',z)}}
+ $('#p-net').setAttribute('aria-label',`Velocidad de internet: bajada ${d}, subida ${u}`)}
+function netP(){const w=R.wifi;return head('Velocidad de internet',t3cfg('net'))+`<div class="row dim sm">${ic(w?'wifi':'wifi_off')}<span class="grow">wlan0 · ${w?'Wi-Fi «Casa 5G»':'sin conexión'}</span>${w?`<span>Señal ${R.sig} %</span>`:''}</div>`+
+ [['d','Bajada','↓'],['u','Subida','↑']].map(([k,l,a])=>`<div class="card ncd${k==='u'?' u':''}"><div class="row"><span class="nl"><b>${a}</b> ${l}</span><b class="num nvv" id="nv-${k}"></b></div><svg class="sk nbig" id="ng-${k}" viewBox="0 0 40 16" preserveAspectRatio="none" aria-hidden="true"><path class="a"/><path class="l"/></svg><div class="row dim sm"><span class="grow">Últimos 60 s</span><span>Pico <b class="num" id="np-${k}" style="color:var(--on)"></b></span></div></div>`).join('')+`<p class="dim sm" id="ntd"></p>`}
+function nPan(){if(!$('#nv-d'))return;for(const k of['d','u']){const H=NS.H[k],[x,y]=skp(nN(H)),g=$('#ng-'+k);g.firstChild.setAttribute('d',x);g.lastChild.setAttribute('d',y);$('#nv-'+k).textContent=nF(NS[k]);$('#np-'+k).textContent=nF(Math.max(...H))}
+ $('#ntd').innerHTML=`Hoy: <b style="color:var(--on)">${nT(NS.td)}</b> bajados · <b style="color:var(--on)">${nT(NS.tu)}</b> subidos`}
+/* temporizador y Pomodoro: el prototipo puede ir 60 veces más rápido para probar el final */
+const TMR={tab:'pomo',fast:0,P:{ph:'foco',n:1,left:0,tot:0,run:0},T:{left:0,tot:0,run:0,set:300},dw:null,last:0,err:0};
+const pDur=ph=>60*(ph==='foco'?C.foco:ph==='corto'?C.corto:C.largo),pLab=P=>P.ph==='foco'?`Concentración ${P.n} de ${C.ciclos}`:P.ph==='corto'?'Descanso corto':'Descanso largo';
+const durS=s=>{const m=Math.floor(s/60),r=s%60;return[m?m===1?'1 minuto':m+' minutos':'',r?r===1?'1 segundo':r+' segundos':''].filter(Boolean).join(' y ')};
+const WAV=(()=>{let d='';for(let i=0;i<=480;i++){const t=i/480*Math.PI*2,q=43.5+1.3*Math.sin(t*18);d+=(i?'L':'M')+(50+q*Math.sin(t)).toFixed(2)+' '+(50-q*Math.cos(t)).toFixed(2)}return d})();
+function pLoad(ph,n){const P=TMR.P;P.ph=ph;P.n=n;P.run=0;P.tot=P.left=pDur(ph)}
+function pNext(){const P=TMR.P;P.run=0;if(P.ph==='foco'){const lg=P.n>=C.ciclos;pLoad(lg?'largo':'corto',P.n);return lg?C.largo:C.corto}pLoad('foco',P.ph==='largo'?1:P.n+1);return 0}
+function tmDnd(){const on=C.pdnd==='si'&&TMR.P.run&&TMR.P.ph==='foco';if(on&&TMR.dw===null){TMR.dw=R.dnd;R.dnd=1;sync()}else if(!on&&TMR.dw!==null){R.dnd=TMR.dw;TMR.dw=null;sync()}}
+const tmA=()=>[TMR.P,TMR.T].find(A=>A.tot>0&&A.run)||[TMR.P,TMR.T].find(A=>A.tot>0&&A.left<A.tot)||null;
+function tmEnd(k){let b;if(k==='T'){const T=TMR.T;T.run=0;T.tot=T.left=0;b=`Pasaron ${durS(T.set)}`}
+ else{const P=TMR.P,ph=P.ph,n=P.n,m=pNext();tmDnd();b=ph==='foco'?['Terminó la concentración',`Tomate ${m} minutos`]:ph==='largo'?['Terminó el descanso largo','Arrancá otra tanda cuando quieras']:['Terminó el descanso',`A concentrarse: ${n+1} de ${C.ciclos}`]}
+ push(k==='T'?{i:'timer',t:'Terminó el temporizador',b,h:'ahora'}:{i:'timer',t:b[0],b:b[1],h:'ahora'});tmPulse();redraw('tim')}
+function tmPulse(){const e=$('#p-tim');if(still()||!vis(e))return;e.classList.remove('pz');e.offsetWidth;e.classList.add('pz');clearTimeout(tmPulse.t);tmPulse.t=setTimeout(()=>e.classList.remove('pz'),2400)}
+function tmTick(){const now=performance.now(),dt=TMR.last?Math.min(2,(now-TMR.last)/1000):0;TMR.last=now;for(const k of['P','T']){const A=TMR[k];if(!A.run)continue;A.left-=dt*(TMR.fast?60:1);if(A.left<=0){A.left=0;tmEnd(k)}}tmDnd();tmIsl();tmPan()}
+function tmIsl(){const A=tmA(),e=$('#p-tim'),on=!!A,was=e.classList.contains('on'),t=on?mmss(Math.ceil(A.left)):'',p=on?A.left/A.tot*100:0,x=e.querySelector('.tmt');
+ e.classList.toggle('on',on);e.classList.toggle('ps',on&&!A.run);e.classList.toggle('br',on&&A===TMR.P&&A.ph!=='foco');if(x.textContent!==t)x.textContent=t;e.style.setProperty('--tp',p.toFixed(1));e.querySelector('.tmr .p').setAttribute('stroke-dasharray',`${p.toFixed(1)} 100`);
+ e.setAttribute('aria-label',on?`${A===TMR.P?'Pomodoro, '+pLab(A).toLowerCase():'Temporizador'}: quedan ${t}${A.run?'':', en pausa'}`:'Temporizador');if(on!==was)fit()}
+const tmRing=(br,t,sub)=>`<div class="tmbig${br?' br':''}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="k" cx="50" cy="50" r="43.5"/><path class="p" id="tmbp" d="${WAV}" pathLength="100" stroke-dasharray="100 100"/></svg><div><b class="num" id="tmbt">${t}</b><span class="dim" id="tmph">${sub}</span></div></div>`;
+function timP(){const P=TMR.P,T=TMR.T,po=TMR.tab==='pomo',go=T.tot>0;let h=head('Temporizador',t3cfg('tim'))+`<div class="seg wtab ltab" role="tablist" aria-label="Modo">${[['pomo','Pomodoro','timer'],['tim','Temporizador','hourglass_top']].map(([k,l,i])=>`<button role="tab" data-tmt="${k}" aria-pressed="${TMR.tab===k}" aria-selected="${TMR.tab===k}">${ic(i)}${l}</button>`).join('')}</div>`;
+ if(po){const lg=P.n>=C.ciclos;h+=tmRing(P.ph!=='foco',mmss(Math.ceil(P.left)),pLab(P))+`<div class="tmc" role="img" aria-label="Ciclo ${P.n} de ${C.ciclos}">${Array.from({length:C.ciclos},(_,i)=>`<i class="${i<P.n-1||(i===P.n-1&&P.ph!=='foco')?'on':i===P.n-1?'at':''}"></i>`).join('')}</div>`+
+  `<div class="tmk"><button class="btn" data-tm="preset" aria-label="Reiniciar" title="Reiniciar">${ic('restart_alt')}</button><button class="btn p${P.run?' on':''}" data-tm="pgo">${ic(P.run?'pause':'play_arrow')}${P.run?'Pausar':P.left<P.tot?'Seguir':'Iniciar'}</button><button class="btn" data-tm="pskip" aria-label="Saltar a la siguiente fase" title="Saltar">${ic('skip_next')}</button></div>`+
+  `<p class="dim sm" style="text-align:center">${P.ph==='foco'?`Después: descanso ${lg?'largo':'corto'} de ${lg?C.largo:C.corto} min`:`Después: concentración ${P.ph==='largo'?1:P.n+1} de ${C.ciclos}`}${C.pdnd==='si'?'<br>No molestar se activa mientras te concentrás':''}</p>`}
+ else h+=tmRing(false,mmss(Math.ceil(go?T.left:T.set)),go?T.run?'Falta':'En pausa':'Elegí cuánto')+(go?'':`<div class="fcs tmp" role="group" aria-label="Duración">${[1,5,10,15,30].map(m=>`<button class="fch" data-tmp="${m*60}" aria-pressed="${T.set===m*60}">${m} min</button>`).join('')}</div><label class="field tmin${TMR.err?' bad':''}">${ic('edit')}<input id="tmin" placeholder="Otro: mm:ss" aria-label="Otra duración, en minutos y segundos" autocomplete="off" spellcheck="false" inputmode="numeric"></label>${TMR.err?'<span class="sm" style="color:var(--err)">Escribilo como 7:30 o 45.</span>':''}`)+
+  `<div class="tmk"><button class="btn" data-tm="tcancel" aria-label="Cancelar" title="Cancelar"${go?'':' disabled'}>${ic('close')}</button><button class="btn p${T.run?' on':''}" data-tm="tgo">${ic(T.run?'pause':'play_arrow')}${T.run?'Pausar':go?'Seguir':'Iniciar'}</button><button class="btn" data-tm="tplus" aria-label="Sumar un minuto" title="Sumar un minuto">${ic('add')}</button></div>`;
+ return h+`<button class="tmx" data-tm="fast" aria-pressed="${!!TMR.fast}" title="Control solo del prototipo">${TMR.fast?'Demo acelerada ×60':'Acelerar demo ×60'}</button>`}
+function tmPan(){const b=$('#tmbt');if(!b)return;const T=TMR.T,A=TMR.tab==='pomo'?TMR.P:T,tot=A.tot||T.set,left=A.tot?A.left:T.set,t=mmss(Math.ceil(left)),v=tot?left/tot*100:100,p=$('#tmbp');if(b.textContent!==t)b.textContent=t;p.setAttribute('stroke-dasharray',`${v.toFixed(2)} 100`);p.style.opacity=v<.3?0:1}
+const tmParse=s=>{const m=/^\s*(\d{1,3})(?:\s*:\s*(\d{1,2}))?\s*$/.exec(s);if(!m||+(m[2]||0)>59)return 0;const v=+m[1]*60+ +(m[2]||0);return v>0&&v<=999*60?v:0};
+function tmDo(a,v){const P=TMR.P,T=TMR.T;
+ if(a==='pgo'){if(!P.tot)pLoad('foco',1);P.run^=1}else if(a==='pskip')pNext();else if(a==='preset')pLoad('foco',1);
+ else if(a==='tgo'){if(!T.tot){T.tot=T.left=T.set}T.run^=1}else if(a==='tcancel'){T.run=0;T.tot=T.left=0}else if(a==='tplus'){if(T.tot){T.tot+=60;T.left+=60}else{T.set=Math.min(999*60,T.set+60)}}
+ else if(a==='fast')TMR.fast^=1;else if(a==='tab')TMR.tab=v;else if(a==='set'){T.set=v;TMR.err=0}
+ TMR.last=performance.now();tmDnd();tmIsl();redraw('tim')}
+/* auriculares: viven en la isla de red, volumen y batería */
+const HPS={on:1,l:80,r:76,c:45,last:null};
+const hpOn=()=>!!(HPS.on&&R.bt),hpLv=()=>Math.min(HPS.l,HPS.r),hpTxt=()=>`I ${HPS.l} % · D ${HPS.r} % · Estuche ${HPS.c} %`;
+function hpF(){const on=hpOn(),v=hpLv();$$('.hp').forEach(e=>{e.hidden=!on||C.auris==='ocultar';e.classList.toggle('lo',v<=15);e.style.setProperty('--v',v)});$$('.hpv').forEach(e=>{e.hidden=C.auris!=='ambos';if(e.textContent!==v+' %')e.textContent=v+' %'});const g=$('#ghp');if(g)g.title=`Auriculares: ${hpTxt()}`}
+const hpCard=()=>hpOn()?`<div class="card hpc"><span class="ico">${ic('headphones')}</span><span class="tx"><b>Auriculares</b><span class="dim sm">Conectados por Bluetooth</span></span><div class="hpl" role="group" aria-label="Batería: izquierdo ${HPS.l} %, derecho ${HPS.r} %, estuche ${HPS.c} %">${[['I',HPS.l],['D',HPS.r],['Estuche',HPS.c]].map(([s,v])=>`<span class="hpb${v<=15?' lo':''}" style="--v:${v}" aria-hidden="true"><i></i>${s} ${v} %</span>`).join('')}</div></div>`:'';
+function hpDo(a){if(a==='tog'){HPS.on^=1;if(HPS.on)push({i:'bluetooth_connected',t:'Auriculares conectados',b:hpTxt(),h:'ahora'})}
+ else if(a==='low'){if(hpLv()>15){HPS.l=15;HPS.r=17;HPS.c=40;push({i:'battery_alert',t:'Auriculares con poca batería: 15 %',b:'Guardalos un rato en el estuche para cargarlos',h:'ahora'})}else{HPS.l=80;HPS.r=76;HPS.c=45}}
+ sync();redraw('ctl');if($('#cfg').classList.contains('on')&&tab==='bluetooth')view()}
+VW.bluetooth=()=>grp('',rw('Bluetooth','',sw('bt','Bluetooth')),...(R.bt?[rw('Auriculares',HPS.on?`Conectados · ${hpTxt()}`:'Vinculados, sin conectar',`<button class="btn${HPS.on?'':' t'}" data-hp="tog">${HPS.on?'Desconectar':'Conectar'}</button>`,'headphones'),rw('Joystick','Vinculado',`<button class="btn t">Conectar</button>`,'sports_esports'),rw('Buscar dispositivos','',`<button class="btn p">Buscar</button>`,'add')]:[]))+
+ (R.bt&&HPS.on?grp('Prueba del prototipo',rw('Batería baja de los auriculares','Avisa cuando llegan a 15 %',`<button class="btn" data-hp="low">${hpLv()<=15?'Cargarlos':'Bajar a 15 %'}</button>`,'battery_alert')):'');
+/* ajustes de cada módulo en su tarjeta de Módulos */
+const mrowsB=mrows;mrows=function(m){const x={upd:()=>[rw('Ocultar si no hay actualizaciones','',sc('ocultarAct','Ocultar si no hay actualizaciones')),rw('Revisar cada','',seg('revisar',[['1','1 h'],['6','6 h'],['24','1 día']])),rw('Incluir AUR','Al actualizar todo también corre paru -Sua --noconfirm',sc('incAur','Incluir AUR')),rw('De dónde salen','Usa checkupdates (pacman-contrib) y paru o yay','<span></span>','info')],
+ net:()=>[rw('Unidad','',seg('unidad',[['mb','MB/s'],['mbit','Mbit/s']])),rw('Interfaz','La que tiene la ruta por defecto: hoy wlan0','<span></span>','router')],
+ tim:()=>[rx(rg('foco','Concentración',5,60,' min')),rx(rg('corto','Descanso',1,15,' min')),rx(rg('largo','Descanso largo',5,30,' min')),rx(rg('ciclos','Ciclos antes del descanso largo',2,8,'')),rw('No molestar durante la concentración','Los avisos se guardan sin mostrarse',sc('pdnd','No molestar durante la concentración'))],
+ ctl:()=>[rw('Auriculares','Batería de los auriculares Bluetooth, al lado del volumen',seg('auris',[['ambos','Ícono y porcentaje'],['icono','Solo ícono'],['ocultar','Ocultar']]))]}[m];return mrowsB(m)+(x?x().join(''):'')};
+/* vistas previas de Módulos: el temporizador se ve andando aunque esté quieto */
+function t3pv(){if(tab!=='modulos'||!$('#cfg').classList.contains('on'))return;const t=performance.now()/1000;let f=0;
+ $$('#setb .pv.tm').forEach(e=>{if(!e.classList.contains('on')){e.classList.add('on');f=1}e.classList.remove('ps','pz');const l=1500-(t*9)%1500,p=(l/1500*100).toFixed(1);e.querySelector('.tmt').textContent=mmss(Math.ceil(l));e.style.setProperty('--tp',p);e.querySelector('.tmr .p').setAttribute('stroke-dasharray',`${p} 100`)});
+ $$('#setb .pv.up .upn').forEach(e=>{const v=String(upN()||23);if(e.textContent!==v){e.textContent=v;f=1}});if(f)pvFit()}
+/* enganches con la shell */
+const syncB=sync;sync=function(){t3Sync();syncB()};
+const flagsB=flags;flags=function(){hpF();flagsB()};
+function t3Sync(){upSync();hpF();const P=TMR.P;if(P.n>C.ciclos)P.n=C.ciclos;if(!P.run&&P.left===P.tot&&P.tot!==pDur(P.ph))pLoad(P.ph,P.n);tmIsl();nIsl();const h=hpOn()+':'+HPS.l;if(HPS.last!==null&&HPS.last!==h)setTimeout(()=>redraw('ctl'));HPS.last=h}
+Object.assign(DF,{upd:{s:'#p-upd',w:30,a:'r',f:upP},net:{s:'#p-net',w:24,a:'r',f:netP,after:nPan},tim:{s:'#p-tim',w:24,a:'r',f:timP,after:tmPan}});
+DF.ctl.f=P=>ctl(P).replace('<div class="opt">',hpCard()+'<div class="opt">');
+const openT3=open;open=function(n){if(n==='upd'&&!(cur&&cur.n==='upd')){UP.v=UP.job&&UP.job.st==='run'?'run':'list';UP.bad=0}openT3(n);if(n==='upd'){const o=$('#upo');if(o)o.scrollTop=o.scrollHeight}};
+IDX.push(['Actualizaciones del sistema','modulos','upd'],['Revisar actualizaciones cada','modulos','upd'],['Incluir AUR al actualizar','modulos','upd'],['Ocultar si no hay actualizaciones','modulos','upd'],['checkupdates, paru y yay','modulos','upd'],['Velocidad de internet','modulos','net'],['Unidad: MB/s o Mbit/s','modulos','net'],['Temporizador','modulos','tim'],['Pomodoro, concentración y descansos','modulos','tim'],['No molestar durante la concentración','modulos','tim'],['Batería de los auriculares','modulos','ctl'],['Auriculares Bluetooth, conectar','bluetooth']);
+const refocus=s=>{const e=$(s);if(e)e.focus({preventScroll:true})};
+document.addEventListener('click',e=>{const q=s=>e.target.closest(s);let b;
+ if(b=q('[data-mcfg]')){e.stopPropagation();const m=b.dataset.mcfg;cfg('modulos');goCard(m);return}
+ if(b=q('[data-up]')){e.stopPropagation();const a=b.dataset.up,f=document.activeElement===b;
+  if(a==='chk'){if(UP.chk)return;UP.chk=1;upPaint();setTimeout(()=>{UP.chk=0;UP.last=Date.now();upPaint();if(f)refocus('[data-up="chk"]')},still()?150:1400)}
+  else if(a==='all'){UP.v='conf';UP.bad=0;upPaint();setTimeout(()=>refocus('#uppw'),0)}else if(a==='go')upGo();else if(a==='back'||a==='ok'){UP.v='list';upPaint();if(f)refocus('[data-up="all"],[data-up="chk"]')}return}
+ if(b=q('[data-tm],[data-tmp],[data-tmt]')){e.stopPropagation();const f=document.activeElement===b,d=b.dataset;if(d.tmt)tmDo('tab',d.tmt);else if(d.tmp)tmDo('set',+d.tmp);else tmDo(d.tm);if(f)refocus(d.tmt?`[data-tmt="${d.tmt}"]`:d.tmp?`[data-tmp="${d.tmp}"]`:`[data-tm="${d.tm}"]`);return}
+ if(b=q('[data-hp]')){e.stopPropagation();hpDo(b.dataset.hp);refocus(`[data-hp="${b.dataset.hp}"]`);return}},true);
+document.addEventListener('keydown',e=>{const t=e.target;if(!t||!t.id)return;
+ if(t.id==='uppw'){if(e.key==='Enter'){e.preventDefault();e.stopPropagation();upGo()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();UP.v='list';UP.bad=0;upPaint();refocus('[data-up="all"]')}}
+ else if(t.id==='tmin'&&e.key==='Enter'){e.preventDefault();e.stopPropagation();const v=tmParse(t.value);if(v){TMR.T.set=v;tmDo('tgo')}else{TMR.err=1;redraw('tim');refocus('#tmin')}}},true);
+document.addEventListener('input',e=>{if(e.target.id!=='tmin')return;const v=tmParse(e.target.value);if(v){TMR.T.set=v;TMR.err=0;$$('[data-tmp]').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.tmp===v));tmPan()}},true);
+/* arranque de la tanda 3 */
+pLoad('foco',1);for(let i=0;i<60;i++)nStep();NS.d=12.4e6;NS.u=3.2e5;NS.tg=[NS.d,NS.u];NS.bt=4;NS.td=3.2e9;NS.tu=4.1e8;NS.H.d[59]=NS.d;NS.H.u[59]=NS.u;
+flags();sync();setInterval(()=>{tmTick();if(++NS.k%4===0){nStep();nIsl();nPan();upSync()}t3pv()},250);
 }
 </script>
 </body>
