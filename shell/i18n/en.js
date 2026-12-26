@@ -1339,7 +1339,7 @@ var T = {
     'Al apagarlo todo vuelve a como estaba, salvo lo que cambies a mano mientras tanto.': 'When you turn it off everything goes back as it was, except what you change by hand in the meantime.',
     'Apagar el modo juego': 'Turn off game mode',
     'Encendido con el juego': 'On with the game',
-    'Encendido · Rendimiento': 'On · Performance',
+    'Encendido · {0}': 'On · {0}',
     'Se enciende solo con un juego': 'Turns on by itself with a game',
     'Rendimiento y juegos': 'Performance and games',
     'Lo puso el Modo juego': 'Set by Game mode',

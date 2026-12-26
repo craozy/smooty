@@ -1,6 +1,7 @@
 import QtQuick
 import "../core"
 import "../widgets"
+import "../core/juego.js" as J
 
 // El mosaico ancho del modo juego en el Centro de control, como `gmTile` del prototipo: el ícono,
 // el nombre y cómo está. Un clic lo prende o lo apaga.
@@ -13,6 +14,12 @@ Item {
     readonly property bool checked: ModoJuego.on
     readonly property bool pressed: area.pressed
     readonly property color fg: checked ? tile.th.onpri : tile.th.on
+    // El perfil de energía de ahora (el núcleo puede no haberlo cambiado todavía); vacío sin
+    // power-profiles-daemon.
+    readonly property string perfil: {
+        const p = Core.power ? J.PERFILES.find(x => x[0] === Core.power.current) : null;
+        return p ? I18n.t(p[1]) : "";
+    }
 
     implicitHeight: Math.max(3.7 * em, textos.implicitHeight + 1.2 * em)
     scale: escala.value
@@ -57,7 +64,7 @@ Item {
         Label {
             objectName: "estado"
             width: parent.width
-            text: ModoJuego.on ? (ModoJuego.auto ? I18n.t("Encendido con el juego") : I18n.t("Encendido · Rendimiento"))
+            text: ModoJuego.on ? (ModoJuego.auto ? I18n.t("Encendido con el juego") : tile.perfil ? I18n.t("Encendido · {0}", tile.perfil) : I18n.t("Encendido"))
                 : Config.c.jAuto === "si" ? I18n.t("Se enciende solo con un juego") : I18n.t("Apagado")
             color: tile.fg
             opacity: .8

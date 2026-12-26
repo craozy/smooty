@@ -139,7 +139,13 @@ TestCase {
         mouseClick(mosaico);
         verify(ModoJuego.on);
         verify(mosaico.checked);
+        // El perfil de verdad: hasta que el núcleo lo cambie, el de antes.
+        compare(hijo(mosaico, "estado").text, "Encendido · Equilibrado");
+        perfil("performance");
         compare(hijo(mosaico, "estado").text, "Encendido · Rendimiento");
+        // Sin power-profiles-daemon, solo encendido.
+        perfil("", [], "Falta power-profiles-daemon.");
+        compare(hijo(mosaico, "estado").text, "Encendido");
         mouseClick(mosaico);
         verify(!ModoJuego.on);
     }
@@ -161,6 +167,9 @@ TestCase {
         perfil("performance");
         compare(hijo(seccion, "fila-perfil").desc, "Lo puso el Modo juego");
         ModoJuego.set(false);
+        // Un cambio que el núcleo no pudo hacer: el aviso, aunque haya perfiles.
+        perfil("balanced", undefined, "No se pudo cambiar el perfil de energía.");
+        compare(hijo(seccion, "fila-perfil").desc, "No se pudo cambiar el perfil de energía.");
         // Sin power-profiles-daemon: todo apagado y el aviso del núcleo.
         perfil("", [], "Falta power-profiles-daemon.");
         compare(seg.disabled, ["power-saver", "balanced", "performance"]);

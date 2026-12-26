@@ -1339,7 +1339,7 @@ var T = {
     'Al apagarlo todo vuelve a como estaba, salvo lo que cambies a mano mientras tanto.': 'Ao desligar, tudo volta a como estava, exceto o que você mudar à mão enquanto isso.',
     'Apagar el modo juego': 'Desligar o modo jogo',
     'Encendido con el juego': 'Ligado com o jogo',
-    'Encendido · Rendimiento': 'Ligado · Desempenho',
+    'Encendido · {0}': 'Ligado · {0}',
     'Se enciende solo con un juego': 'Liga sozinho com um jogo',
     'Rendimiento y juegos': 'Desempenho e jogos',
     'Lo puso el Modo juego': 'Definido pelo Modo jogo',

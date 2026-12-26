@@ -22,8 +22,9 @@ W.Group {
     W.SetRow {
         objectName: "fila-perfil"
         label: I18n.t("Perfil de energía")
-        desc: ModoJuego.on && grupo.power && grupo.power.current === "performance" ? I18n.t("Lo puso el Modo juego")
-            : grupo.power && grupo.disponibles.length === 0 && grupo.power.error ? I18n.msg(grupo.power.error)
+        // El aviso del núcleo (sin power-profiles-daemon o un cambio que no pudo hacer) va primero.
+        desc: grupo.power && grupo.power.error ? I18n.msg(grupo.power.error)
+            : ModoJuego.on && grupo.power && grupo.power.current === "performance" ? I18n.t("Lo puso el Modo juego")
             : I18n.t("Ahorro estira la batería; Rendimiento sube los relojes")
         icon: grupo.iconos ? "speed" : ""
 
