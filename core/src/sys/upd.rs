@@ -116,19 +116,14 @@ impl Settings {
     }
 }
 
-/// Si `name` es un kernel: `linux`, `linux-lts`, `linux-zen`, `linux-hardened`… (`linux` y,
-/// a lo sumo, un guion con letras minúsculas y números).
+/// Si `name` es un kernel: `linux` y sus variantes (`linux-lts`, `linux-zen`,
+/// `linux-cachyos-bore`…), sin el firmware, los encabezados ni la documentación.
 pub fn is_kernel(name: &str) -> bool {
-    match name.strip_prefix("linux") {
-        Some("") => true,
-        Some(rest) => rest.strip_prefix('-').is_some_and(|tail| {
-            !tail.is_empty()
-                && tail
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        }),
-        None => false,
-    }
+    name == "linux"
+        || (name.starts_with("linux-")
+            && !name.starts_with("linux-firmware")
+            && !name.ends_with("-headers")
+            && !name.ends_with("-docs"))
 }
 
 /// Los paquetes de la salida de `checkupdates` o de `paru -Qua` (`nombre vieja -> nueva`),
@@ -608,18 +603,21 @@ mod tests {
             "linux-zen",
             "linux-hardened",
             "linux-rt",
-            "linux-cachyos",
-            "linux-firmware",
+            "linux-cachyos-bore",
+            "linux-rt-lts",
         ] {
             assert!(is_kernel(yes), "{yes}");
         }
+        // El firmware, los encabezados y la documentación no son el kernel.
         for no in [
-            "linux-api-headers",
+            "linux-firmware",
+            "linux-firmware-intel",
+            "linux-headers",
             "linux-lts-headers",
+            "linux-zen-docs",
+            "linux-api-headers",
             "util-linux",
             "linuxx",
-            "linux-",
-            "linux-Zen",
             "",
         ] {
             assert!(!is_kernel(no), "{no}");
