@@ -1180,6 +1180,8 @@ var T = {
     'Hay archivos en conflicto y pacman no cambió nada: la salida dice cuáles.': 'Há arquivos em conflito e o pacman não mudou nada: a saída diz quais.',
     'Hay dependencias que no se pueden resolver y pacman no cambió nada: la salida dice cuáles.': 'Há dependências que não podem ser resolvidas e o pacman não mudou nada: a saída diz quais.',
     'No hay lugar suficiente en el disco.': 'Não há espaço suficiente no disco.',
+    'Las bases de paquetes están viejas: actualizá el sistema y probá de nuevo.': 'As bases de pacotes estão desatualizadas: atualize o sistema e tente de novo.',
+    'Falló la firma de un paquete: actualizá archlinux-keyring primero (sudo pacman -Sy archlinux-keyring).': 'A assinatura de um pacote falhou: atualize o archlinux-keyring primeiro (sudo pacman -Sy archlinux-keyring).',
     'Falta pacman-contrib para revisar actualizaciones.': 'Falta o pacman-contrib para verificar atualizações.',
     'Falta fakeroot para revisar actualizaciones.': 'Falta o fakeroot para verificar atualizações.',
     'No se pudieron revisar las actualizaciones: revisá la conexión y probá de nuevo.': 'Não foi possível verificar as atualizações: confira a conexão e tente de novo.',

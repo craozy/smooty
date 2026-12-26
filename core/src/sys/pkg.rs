@@ -127,6 +127,8 @@ const CONFLICT: &str = "Hay archivos en conflicto y pacman no cambió nada: la s
 const DEPENDENCIES: &str =
     "Hay dependencias que no se pueden resolver y pacman no cambió nada: la salida dice cuáles.";
 const NO_SPACE: &str = "No hay lugar suficiente en el disco.";
+const STALE_DB: &str = "Las bases de paquetes están viejas: actualizá el sistema y probá de nuevo.";
+const SIGNATURE: &str = "Falló la firma de un paquete: actualizá archlinux-keyring primero (sudo pacman -Sy archlinux-keyring).";
 
 /// Pedidos para el trabajador de paquetes.
 #[derive(Debug, PartialEq)]
@@ -1457,35 +1459,63 @@ pub fn ask(sock: &Path, token: &str) -> io::Result<Vec<u8>> {
     Ok(password)
 }
 
-/// Lo que se le muestra a la persona cuando la instalación falla: lo que se reconoce de la
-/// última línea de error (pacman ocupado, sin red, archivos en conflicto, dependencias
-/// imposibles, sin lugar) en palabras claras, si no esa línea y, sin ninguna, cómo terminó.
-fn reason(last_error: &str, status: ExitStatus) -> String {
-    let says = |p: &[&str]| p.iter().any(|p| last_error.contains(p));
-    if says(&["unable to lock database"]) {
-        LOCKED.into()
-    } else if says(&[
-        "failed to synchronize",
-        "failed retrieving file",
-        "failed to retrieve some files",
-    ]) {
-        NO_NETWORK.into()
-    } else if says(&["conflicting files"]) {
-        CONFLICT.into()
-    } else if says(&[
-        "unresolvable package conflicts",
-        "could not satisfy dependencies",
-        "conflicting dependencies",
-    ]) {
-        DEPENDENCIES.into()
-    } else if says(&["not enough free disk space", "too full"]) {
-        NO_SPACE.into()
-    } else if !last_error.is_empty() {
-        last_error.into()
-    } else {
-        match status.code() {
-            Some(code) => format!("El instalador terminó con el código {code}."),
-            None => CUT_OFF.into(),
+/// Lo que dijo la salida de una instalación que sirve para explicar un fallo: la última línea
+/// de error y si alguna línea dijo que un espejo no tiene un archivo (404: las bases están
+/// viejas), que no hay red (sin el sitio o sin respuesta) o que falló una firma.
+#[derive(Debug, Default)]
+pub(crate) struct Said {
+    last_error: String,
+    not_found: bool,
+    offline: bool,
+    signature: bool,
+}
+
+impl Said {
+    /// Anota una línea de la salida.
+    pub fn hear(&mut self, line: &str) {
+        if let Some(e) = error_in(line) {
+            self.last_error = e.to_string();
+        }
+        let has = |p: &[&str]| p.iter().any(|p| line.contains(p));
+        self.not_found |= has(&["returned error: 404"]);
+        self.offline |= has(&["Could not resolve host", "timed out", "Timeout was reached"]);
+        self.signature |= has(&["(PGP signature)", "unknown trust"]);
+    }
+
+    /// Lo que se le muestra a la persona cuando la instalación falla, para lo que se
+    /// reconoce, en palabras claras; si no, la última línea de error y, sin ninguna, cómo
+    /// terminó.
+    pub fn reason(&self, status: ExitStatus) -> String {
+        let last = self.last_error.as_str();
+        let says = |p: &[&str]| p.iter().any(|p| last.contains(p));
+        let retrieving = says(&["failed retrieving file", "failed to retrieve some files"]);
+        if says(&["unable to lock database"]) {
+            LOCKED.into()
+        } else if self.signature {
+            SIGNATURE.into()
+        } else if says(&["failed to synchronize"]) {
+            NO_NETWORK.into()
+        } else if retrieving && self.not_found {
+            STALE_DB.into()
+        } else if says(&["conflicting files"]) {
+            CONFLICT.into()
+        } else if says(&[
+            "unresolvable package conflicts",
+            "could not satisfy dependencies",
+            "conflicting dependencies",
+        ]) {
+            DEPENDENCIES.into()
+        } else if says(&["not enough free disk space", "too full"]) {
+            NO_SPACE.into()
+        } else if self.offline {
+            NO_NETWORK.into()
+        } else if !last.is_empty() {
+            last.into()
+        } else {
+            match status.code() {
+                Some(code) => format!("El instalador terminó con el código {code}."),
+                None => CUT_OFF.into(),
+            }
         }
     }
 }
@@ -1709,14 +1739,14 @@ pub(crate) fn aur_command(
 }
 
 /// Corre los pasos de una instalación y cuenta cómo va con `pkg_state` y `pkg_out`: la
-/// etapa y el avance siguen de un paso al otro, y del error se queda con el último que dijo
-/// el último paso.
+/// etapa y el avance siguen de un paso al otro, y para explicar un fallo se queda con lo que
+/// dijo el último paso (ver [`Said`]).
 pub(crate) struct Runner<'a> {
     id: u64,
     emit: &'a dyn Fn(Event),
     progress: Progress,
     flow: Flow,
-    last_error: String,
+    said: Said,
 }
 
 impl<'a> Runner<'a> {
@@ -1728,7 +1758,7 @@ impl<'a> Runner<'a> {
             emit,
             progress: Progress::default(),
             flow: Flow::new(Instant::now()),
-            last_error: String::new(),
+            said: Said::default(),
         }
     }
 
@@ -1748,7 +1778,7 @@ impl<'a> Runner<'a> {
         sudo: bool,
         seen: &mut dyn FnMut(&str),
     ) -> io::Result<ExitStatus> {
-        self.last_error.clear();
+        self.said = Said::default();
         command.envs(askpass.vars());
         let spawned = |pid| askpass.allow(pid, sudo);
         stream(command, &askpass.output, &spawned, &mut |line| {
@@ -1758,9 +1788,7 @@ impl<'a> Runner<'a> {
                 return;
             };
             seen(&line);
-            if let Some(e) = error_in(&line) {
-                self.last_error = e.to_string();
-            }
+            self.said.hear(&line);
             let changed = self.progress.feed(&line);
             let lines = self.flow.admit(line, Instant::now());
             self.out(lines);
@@ -1786,7 +1814,7 @@ impl<'a> Runner<'a> {
         self.out(lines);
         let event = match result {
             Ok(status) if status.success() => ok(self.progress.phase),
-            Ok(status) => failed(self.id, &reason(&self.last_error, status)),
+            Ok(status) => failed(self.id, &self.said.reason(status)),
             Err(e) => failed(self.id, &format!("No se pudo correr el instalador: {e}")),
         };
         (self.emit)(event);
@@ -2699,44 +2727,73 @@ mod tests {
         );
         assert_eq!(error_in("warning: btop-1 is up to date"), None);
         let failed = Command::new("sh").args(["-c", "exit 3"]).status().unwrap();
-        assert_eq!(reason("", failed), "El instalador terminó con el código 3.");
-        assert_eq!(
-            reason(
-                "failed to init transaction (unable to lock database)",
-                failed
-            ),
-            LOCKED
-        );
-        assert_eq!(reason("target not found: x", failed), "target not found: x");
-        // Sin red, con archivos en conflicto (`--noconfirm` no los resuelve), con
-        // dependencias imposibles o sin lugar: un error claro.
-        for (said, msg) in [
+        // Lo que se le dice a la persona según toda la salida del instalador.
+        let explain = |out: &str| {
+            let mut said = Said::default();
+            for line in out.lines() {
+                said.hear(line);
+            }
+            said.reason(failed)
+        };
+        assert_eq!(explain(""), "El instalador terminó con el código 3.");
+        assert_eq!(explain("error: target not found: x"), "target not found: x");
+        // Ocupado, sin red, bases viejas (un espejo contesta 404), una firma que falla,
+        // archivos en conflicto (`--noconfirm` no los resuelve), dependencias imposibles o
+        // sin lugar: un error claro.
+        for (out, msg) in [
             (
-                "failed to synchronize all databases (download library error)",
+                "error: failed to init transaction (unable to lock database)",
+                LOCKED,
+            ),
+            (
+                "error: failed to synchronize all databases (download library error)",
                 NO_NETWORK,
             ),
             (
-                "failed retrieving file 'core.db' from mirror : Could not resolve host: mirror",
+                "error: failed retrieving file 'core.db' from mirror : Could not resolve host: mirror",
                 NO_NETWORK,
             ),
             (
-                "failed to commit transaction (failed to retrieve some files)",
+                "error: failed retrieving file 'x.pkg.tar.zst' from mirror : Operation timed out after 10000 milliseconds\nwarning: failed to retrieve some files\nerror: failed to commit transaction (failed to retrieve some files)",
                 NO_NETWORK,
             ),
-            ("failed to commit transaction (conflicting files)", CONFLICT),
-            ("unresolvable package conflicts detected", DEPENDENCIES),
             (
-                "failed to prepare transaction (could not satisfy dependencies)",
+                "error: failed retrieving file 'firefox-146.0-1-x86_64.pkg.tar.zst' from mirror : The requested URL returned error: 404\nwarning: failed to retrieve some files\nerror: failed to commit transaction (failed to retrieve some files)",
+                STALE_DB,
+            ),
+            (
+                "error: mesa: signature from \"Laurent Carlier\" is unknown trust\n:: File /var/cache/pacman/pkg/mesa.pkg.tar.zst is corrupted (invalid or corrupted package (PGP signature)).\nerror: failed to commit transaction (invalid or corrupted package)",
+                SIGNATURE,
+            ),
+            (
+                "error: failed to commit transaction (invalid or corrupted package (PGP signature))",
+                SIGNATURE,
+            ),
+            (
+                "error: failed to commit transaction (conflicting files)",
+                CONFLICT,
+            ),
+            (
+                "error: unresolvable package conflicts detected",
                 DEPENDENCIES,
             ),
             (
-                "Partition / too full: 63 blocks needed, 10 blocks free",
+                "error: failed to prepare transaction (could not satisfy dependencies)",
+                DEPENDENCIES,
+            ),
+            (
+                "error: Partition / too full: 63 blocks needed, 10 blocks free",
                 NO_SPACE,
             ),
-            ("not enough free disk space", NO_SPACE),
+            ("error: not enough free disk space", NO_SPACE),
         ] {
-            assert_eq!(reason(said, failed), msg, "{said}");
+            assert_eq!(explain(out), msg, "{out}");
         }
+        // Un archivo que no se pudo bajar, sin 404 ni falta de red: lo que dijo pacman.
+        assert_eq!(
+            explain("error: failed to commit transaction (failed to retrieve some files)"),
+            "failed to commit transaction (failed to retrieve some files)"
+        );
     }
 
     #[test]
