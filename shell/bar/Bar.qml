@@ -6,6 +6,7 @@ import "../notch"
 import "../notch/notch.js" as N
 import "../panels"
 import "../settings"
+import "../widgets" as W
 import "bar.js" as B
 
 // La barra de islas de un monitor y la superficie de sus paneles: `Bar { screen: modelData }`.
@@ -40,6 +41,9 @@ PanelWindow {
     property string _vistos: ""
     // Cambia solo si cambia algo que mueve las islas entre la barra de siempre y el notch.
     readonly property string _forma: JSON.stringify(notch ? [c.costados, c.nancho, radio] : [])
+    // El modo juego la esconde con un juego en pantalla completa: se va por el borde y deja pasar
+    // el mouse (los paneles se siguen abriendo).
+    readonly property bool oculta: ModoJuego.ocultaBarra(screen ? screen.name : "")
 
     anchors {
         left: true
@@ -61,7 +65,7 @@ PanelWindow {
     // Si no, la barra; y siempre cada panel por separado, para no comerse los clics entre dos,
     // y la ventana de Ajustes si se ve en este monitor.
     mask: Region {
-        item: B.fullMask(Panels.current) ? afuera : fila
+        item: B.fullMask(Panels.current) ? afuera : bar.oculta ? null : fila
         regions: cajas.instances
     }
 
@@ -77,6 +81,8 @@ PanelWindow {
             if (_cargadas[k].visible)
                 antes[B.MO[k][0]] = _cargadas[k].x;
         }
+        if (juego.visible)
+            antes["#p-game"] = juego.x;
         if (rec.visible)
             antes["#rec"] = rec.x;
         desliza.start(antes, pops);
@@ -94,7 +100,9 @@ PanelWindow {
                 return { sel: B.MO[k][0], w: it.full, min: it.min, parts: it.parts, cede: it.cede === true, g: compartidas.g(k) };
             });
         });
-        // La grabación va al final del centro y nunca se esconde.
+        // El modo juego y la grabación van al final del centro y nunca se esconden.
+        if (juego.shown)
+            zones.cen.push({ sel: "#p-game", w: juego.full, min: juego.full });
         if (rec.shown)
             zones.cen.push({ sel: "#rec", w: rec.full, min: rec.full });
         // Entre los de una isla compartida, .2em: el `margin-left: -.2rem` del prototipo.
@@ -113,8 +121,10 @@ PanelWindow {
             if (l && l.item && l.visible)
                 out.push({ sel: B.MO[k][0], zone: B.zoneIndex(c.mods, k), island: l.item });
         }
-        if (rec.visible)
-            out.splice(out.filter(e => e.zone <= 1).length, 0, { sel: "#rec", zone: 1, island: rec });
+        for (const extra of [{ sel: "#p-game", island: juego }, { sel: "#rec", island: rec }]) {
+            if (extra.island.visible)
+                out.splice(out.filter(e => e.zone <= 1).length, 0, { sel: extra.sel, zone: 1, island: extra.island });
+        }
         return out;
     }
 
@@ -209,6 +219,8 @@ PanelWindow {
     Notch {
         id: forma
         anchors.fill: parent
+        opacity: fila.opacity
+        transform: Translate { y: fila.corrida }
         medio: bar._centro
         izq: bar._pestanas.left
         der: bar._pestanas.right
@@ -226,12 +238,27 @@ PanelWindow {
         // El notch va pegado al borde.
         readonly property real borde: bar.notch ? 0 : bar.sep
 
+        // Escondida por el modo juego: corrida por el borde (como `body.gmfs` del prototipo).
+        readonly property real corrida: corre.value
+
         x: bar.sep
         y: bar.abajo ? bar.height - borde - bar.alto : borde
         width: bar.width - 2 * bar.sep
         height: bar.alto
+        opacity: bar.oculta ? 0 : 1
+        transform: Translate { y: fila.corrida }
         onWidthChanged: bar.relayout()
         onYChanged: Qt.callLater(host.relayout)
+
+        Behavior on opacity {
+            NumberAnimation { duration: Motion.still ? 0 : 250 }
+        }
+
+        W.Ease {
+            id: corre
+            kind: "sp"
+            goal: bar.oculta ? (bar.abajo ? 1 : -1) * (bar.alto + 3 * bar.sep) : 0
+        }
 
         HoverHandler {
             id: puntero
@@ -301,6 +328,22 @@ PanelWindow {
                     bar.relayout();
                 }
             }
+        }
+
+        Juego {
+            id: juego
+
+            inNotch: bar.notch
+            readonly property bool placed: bar.lay.x["#p-game"] !== undefined
+
+            x: placed ? desliza.x("#p-game", bar.lay.x["#p-game"]) : 0
+            width: placed ? bar.lay.w["#p-game"] : 0
+            height: bar.alto
+            visible: placed && shown
+            window: bar
+            output: bar.screen ? bar.screen.name : ""
+            onFullChanged: bar.relayout()
+            onShownChanged: bar.relayout()
         }
 
         Rec {

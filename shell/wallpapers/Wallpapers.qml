@@ -76,7 +76,8 @@ Singleton {
     // "Pausar los fondos animados", las ventanas del espacio activo y movimiento reducido. Una en
     // pantalla completa cuenta si el espacio tiene ventanas (si no, está en otro). Un video sin
     // QtMultimedia, 'sinvideo' ('sinnada' si tampoco hay ffmpeg para su primer cuadro); uno que el
-    // reproductor no pudo reproducir, 'fallo'. Con la sesión bloqueada, 'bloqueo'.
+    // reproductor no pudo reproducir, 'fallo'. Con la sesión bloqueada, 'bloqueo'; con el modo
+    // juego, 'juego'.
     function motivo(screen, path) {
         const o = Core.outputFor(screen);
         const ws = o && o.workspaces ? o.workspaces.find(w => w.active) : null;
@@ -84,6 +85,9 @@ Singleton {
         const m = W.motion(W.animated(path), Motion.still, Config.c.pausaAnimados, ventanas, ventanas && fullscreen(screen));
         if (m === "fijo")
             return m;
+        // El modo juego lo pausa donde está (y apaga las animaciones: no vuelve al primer cuadro).
+        if (ModoJuego.on)
+            return "juego";
         if (!W.isGif(path)) {
             if (sinMultimedia)
                 return Core.caps && Core.caps.ffmpeg === false ? "sinnada" : "sinvideo";

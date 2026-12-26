@@ -191,4 +191,7 @@ Column {
             }
         }
     }
+
+    // El selector de emojis: escribir o copiar, el tono y los recientes.
+    EmojisAjustes {}
 }

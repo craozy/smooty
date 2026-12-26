@@ -42,6 +42,12 @@ var DEF = {
     // devolver. Se guarda por si la shell se cierra en medio (ver Temporizador).
     pdndAntes: -1,
     auris: 'ambos',
+    // Tanda 4. Emojis: escribir o copiar lo elegido y el tono de piel (0, el amarillo; 1 a 5, de
+    // claro a oscuro). Modo juego: prenderse solo con un juego en pantalla completa, esconder la
+    // barra con uno, las apps que cuentan como juego (app id, además de Steam y gamescope) y la
+    // marca con lo de antes mientras está prendido (null: apagado; ver juego.js).
+    emoAl: 'escribir', emoTono: 0,
+    jAuto: 'no', jBarra: 'si', juegos: [], gmPrev: null,
     // Etapa 2: clima, notificaciones y luz cálida.
     city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60,
     // Etapa 4: Ajustes.
@@ -85,7 +91,8 @@ var RANGES = {
     rebote: [0, 90], velocidad: [40, 200], redondez: [0, 150], alto: [30, 56],
     separacion: [2, 20], opacidad: [35, 100], escala: [80, 130], espacios: [1, 10],
     nancho: [160, 420], warm: [0, 100], terTam: [0, 24], curTam: [16, 64],
-    foco: [5, 60], corto: [1, 15], largo: [5, 30], ciclos: [2, 8]
+    foco: [5, 60], corto: [1, 15], largo: [5, 30], ciclos: [2, 8],
+    emoTono: [0, 5]
 };
 
 // Temas fijos: [nombre, tono, croma].
@@ -160,6 +167,9 @@ var ENUMS = {
     pdnd: ['si', 'no'],
     pdndAntes: [-1, 0, 1],
     auris: ['ambos', 'icono', 'ocultar'],
+    emoAl: ['escribir', 'copiar'],
+    jAuto: ['si', 'no'],
+    jBarra: ['si', 'no'],
     cancion: ['si', 'no'],
     volnum: ['si', 'no'],
     tapas: [0, 1],
@@ -338,6 +348,31 @@ function cleanFavoritos(raw) {
     return out;
 }
 
+// La marca del modo juego (ver juego.js): lo de antes, clave por clave; lo que no sirve no se
+// guarda. null: el modo juego está apagado.
+function cleanGmPrev(raw) {
+    if (!isObject(raw))
+        return null;
+    const out = { auto: raw.auto === 1 ? 1 : 0 };
+    if (raw.dnd === 0 || raw.dnd === 1)
+        out.dnd = raw.dnd;
+    for (const k of ['blur', 'calma']) {
+        if (raw[k] === 'si' || raw[k] === 'no')
+            out[k] = raw[k];
+    }
+    if (['power-saver', 'balanced', 'performance'].indexOf(raw.perfil) >= 0)
+        out.perfil = raw.perfil;
+    if (isObject(raw.vrr)) {
+        const vrr = {};
+        for (const k of Object.keys(raw.vrr)) {
+            if (k !== '' && ['no', 'juego', 'si'].indexOf(raw.vrr[k]) >= 0)
+                vrr[k] = raw.vrr[k];
+        }
+        out.vrr = vrr;
+    }
+    return out;
+}
+
 // Claves compuestas → su limpieza. Lo inválido se descarta.
 var COMPOUND = {
     mudas: cleanNames,
@@ -349,7 +384,9 @@ var COMPOUND = {
     ia: cleanIa,
     iaPal: cleanIaPal,
     fondosEspacio: cleanFondosEspacio,
-    favoritos: cleanFavoritos
+    favoritos: cleanFavoritos,
+    juegos: cleanNames,
+    gmPrev: cleanGmPrev
 };
 
 // Acepta un objeto o el texto de config.json. Siempre devuelve un objeto nuevo.
@@ -375,6 +412,8 @@ function sanitize(raw) {
     // Los minutos y los ciclos del Pomodoro, también.
     for (const k of ['foco', 'corto', 'largo', 'ciclos'])
         c[k] = Math.round(c[k]);
+    // El tono de piel es uno de los seis.
+    c.emoTono = Math.round(c.emoTono);
     // El tamaño de la terminal también; 0 es sin elegir, y con menos de 7 no se lee.
     c.terTam = c.terTam > 0 ? Math.max(7, Math.round(c.terTam)) : 0;
     for (const k in ENUMS) {

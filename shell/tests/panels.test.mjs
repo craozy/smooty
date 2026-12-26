@@ -19,9 +19,19 @@ test('df_matches_prototype', () => {
     // El del tiempo, también.
     proto.clima = new Function(`return (${html3.match(/clima:(\{s:[^}]*\})/)[1].replace(/,f:\w+/g, '')})`)();
     // Los de la tanda 3 se suman después, con `Object.assign(DF, …)`.
-    const t3 = html.match(/^Object\.assign\(DF,(\{.*\})\);$/m)[1].replace(/,f:\w+/g, '').replace(/,after:\w+/g, '');
-    Object.assign(proto, new Function(`return (${t3})`)());
+    const [t3, t4] = [...html.matchAll(/^Object\.assign\(DF,(\{.*\})\);$/gm)]
+        .map(m => new Function(`return (${m[1].replace(/,f:\w+/g, '').replace(/,after:\w+/g, '')})`)());
+    Object.assign(proto, t3);
     const df = plain(P.DF);
+    // Los de la tanda 4, los que ya tiene la shell (Alt + Tab y la chuleta son de otra parte); y
+    // fuera de `DF`, la isla de los emojis (`emPlace`: 25rem, de la isla central) y el aviso
+    // corto (`tip`, 1,9 s).
+    for (const k of Object.keys(t4)) {
+        if (k in df)
+            proto[k] = t4[k];
+    }
+    assert.ok('game' in df);
+    Object.assign(proto, { emoji: { s: '#p-clock', w: 25, a: 'c' }, tip: { s: '#p-clock', w: 20, a: 'c', tr: 1900 } });
     assert.deepEqual(Object.keys(df).sort(), Object.keys(proto).sort());
     for (const [k, d] of Object.entries(df)) {
         for (const f of ['s', 'w', 'a', 'tr'])
@@ -30,13 +40,16 @@ test('df_matches_prototype', () => {
     assert.deepEqual(Object.fromEntries(Object.entries(df).map(([k, d]) => [k, d.file])), {
         dash: 'Dash.qml', run: 'Launcher.qml', clip: 'Clip.qml', osd: 'Osd.qml', music: 'MusicPanel.qml', ctl: 'Control.qml',
         notes: 'Notes.qml', toast: 'Toast.qml', pow: 'PowerPanel.qml', fondos: '../wallpapers/Selector.qml', clima: 'WeatherPanel.qml',
-        ai: 'Asistente.qml', upd: 'UpdatesPanel.qml', net: 'SpeedPanel.qml', tim: 'TempoPanel.qml'
+        ai: 'Asistente.qml', upd: 'UpdatesPanel.qml', net: 'SpeedPanel.qml', tim: 'TempoPanel.qml',
+        emoji: 'EmojiPanel.qml', game: 'JuegoPanel.qml', tip: 'Tip.qml', ...Object.fromEntries(Object.entries(df).filter(([k]) => k === 'alt' || k === 'keys').map(([k, d]) => [k, d.file]))
     });
 });
 
 test('resolve_alias_and_unknown', () => {
     for (const k of Object.keys(plain(P.DF))) assert.equal(P.resolve(k), k);
-    assert.deepEqual(plain(P.ALIAS), { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai' });
+    assert.deepEqual(plain(P.ALIAS), { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai', emojis: 'emoji', juego: 'game' });
+    assert.equal(P.resolve('emojis'), 'emoji');
+    assert.equal(P.resolve('juego'), 'game');
     assert.equal(P.resolve('asistente'), 'ai');
     assert.equal(P.resolve('energia'), 'pow');
     assert.equal(P.resolve('lanzador'), 'run');
@@ -49,11 +62,14 @@ test('duration_uses_tn', () => {
     assert.equal(P.duration('toast', C.sanitize({})), 5000);
     assert.equal(P.duration('toast', C.sanitize({ tn: '10' })), 10000);
     assert.equal(P.duration('toast', C.sanitize({ tn: '3' })), 3000);
+    assert.equal(P.duration('tip', C.sanitize({})), 1900);
     for (const k of ['dash', 'run', 'clip', 'music', 'ctl', 'notes', 'pow', 'fondos', 'clima', 'nada']) assert.equal(P.duration(k, C.sanitize({})), 0, k);
 });
 
 test('typing_only_run_clip_and_the_assistant', () => {
     // Solo los paneles donde se escribe enseguida piden el teclado entero.
+    assert.equal(P.typing('emoji'), true);
+    assert.equal(P.typing('game'), false);
     assert.equal(P.typing('run'), true);
     assert.equal(P.typing('clip'), true);
     assert.equal(P.typing('ai'), true);

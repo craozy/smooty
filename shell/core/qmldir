@@ -25,3 +25,5 @@ singleton Actualizaciones 1.0 Actualizaciones.qml
 singleton Velocidad 1.0 Velocidad.qml
 singleton Temporizador 1.0 Temporizador.qml
 singleton Auriculares 1.0 Auriculares.qml
+singleton ModoJuego 1.0 ModoJuego.qml
+singleton Emojis 1.0 Emojis.qml

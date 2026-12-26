@@ -85,7 +85,11 @@ function initial() {
         // la velocidad de internet ({iface, rx, tx, today_rx, today_tx}, en bytes); null hasta que
         // llegan.
         upd: null,
-        netSpeed: null
+        netSpeed: null,
+        // Tanda 4: las ventanas abiertas (ver `withWindows`) y el último `power_profile`
+        // ({current, available, error}; null hasta que llega).
+        windows: [],
+        power: null
     };
 }
 
@@ -290,6 +294,10 @@ function reduce(state, event) {
         return Object.assign({}, state, { upd: withUpdates(event) });
     case 'net_speed':
         return Object.assign({}, state, { netSpeed: { iface: String(event.iface || ''), rx: num(event.rx), tx: num(event.tx), today_rx: num(event.today_rx), today_tx: num(event.today_tx) } });
+    case 'windows':
+        return Object.assign({}, state, { windows: withWindows(event.list) });
+    case 'power_profile':
+        return Object.assign({}, state, { power: withPower(event) });
     case 'pkg_helper':
         return Object.assign({}, state, { pkgHelper: event.aur === 'paru' || event.aur === 'yay' ? event.aur : '' });
     // Las respuestas de cada pedido (`ai_delta`, `ai_done`, `ai_image`, `dictate`) no son
@@ -298,6 +306,27 @@ function reduce(state, event) {
     default:
         return state;
     }
+}
+
+// Las ventanas de `windows`: [{id, app, title, workspace, output, focused, fullscreen, used (ms
+// del último foco)}], con cada campo de su tipo. Lo que no es una ventana no cuenta.
+function withWindows(list) {
+    const txt = v => typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+    return (Array.isArray(list) ? list : []).filter(w => w !== null && typeof w === 'object' && !Array.isArray(w)).map(w => ({
+        id: txt(w.id), app: txt(w.app), title: txt(w.title), workspace: txt(w.workspace), output: txt(w.output),
+        focused: w.focused === true, fullscreen: w.fullscreen === true, used: num(w.used)
+    }));
+}
+
+// El perfil de energía: el de ahora, los que hay (solo los de power-profiles-daemon) y el error
+// (sin el demonio, «Falta power-profiles-daemon.» y ninguno).
+function withPower(event) {
+    const known = ['power-saver', 'balanced', 'performance'];
+    return {
+        current: known.indexOf(event.current) >= 0 ? event.current : '',
+        available: (Array.isArray(event.available) ? event.available : []).filter(p => known.indexOf(p) >= 0),
+        error: typeof event.error === 'string' ? event.error : ''
+    };
 }
 
 // Un número de 0 en adelante; lo demás, 0.

@@ -17,6 +17,9 @@ FocusScope {
     property alias text: input.text
     // Supr no edita el texto: avisa con `deletePressed`, para borrar lo elegido en una lista.
     property bool passDelete: false
+    // Izquierda y derecha no mueven el cursor: avisan con `sidePressed` (-1 o 1), para moverse
+    // en una grilla.
+    property bool passSides: false
     // Para una contraseña: no se ve lo escrito.
     property bool password: false
     // Lo escrito no sirvió (la contraseña): el borde en err.
@@ -38,6 +41,7 @@ FocusScope {
 
     signal accepted(string text)
     signal deletePressed
+    signal sidePressed(int dir)
 
     // El TextInput se queda con Supr: se ataja antes que él. Con la tecla apretada no se
     // repite, para no borrar la lista en cadena.
@@ -45,6 +49,12 @@ FocusScope {
         event.accepted = passDelete;
         if (passDelete && !event.isAutoRepeat)
             deletePressed();
+    }
+
+    function _lado(event, dir) {
+        event.accepted = passSides;
+        if (passSides)
+            sidePressed(dir);
     }
 
     implicitWidth: 16 * em
@@ -95,6 +105,8 @@ FocusScope {
         font: Qt.font({ family: Theme.family, pixelSize: Math.round(field.textSize * field.em), weight: 600 })
         onAccepted: field.accepted(text)
         Keys.onDeletePressed: event => field.suprimir(event)
+        Keys.onLeftPressed: event => field._lado(event, -1)
+        Keys.onRightPressed: event => field._lado(event, 1)
 
         Label {
             anchors.fill: parent

@@ -69,6 +69,10 @@ Singleton {
     // muestra de la velocidad de internet; null hasta que llegan.
     property var upd: K.initial().upd
     property var netSpeed: K.initial().netSpeed
+    // Tanda 4: las ventanas abiertas ({id, app, title, workspace, output, focused, fullscreen,
+    // used}) y el perfil de energía ({current, available, error}; null hasta que llega).
+    property var windows: K.initial().windows
+    property var power: K.initial().power
     // Alguien mira la velocidad de internet (ver `netWatch`): el núcleo la mide.
     readonly property bool netWatching: _netVistas > 0
     // `fuente:id` del último resultado que se tocó.
@@ -151,7 +155,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests", "pkgHelper", "upd", "netSpeed"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests", "pkgHelper", "upd", "netSpeed", "windows", "power"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -195,6 +199,11 @@ Singleton {
         const percent = Math.round(Math.max(0, Math.min(100, p)));
         send({ cmd: "set_brightness", percent: percent });
         brightness = Object.assign({}, brightness, { percent: percent });
+    }
+
+    // 'power-saver', 'balanced' o 'performance'; el núcleo contesta con `power_profile`.
+    function setPowerProfile(profile) {
+        send({ cmd: "power_profile", set: profile });
     }
 
     function wifiRadio(on) {

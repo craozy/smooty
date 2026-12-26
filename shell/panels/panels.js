@@ -19,11 +19,16 @@ var DF = {
     // Tanda 3. Actualizar todo, mientras corre, pide 34 (ver `ancho` en UpdatesPanel).
     upd: { s: '#p-upd', w: 30, a: 'r', file: 'UpdatesPanel.qml' },
     net: { s: '#p-net', w: 24, a: 'r', file: 'SpeedPanel.qml' },
-    tim: { s: '#p-tim', w: 24, a: 'r', file: 'TempoPanel.qml' }
+    tim: { s: '#p-tim', w: 24, a: 'r', file: 'TempoPanel.qml' },
+    // Tanda 4. Los emojis salen del reloj (la isla `#emo` del prototipo); el modo juego, de su
+    // píldora; el aviso corto (`tip`), del reloj, y dura 1,9 s.
+    emoji: { s: '#p-clock', w: 25, a: 'c', file: 'EmojiPanel.qml' },
+    game: { s: '#p-game', w: 25, a: 'c', file: 'JuegoPanel.qml' },
+    tip: { s: '#p-clock', w: 20, a: 'c', file: 'Tip.qml', tr: 1900 }
 };
 
 // Otros nombres que se aceptan por IPC.
-var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai' };
+var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai', emojis: 'emoji', juego: 'game' };
 
 function has(o, k) {
     return Object.prototype.hasOwnProperty.call(o, k);
@@ -46,5 +51,5 @@ function duration(name, c) {
 
 // Los paneles donde se escribe apenas se abren: con ellos la barra pide todo el teclado.
 function typing(name) {
-    return name === 'run' || name === 'clip' || name === 'ai';
+    return name === 'run' || name === 'clip' || name === 'ai' || name === 'emoji';
 }

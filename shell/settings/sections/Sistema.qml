@@ -30,6 +30,8 @@ Column {
         "revisar", "incAur", "foco", "corto", "largo", "ciclos", "pdnd"]
 
     function _restablecer() {
+        // Antes, el modo juego devuelve lo suyo (como `ACT.reset` del prototipo).
+        ModoJuego.set(false);
         // El fondo nuevo crece desde arriba al centro de cada monitor.
         for (let i = 0; i < Quickshell.screens.length; i++)
             Ctl.wallFrom(Quickshell.screens[i].name, Quickshell.screens[i].width / 2, 0);

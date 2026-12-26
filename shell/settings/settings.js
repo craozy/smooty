@@ -110,7 +110,11 @@ var IDX = [
     ['checkupdates, paru y yay', 'modulos', 'upd'], ['Velocidad de internet', 'modulos', 'net'],
     ['Unidad: MB/s o Mbit/s', 'modulos', 'net'], ['Temporizador', 'modulos', 'tim'],
     ['Pomodoro, concentración y descansos', 'modulos', 'tim'], ['No molestar durante la concentración', 'modulos', 'tim'],
-    ['Batería de los auriculares', 'modulos', 'ctl'], ['Auriculares Bluetooth, conectar', 'bluetooth']
+    ['Batería de los auriculares', 'modulos', 'ctl'], ['Auriculares Bluetooth, conectar', 'bluetooth'],
+    // Tanda 4: los emojis y el modo juego.
+    ['Selector de emojis', 'atajos', 'emo'], ['Emojis: escribir o copiar', 'atajos', 'emo'], ['Tono de piel de los emojis', 'atajos', 'emo'],
+    ['Modo juego', 'energia', 'gm'], ['Perfil de energía, rendimiento', 'energia', 'gm'],
+    ['Encender el modo juego con Steam', 'energia', 'gm'], ['Ocultar la barra en juegos', 'energia', 'gm']
 ];
 
 // Ajustes → Módulos, como `ST` del prototipo: módulo → [clave de la config, [[estilo, nombre]],

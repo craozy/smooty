@@ -313,6 +313,24 @@ TestCase {
         verify(!v.primero);
     }
 
+    // El modo juego lo pausa donde está (aunque apaga las animaciones, no vuelve al primer
+    // cuadro) y Apariencia dice por qué.
+    function test_game_mode_pauses_it() {
+        poner(video);
+        const f = monitor();
+        const v = reproductor(f);
+        ModoJuego.set(true);
+        Motion.still = true;
+        compare(f.motivo, "juego");
+        verify(!v.mueve);
+        verify(!v.primero);
+        const s = abrir();
+        compare(hijo(s, "estado-animado").text, "<b>En pausa</b>: el Modo juego está encendido.");
+        ModoJuego.set(false);
+        Motion.still = false;
+        verify(v.mueve);
+    }
+
     function test_a_gif_moves_with_animated_image() {
         poner(gif);
         const f = monitor();

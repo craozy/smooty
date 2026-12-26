@@ -48,7 +48,7 @@ test('search_still_reaches_every_section', () => {
 test('idx_is_the_prototype_one_plus_stage_four', () => {
     const IDX = proto(html.match(/^const IDX=(\[.*?\]);/m)[1]);
     // Lo que el prototipo suma después con la tanda 3.
-    const t3 = proto('[' + html.match(/^IDX\.push\((.*)\);$/m)[1] + ']');
+    const [t3, t4] = [...html.matchAll(/^IDX\.push\((.*)\);$/gm)].map(m => proto('[' + m[1] + ']'));
     const extra = [
         ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
         ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
@@ -62,7 +62,14 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     // El tercer dato del prototipo es la tarjeta de Módulos (o la pestaña Web) a la que salta.
     // Por ahora solo Wallhaven: "Wallhaven y Wallhalla" del prototipo es "Wallhaven".
     const idx = IDX.map(x => x[0] === 'Wallhaven y Wallhalla' ? ['Wallhaven', ...x.slice(1)] : x);
-    assert.deepEqual(plain(S.IDX), [...idx, ...extra, ...t3]);
+    // De la tanda 4, los de los emojis y el modo juego (Alt + Tab y la chuleta son de otra parte).
+    const t4emo = t4.filter(x => x[2] === 'emo' || x[2] === 'gm');
+    assert.equal(t4emo.length, 7);
+    const resto = plain(S.IDX).slice(idx.length + extra.length + t3.length);
+    assert.deepEqual(plain(S.IDX).slice(0, idx.length + extra.length + t3.length), [...idx, ...extra, ...t3]);
+    assert.deepEqual(resto.filter(x => x[2] === 'emo' || x[2] === 'gm'), t4emo);
+    for (const x of resto)
+        assert.ok(t4.some(y => JSON.stringify(y) === JSON.stringify(x)), x[0]);
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
@@ -71,6 +78,10 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
             assert.equal(tab, 'apariencia', label);
         else if (['iamotor', 'ialocal', 'ianube', 'iapriv', 'iafun'].includes(card))
             assert.equal(tab, 'ia', label);
+        else if (card === 'emo')
+            assert.equal(tab, 'atajos', label);
+        else if (card === 'gm')
+            assert.equal(tab, 'energia', label);
         else if (card !== undefined) {
             assert.equal(tab, 'modulos', label);
             assert.ok(card in S.ST, label);
