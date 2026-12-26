@@ -7,10 +7,10 @@ import "../panels/tools.js" as T
 
 // Alt + Tab, como `AT` del prototipo: qué ventana está elegida y cómo se abrió. El panel `alt`
 // (CambiarVentana.qml) lo muestra; el atajo del compositor llama a `next` por IPC y, donde el
-// compositor avisa al soltar una tecla, a `released` al soltar Alt. Mientras está abierto la barra
-// tiene todo el teclado (como con cualquier panel): para no dejarlo tomado, se cierra con Esc, al
-// soltar Alt, con la primera tecla sin Alt, al perder el foco, al cerrar la última ventana y, si se
-// abrió con Alt + Tab y no llega ninguna tecla, al rato (`plazo`).
+// compositor avisa al soltar una tecla, a `compositorReleased` al soltar Alt. Mientras está
+// abierto la barra tiene todo el teclado (como con cualquier panel): para no dejarlo tomado, se
+// cierra con Esc, al soltar Alt, con la primera tecla sin Alt, al perder el foco, al cerrar la
+// última ventana y, si se abrió con Alt + Tab y no llega ninguna tecla, al rato (`plazo`).
 Singleton {
     id: root
 
@@ -141,9 +141,10 @@ Singleton {
     }
 
     // `alttab release`: el compositor avisa que se soltó Alt. En un Alt + Tab abierto con el
-    // atajo, va a la elegida; si la shell recién fue (vio soltar Alt antes), es el aviso de ese y
-    // no hace nada. Con el selector cerrado, lo anota para el `next` que puede llegar enseguida.
-    // Las tres primeras dicen que el compositor avisa (`avisaAlSoltar`).
+    // atajo, va a la elegida. Abierto de otra forma, nada. Si la shell recién fue (vio soltar Alt
+    // antes), es el aviso de ese y no hace nada más. Si no, con el selector cerrado, lo anota para
+    // el `next` que puede llegar enseguida. El primer caso, el tercero y el `next` que usa lo
+    // anotado dicen que el compositor avisa (`avisaAlSoltar`).
     function compositorReleased() {
         if (kb && open) {
             _avisa = true;
