@@ -24,6 +24,8 @@ Item {
     property var history: null
     property real spacing: .3 * em
     property font font
+    // Lo que avisa (los auriculares con poca batería): el ícono, el número y el anillo en err.
+    property bool alert: false
 
     readonly property real em: Config.em
     readonly property real _base: icono.width + (onda.visible ? spacing + onda.width : 0)
@@ -41,6 +43,7 @@ Item {
         anchors.fill: parent
         visible: grupo.ring
         value: grupo.value / 100
+        fill: grupo.alert ? grupo.th.err : grupo.th.pri
     }
 
     LazyIcon {
@@ -48,7 +51,10 @@ Item {
         objectName: "icono"
         x: grupo.ring ? (grupo.width - width) / 2 : 0
         text: grupo.icon
-        onLoaded: item.size = Qt.binding(() => grupo.ring ? .95 * grupo.em : 1.2 * grupo.em)
+        onLoaded: {
+            item.size = Qt.binding(() => grupo.ring ? .95 * grupo.em : 1.2 * grupo.em);
+            item.color = Qt.binding(() => grupo.alert ? grupo.th.err : grupo.th.on);
+        }
     }
 
     Shape {
@@ -97,7 +103,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         visible: !grupo.ring && grupo.text !== "" && !grupo.cut
         text: grupo.text
-        color: grupo.th.on
+        color: grupo.alert ? grupo.th.err : grupo.th.on
         font: grupo.font
     }
 }

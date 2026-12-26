@@ -20,3 +20,7 @@ singleton IaExtras 1.0 IaExtras.qml
 singleton Dictado 1.0 Dictado.qml
 Entrada 1.0 Entrada.qml
 singleton Paquetes 1.0 Paquetes.qml
+singleton Actualizaciones 1.0 Actualizaciones.qml
+singleton Velocidad 1.0 Velocidad.qml
+singleton Temporizador 1.0 Temporizador.qml
+singleton Auriculares 1.0 Auriculares.qml

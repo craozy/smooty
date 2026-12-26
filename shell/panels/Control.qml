@@ -126,6 +126,107 @@ Column {
         }
     }
 
+    // Los auriculares conectados que informan batería, como `hpCard` del prototipo: BlueZ da un
+    // solo porcentaje (sin el de cada lado ni el del estuche).
+    Rectangle {
+        id: auris
+        objectName: "auriculares"
+        width: control.width
+        height: aurisCol.implicitHeight + 1.4 * control.em
+        visible: Auriculares.shown
+        radius: 1.4 * control.em * Config.c.redondez / 100
+        color: Theme.of(auris).s1
+
+        IconCircle {
+            id: aurisIco
+            x: .9 * control.em
+            y: .7 * control.em
+            icon: Qt.createComponent("../bar/Icon.qml").status === Component.Ready ? "headphones" : ""
+        }
+
+        Column {
+            id: aurisCol
+            x: .9 * control.em
+            y: .7 * control.em
+            width: parent.width - 1.8 * control.em
+            spacing: .45 * control.em
+
+            Column {
+                x: aurisIco.width + .8 * control.em
+                width: parent.width - x
+                height: Math.max(implicitHeight, aurisIco.height)
+
+                Label {
+                    text: I18n.t("Auriculares")
+                    weight: 700
+                }
+
+                Label {
+                    text: I18n.t("Conectados por Bluetooth")
+                    size: .86
+                    dim: true
+                }
+            }
+
+            Flow {
+                width: parent.width
+                spacing: .35 * control.em
+
+                Repeater {
+                    model: Auriculares.list
+
+                    Rectangle {
+                        id: pieza
+
+                        required property var modelData
+                        readonly property bool low: modelData.level <= 15
+                        readonly property color fg: low ? Theme.of(pieza).err : Theme.of(pieza).on
+
+                        objectName: "bateria-auriculares"
+                        width: piezaFila.implicitWidth + 1.25 * control.em
+                        height: 2 * control.em
+                        radius: control.em
+                        color: Theme.of(pieza).s2
+
+                        Row {
+                            id: piezaFila
+                            x: .55 * control.em
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: .4 * control.em
+
+                            // La pila, llena hasta la batería.
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: .45 * control.em
+                                height: control.em
+                                radius: .2 * control.em
+                                color: Theme.of(pieza).s3
+                                clip: true
+
+                                Rectangle {
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    height: parent.height * pieza.modelData.level / 100
+                                    color: pieza.low ? Theme.of(pieza).err : Theme.of(pieza).pri
+                                }
+                            }
+
+                            Label {
+                                objectName: "nivel"
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: (Auriculares.list.length > 1 ? pieza.modelData.name + " " : "") + K.pct(pieza.modelData.level)
+                                size: .86
+                                weight: 650
+                                color: pieza.fg
+                                textFormat: Text.PlainText
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Volume {
         objectName: "volumen"
         width: control.width

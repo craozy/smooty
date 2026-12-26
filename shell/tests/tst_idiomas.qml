@@ -50,6 +50,9 @@ TestCase {
     Component { id: cControl; Control { width: 450 } }
     Component { id: cApagar; PowerPanel { width: 320 } }
     Component { id: cAsistente; Asistente { width: 480 } }
+    Component { id: cActualizaciones; UpdatesPanel { width: 480 } }
+    Component { id: cVelocidad; SpeedPanel { width: 380 } }
+    Component { id: cTemporizador; TempoPanel { width: 380 } }
     Component { id: cReloj; Clock {} }
     Component { id: cClima; Weather { look: "detalle" } }
     Component { id: cTitulo; Title {} }
@@ -183,7 +186,8 @@ TestCase {
         for (const lang of ["en", "pt"]) {
             for (const [tag, c] of [["dash", cDash], ["launcher", cLauncher], ["clip", cClip], ["notes", cNotes], ["musica", cMusica],
                     ["control", cControl], ["apagar", cApagar], ["reloj", cReloj], ["clima", cClima], ["titulo", cTitulo],
-                    ["run", cLanzador], ["power", cBotonApagar], ["ajustes", cBotonAjustes], ["bloqueo", cBloqueo], ["asistente", cAsistente]])
+                    ["run", cLanzador], ["power", cBotonApagar], ["ajustes", cBotonAjustes], ["bloqueo", cBloqueo], ["asistente", cAsistente],
+                    ["actualizaciones", cActualizaciones], ["velocidad", cVelocidad], ["temporizador", cTemporizador]])
                 out.push({ tag: lang + "-" + tag, lang: lang, comp: c });
         }
         return out;

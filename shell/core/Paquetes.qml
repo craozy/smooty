@@ -48,9 +48,9 @@ Singleton {
     }
 
     // Instala `item` con la contraseña de sudo, que va directo al núcleo: acá no se guarda.
-    // Devuelve si salió (una a la vez).
+    // Devuelve si salió (una a la vez, también con una actualización del sistema en curso).
     function install(item, password) {
-        if (running)
+        if (running || Core.pkgBusy)
             return false;
         const cmd = Q.command(item, helper);
         out.clear();

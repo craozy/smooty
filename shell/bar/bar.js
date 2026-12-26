@@ -6,6 +6,9 @@
 // Clave → [selector del prototipo, archivo].
 var MO = {
     ia: ['#p-ai', 'AiBtn.qml'],
+    upd: ['#p-upd', 'Updates.qml'],
+    net: ['#p-net', 'Speed.qml'],
+    tim: ['#p-tim', 'Tempo.qml'],
     run: ['#p-run', 'Run.qml'],
     tags: ['#tags', 'Tags.qml'],
     title: ['#title', 'Title.qml'],
@@ -24,6 +27,9 @@ var MO = {
 // Clave → [nombre, ícono], como `MO` del prototipo: lo que muestra el editor de la barra.
 var LABEL = {
     ia: ['Asistente', 'auto_awesome'],
+    upd: ['Actualizaciones', 'system_update_alt'],
+    net: ['Velocidad de internet', 'speed'],
+    tim: ['Temporizador', 'timer'],
     run: ['Launcher', 'apps'],
     tags: ['Espacios', 'workspaces'],
     title: ['Título de ventana', 'title'],
@@ -40,12 +46,13 @@ var LABEL = {
 };
 
 // Isla → panel que abre, como el `data-open` del prototipo.
-var OPEN = { ia: 'ai', run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' };
+var OPEN = { ia: 'ai', upd: 'upd', net: 'net', tim: 'tim', run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' };
 
 var ZONES = ['izq', 'cen', 'der'];
 
 // Si no entra todo, se esconde en este orden.
-var FIT = ['#title', '#song', '#p-wea', '#p-lang', '#p-tray', '#p-sys', '#volp', '#cdate', '#p-ai', '#mus', '#p-run'];
+// `#ghp` son los auriculares del estado.
+var FIT = ['#title', '#song', '#p-net', '#p-wea', '#p-lang', '#p-tray', '#p-sys', '#ghp', '#volp', '#p-upd', '#cdate', '#p-ai', '#mus', '#p-run'];
 
 var M3 = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 var DD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -338,6 +345,9 @@ function trayAction(right, onlyMenu, hasMenu) {
 var LOOKS = {
     // El asistente tiene un solo aspecto.
     ia: [],
+    upd: ['actualiz'],
+    net: ['trafico', 'unidad'],
+    tim: ['tempo'],
     run: ['lanzador'],
     tags: ['tags', 'espacios'],
     title: ['titulo'],
@@ -347,7 +357,7 @@ var LOOKS = {
     wea: ['clima'],
     tray: ['bandeja'],
     lang: ['idioma'],
-    ctl: ['estado', 'volnum', 'bateria'],
+    ctl: ['estado', 'volnum', 'bateria', 'auris'],
     bell: ['avisos'],
     set: ['ajustes'],
     pow: ['apagar']

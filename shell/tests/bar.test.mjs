@@ -36,7 +36,8 @@ test('lang_has_file', () => {
 test('module_files_exist', () => {
     const files = {
         run: 'Run', tags: 'Tags', title: 'Title', clock: 'Clock', mus: 'Music', sys: 'Sys', wea: 'Weather',
-        tray: 'Tray', lang: 'Lang', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn', pow: 'Power', ia: 'AiBtn'
+        tray: 'Tray', lang: 'Lang', ctl: 'Status', bell: 'Bell', set: 'SettingsBtn', pow: 'Power', ia: 'AiBtn',
+        upd: 'Updates', net: 'Speed', tim: 'Tempo'
     };
     for (const [k, f] of Object.entries(files)) {
         assert.equal(B.file(k), `${f}.qml`);
@@ -46,7 +47,7 @@ test('module_files_exist', () => {
 });
 
 test('open_matches_prototype_data_open', () => {
-    assert.deepEqual(plain(B.OPEN), { ia: 'ai', run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' });
+    assert.deepEqual(plain(B.OPEN), { ia: 'ai', upd: 'upd', net: 'net', tim: 'tim', run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' });
     // El del clima abre su panel en otro prototipo.
     const html3 = readFileSync(new URL('../../docs/prototipo/pronostico.html', import.meta.url), 'utf8');
     for (const [k, name] of Object.entries(plain(B.OPEN))) {
@@ -360,7 +361,10 @@ test('looks_are_each_module_style_and_the_options_that_change_its_width', () => 
     // El estilo va primero; después, las opciones que cambian el ancho.
     assert.deepEqual(l.clock, ['clasico', 'si', 'no', '24']);
     assert.deepEqual(l.mus, ['clasico', 'si']);
-    assert.deepEqual(l.ctl, ['iconos', 'si', 'si']);
+    assert.deepEqual(l.ctl, ['iconos', 'si', 'si', 'ambos']);
+    assert.deepEqual(l.upd, ['icono']);
+    assert.deepEqual(l.net, ['ambos', 'mb']);
+    assert.deepEqual(l.tim, ['anillo']);
     assert.deepEqual(l.tags, ['formas', 5]);
     for (const k of ['sys', 'run', 'title', 'wea', 'bell', 'pow', 'tray', 'lang', 'set'])
         assert.equal(l[k].length, 1, k);

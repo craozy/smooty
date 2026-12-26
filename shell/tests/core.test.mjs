@@ -572,3 +572,32 @@ test('ai_ask_request_drops_empty_images', () => {
     });
     assert.deepEqual(plain(K.aiAskRequest(4, 'cmd', [{ role: 'user', text: 'x' }], '', true)), { cmd: 'ai_ask', id: 4, task: 'cmd', messages: [{ role: 'user', text: 'x' }], json: true });
 });
+
+// Tanda 3: la lista de actualizaciones y la velocidad de internet.
+test('reduce_keeps_the_updates_list_and_the_net_speed', () => {
+    const s = K.initial();
+    assert.equal(s.upd, null);
+    assert.equal(s.netSpeed, null);
+    const linux = { name: 'linux', old: '6.18.1.arch1-1', new: '6.18.2.arch1-1', repo: 'core' };
+    const zen = { name: 'zen-browser-bin', old: '1.18.2b-1', new: '1.18.3b-1', repo: 'aur' };
+    const u = K.reduce(s, { ev: 'upd_list', checked: 1000, next: 2000, repo: [linux], aur: [zen], download: 5, checking: false, error: '' }).upd;
+    assert.deepEqual(plain(u), { checked: 1000, next: 2000, repo: [linux], aur: [zen], download: 5, checking: false, error: '' });
+    // Lo que falta o no sirve queda vacío; un paquete sin nombre no cuenta.
+    const raro = K.reduce(s, { ev: 'upd_list', repo: 'x', aur: [null, { name: '' }, { name: 'paru-bin', old: 1, new: '2', repo: 'aur' }], checking: 1 }).upd;
+    assert.deepEqual(plain(raro), { checked: 0, next: 0, repo: [], aur: [{ name: 'paru-bin', old: '1', new: '2', repo: 'aur' }], download: 0, checking: true, error: '' });
+    const n = K.reduce(s, { ev: 'net_speed', iface: 'wlan0', rx: 1200, tx: 300, today_rx: 9, today_tx: 3 }).netSpeed;
+    assert.deepEqual(plain(n), { iface: 'wlan0', rx: 1200, tx: 300, today_rx: 9, today_tx: 3 });
+});
+
+// `net_watch` se prende con el primero que mira y se apaga cuando no queda ninguno.
+test('net_watch_step_counts', () => {
+    let r = K.netWatchStep(0, 1);
+    assert.deepEqual(plain(r), { count: 1, cmd: { cmd: 'net_watch', on: true } });
+    r = K.netWatchStep(r.count, 1);
+    assert.deepEqual(plain(r), { count: 2, cmd: null });
+    r = K.netWatchStep(r.count, -1);
+    assert.deepEqual(plain(r), { count: 1, cmd: null });
+    r = K.netWatchStep(r.count, -1);
+    assert.deepEqual(plain(r), { count: 0, cmd: { cmd: 'net_watch', on: false } });
+    assert.deepEqual(plain(K.netWatchStep(0, -1)), { count: 0, cmd: null });
+});

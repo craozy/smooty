@@ -63,6 +63,12 @@ Singleton {
     property var aiTests: K.initial().aiTests
     // El ayudante de AUR que hay: 'paru', 'yay' o '' (ninguno).
     property string pkgHelper: K.initial().pkgHelper
+    // Hay una instalación o una actualización que todavía no terminó: una a la vez.
+    readonly property bool pkgBusy: _pkgInst !== 0
+    // Tanda 3: la última lista de actualizaciones (ver `withUpdates` en core.js) y la última
+    // muestra de la velocidad de internet; null hasta que llegan.
+    property var upd: K.initial().upd
+    property var netSpeed: K.initial().netSpeed
     // `fuente:id` del último resultado que se tocó.
     property string webLast: ""
     // Ese resultado todavía baja y se va a poner de fondo al terminar.
@@ -122,6 +128,10 @@ Singleton {
     property int _pkgInst: 0
     // Ya llegó algún estado de esa instalación: el núcleo leyó el pedido.
     property bool _pkgInstOido: false
+    // Esa es una actualización del sistema (`updRun`), no un paquete.
+    property bool _pkgUpd: false
+    // Cuántos miran la velocidad de internet (la isla en cada barra y el panel).
+    property int _netVistas: 0
     property string _pkgPkgb: ""
     // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
     // no está su miniatura. Al terminar se pone de fondo; uno anterior, no.
@@ -139,7 +149,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests", "pkgHelper"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests", "pkgHelper", "upd", "netSpeed"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -589,9 +599,39 @@ Singleton {
         const id = ++_pkgId;
         _pkgInst = id;
         _pkgInstOido = false;
+        _pkgUpd = false;
         if (!send({ cmd: "pkg_install", id: id, name: name, origin: origin, password: password }))
             Qt.callLater(_pkgInstFin, id, I18n.t("El núcleo de Smooty no está corriendo."));
         return id;
+    }
+
+    // ---------- actualizaciones y velocidad de internet ----------
+
+    // Revisa ya si hay actualizaciones: la lista llega a `upd`. Devuelve si se pidió.
+    function updCheck() {
+        return send({ cmd: "upd_check" });
+    }
+
+    // Actualiza todo el sistema. Sigue como una instalación de Paquetes (los mismos `pkg_state` y
+    // `pkg_out` por `pkg`, con el `id` que devuelve, y una a la vez). La contraseña va directo al
+    // núcleo: no se guarda.
+    function updRun(password) {
+        const id = ++_pkgId;
+        _pkgInst = id;
+        _pkgInstOido = false;
+        _pkgUpd = true;
+        if (!send({ cmd: "upd_run", id: id, password: password }))
+            Qt.callLater(_pkgInstFin, id, I18n.t("El núcleo de Smooty no está corriendo."));
+        return id;
+    }
+
+    // La velocidad de internet se mide solo mientras alguien la mira (`on`); cada netWatch(true)
+    // lleva su netWatch(false). Las muestras llegan a `netSpeed`.
+    function netWatch(on) {
+        const r = K.netWatchStep(_netVistas, on ? 1 : -1);
+        _netVistas = r.count;
+        if (r.cmd)
+            send(r.cmd);
     }
 
     // Los orígenes de la búsqueda `id` que no llegaron terminan vacíos y con el error `msg`.
@@ -622,7 +662,8 @@ Singleton {
         if (_pkgPkgb)
             _pkgPkgbFin(_pkgPkgb, msg);
         if (_pkgInst)
-            _pkgInstFin(_pkgInst, I18n.t("Se reinició el núcleo de Smooty y no se sabe cómo terminó la instalación."));
+            _pkgInstFin(_pkgInst, _pkgUpd ? I18n.t("Se reinició el núcleo de Smooty y no se sabe cómo terminó la actualización.")
+                : I18n.t("Se reinició el núcleo de Smooty y no se sabe cómo terminó la instalación."));
     }
 
     // Solo pasa lo que se espera: lo de una búsqueda vieja, un PKGBUILD que ya no se pide o una
@@ -700,7 +741,8 @@ Singleton {
             // Un pedido que el núcleo no pudo leer (no dice cuál) con una instalación de la que
             // no llegó nada: es ella, y si no termina queda probando la contraseña para siempre.
             if (!ev.source && /^pedido inválido/.test(ev.msg) && _pkgInst && !_pkgInstOido)
-                _pkgInstFin(_pkgInst, I18n.t("El núcleo de Smooty no entendió el pedido de instalación."));
+                _pkgInstFin(_pkgInst, _pkgUpd ? I18n.t("El núcleo de Smooty no entendió el pedido de actualización.")
+                    : I18n.t("El núcleo de Smooty no entendió el pedido de instalación."));
             // Los de la luz cálida nombran su programa o a ella (sys/night.rs y serve.rs).
             if (/wlsunset|hyprsunset|la luz cálida/.test(ev.msg))
                 _fallo = true;
@@ -769,6 +811,8 @@ Singleton {
             // Las fuentes que se miran no dependen de config.json.
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);
+            if (root._netVistas > 0)
+                root.send({ cmd: "net_watch", on: true });
             // Si todavía no se leyó config.json, se manda al leerlo.
             if (Config.leido) {
                 for (const cmd of K.startCommands(Config.c, root.fondosDir, C.TH, Config.home, root.compositor, I18n.lang))

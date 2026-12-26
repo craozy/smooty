@@ -18,6 +18,9 @@ test('df_matches_prototype', () => {
     proto.fondos = new Function(`return (${fondos})`)();
     // El del tiempo, también.
     proto.clima = new Function(`return (${html3.match(/clima:(\{s:[^}]*\})/)[1].replace(/,f:\w+/g, '')})`)();
+    // Los de la tanda 3 se suman después, con `Object.assign(DF, …)`.
+    const t3 = html.match(/^Object\.assign\(DF,(\{.*\})\);$/m)[1].replace(/,f:\w+/g, '').replace(/,after:\w+/g, '');
+    Object.assign(proto, new Function(`return (${t3})`)());
     const df = plain(P.DF);
     assert.deepEqual(Object.keys(df).sort(), Object.keys(proto).sort());
     for (const [k, d] of Object.entries(df)) {
@@ -27,7 +30,7 @@ test('df_matches_prototype', () => {
     assert.deepEqual(Object.fromEntries(Object.entries(df).map(([k, d]) => [k, d.file])), {
         dash: 'Dash.qml', run: 'Launcher.qml', clip: 'Clip.qml', osd: 'Osd.qml', music: 'MusicPanel.qml', ctl: 'Control.qml',
         notes: 'Notes.qml', toast: 'Toast.qml', pow: 'PowerPanel.qml', fondos: '../wallpapers/Selector.qml', clima: 'WeatherPanel.qml',
-        ai: 'Asistente.qml'
+        ai: 'Asistente.qml', upd: 'UpdatesPanel.qml', net: 'SpeedPanel.qml', tim: 'TempoPanel.qml'
     });
 });
 

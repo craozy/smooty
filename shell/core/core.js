@@ -80,7 +80,12 @@ function initial() {
         aiKeys: {},
         aiTests: {},
         // El ayudante de AUR que hay: 'paru', 'yay' o '' (ninguno).
-        pkgHelper: ''
+        pkgHelper: '',
+        // Tanda 3: la última lista de actualizaciones (ver `withUpdates`) y la última muestra de
+        // la velocidad de internet ({iface, rx, tx, today_rx, today_tx}, en bytes); null hasta que
+        // llegan.
+        upd: null,
+        netSpeed: null
     };
 }
 
@@ -281,6 +286,10 @@ function reduce(state, event) {
         tests[event.engine] = { busy: false, ok: !!event.ok, ms: event.ms || 0, error: event.error || '' };
         return Object.assign({}, state, { aiTests: tests });
     }
+    case 'upd_list':
+        return Object.assign({}, state, { upd: withUpdates(event) });
+    case 'net_speed':
+        return Object.assign({}, state, { netSpeed: { iface: String(event.iface || ''), rx: num(event.rx), tx: num(event.tx), today_rx: num(event.today_rx), today_tx: num(event.today_tx) } });
     case 'pkg_helper':
         return Object.assign({}, state, { pkgHelper: event.aur === 'paru' || event.aur === 'yay' ? event.aur : '' });
     // Las respuestas de cada pedido (`ai_delta`, `ai_done`, `ai_image`, `dictate`) no son
@@ -289,6 +298,31 @@ function reduce(state, event) {
     default:
         return state;
     }
+}
+
+// Un número de 0 en adelante; lo demás, 0.
+function num(v) {
+    return typeof v === 'number' && isFinite(v) && v > 0 ? v : 0;
+}
+
+// La lista de `upd_list`: {checked, next (ms desde 1970; 0 si no se sabe), repo, aur ([{name,
+// old, new, repo}]), download (bytes), checking, error}. Lo que no es una lista queda vacío y un
+// paquete sin nombre no cuenta.
+function withUpdates(event) {
+    const pkgs = l => (Array.isArray(l) ? l : []).filter(p => p && typeof p.name === 'string' && p.name !== '')
+        .map(p => ({ name: p.name, old: String(p.old || ''), new: String(p.new || ''), repo: String(p.repo || '') }));
+    return {
+        checked: num(event.checked), next: num(event.next), repo: pkgs(event.repo), aur: pkgs(event.aur),
+        download: num(event.download), checking: !!event.checking, error: typeof event.error === 'string' ? event.error : ''
+    };
+}
+
+// `net_watch` según cuántos miran la velocidad (`count`) y el cambio `delta` (1 o -1): se prende
+// con el primero y se apaga con el último. La cuenta nunca baja de 0.
+function netWatchStep(count, delta) {
+    const after = Math.max(0, count + delta);
+    const cmd = count === 0 && after > 0 ? { cmd: 'net_watch', on: true } : count > 0 && after === 0 ? { cmd: 'net_watch', on: false } : null;
+    return { count: after, cmd: cmd };
 }
 
 // Guarda el evento sin `ev` en la clave `key`.
