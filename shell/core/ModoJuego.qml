@@ -72,12 +72,24 @@ Singleton {
     function _apagar(prev) {
         on = false;
         _marca = null;
-        _vuelta = prev ? { perfil: prev.perfil || "", vrr: prev.vrr || null } : null;
-        if (c.gmPrev)
-            Config.setAll(J.apagar(c));
+        _vuelta = prev && (prev.perfil || prev.vrr) ? { perfil: prev.perfil || "", vrr: prev.vrr || null } : null;
+        Config.setAll(Object.assign(c.gmPrev ? J.apagar(c) : {}, { gmPrev: _marcaVuelta() }));
         if (_vuelta && _vuelta.vrr && Core.display.outputs.length === 0)
             Core.queryDisplay();
         _alNucleo();
+    }
+
+    // Mientras falta devolver lo del núcleo, la marca se queda con eso (sin lo de la config, que
+    // ya volvió): si la shell se reinicia antes de que el núcleo conteste, se devuelve igual.
+    function _marcaVuelta() {
+        if (!_vuelta)
+            return null;
+        const m = { auto: 0 };
+        if (_vuelta.perfil)
+            m.perfil = _vuelta.perfil;
+        if (_vuelta.vrr)
+            m.vrr = _vuelta.vrr;
+        return m;
     }
 
     // Si la barra del monitor `screen` se esconde: con el modo prendido, «Ocultar la barra en
@@ -149,6 +161,9 @@ Singleton {
             v.vrr = null;
         }
         _vuelta = v.perfil || v.vrr ? v : null;
+        const marca = _marcaVuelta();
+        if (JSON.stringify(marca) !== JSON.stringify(c.gmPrev))
+            Config.set("gmPrev", marca);
     }
 
     // Cambia la frecuencia variable de cada [monitor, valor] como Ajustes → Pantalla y lo confirma
@@ -195,8 +210,12 @@ Singleton {
     on_LeidoChanged: Qt.callLater(_arrancar)
     // La marca se borró por otro lado (Restablecer): se apaga y vuelve lo del núcleo.
     on_GmPrevChanged: {
-        if (on && !c.gmPrev)
-            _apagar(_marca);
+        if (on && !c.gmPrev) {
+            on = false;
+            const marca = _marca;
+            // Después: cambiar la config mientras avisa un cambio de la config la deja a medias.
+            Qt.callLater(() => _apagar(marca));
+        }
     }
     Component.onCompleted: Qt.callLater(_arrancar)
 

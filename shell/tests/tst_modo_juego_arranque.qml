@@ -27,22 +27,26 @@ TestCase {
             gmPrev: { dnd: 0, blur: "si", calma: "si", auto: 1, perfil: "power-saver", vrr: { "DP-1": "juego" } }
         });
         Stub.archivo.loaded();
-        tryVerify(() => Config.c.gmPrev === null);
+        tryVerify(() => Config.c.dnd === 0);
         verify(!ModoJuego.on);
-        compare(Config.c.dnd, 0);
         compare(Config.c.blur, "si");
         compare(Config.c.calma, "si");
-        // Se guarda enseguida.
-        tryVerify(() => JSON.parse(Stub.archivo.disco).gmPrev === null);
+        // Lo del núcleo sigue en la marca hasta que vuelva: si la shell se reinicia de nuevo antes,
+        // se devuelve igual.
+        compare(Config.c.gmPrev, { auto: 0, perfil: "power-saver", vrr: { "DP-1": "juego" } });
+        tryVerify(() => JSON.stringify(JSON.parse(Stub.archivo.disco).gmPrev) === JSON.stringify(Config.c.gmPrev));
         verify(pedidos("display_query").length > 0);
         // El núcleo dice cómo está: vuelve lo que sigue como lo dejó el modo juego.
         Stub.proceso.escrito = [];
         evento({ ev: "power_profile", current: "performance", available: ["power-saver", "balanced", "performance"], error: "" });
         compare(pedidos("power_profile"), [{ cmd: "power_profile", set: "power-saver" }]);
+        compare(Config.c.gmPrev, { auto: 0, vrr: { "DP-1": "juego" } });
         evento({ ev: "display", pending: "", outputs: [{ name: "DP-1", desc: "", modes: [], mode: { width: 2560, height: 1440, hz: 165 }, scale: 1, transform: 0, vrr: "si", x: 0, y: 0 }] });
         compare(pedidos("set_display").length, 1);
         compare(pedidos("set_display")[0].mode.vrr, "juego");
         compare(pedidos("confirm_display").length, 1);
+        compare(Config.c.gmPrev, null);
+        tryVerify(() => JSON.parse(Stub.archivo.disco).gmPrev === null);
         // Una sola vez.
         evento({ ev: "power_profile", current: "performance", available: ["power-saver", "balanced", "performance"], error: "" });
         compare(pedidos("power_profile").length, 1);

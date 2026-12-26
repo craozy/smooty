@@ -268,6 +268,9 @@ TestCase {
         Stub.proceso.escrito = [];
         Config.set("gmPrev", null);
         verify(!ModoJuego.on);
+        tryVerify(() => pedidos("power_profile").length > 0);
         compare(pedidos("power_profile"), [{ cmd: "power_profile", set: "balanced" }]);
+        // Ya volvió todo: no queda marca.
+        compare(Config.c.gmPrev, null);
     }
 }
