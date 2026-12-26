@@ -166,6 +166,37 @@ TestCase {
         tryVerify(() => Config.c.dnd === 0);
     }
 
+    // Cambiar No molestar a mano en medio de una concentración: al terminar (o al volver a arrancar)
+    // queda lo último que se eligió, en las dos direcciones.
+    function test_no_molestar_a_mano_durante_la_concentracion() {
+        // Estaba apagado; se apaga y se vuelve a prender a mano: al terminar sigue prendido.
+        Temporizador.pomoGo();
+        compare(Config.c.dnd, 1);
+        Notifs.setDnd(false);
+        compare(Config.c.dnd, 0);
+        compare(Config.c.pdndAntes, 0);
+        Notifs.setDnd(true);
+        compare(Config.c.dnd, 1);
+        compare(Config.c.pdndAntes, 1);
+        terminar("P");
+        compare(Config.c.dnd, 1);
+        compare(Config.c.pdndAntes, -1);
+        // Estaba prendido; se apaga a mano: al terminar queda apagado.
+        Temporizador.pomoReset();
+        Temporizador.pomoGo();
+        compare(Config.c.pdndAntes, 1);
+        Notifs.setDnd(false);
+        compare(Config.c.dnd, 0);
+        compare(Config.c.pdndAntes, 0);
+        Temporizador.pomoReset();
+        compare(Config.c.dnd, 0);
+        compare(Config.c.pdndAntes, -1);
+        // Fuera de una concentración no se anota nada.
+        Notifs.setDnd(true);
+        compare(Config.c.dnd, 1);
+        compare(Config.c.pdndAntes, -1);
+    }
+
     function test_saltar_y_reiniciar_en_cualquier_etapa() {
         Temporizador.pomoGo();
         compare(Config.c.dnd, 1);

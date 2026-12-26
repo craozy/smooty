@@ -40,6 +40,7 @@ TestCase {
         Panels.close();
         Notifs.clear();
         Config.set("mudas", []);
+        Config.set("pdndAntes", -1);
         Config.set("dnd", 0);
         Config.set("city", "");
         Config.set("alto", 40);
@@ -135,6 +136,19 @@ TestCase {
         Config.set("hist", 1);
         Config.set("crit", 1);
         Config.set("tn", "5");
+    }
+
+    // En medio de una concentración del Pomodoro (lo de antes anotado en `pdndAntes`), lo que se
+    // elige acá es lo que queda al terminar.
+    function test_no_molestar_durante_una_concentracion() {
+        Config.setAll({ pdndAntes: 1, dnd: 1 });
+        const p = crear(avisos);
+        mouseClick(uno(p, "dnd"));
+        compare(Config.c.dnd, 0);
+        compare(Config.c.pdndAntes, 0);
+        mouseClick(uno(p, "dnd"));
+        compare(Config.c.dnd, 1);
+        compare(Config.c.pdndAntes, 1);
     }
 
     function test_icono_de_la_app() {

@@ -8,7 +8,8 @@ import "tempo.js" as T
 // que termina (`endsAt`, ms desde 1970) y al despertar termina y avisa. Al terminar una etapa, avisa y la siguiente queda en pausa. Con «No molestar
 // durante la concentración», No molestar se prende mientras corre una concentración y después
 // vuelve a como estaba. Lo de antes queda en `pdndAntes` de la config: si la shell se cierra en
-// medio, al volver a arrancar (shell.qml lo crea) No molestar vuelve igual.
+// medio, al volver a arrancar (shell.qml lo crea) No molestar vuelve igual. Si se cambia a mano en
+// medio, queda lo que se eligió (ver `setDnd` en Notifs).
 Singleton {
     id: root
 
