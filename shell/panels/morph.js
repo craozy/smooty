@@ -66,11 +66,12 @@ function maxHeight(geo) {
     return geo.H - 2 * geo.gap - offset(geo);
 }
 
-// Adónde va el panel abierto. `contentH` es el alto del contenido con su relleno.
-function target(name, a, src, geo, contentH) {
+// Adónde va el panel abierto. `contentH` es el alto del contenido con su relleno; `wide`, el
+// ancho en rem que pide el contenido (0: el de `DF`).
+function target(name, a, src, geo, contentH, wide) {
     // La curva tampoco se sale de la pantalla.
     const e = curve(geo), m = geo.gap + e;
-    const w = Math.min(P.DF[name].w * geo.em, geo.W - 2 * m);
+    const w = Math.min((wide > 0 ? wide : P.DF[name].w) * geo.em, geo.W - 2 * m);
     const h = Math.min(contentH, maxHeight(geo));
     const off = offset(geo);
     const x = a === 'c' ? (geo.W - w) / 2 : a === 'l' ? src.x : src.x + src.w - w;

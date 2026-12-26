@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prototipo de Smooty</title>
-<meta name="claude:search" content="Prototipo interactivo de una shell de escritorio para Wayland: una barra de islas que se transforman en paneles con animación de resorte. Trae un asistente de IA con un motor local y otro en la nube que cambia ajustes y ordena ventanas, un lanzador que entiende frases, dictado, resumen de avisos y fondos creados a partir de una descripción. En Ajustes se ordena la barra, se elige el estilo de cada módulo y se buscan, rotan y animan fondos. Estilo Material 3 Expressive, tipo rice de Linux.">
+<meta name="claude:search" content="Prototipo interactivo de una shell de escritorio para Wayland: una barra de islas que se transforman en paneles con animación de resorte. Trae un asistente de IA con un motor local y otro en la nube que cambia ajustes y ordena ventanas, un lanzador que entiende frases y busca e instala paquetes de los repos oficiales y de AUR, dictado, resumen de avisos y fondos creados a partir de una descripción. En Ajustes se ordena la barra, se elige el estilo de cada módulo y se buscan, rotan y animan fondos. Estilo Material 3 Expressive, tipo rice de Linux.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..800&display=swap">
@@ -438,6 +438,26 @@ kbd{font:650 .8rem 'JetBrains Mono',monospace;padding:.12rem .4rem;border-radius
 @media(max-width:620px){#cdate,#mus,#volp{display:none!important}.pill{padding:0 .6rem}#tags:not([data-s=pildoras]) .d{width:1.3rem}#tags{padding:0 .3rem}#tags svg{left:.3rem;width:1.3rem;height:1.3rem;margin-top:-.65rem}#tags .tl{left:.3rem}#bar>div{gap:.2rem}.dash{grid-template-columns:minmax(0,1fr)}.big{font-size:3.6rem}#dock{left:.5rem;right:.5rem;translate:none}kbd{display:none}#p-ctl>.sv:first-child{display:none}}
 @media(prefers-reduced-motion:reduce){*,:root{transition:none!important;animation:none!important}}
 body.calma *{transition:none!important;animation:none!important}
+/* lanzador: pestaña Paquetes */
+.ltab{margin-bottom:.6rem}.ltab button{min-height:2.5rem}
+.pkh{display:flex;align-items:center;gap:.5rem;padding:.55rem .6rem .2rem;font-weight:650}.pkh .think{padding:0}
+.pkr{font:650 .72rem 'JetBrains Mono',monospace;padding:.15rem .5rem;border-radius:.55rem;background:var(--s3);color:var(--on);white-space:nowrap}
+.pkr.aur{background:none;box-shadow:inset 0 0 0 1.5px var(--ter);color:var(--ter)}
+.it.sel .pkr{background:var(--pri);color:var(--onpri)}.it.sel .pkr.aur{background:none;box-shadow:inset 0 0 0 1.5px currentColor;color:inherit}
+.pkt{display:flex;align-items:baseline;gap:.5rem;min-width:0}.pkt>.cut{min-width:0}.pkt .mono{font-size:.8rem;font-weight:500;opacity:.75}
+.pke{display:flex;align-items:center;gap:.4rem}.pke .i{font-size:1.15rem}
+.pkv{display:grid;gap:.7rem}
+.pkc{display:grid;grid-template-columns:2.6rem minmax(0,1fr) auto;gap:.2rem .8rem;align-items:center;padding:.6rem .7rem;border-radius:calc(1.3rem*var(--rk));background:var(--s1)}
+.pkc>.dim{grid-column:2/4}
+.pkw{display:flex;gap:.6rem;align-items:flex-start;padding:.6rem .8rem;border-radius:calc(1rem*var(--rk));background:color-mix(in srgb,var(--ter) 16%,transparent);font-size:.9rem}.pkw>.i{color:var(--ter);flex:none}
+.pkpw{display:flex;gap:.5rem}.pkpw .field{flex:1;height:3rem}.pkpw .field.bad{box-shadow:inset 0 0 0 2px var(--err)}.pkpw .btn{height:3rem}
+.pkpw .field.bad{animation:pksh .35s}@keyframes pksh{25%{translate:-6px}50%{translate:5px}75%{translate:-3px}}
+.pkbar{height:.4rem;border-radius:1rem;background:var(--s2);overflow:hidden}.pkbar>s{display:block;height:100%;width:0;background:var(--pri);border-radius:inherit;transition:width .3s}
+.pko{font-variant-ligatures:none;margin:0;height:13.5rem;overflow:auto;padding:.7rem .9rem;border-radius:calc(1rem*var(--rk));background:var(--surface);font:500 .8rem/1.55 'JetBrains Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.pko b{color:var(--pri);font-weight:700}.pko i{color:var(--dim);font-style:normal}
+.pkst{display:flex;align-items:center;gap:.6rem;font-weight:650}.pkst .dim{margin-left:auto;font-weight:500}
+.pkpb{margin:0;max-height:9rem;overflow:auto;padding:.6rem .8rem;border-radius:.8rem;background:var(--surface);font:500 .78rem/1.5 'JetBrains Mono',monospace;white-space:pre}
+.pkhint{display:flex;flex-wrap:wrap;gap:.4rem;padding:.2rem .3rem .4rem}.pkhint button{padding:.35rem .8rem;border-radius:1rem;background:var(--s2);font:600 .85rem 'JetBrains Mono',monospace}
 </style>
 </head>
 <body class="blur">
@@ -1250,6 +1270,78 @@ document.fonts?.ready.then(()=>{fit();pvFit()});addEventListener('resize',()=>{f
 /* arranque */
 bar();wall();wins();apply();RM.addEventListener?.('change',aUpd);clock();setInterval(clock,1000);setInterval(rTick,250);amb();for(const m in MO)isRO.observe($(MO[m][2]));isRO.observe($('#bar'));
 (document.fonts&&document.fonts.ready||Promise.resolve()).then(()=>setTimeout(()=>{if(!cur&&!$('#cfg').classList.contains('on'))cfg('apariencia');clock()},250));
+/* ---------- lanzador: pestaña Paquetes (repos oficiales primero, después AUR) ---------- */
+/* [nombre, versión, repo, descripción, MiB o votos, instalado, app que agrega al lanzador] */
+const PKO=[['btop','1.4.5-1','extra','Monitor de recursos con gráficos en la terminal',1.9,0,['btop','monitoring','Monitor del sistema']],['fastfetch','2.58.0-1','extra','Muestra los datos del sistema con el logo de la distro',1.6,0],['neovim','0.12.1-1','extra','Editor de texto basado en Vim',27.4,0,['Neovim','edit_note','nvim']],['obs-studio','32.1.0-2','extra','Grabar la pantalla y transmitir en vivo',58.3,1],['gimp','3.2.2-1','extra','Editor de imágenes',121.5,1],['krita','5.3.1-1','extra','Pintura digital e ilustración',224.8,0,['Krita','brush','krita']],['inkscape','1.4.3-1','extra','Editor de gráficos vectoriales',104.2,0,['Inkscape','draw','inkscape']],['vlc','3.0.22-3','extra','Reproductor de video y música',63.7,0,['VLC','smart_display','vlc']],['mpv','1:0.41.0-1','extra','Reproductor de video liviano',6.2,1],['steam','1.0.0.85-2','multilib','La tienda y el cliente de juegos de Valve',13.1,1],['telegram-desktop','6.4.2-1','extra','Cliente de mensajería Telegram',121.9,0,['Telegram','send','telegram']],['blender','17:5.0.1-1','extra','Modelado 3D, animación y render',412.6,1],['yazi','26.1.4-1','extra','Explorador de archivos para la terminal',12.3,0],['ghostty','1.3.0-1','extra','Terminal rápida con GPU',38.5,0,['Ghostty','terminal','ghostty']],['kitty','0.45.0-1','extra','Terminal con GPU',41.2,1],['git','2.52.0-1','core','Control de versiones',38.7,1],['docker','1:29.1.2-1','extra','Contenedores',101.4,0],['nodejs','25.2.1-1','extra','JavaScript fuera del navegador',62.8,0],['python','3.14.2-1','core','El lenguaje Python',92.5,1],['obsidian','1.10.6-1','extra','Notas en Markdown enlazadas entre sí',344.1,0,['Obsidian','description','obsidian']],['discord','1:0.0.118-1','extra','Chat de voz y texto',245.0,1],['htop','3.4.1-1','extra','Visor de procesos interactivo',0.5,0]];
+const PKA=[['visual-studio-code-bin','1.107.1-1','aur','Editor de código de Microsoft (binario oficial)',2716,0,['VS Code','code_blocks','code']],['spotify','1:1.2.77-1','aur','Cliente de Spotify',1842,0],['google-chrome','143.0.7499-1','aur','El navegador de Google',2201,0,['Chrome','public','google-chrome']],['zen-browser-bin','1.18.2b-1','aur','Navegador basado en Firefox',612,1],['vesktop-bin','1.6.3-1','aur','Discord con Vencord, para Wayland',388,0,['Vesktop','forum','vesktop']],['brave-bin','1:1.85.117-1','aur','Navegador con bloqueador de anuncios',1003,0,['Brave','public','brave']],['heroic-games-launcher-bin','2.19.1-1','aur','Juegos de Epic, GOG y Amazon',522,0,['Heroic','sports_esports','heroic']],['paru-bin','2.1.0-1','aur','Ayudante de AUR (ya instalado)',1204,1],['slack-desktop','4.47.69-1','aur','Mensajería de equipos',405,0,['Slack','forum','slack']],['1password','8.11.22-1','aur','Gestor de contraseñas',378,0,['1Password','key','1password']],['btop-git','r1820-1','aur','btop, versión de desarrollo',12,0],['neovim-git','0.13.0.r142-1','aur','Neovim, versión de desarrollo',96,0],['postman-bin','11.75.1-1','aur','Probar APIs',431,0,['Postman','api','postman']],['ttf-ms-fonts','2.0-12','aur','Las letras de Microsoft',890,0]];
+const PQ={tab:'apps',q:'',sel:0,hits:[],aur:0,v:null,pb:0,job:null,to:0};
+const pkI=p=>({n:p[0],v:p[1],r:p[2],d:p[3],m:p[4],inst:p[5],app:p[6]});
+function pkFind(q){const n=nrm(q.trim());if(!n)return{o:[],a:[]};const f=L=>L.map(pkI).filter(p=>nrm(p.n+' '+p.d).includes(n)).sort((a,b)=>nrm(b.n).startsWith(n)-nrm(a.n).startsWith(n)||(b.n===n)-(a.n===n)).slice(0,5);return{o:f(PKO),a:f(PKA)}}
+const pkMeta=p=>p.r==='aur'?`${p.m.toLocaleString('es-AR')} votos`:`${p.m.toLocaleString('es-AR',{maximumFractionDigits:1})} MiB`;
+const pkIt=(p,i)=>`<button class="it ${i===PQ.sel?'sel':''}" data-pk="${i}" tabindex="-1"><span class="ico">${ic(p.r==='aur'?'deployed_code':'package_2')}</span><span style="min-width:0"><span class="pkt"><span class="cut">${esc(p.n)}</span><span class="mono">${esc(p.v)}</span></span><span class="dim sm cut" style="display:block;font-weight:500">${esc(p.d)}</span></span><span class="pke">${p.inst?`<span class="dim sm pke">${ic('check_circle')}Instalado</span>`:`<span class="dim sm">${pkMeta(p)}</span>`}<span class="pkr${p.r==='aur'?' aur':''}">${p.r}</span></span></button>`;
+function pkList(){const q=PQ.q.trim();if(!q){PQ.hits=[];return `<div class="empty" style="padding:1.4rem 1rem .6rem">Buscá un paquete: primero en los repos oficiales y después en AUR.</div><div class="pkhint">${['btop','neovim','visual-studio-code-bin','obsidian','spotify'].map(s=>`<button data-pkq="${s}">${s}</button>`).join('')}</div>`}
+ const{o,a}=pkFind(q);PQ.hits=[...o,...(PQ.aur?a:[])];PQ.sel=cl(PQ.sel,0,Math.max(0,PQ.hits.length-1));
+ let h=`<div class="pkh dim sm">${ic('verified')}Repos oficiales${o.length?` · ${o.length}`:''}</div>`+(o.length?o.map((p,i)=>pkIt(p,i)).join(''):`<div class="dim sm" style="padding:.3rem .6rem .5rem">Nada en core, extra ni multilib.</div>`);
+ h+=`<div class="pkh dim sm">${ic('groups')}AUR${PQ.aur&&a.length?` · ${a.length}`:''}${PQ.aur?'':'<span class="think" role="status" aria-label="Buscando en AUR"><s></s><s></s><s></s></span>'}</div>`;
+ if(PQ.aur)h+=a.length?a.map((p,i)=>pkIt(p,o.length+i)).join(''):`<div class="dim sm" style="padding:.3rem .6rem .5rem">Nada en AUR.</div>`;return h}
+function pkSearch(q){PQ.q=q;PQ.sel=0;PQ.aur=0;clearTimeout(PQ.to);pkR();if(q.trim())PQ.to=setTimeout(()=>{if(PQ.q===q){PQ.aur=1;pkR()}},still()?0:450)}
+const pkR=()=>{const r=$('#pres');if(r)r.innerHTML=pkList()};
+const pkCmd=p=>p.r==='aur'?`paru -S --needed --noconfirm ${p.n}`:`sudo pacman -S --needed --noconfirm ${p.n}`;
+const PKB=p=>`pkgname=${p.n}\npkgver=${p.v.split('-')[0].replace(/^\d+:/,'')}\npkgrel=1\npkgdesc="${p.d}"\narch=('x86_64')\nlicense=('custom')\ndepends=('gtk3' 'nss' 'alsa-lib')\nsource=("https://…/${p.n.replace(/-bin$/,'')}_\${pkgver}_x64.tar.gz")\nsha256sums=('3f1c…a92e')\n\npackage() {\n  install -d "\${pkgdir}/opt/${p.n}"\n  cp -r ./* "\${pkgdir}/opt/${p.n}"\n}`;
+function pkView(){const p=PQ.v,j=PQ.job;
+ if(j&&j.p.n===p.n)return pkRun();
+ const card=`<div class="pkc"><span class="ico">${ic(p.r==='aur'?'deployed_code':'package_2')}</span><span class="pkt"><b class="cut">${esc(p.n)}</b><span class="mono">${esc(p.v)}</span></span><span class="pkr${p.r==='aur'?' aur':''}">${p.r}</span><span class="dim sm">${esc(p.d)} · ${pkMeta(p)}</span></div>`;
+ if(p.inst)return `<div class="pkv">${card}<div class="acard done">${ic('check_circle')}<b>Ya está instalado</b>${p.app?`<button class="btn t" data-pka="abrir">Abrir</button>`:''}<button class="btn" data-pka="volver">Volver</button></div></div>`;
+ return `<div class="pkv">${card}${p.r==='aur'?`<div class="pkw">${ic('warning')}<span>Los paquetes de AUR los sube la comunidad, y su PKGBUILD puede hacer cualquier cosa en tu equipo, incluso usar tu contraseña. Con <code class="mono">--noconfirm</code> se compila sin mostrártelo: miralo antes si no conocés el paquete. <button class="btn t" data-pka="pkgb" style="height:2.2rem;margin-top:.4rem">${PQ.pb?'Ocultar':'Ver'} PKGBUILD</button></span></div>${PQ.pb?`<pre class="pkpb">${esc(PKB(p))}</pre>`:''}`:''}
+ <pre class="iacmd">${esc(pkCmd(p))}</pre>
+ <div class="pkpw"><div class="field${PQ.bad?' bad':''}">${ic('lock')}<input id="pkpw" type="password" data-focus placeholder="Contraseña de sudo" aria-label="Contraseña de sudo" autocomplete="off"></div><button class="btn p" data-pka="instalar">${ic('download')}Instalar</button></div>
+ <span class="dim sm">${PQ.bad?'<b style="color:var(--err)">Contraseña incorrecta.</b> ':''}${p.r==='aur'?'La contraseña se le pasa a sudo durante esta instalación, también cuando paru o yay lo llaman: no se guarda ni queda en ningún registro.':'La contraseña solo se le pasa a sudo esta vez: no se guarda ni queda en ningún registro.'}</span>
+ <div class="row"><button class="btn" data-pka="volver">${ic('arrow_back')}Volver</button></div></div>`}
+function pkRun(){const j=PQ.job,p=j.p,ok=j.st==='ok',err=j.st==='err';
+ return `<div class="pkv"><div class="pkst">${ok?ic('check_circle'):err?ic('error'):'<span class="think" role="status" aria-label="Instalando"><s></s><s></s><s></s></span>'}<span id="pkst">${ok?`${esc(p.n)} quedó instalado`:err?'No se pudo instalar':esc(j.fase)}</span><span class="dim sm mono">${esc(p.n)}</span></div>
+ <div class="pkbar" aria-hidden="true"><s id="pkbar" style="width:${j.pct}%"></s></div>
+ <pre class="pko" id="pko" aria-live="polite">${j.out.map(pkLn).join('\n')}</pre>
+ ${ok?`<div class="acard done">${ic('check_circle')}<b>Listo${p.app?': ya está en Apps':''}</b>${p.app?`<button class="btn p" data-pka="abrir">Abrir</button>`:''}<button class="btn" data-pka="otro">Buscar otro</button></div>`:err?`<div class="acard">${ic('error')}<b>Falló la instalación</b><button class="btn" data-pka="otro">Volver</button></div>`:`<span class="dim sm">Podés cerrar el lanzador: la instalación sigue y te avisa cuando termina.</span>`}</div>`}
+const pkLn=l=>{const e=esc(l);return/^(::|==>)/.test(l)?`<b>${e}</b>`:/^\s+->|^\(\d+\/\d+\)/.test(l)?`<i>${e}</i>`:e};
+function pkLines(p){const v=p.v,n=p.n,mb=(p.r==='aur'?140:p.m).toLocaleString('en',{maximumFractionDigits:2});
+ if(p.r!=='aur')return[['Resolviendo',8,'resolving dependencies...'],['',10,'looking for conflicting packages...'],['',12,''],['',12,`Packages (1) ${n}-${v}`],['',12,''],['',12,`Total Download Size:   ${(p.m/3.1).toFixed(2)} MiB`],['',12,`Total Installed Size:  ${mb} MiB`],['',12,''],['',14,':: Proceed with installation? [Y/n] '],['Descargando',18,':: Retrieving packages...'],['',40,` ${n}-${v}-x86_64 downloading...`],['Verificando',62,'checking keyring...'],['',66,'checking package integrity...'],['',70,'loading package files...'],['',74,'checking for file conflicts...'],['',78,'checking available disk space...'],['Instalando',84,':: Processing package changes...'],['',90,`installing ${n}...`],['',94,':: Running post-transaction hooks...'],['',97,'(1/2) Arming ConditionNeedsUpdate...'],['',100,'(2/2) Updating the desktop file MIME type cache...']];
+ const s=v.split('-')[0].replace(/^\d+:/,'');
+ return[['Resolviendo',4,':: Resolving dependencies...'],['',6,':: Calculating conflicts...'],['',8,':: Calculating inner conflicts...'],['',8,''],['',8,`Aur (1)  ${n}-${v}`],['',8,''],['Bajando el PKGBUILD',12,':: Downloading PKGBUILDs...'],['',14,' PKGBUILDs up to date'],['Compilando',18,`==> Making package: ${n} ${v} (${new Date().toUTCString().slice(0,16)})`],['',20,'==> Checking runtime dependencies...'],['',22,'==> Retrieving sources...'],['',38,`  -> Downloading ${n.replace(/-bin$/,'')}_${s}_x64.tar.gz...`],['',44,'==> Validating source files with sha256sums...'],['',46,`    ${n.replace(/-bin$/,'')}_${s}_x64.tar.gz ... Passed`],['',50,'==> Extracting sources...'],['',56,'==> Entering fakeroot environment...'],['',62,'==> Starting package()...'],['',70,'==> Tidying install...'],['',74,`==> Creating package "${n}"...`],['',78,'==> Leaving fakeroot environment.'],['',80,`==> Finished making: ${n} ${v}`],['Instalando',84,'loading packages...'],['',86,'resolving dependencies...'],['',88,':: Processing package changes...'],['',92,`installing ${n}...`],['',96,':: Running post-transaction hooks...'],['',100,'(1/1) Arming ConditionNeedsUpdate...']]}
+function pkGo(){const i=$('#pkpw'),pw=i?i.value:'';if(!pw){i&&i.focus();return}
+ if(i)i.value='';if(pw.length<3){PQ.bad=1;pkPaint();setTimeout(()=>$('#pkpw')?.focus(),0);return}PQ.bad=0;
+ const p=PQ.v,L=pkLines(p),j=PQ.job={p,out:[`$ ${pkCmd(p)}`],pct:0,fase:'Empezando',st:'run',k:0};pkPaint();
+ const step=()=>{if(PQ.job!==j)return;if(j.k>=L.length){j.st='ok';p.inst=1;const src=(p.r==='aur'?PKA:PKO).find(x=>x[0]===p.n);if(src)src[5]=1;if(p.app&&!APPS.some(a=>a[2]===p.app[2]))APPS.splice(APPS.length-1,0,p.app);pkPaint();
+   if(!(cur&&cur.n==='run'))push({i:'check_circle',t:'Paquete instalado',b:`${p.n} ${p.v}${p.app?': ya está en Apps':''}`,h:'ahora'});return}
+  const[f,pc,t]=L[j.k++];if(f)j.fase=f+'…';j.pct=pc;j.out.push(t);
+  const o=$('#pko');if(o){const end=o.scrollTop+o.clientHeight>=o.scrollHeight-8;o.insertAdjacentHTML('beforeend','\n'+pkLn(t));if(end)o.scrollTop=o.scrollHeight;$('#pkbar').style.width=pc+'%';$('#pkst').textContent=j.fase}
+  setTimeout(step,still()?20:t.includes('ownloading')?900:p.r==='aur'&&/package\(\)|Tidying/.test(t)?700:140+Math.random()*160)};
+ setTimeout(step,still()?0:300)}
+function pkPaint(){const b=$('#lb');if(!b)return;b.innerHTML=PQ.tab==='paq'?pkBody():'';if(PQ.job&&PQ.v&&PQ.job.p.n===PQ.v.n){const o=$('#pko');if(o)o.scrollTop=o.scrollHeight}}
+function pkBody(){return PQ.v?pkView():`<div class="field">${ic('package_2')}<input id="pq" data-focus placeholder="Buscar paquetes para instalar" autocomplete="off" spellcheck="false" value="${esc(PQ.q)}"></div><div class="list" id="pres" style="margin-top:.4rem">${pkList()}</div>`}
+/* el lanzador con sus dos pestañas */
+const runApps=run;
+run=function(){const t=PQ.tab;DF.run.w=t==='paq'?40:34;return `<div class="seg wtab ltab" role="tablist" aria-label="Qué buscar"><button role="tab" data-ltab="apps" aria-pressed="${t==='apps'}" aria-selected="${t==='apps'}">${ic('apps')}Apps</button><button role="tab" data-ltab="paq" aria-pressed="${t==='paq'}" aria-selected="${t==='paq'}">${ic('package_2')}Paquetes${PQ.job&&PQ.job.st==='run'?'<b aria-label="Instalando">1</b>':''}</button></div><div id="lb">${t==='paq'?pkBody():runApps()}</div><p class="dim sm" style="margin:.5rem .3rem 0"><kbd>Tab</kbd> cambia entre Apps y Paquetes</p>`};
+DF.run.f=run;
+function lTab(t,q){PQ.tab=t;if(t==='paq'&&q!=null){PQ.v=PQ.job&&PQ.job.st==='run'?PQ.job.p:null;PQ.q=q;PQ.aur=0}const P=PN.find(p=>p.n==='run'&&p.on);if(!P)return;P.in.innerHTML=run();place();const f=P.in.querySelector('[data-focus]');if(f){f.focus({preventScroll:true});if(f.id==='pq'&&f.value)f.setSelectionRange(f.value.length,f.value.length)}if(t==='paq'&&PQ.q&&!PQ.v)pkSearch(PQ.q)}
+/* al abrir: Apps, salvo que haya una instalación en curso */
+const openPk=open;open=function(n){if(n==='run'&&!(cur&&cur.n==='run')){PQ.tab=PQ.job&&PQ.job.st==='run'?'paq':'apps';if(PQ.tab==='paq')PQ.v=PQ.job.p;else{PQ.v=null}}openPk(n)};
+/* «instalar btop» en Apps lleva a Paquetes */
+const runLApps=runL;runL=function(q){let h=runLApps(q);const m=/^\s*(instal(?:a|á|ar)|install)\s+([a-z0-9@._+-]+)\s*$/i.exec(q);if(m){hits.unshift({t:`Buscar «${m[2]}» en Paquetes`,i:'package_2',s:'Repos oficiales y AUR',pk:m[2]});sel=0;h=hits.map((x,i)=>`<button class="it ${i===sel?'sel':''}" data-hit="${i}" tabindex="-1"><span class="ico">${ic(x.i)}</span><span class="cut">${esc(x.t)}</span><span class="dim sm">${esc(x.s)}</span></button>`).join('')}return h};
+const pickApps=pick;pick=function(i){const h=hits[i];if(h&&h.pk){lTab('paq',h.pk);return}pickApps(i)};
+document.addEventListener('click',e=>{const q=s=>e.target.closest(s);let b;
+ if(b=q('[data-ltab]')){e.stopPropagation();lTab(b.dataset.ltab,b.dataset.ltab==='paq'?PQ.q:null);return}
+ if(b=q('[data-pkq]')){e.stopPropagation();const i=$('#pq');if(i){i.value=b.dataset.pkq;i.focus()}pkSearch(b.dataset.pkq);return}
+ if(b=q('[data-pk]')){e.stopPropagation();const p=PQ.hits[+b.dataset.pk];if(p){PQ.v=p;PQ.pb=0;PQ.bad=0;pkPaint();setTimeout(()=>$('#pkpw')?.focus(),0)}return}
+ if(b=q('[data-pka]')){e.stopPropagation();const a=b.dataset.pka,p=PQ.v;
+  if(a==='volver'||a==='otro'){PQ.v=null;if(a==='otro'&&PQ.job&&PQ.job.st!=='run')PQ.job=null;pkPaint();const i=$('#pq');if(i){i.focus();if(PQ.q)pkSearch(PQ.q)}}
+  else if(a==='pkgb'){PQ.pb^=1;pkPaint()}
+  else if(a==='instalar')pkGo();
+  else if(a==='abrir'&&p&&p.app){const P=PN.find(x=>x.n==='run'&&x.on);W[R.tag].forEach(w=>w.f=0);W[R.tag].push({...wn([p.app[0],p.app[1]]),f:1});wins();if(P)close(P)}}},true);
+document.addEventListener('input',e=>{if(e.target.id==='pq')pkSearch(e.target.value)},true);
+document.addEventListener('keydown',e=>{const t=e.target;if(!t||!t.id)return;
+ if((t.id==='q'||t.id==='pq'||t.id==='pkpw')&&e.key==='Tab'){e.preventDefault();e.stopPropagation();lTab(PQ.tab==='apps'?'paq':'apps',PQ.q);return}
+ if(t.id==='pq'){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();const n=Math.max(1,PQ.hits.length);PQ.sel=(PQ.sel+(e.key==='ArrowDown'?1:-1)+n)%n;pkR();$('#pres .sel')?.scrollIntoView({block:'nearest'})}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();$(`#pres [data-pk="${PQ.sel}"]`)?.click()}}
+ else if(t.id==='pkpw'){if(e.key==='Enter'){e.preventDefault();e.stopPropagation();pkGo()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();PQ.v=null;pkPaint();$('#pq')?.focus()}}},true);
 }
 </script>
 </body>

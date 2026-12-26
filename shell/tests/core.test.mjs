@@ -129,6 +129,17 @@ test('reduce_keeps_the_state_on_errors_and_unknown_events', () => {
     for (const ev of [{ ev: 'error', msg: 'socket' }, { ev: 'otro' }]) assert.equal(K.reduce(s, ev), s);
 });
 
+// El ayudante de AUR que hay (paru, yay o ninguno): llega al arrancar y cuando se pide.
+test('reduce_keeps_the_aur_helper', () => {
+    const s = K.initial();
+    assert.equal(s.pkgHelper, '');
+    assert.equal(K.reduce(s, { ev: 'pkg_helper', aur: 'paru' }).pkgHelper, 'paru');
+    assert.equal(K.reduce(K.reduce(s, { ev: 'pkg_helper', aur: 'yay' }), { ev: 'pkg_helper', aur: '' }).pkgHelper, '');
+    // Algo raro no es un ayudante.
+    assert.equal(K.reduce(s, { ev: 'pkg_helper', aur: 'rm -rf' }).pkgHelper, '');
+    assert.equal(K.reduce(s, { ev: 'pkg_helper' }).pkgHelper, '');
+});
+
 test('reduce_does_not_touch_the_previous_state', () => {
     const s = K.initial();
     const next = K.reduce(s, { ev: 'window', app_id: 'a', title: 'b' });

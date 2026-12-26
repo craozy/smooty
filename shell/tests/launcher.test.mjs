@@ -125,3 +125,28 @@ test('ai_rows_go_first_for_actions_or_without_apps', () => {
     assert.deepEqual(plain(L.withAi([], ask)).map(h => h.t), ['y']);
     assert.equal(L.withAi(apps, []), apps);
 });
+
+// «instalar btop» ofrece buscarlo en Paquetes, arriba de todo (`runL` del prototipo).
+test('install_row_goes_first', () => {
+    const apps = ['a', 'b', 'c', 'd', 'e', 'f'].map(t => ({ t }));
+    const r = plain(L.withInstall(apps, 'instalar btop'));
+    assert.equal(r.length, 6);
+    assert.deepEqual(r[0], { t: 'Buscar «btop» en Paquetes', i: 'package_2', s: 'Repos oficiales y AUR', c: 0, icon: '', entry: null, pk: 'btop' });
+    assert.deepEqual(r.slice(1).map(h => h.t), ['a', 'b', 'c', 'd', 'e']);
+    assert.equal(L.withInstall(apps, 'btop'), apps);
+    assert.equal(L.withInstall(apps, 'instalar'), apps);
+    assert.deepEqual(plain(L.withInstall([], 'install neovim')).map(h => h.pk), ['neovim']);
+});
+
+test('wanted_reads_install_phrases', () => {
+    for (const [q, n] of [['instalar btop', 'btop'], ['  instala neovim ', 'neovim'], ['instalá obs-studio', 'obs-studio'],
+        ['install visual-studio-code-bin', 'visual-studio-code-bin'], ['INSTALAR Btop', 'Btop'], ['instalar lib32-gcc@x_1.2+', 'lib32-gcc@x_1.2+']])
+        assert.equal(L.wanted(q), n, q);
+    for (const q of ['', 'instalar', 'instalar ', 'instalar dos cosas', 'desinstalar btop', 'instalar ../x', 'btop', 'instalarbtop'])
+        assert.equal(L.wanted(q), '', q);
+});
+
+test('wanted_matches_the_prototype_pattern', () => {
+    // La misma expresión que `runL` del prototipo.
+    assert.ok(html.includes(String.raw`/^\s*(instal(?:a|á|ar)|install)\s+([a-z0-9@._+-]+)\s*$/i`));
+});

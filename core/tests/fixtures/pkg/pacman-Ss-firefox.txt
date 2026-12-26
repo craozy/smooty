@@ -1,0 +1,26 @@
+extra/curl-impersonate 2.4.2-1
+    A build of curl that impersonates four major browsers: Chrome, Edge, Safari & Firefox
+extra/dump_syms 2.3.9-1
+    Symbol dumper for Firefox
+extra/firefox 162.0.2-1 [installed]
+    Fast, Private & Safe Web Browser
+extra/firefox-developer-edition 163.0b7-1
+    Fast, Private & Safe Web Browser (Developer Edition)
+extra/firefox-i18n-es-ar 162.0.2-1 [installed]
+    Spanish (Argentina) language pack for Firefox
+extra/firefox-i18n-es-es 162.0.2-1
+    Spanish (Spain) language pack for Firefox
+extra/firefox-pgo-data 162.0.2-1
+    PGO profile used to build Firefox
+extra/firefox-tridactyl 1.25.0-1 (firefox-addons)
+    Replace Firefox's control mechanism with one modelled on Vim
+extra/firefox-ublock-origin 1.78.2-1 (firefox-addons) [installed: 1.77.0-1]
+    Efficient blocker add-on for various browsers. Fast, potent, and lean
+extra/firefoxpwa 2.21.0-1
+    A tool to install, manage and use Progressive Web Apps (PWAs) in Mozilla Firefox
+extra/librewolf 162.0.1_1-3
+    Community-maintained fork of Firefox, focused on privacy, security and freedom.
+extra/passff-host 1:1.2.5-3
+    PassFF native messaging host application for Firefox, Chromium, Chrome, Vivaldi
+extra/torbrowser-launcher 0.3.9-1
+    Securely and easily download, verify, install, and launch Tor Browser in Linux

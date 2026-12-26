@@ -116,6 +116,8 @@ test('every_text_is_in_the_dictionaries', () => {
     for (const o of [...R.CADA, ...R.ORDEN]) need(o[1], 'rotación');
     for (const d of [...F.DD, ...F.M3]) need(d, 'fechas');
     for (const d of ['Mayús', 'Espacio', 'Impr', 'Retroceso', 'Supr', 'flechas', 'Automática']) need(d, 'teclas');
+    const Q = load(at('core/paquetes.js'));
+    for (const f of [...Object.values(Q.PHASES), 'Empezando']) need(f, 'PHASES');
     const IF = load(at('core/iaf.js'));
     for (const a of IF.CLIP) [a[1], a[2]].forEach(x => need(x, 'CLIP'));
     need(IF.SHOT_Q, 'SHOT_Q');
@@ -145,6 +147,35 @@ test('web_wallpaper_messages_from_the_core', () => {
     assert.deepEqual(missing, []);
     assert.equal(I.message('en', 'El sitio contestó con un error (503).'), 'The site answered with an error (503).');
     assert.equal(I.message('en', 'El sitio no respondió.'), 'The site did not respond.');
+});
+
+// Los mensajes de los paquetes que manda el núcleo también se traducen; lo que el núcleo lee
+// de pacman y de AUR (en inglés) no es un mensaje.
+test('package_messages_from_the_core', () => {
+    const src = read('../core/src/sys/pkg.rs').split('#[cfg(test)]')[0];
+    const NO = [/^Installed Size$/, /^Too many package results\.$/, /^Query arg too small\.$/, /^Downloaded PKGBUILD$/, /^Sorry, try again\.$/];
+    const msgs = new Set();
+    for (const m of src.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+        const s = m[1];
+        if (/^[A-ZÁÉÍÓÚ¿{]/.test(s) && s.includes(' ') && /[a-záéíóúñ]{2}/.test(s) && !s.includes('://') && !NO.some(r => r.test(s))) {
+            let n = 0;
+            msgs.add(s.replace(/\{[^}]*\}/g, () => '{' + n++ + '}'));
+        }
+    }
+    assert.ok(msgs.size > 20, String(msgs.size));
+    assert.deepEqual([...msgs].filter(m => !(m in I.DICT.en)), []);
+    assert.equal(I.message('en', 'Para AUR hace falta paru o yay.'), 'The AUR needs paru or yay.');
+    assert.equal(I.message('pt', 'El instalador terminó con el código 1.'), 'O instalador terminou com o código 1.');
+    // Los motivos que van adentro de otro mensaje ("No se pudo preparar la instalación: {0}"),
+    // en minúscula: los errores que arma pkg.rs y los de la carpeta privada (files.rs).
+    const inner = [...src.matchAll(/io::Error::(?:other\(|new\(\s*[\w:]+,\s*)"([^"]+)"/g)].map(m => m[1]);
+    const files = read('../core/src/sys/files.rs').split('#[cfg(test)]')[0];
+    inner.push(...[...files.matchAll(/const \w+: &str = "([a-záéíóú][^"]*)";/g)].map(m => m[1]));
+    assert.ok(inner.length >= 4, String(inner));
+    assert.deepEqual(inner.filter(m => !(m in I.DICT.en)), []);
+    assert.equal(I.message('en', 'No se pudo preparar la instalación: la carpeta temporal no es segura'),
+        'Couldn\'t prepare the installation: the temporary folder isn\'t safe');
+    assert.equal(I.message('pt', 'Falló pacman: tardó demasiado'), 'O pacman falhou: demorou demais');
 });
 
 // Los mensajes de la IA que manda el núcleo (lo que dice "Sin motor" y los errores) también se
