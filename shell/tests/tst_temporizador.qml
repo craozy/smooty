@@ -40,10 +40,11 @@ TestCase {
     // Deja que a lo que corre le falte casi nada y espera a que termine.
     function terminar(cual) {
         const antes = Notifs.count;
+        const casi = { left: .1, endsAt: Date.now() + 100 };
         if (cual === "P")
-            Temporizador.pomo = Object.assign({}, Temporizador.pomo, { left: .1 });
+            Temporizador.pomo = Object.assign({}, Temporizador.pomo, casi);
         else
-            Temporizador.timer = Object.assign({}, Temporizador.timer, { left: .1 });
+            Temporizador.timer = Object.assign({}, Temporizador.timer, casi);
         tryVerify(() => Notifs.count === antes + 1, 3000);
         return Notifs.list[0];
     }
@@ -202,6 +203,50 @@ TestCase {
         compare(Config.c.ciclos, 2);
     }
 
+    // Como uno de cocina: sigue durante la suspensión y, al despertar, termina y avisa.
+    function test_sigue_durante_la_suspension() {
+        Temporizador.timerSet(600);
+        Temporizador.timerGo();
+        // Se suspendió 20 minutos: lo que falta no se lleva de a 2 s por vuelta.
+        Temporizador.timer = Object.assign({}, Temporizador.timer, { endsAt: Date.now() - 600000 });
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "logind", event: "wake" }));
+        compare(Notifs.count, 1);
+        compare(Notifs.list[0].title, "Terminó el temporizador");
+        compare(Temporizador.timer.tot, 0);
+        // El Pomodoro, igual.
+        Temporizador.pomoGo();
+        Temporizador.pomo = Object.assign({}, Temporizador.pomo, { endsAt: Date.now() - 1000 });
+        tryVerify(() => Notifs.count === 2, 2000);
+        compare(Temporizador.pomo.ph, "corto");
+    }
+
+    // En pausa, lo que falta queda quieto; al seguir, cuenta desde ahí.
+    function test_la_pausa_conserva_lo_que_falta() {
+        Temporizador.timerSet(300);
+        Temporizador.timerGo();
+        Temporizador.timer = Object.assign({}, Temporizador.timer, { endsAt: Date.now() + 50000 });
+        Temporizador.timerGo();
+        verify(Math.abs(Temporizador.timer.left - 50) < 1, String(Temporizador.timer.left));
+        const quieto = Temporizador.timer.left;
+        wait(600);
+        compare(Temporizador.timer.left, quieto);
+        Temporizador.timerGo();
+        verify(Math.abs(Temporizador.timer.endsAt - (Date.now() + quieto * 1000)) < 1000);
+    }
+
+    // Si el reloj del sistema vuelve atrás, lo que falta no crece.
+    function test_el_reloj_que_vuelve_atras_no_suma_tiempo() {
+        Temporizador.timerSet(300);
+        Temporizador.timerGo();
+        const ahora = Date.now();
+        Temporizador._tick(ahora);
+        const antes = Temporizador.timer.left;
+        Temporizador._tick(ahora - 3600000);
+        verify(Temporizador.timer.left <= antes, Temporizador.timer.left + " > " + antes);
+        verify(Temporizador.timer.left > antes - 1);
+        verify(Temporizador.timer.run);
+    }
+
     function test_temporizador() {
         Temporizador.timerSet(90);
         Temporizador.timerGo();
@@ -213,7 +258,7 @@ TestCase {
         Temporizador.timerGo();
         verify(!Temporizador.timer.run);
         // En pausa a medias, también se ve.
-        Temporizador.timer = Object.assign({}, Temporizador.timer, { left: 100 });
+        Temporizador.timer = Object.assign({}, Temporizador.timer, { left: 100, endsAt: 0 });
         compare(Temporizador.active, "T");
         Temporizador.timerCancel();
         compare(Temporizador.timer.tot, 0);
@@ -245,7 +290,7 @@ TestCase {
         verify(seVe(findChild(a, "anillo")));
         verify(a.full > quieta);
         // En pausa a medias sigue a la vista, más tenue.
-        Temporizador.pomo = Object.assign({}, Temporizador.pomo, { left: 1400 });
+        Temporizador.pomo = Object.assign({}, Temporizador.pomo, { left: 1400, endsAt: Date.now() + 1400000 });
         Temporizador.pomoGo();
         verify(a.paused);
         compare(findChild(a, "texto").opacity, .55);
@@ -297,7 +342,7 @@ TestCase {
         verify(Temporizador.pomo.run);
         compare(principal().text, "Pausar");
         mouseClick(principal());
-        Temporizador.pomo = Object.assign({}, Temporizador.pomo, { left: 1200 });
+        Temporizador.pomo = Object.assign({}, Temporizador.pomo, { left: 1200, endsAt: 0 });
         compare(principal().text, "Seguir");
         mouseClick(findChild(p, "saltar"));
         compare(findChild(p, "etapa").text, "Descanso corto");
