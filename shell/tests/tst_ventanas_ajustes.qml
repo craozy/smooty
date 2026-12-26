@@ -163,4 +163,23 @@ TestCase {
         compare(Config.c.altab, "vista");
         compare(Config.c.atSolo, "no");
     }
+
+    // También los emojis y el modo juego; la lista de juegos (es tuya) y la marca, no.
+    function test_restablecer_vuelve_emojis_y_modo_juego_a_fabrica() {
+        Config.set("jBarra", "no");
+        Config.set("jAuto", "si");
+        Config.set("emoAl", "copiar");
+        Config.set("emoTono", 3);
+        Config.set("juegos", ["retroarch"]);
+        Motion.still = true;
+        const p = crear(cSistema);
+        mouseClick(uno(p, "restablecer"));
+        compare(Config.c.jBarra, "si");
+        compare(Config.c.jAuto, "no");
+        compare(Config.c.emoAl, "escribir");
+        compare(Config.c.emoTono, 0);
+        compare(Config.c.juegos, ["retroarch"]);
+        Config.set("juegos", []);
+        Motion.still = true;
+    }
 }

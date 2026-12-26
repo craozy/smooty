@@ -363,7 +363,7 @@ Llamadas por IPC:
 
 ## Ajustes
 
-Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 17 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra, el movimiento y Alt + Tab.
+Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 17 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) apaga el modo juego (devuelve lo que había cambiado) y vuelve a fábrica solo la apariencia, la barra, el movimiento, Alt + Tab, los emojis (escribir o copiar y el tono de piel) y las opciones del modo juego (prenderse solo y esconder la barra; tu lista de juegos queda).
 
 Algunas cosas que conviene saber:
 
