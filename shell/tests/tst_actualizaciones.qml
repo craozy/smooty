@@ -434,6 +434,25 @@ TestCase {
         verify(!Core.pkgBusy);
     }
 
+    // Con una instalación de Paquetes en curso no se actualiza: una a la vez.
+    function test_bloqueada_durante_una_instalacion_de_paquetes() {
+        lista([linux, mesa], [paru]);
+        verify(Paquetes.install({ name: "btop", version: "1", repo: "extra" }, "clave"));
+        const pkg = mandados("pkg_install")[0].id;
+        abrir();
+        verify(!uno("actualizar-todo").enabled);
+        compare(uno("otra-corre").text, "Ya hay una instalación en curso.");
+        tocar("actualizar-todo");
+        compare(panel.vista, "list");
+        compare(Actualizaciones.run("clave"), false);
+        compare(mandados("upd_run").length, 0);
+        // Terminada, ya se puede.
+        estado(pkg, "ok", { pct: 100 });
+        verify(uno("actualizar-todo").enabled);
+        verify(!hay("otra-corre"));
+        Paquetes.dismiss();
+    }
+
     function test_el_engranaje_lleva_a_la_tarjeta_del_modulo() {
         lista([mesa], []);
         abrir();
