@@ -108,7 +108,7 @@ test('card_options_are_the_prototype_ones', () => {
     assert.deepEqual(plain(S.OPTS.ctl[2].options), [['ambos', 'Ícono y porcentaje'], ['icono', 'Solo ícono'], ['ocultar', 'Ocultar']]);
     assert.deepEqual(plain(rows('upd', 'icono')), [
         ['ocultarAct', 'Ocultar si no hay actualizaciones', ''], ['revisar', 'Revisar cada', ''],
-        ['incAur', 'Incluir AUR', 'Al actualizar todo también corre paru -Sua --noconfirm'],
+        ['incAur', 'Incluir AUR', 'Al actualizar todo también corre paru o yay -Sua --noconfirm'],
         ['deDonde', 'De dónde salen', 'Usa checkupdates (pacman-contrib) y paru o yay']]);
     assert.deepEqual(plain(S.OPTS.upd[1].options), [['1', '1 h'], ['6', '6 h'], ['24', '1 día']]);
     assert.deepEqual(plain(rows('net', 'ambos')), [['unidad', 'Unidad', ''], ['interfaz', 'Interfaz', 'La que tiene la ruta por defecto']]);

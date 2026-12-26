@@ -140,8 +140,10 @@ W.Group {
             full: range
             icon: info && card.iconos ? modelData.icon : ""
             label: range ? "" : I18n.t(modelData.label)
-            // La de la interfaz nombra la de ahora, si el núcleo ya la dijo.
+            // La de la interfaz nombra la de ahora, si el núcleo ya la dijo; la de AUR, el ayudante
+            // que hay (sin ninguno, paru o yay).
             desc: modelData.key === "interfaz" && Velocidad.iface !== "" ? I18n.t("La que tiene la ruta por defecto: hoy {0}", Velocidad.iface)
+                : modelData.key === "incAur" && Core.pkgHelper !== "" ? I18n.t("Al actualizar todo también corre {0} -Sua --noconfirm", Core.pkgHelper)
                 : I18n.t(S.optDesc(modelData, card.current))
 
             W.RangeOpt {

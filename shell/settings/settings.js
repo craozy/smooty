@@ -154,7 +154,7 @@ var OPTS = {
     upd: [
         { key: 'ocultarAct', label: 'Ocultar si no hay actualizaciones' },
         { key: 'revisar', label: 'Revisar cada', options: [['1', '1 h'], ['6', '6 h'], ['24', '1 día']] },
-        { key: 'incAur', label: 'Incluir AUR', desc: 'Al actualizar todo también corre paru -Sua --noconfirm' },
+        { key: 'incAur', label: 'Incluir AUR', desc: 'Al actualizar todo también corre paru o yay -Sua --noconfirm' },
         { key: 'deDonde', label: 'De dónde salen', desc: 'Usa checkupdates (pacman-contrib) y paru o yay', info: true, icon: 'info' }
     ],
     net: [

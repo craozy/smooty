@@ -281,6 +281,12 @@ TestCase {
         pieza(pieza(u, "fila-revisar"), "control").picked("24");
         compare(Config.c.revisar, "24");
         Config.set("revisar", "6");
+        // Nombra el ayudante que hay; sin ninguno, los dos.
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "pkg_helper", aur: "" }));
+        compare(pieza(u, "fila-incAur").desc, "Al actualizar todo también corre paru o yay -Sua --noconfirm");
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "pkg_helper", aur: "yay" }));
+        compare(pieza(u, "fila-incAur").desc, "Al actualizar todo también corre yay -Sua --noconfirm");
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "pkg_helper", aur: "paru" }));
         compare(pieza(u, "fila-incAur").desc, "Al actualizar todo también corre paru -Sua --noconfirm");
         // Las de información no tienen control.
         const deDonde = pieza(u, "fila-deDonde");
