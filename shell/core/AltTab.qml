@@ -59,6 +59,9 @@ Singleton {
     property bool _abriendo: false
     // Cuándo llegó un `alttab release` con el selector cerrado (ms desde 1970).
     property real _soltado: 0
+    // Cuándo fue la shell a la elegida de un Alt + Tab abierto con el atajo (ms desde 1970): el
+    // `alttab release` que llegue enseguida es el de ese Alt + Tab, no uno para el siguiente.
+    property real _fue: 0
     // El compositor avisa al soltar Alt: ya llegó `alttab release` en un Alt + Tab (en esta
     // sesión). Que sea Hyprland, donde el núcleo pone ese atajo, no alcanza: no se sabe si el
     // compositor lo manda después de Tab hasta verlo.
@@ -124,6 +127,8 @@ Singleton {
     // si hace falta); sin núcleo, con el Toplevel.
     function go(i) {
         const w = list[i] || null, t = toplevels[i] || null;
+        if (kb && open)
+            _fue = Date.now();
         cancel();
         if (w && !(w.id !== "" && Core.focusWindow(w.id)) && t)
             t.activate();
@@ -136,13 +141,19 @@ Singleton {
     }
 
     // `alttab release`: el compositor avisa que se soltó Alt. En un Alt + Tab abierto con el
-    // atajo, va a la elegida y dice que el compositor avisa (`avisaAlSoltar`). Con el selector
-    // cerrado, lo anota para el `next` que puede llegar enseguida.
+    // atajo, va a la elegida; si la shell recién fue (vio soltar Alt antes), es el aviso de ese y
+    // no hace nada. Con el selector cerrado, lo anota para el `next` que puede llegar enseguida.
+    // Las tres primeras dicen que el compositor avisa (`avisaAlSoltar`).
     function compositorReleased() {
         if (kb && open) {
             _avisa = true;
             go(sel);
-        } else if (!open) {
+        } else if (open) {
+            return;
+        } else if (Date.now() - _fue < junto) {
+            _fue = 0;
+            _avisa = true;
+        } else {
             _soltado = Date.now();
         }
     }

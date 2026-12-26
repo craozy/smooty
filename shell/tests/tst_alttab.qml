@@ -145,6 +145,7 @@ TestCase {
         Hyprland.toplevels = { values: [] };
         AltTab._soltado = 0;
         AltTab._avisa = false;
+        AltTab._fue = 0;
         Stub.proceso.running = true;
         ToplevelManager.toplevels = { values: [] };
         activados = [];
@@ -421,6 +422,43 @@ TestCase {
             compare(Panels.current, "alt", c);
             AltTab.cancel();
         }
+    }
+
+    // También cuenta el aviso que llega enseguida después de que la shell ya fue (vio soltar Alt
+    // con el teclado) y el de un Alt + Tab rápido (el aviso antes que el atajo).
+    function test_el_aviso_de_un_alt_tab_ya_resuelto_cuenta() {
+        evento({ ev: "compositor", name: "hyprland" });
+        blanco("alttab").next();
+        mostrar();
+        keyRelease(Qt.Key_Alt);
+        blanco("alttab").release();
+        verify(AltTab.avisaAlSoltar);
+        AltTab._avisa = false;
+        wait(AltTab.junto + 50);
+        blanco("alttab").release();
+        blanco("alttab").next();
+        verify(AltTab.avisaAlSoltar);
+    }
+
+    // El aviso de soltar Alt de un Alt + Tab que la shell ya resolvió no vale para el siguiente:
+    // un segundo Alt + Tab enseguida abre como siempre.
+    function test_el_aviso_tardio_no_se_lleva_el_siguiente() {
+        blanco("alttab").next();
+        mostrar();
+        keyRelease(Qt.Key_Alt);
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+        blanco("alttab").release();
+        blanco("alttab").next();
+        compare(Panels.current, "alt");
+        verify(AltTab.kb);
+        compare(mandados("focus_window").length, 1);
+        // Pasado ese rato, un aviso con el selector cerrado vuelve a valer para el atajo que sigue.
+        AltTab.cancel();
+        wait(AltTab.junto + 50);
+        blanco("alttab").release();
+        blanco("alttab").next();
+        compare(Panels.current, "");
+        compare(mandados("focus_window").length, 2);
     }
 
     // Abierto desde Ajustes o con `panel toggle`, nunca.
