@@ -260,6 +260,63 @@ TestCase {
         p.exited(0, 0);
     }
 
+    // Con un panel abierto otra vez (Super + . de nuevo), no escribe aunque pase el segundo: lo
+    // escribiría en la búsqueda. Espera a que ese también se cierre.
+    function test_waits_while_a_panel_is_open_again() {
+        mouseClick(hijo(vista, "cat-caras"));
+        mouseClick(celdas()[0]);
+        Panels.toggle("emoji", "DP-1");
+        wait(1300);
+        compare(Panels.current, "emoji");
+        verify(!escribiendo());
+        Panels.close();
+        Panels.settled("DP-1");
+        tryVerify(() => escribiendo(), 500);
+        compare(entrada(proceso(["wtype", "-"])), ["😀"]);
+    }
+
+    // Solo cuenta el monitor donde se eligió.
+    function test_only_the_monitor_of_the_pick_counts() {
+        mouseClick(hijo(vista, "cat-caras"));
+        mouseClick(celdas()[0]);
+        Panels.settled("HDMI-A-1");
+        wait(400);
+        verify(!escribiendo());
+        Panels.settled("DP-1");
+        tryVerify(() => escribiendo(), 500);
+    }
+
+    // Con la sesión bloqueada no se escribe (iría a la pantalla de bloqueo): queda copiado.
+    function test_locked_copies() {
+        mouseClick(hijo(vista, "cat-caras"));
+        mouseClick(celdas()[1]);
+        Ctl.locked = true;
+        Panels.settled("DP-1");
+        wait(300);
+        Ctl.locked = false;
+        verify(!escribiendo());
+        compare(entrada(proceso(["wl-copy", "--type", "text/plain"])), ["😂"]);
+    }
+
+    // Copiar uno mientras wtype escribe otro: si wtype falla, se copia el que se estaba escribiendo.
+    function test_a_copy_while_typing_does_not_mix_them() {
+        mouseClick(hijo(vista, "cat-caras"));
+        mouseClick(celdas()[0]);
+        Panels.settled("DP-1");
+        tryVerify(() => escribiendo());
+        const w = proceso(["wtype", "-"]);
+        compare(entrada(w), ["😀"]);
+        Config.set("emoAl", "copiar");
+        Panels.toggle("emoji", "DP-1");
+        mouseClick(celdas()[1]);
+        const c = proceso(["wl-copy", "--type", "text/plain"]);
+        compare(entrada(c), ["😂"]);
+        w.running = false;
+        w.exited(1, 0);
+        compare(entrada(c), ["😀"]);
+        compare(Panels.tipNow.emoji, "😀");
+    }
+
     function test_without_wtype_it_copies() {
         mouseClick(hijo(vista, "cat-caras"));
         mouseClick(celdas()[0]);

@@ -28,9 +28,11 @@ Singleton {
     property var recientes: E.DE_FABRICA.slice()
     // Ya se leyó emojis.json: recién ahí se guarda encima.
     property bool _listo: false
-    // Lo que se está escribiendo o copiando, y lo elegido que espera para escribirse.
+    // Lo que wtype está escribiendo, y lo elegido que espera para escribirse.
     property string _texto: ""
     property string _cola: ""
+    // El monitor donde se eligió lo que espera: solo cuenta que se cierren los paneles de ese.
+    property string _pantalla: ""
     // El panel ya se cerró del todo (o se cansó de esperar) y wtype está escribiendo.
     property bool _soltado: true
     property bool _escribiendo: false
@@ -40,23 +42,45 @@ Singleton {
         guardar.restart();
         // Hay dónde escribir: una ventana con el foco.
         const ventana = Core.windowApp !== "" || Core.windowTitle !== "";
+        const pantalla = Panels.shown.screen;
         Panels.close();
         if (Config.c.emoAl === "escribir" && ventana) {
             // Se escribe recién cuando el panel terminó de cerrarse; lo que se elija mientras
             // tanto (o mientras wtype escribe) va después.
             _cola += s;
+            _pantalla = pantalla;
             _soltado = false;
             limite.restart();
         } else {
-            _texto = s;
-            _copiar(false);
+            _copiar(s, false);
         }
+    }
+
+    // El teclado ya debería estar en la ventana. Con un panel abierto otra vez (en cualquier
+    // monitor) se sigue esperando: wtype escribiría en él; cuando se cierre, vuelve a probar. Con
+    // la sesión bloqueada, lo que espera queda copiado.
+    function _soltar() {
+        limite.stop();
+        if (Panels.current !== "")
+            return;
+        _soltado = true;
+        if (Ctl.locked && _cola !== "") {
+            const t = _cola;
+            _cola = "";
+            _copiar(t, true);
+            return;
+        }
+        _escribirCola();
     }
 
     // Escribe lo que espera, si el teclado ya volvió a la ventana y wtype no está escribiendo.
     function _escribirCola() {
         if (!_soltado || _escribiendo || _cola === "")
             return;
+        if (Panels.current !== "" || Ctl.locked) {
+            _soltado = false;
+            return;
+        }
         _texto = _cola;
         _cola = "";
         _escribiendo = true;
@@ -67,7 +91,7 @@ Singleton {
     function _escrito(ok) {
         _escribiendo = false;
         if (!ok)
-            _copiar(true);
+            _copiar(_texto, true);
         _escribirCola();
     }
 
@@ -76,10 +100,10 @@ Singleton {
         guardar.restart();
     }
 
-    // `fallo`: no se pudo escribir.
-    function _copiar(fallo) {
-        copiar.enviar(F.COPY, _texto);
-        Panels.tip("content_copy", fallo ? I18n.t("No se pudo escribir: quedó copiado") : I18n.t("Copiado"), _texto);
+    // Copia `texto`; `fallo`: no se pudo escribir.
+    function _copiar(texto, fallo) {
+        copiar.enviar(F.COPY, texto);
+        Panels.tip("content_copy", fallo ? I18n.t("No se pudo escribir: quedó copiado") : I18n.t("Copiado"), texto);
     }
 
     function _sinCopiar() {
@@ -128,19 +152,22 @@ Singleton {
         target: Panels
 
         function onSettled(screen) {
-            if (!root._soltado)
+            if (!root._soltado && (screen === root._pantalla || root._pantalla === ""))
                 espera.restart();
+        }
+
+        // Se cerró un panel abierto mientras se esperaba (quizás en otro monitor): si su monitor
+        // no avisa, al rato igual.
+        function onShownChanged() {
+            if (!root._soltado && Panels.current === "" && !espera.running)
+                limite.restart();
         }
     }
 
     Timer {
         id: espera
         interval: 80
-        onTriggered: {
-            limite.stop();
-            root._soltado = true;
-            root._escribirCola();
-        }
+        onTriggered: root._soltar()
     }
 
     Timer {
