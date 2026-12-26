@@ -32,6 +32,9 @@ use crate::sys::{Emit, files};
 /// `checkupdates`, con su ruta fija bajo la raíz de [`Tools`].
 const CHECKUPDATES: &str = "/usr/bin/checkupdates";
 
+/// `vercmp` (de pacman), con su ruta fija bajo la raíz de [`Tools`].
+const VERCMP: &str = "/usr/bin/vercmp";
+
 /// La base local de pacman: cambia cuando se instala o se actualiza algo.
 const LOCAL_DB: &str = "/var/lib/pacman/local";
 
@@ -207,6 +210,28 @@ fn installed(t: &Tools) -> Option<HashMap<String, String>> {
     )
 }
 
+/// Si `item` sigue pendiente según `installed` (nombre → versión instalada): está
+/// instalado en una versión anterior a la nueva, según `vercmp` (de pacman). Sin `vercmp`,
+/// si sigue en la versión vieja.
+fn still_pending(t: &Tools, item: &UpdItem, installed: &HashMap<String, String>) -> bool {
+    let Some(version) = installed.get(&item.name) else {
+        return false;
+    };
+    let compared = t.program(VERCMP).and_then(|vercmp| {
+        let mut command = t.command(&vercmp);
+        command.args([version, &item.new]);
+        let out = pkg::collect(command, Duration::from_secs(5)).ok()?;
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse::<i32>()
+            .ok()
+    });
+    match compared {
+        Some(order) => order < 0,
+        None => *version == item.old,
+    }
+}
+
 /// Revisa las actualizaciones de los repos (con la copia de las bases en `db`) y, si hay
 /// paru o yay, las de AUR. Si fallan los repos, el motivo en palabras de la persona; si
 /// falla solo AUR, lo de los repos y, aparte, el motivo (la lista de AUR queda vacía).
@@ -364,6 +389,9 @@ impl Checker<'_> {
                 // con cualquier revisión fallida.
                 if aur_error.is_some() {
                     known.aur = std::mem::take(&mut self.known.aur);
+                    if let Some(installed) = installed(self.t) {
+                        known.aur.retain(|i| still_pending(self.t, i, &installed));
+                    }
                 }
                 self.known = known;
                 self.failed = aur_error.map(|e| (now, e));
@@ -828,6 +856,81 @@ mod tests {
             Ok((fresh, Some(AUR_FAILED.into())))
         );
         assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    /// Si falla AUR, de la lista de AUR anterior sale lo que ya está instalado en la versión
+    /// nueva (o en una más nueva) y lo que se desinstaló.
+    #[test]
+    fn the_previous_aur_list_drops_what_got_updated() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_path_buf();
+        let t = tools(&d);
+        // Sin base local al arrancar: lo que filtra es la revisión, no el arranque.
+        fs::remove_dir(t.fixed(LOCAL_DB)).unwrap();
+        let home = d.join("home");
+        let start = 1_000 * HOUR;
+        Known {
+            checked: start - 7 * HOUR,
+            repo: vec![],
+            aur: vec![
+                item("paru", "1-1", "2-1", "aur"),
+                item("zoom", "6.3-1", "6.4-1", "aur"),
+                item("yay", "1-1", "2-1", "aur"),
+                item("spotify", "1-1", "2-1", "aur"),
+                item("ido", "1-1", "2-1", "aur"),
+            ],
+            download: 0,
+        }
+        .save(Some(&home));
+        fake(&d, "checkupdates", "exit 2");
+        fake(
+            &d,
+            "pacman",
+            "printf 'paru 2-1\\nzoom 6.3-1\\nyay 3-1\\nspotify 1-5\\n'",
+        );
+        // Como el de pacman: -1, 0 o 1 (para estas versiones alcanza con `sort -V`).
+        fake(
+            &d,
+            "vercmp",
+            "if [ \"$1\" = \"$2\" ]; then echo 0; elif [ \"$(printf '%s\\n%s\\n' \"$1\" \"$2\" | /usr/bin/sort -V | /usr/bin/head -n1)\" = \"$1\" ]; then echo -1; else echo 1; fi",
+        );
+        fake(
+            &d,
+            "paru",
+            "echo 'error: Could not resolve host' >&2; exit 1",
+        );
+        let (_, read) = clock();
+        let (events, emit) = sink();
+        let (tx, rx) = mpsc::channel();
+        let worker = {
+            let (t, home) = (t.clone(), home.clone());
+            thread::spawn(move || {
+                watch(
+                    &t,
+                    Some(&home),
+                    &rx,
+                    &emit,
+                    &read,
+                    Duration::from_millis(10),
+                );
+            })
+        };
+        wait_for(&events, 2);
+        drop(tx);
+        worker.join().unwrap();
+        match &events.lock().unwrap()[1] {
+            Event::UpdList { aur, error, .. } => {
+                assert_eq!(
+                    aur,
+                    &[
+                        item("zoom", "6.3-1", "6.4-1", "aur"),
+                        item("spotify", "1-1", "2-1", "aur"),
+                    ]
+                );
+                assert_eq!(error, AUR_FAILED);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     /// Si `checkupdates` no termina a tiempo se corta con todo lo que lanzó (fakeroot,

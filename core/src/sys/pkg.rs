@@ -1497,8 +1497,12 @@ impl Said {
             self.last_error = e.to_string();
         }
         let has = |p: &[&str]| p.iter().any(|p| line.contains(p));
-        self.not_found |= has(&["returned error: 404"]);
-        self.offline |= has(&["Could not resolve host", "timed out", "Timeout was reached"]);
+        // Por qué no se bajó un archivo, solo de lo que dice pacman al bajarlo (`failed
+        // retrieving file '…' from … : <motivo>`): un «timed out» de una compilación no cuenta.
+        if has(&["failed retrieving file"]) {
+            self.not_found |= has(&["returned error: 404"]);
+            self.offline |= has(&["Could not resolve host", "timed out", "Timeout was reached"]);
+        }
         self.signature |= has(&["(PGP signature)", "unknown trust"]);
     }
 
@@ -1527,7 +1531,7 @@ impl Said {
             DEPENDENCIES.into()
         } else if says(&["not enough free disk space", "too full"]) {
             NO_SPACE.into()
-        } else if self.offline {
+        } else if retrieving && self.offline {
             NO_NETWORK.into()
         } else if !last.is_empty() {
             last.into()
@@ -2832,6 +2836,21 @@ mod tests {
         ] {
             assert_eq!(explain(out), msg, "{out}");
         }
+        // Un «timed out» que no es de pacman bajando un archivo (lo dice una compilación de
+        // AUR) no es falta de red: el error es el de la compilación.
+        assert_eq!(
+            explain(
+                "curl: (28) Connection timed out after 10001 milliseconds\nCould not resolve host: x\n==> ERROR: A failure occurred in build()."
+            ),
+            "A failure occurred in build()."
+        );
+        // Un espejo que no contestó y otro que sí: si después falla otra cosa, se dice esa.
+        assert_eq!(
+            explain(
+                "error: failed retrieving file 'mesa.pkg.tar.zst' from m1 : Operation timed out after 10000 milliseconds\n mesa downloading...\nerror: could not open file /var/lib/pacman/local/x/desc: No such file or directory"
+            ),
+            "could not open file /var/lib/pacman/local/x/desc: No such file or directory"
+        );
         // Un archivo que no se pudo bajar, sin 404 ni falta de red: lo que dijo pacman.
         assert_eq!(
             explain("error: failed to commit transaction (failed to retrieve some files)"),
