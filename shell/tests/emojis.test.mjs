@@ -149,3 +149,16 @@ test('grid_rows_and_moving_up_and_down', () => {
     assert.equal(E.vertical(L, rows, 13, 1), 13);
     assert.deepEqual(plain(E.filas([])), []);
 });
+
+// En memoria, solo el castellano y el idioma de la shell (el archivo trae los tres).
+test('only_spanish_and_the_shell_language_are_kept', () => {
+    const en = E.leer(texto, 'en');
+    const x = en.items.find(i => i.e === '👍');
+    assert.deepEqual(Object.keys(x.n).sort(), ['en', 'es']);
+    assert.deepEqual(Object.keys(x.k).sort(), ['en', 'es']);
+    assert.equal(E.nombre(x, 'en'), 'Thumbs up');
+    const soloEs = E.leer(texto, 'es');
+    assert.deepEqual(Object.keys(soloEs.items[0].n), ['es']);
+    // En portugués con los datos del inglés: en castellano.
+    assert.equal(E.nombre(x, 'pt'), 'Pulgar hacia arriba');
+});

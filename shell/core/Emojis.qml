@@ -16,10 +16,14 @@ Singleton {
     id: root
 
     readonly property string rutaDatos: K.localPath(Qt.resolvedUrl("../data/emojis.json"))
-    // Los emojis, como los arma `E.leer`; null hasta leerlos (o si no se pudieron leer).
-    property var datos: null
+    // Los emojis, como los arma `E.leer` (con el castellano y el idioma de la shell); null hasta
+    // leerlos (o si no se pudieron leer).
+    readonly property var datos: _crudo !== "" ? E.leer(_crudo, I18n.lang) : null
     // No se pudieron leer los datos.
-    property bool roto: false
+    readonly property bool roto: _falta || (_crudo !== "" && datos === null)
+    // El texto de shell/data/emojis.json, y si no estaba.
+    property string _crudo: ""
+    property bool _falta: false
     // Los últimos elegidos, primero el más nuevo (con su tono).
     property var recientes: E.DE_FABRICA.slice()
     // Ya se leyó emojis.json: recién ahí se guarda encima.
@@ -86,12 +90,11 @@ Singleton {
         id: archivoDatos
         path: root.rutaDatos
         onLoaded: {
-            root.datos = E.leer(text());
-            root.roto = root.datos === null;
+            root._crudo = text();
             if (root.roto)
                 console.warn("No se pudieron leer los emojis de", root.rutaDatos);
         }
-        onLoadFailed: root.roto = true
+        onLoadFailed: root._falta = true
     }
 
     FileView {

@@ -83,10 +83,11 @@ function palabras(s) {
     return T.nrm(String(s)).split(/[^a-z0-9]+/).filter(Boolean);
 }
 
-// El texto de los datos (ver tools/emojis.mjs) como {cats, items: [{e, c, t, n: {es, en, pt},
-// k: {es, en, pt}}]}, con `c` la clave de su categoría y `k` las palabras para buscar; null si no
-// se puede leer.
-function leer(text) {
+// El texto de los datos (ver tools/emojis.mjs) como {cats, items: [{e, c, t, n: {es, …},
+// k: {es, …}}]}, con `c` la clave de su categoría, `n` el nombre y `k` las palabras para buscar;
+// null si no se puede leer. Con `lang`, solo el castellano y ese idioma (para no tener los tres en
+// memoria); sin él, todos.
+function leer(text, lang) {
     let d;
     try {
         d = JSON.parse(text);
@@ -95,7 +96,7 @@ function leer(text) {
     }
     if (!d || !Array.isArray(d.e) || !Array.isArray(d.cats) || typeof d.c !== 'string' || typeof d.t !== 'string')
         return null;
-    const langs = ['es', 'en', 'pt'].filter(l => Array.isArray(d[l]) && d[l].length === d.e.length);
+    const langs = ['es', 'en', 'pt'].filter(l => (!lang || l === 'es' || l === lang) && Array.isArray(d[l]) && d[l].length === d.e.length);
     if (langs.indexOf('es') < 0)
         return null;
     const items = d.e.map((e, i) => {
