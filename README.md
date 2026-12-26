@@ -332,6 +332,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 | Super + / (y Super + F1) | chuleta de atajos | `atajos toggle` |
 | Super + G | modo juego | `juego toggle` |
 | Alt + Tab | cambiar de ventana | `alttab next` |
+| Alt + Mayús + Tab | cambiar de ventana, hacia atrás | `alttab prev` |
 | Super + Q | cerrar la ventana | — |
 | Super + F | pantalla completa | — |
 | Super + Mayús + Espacio | ventana flotante | — |
@@ -347,14 +348,15 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 - Al capturar en Ajustes, los números se toman por la tecla física (Mayús + número anda en cualquier distribución) y las letras, por la distribución activa. El archivo generado ata el nombre de la tecla (`1`, `2`…): en distribuciones sin los números en el nivel de base (AZERTY, por ejemplo), los atajos de los espacios pueden no andar.
 - Si dos filas usan la misma combinación, gana la primera de la tabla: la otra no se escribe y Atajos lo avisa. Las filas nuevas (Alt + Tab, emojis, chuleta y modo juego) pierden siempre contra las de antes: si ya usabas Super + G para otra cosa, queda la tuya.
 - La chuleta también abre con Super + F1, que no se cambia: en las distribuciones latinas la `/` va con Mayús (Super + Mayús + 7), y el compositor no la ve como Super + /. Nunca le gana a una fila: si le ponés Super + F1 a otra, queda esa (sin aviso) y la chuleta sigue con Super + /.
-- Alt + Tab abre el selector de ventanas. Mientras está abierto, la shell toma el teclado para saber cuándo se suelta Alt, pero el compositor igual ataja Alt + Tab: cada vez llama a `alttab next`, que pasa a la siguiente.
+- Alt + Tab abre el selector de ventanas. Mientras está abierto, la shell toma el teclado para saber cuándo se suelta Alt, pero el compositor igual ataja Alt + Tab: cada vez llama a `alttab next`, que pasa a la siguiente; con Mayús, `alttab prev`. Las dos siguen a la combinación de la fila (con Super + Tab, volver es Super + Mayús + Tab) y, como Super + F1, nunca le ganan a otra fila.
+- Soltar Alt: si se suelta antes de que la shell tome el teclado (un Alt + Tab muy rápido), solo el compositor lo ve. En Hyprland, Smooty escribe además `bindrn = ALT, Alt_L, exec, … alttab release` (al soltar, sin quitarle la tecla a las apps; se llama en cada Alt que se suelta y la shell lo ignora si el selector está cerrado). En Sway y Mango no se puede: descartan el atajo al soltar si en el medio se tocó otra tecla (Tab); Niri no tiene atajos al soltar.
 - **Capturar una combinación que el compositor ya usa:** en Hyprland y Sway, mientras se captura, el compositor pasa a un modo vacío (`smooty-captura`) que sale solo con Esc, a los 15 s o al cerrarse la shell. En Niri y Mango no hay: primero cambiá la otra.
 
 Llamadas por IPC:
 
 - `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ai` (o `asistente` o `ia`), `ctl`, `notes`, `dash`, `clima`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
-- `alttab next` abre el selector de ventanas o, si ya está abierto, pasa a la siguiente. `emojis toggle`, `atajos toggle` y `juego toggle` abren o cierran el selector de emojis y la chuleta, y prenden o apagan el modo juego.
+- `alttab next` abre el selector de ventanas o, si ya está abierto, pasa a la siguiente; `alttab prev`, a la anterior; `alttab release` es soltar Alt. `emojis toggle`, `atajos toggle` y `juego toggle` abren o cierran el selector de emojis y la chuleta, y prenden o apagan el modo juego.
 - `dictate toggle` empieza a escuchar, o termina y escribe lo dictado. `dictate start` y `dictate stop` sirven para mantener apretada la tecla en un compositor que avisa al soltar (en Hyprland, un `bindr` para `stop`).
 - `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `ia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
@@ -653,7 +655,7 @@ Lo de la tanda 4, en cada compositor:
 
 - **La lista de ventanas:** que estén todas (también las de XWayland), con el número de su escritorio y su monitor; que la del scratchpad (o de un espacio especial de Hyprland) no tenga número; que el orden de uso siga al foco; y que al hacer foco o cerrar desde Alt + Tab vaya a la ventana correcta, cambiando de escritorio. En Hyprland 0.57 con Lua, que tomen `hl.dsp.focus({ window = … })` y `hl.dsp.window.close({ window = … })`; en Mango, `dispatch focusid client,<id>` y `dispatch killclient client,<id>` por su socket (y que `watch all-clients` traiga `tags` y `monitor`).
 - **Pantalla completa:** que un juego en pantalla completa figure así en los cuatro. En Niri se deduce de que la tesela ocupe todo el monitor (Niri no lo informa; hace falta la 25.08 o más nueva): probalo con escala fraccionaria y con el monitor girado. Una ventana maximizada hasta los bordes no cuenta mientras se ve la barra (ocupa solo el área libre), pero con la barra escondida no se distingue y cuenta. Niri no avisa cuando cambia un monitor: el tamaño se vuelve a leer al cambiar los espacios.
-- **Los atajos nuevos:** Alt + Tab, Super + punto, Super + /, Super + F1 y Super + G, también con un teclado latino.
+- **Los atajos nuevos:** Alt + Tab, Alt + Mayús + Tab, Super + punto, Super + /, Super + F1 y Super + G, también con un teclado latino. En Hyprland, que `bindrn = ALT, Alt_L` llegue al soltar Alt después de Alt + Tab y que Alt siga andando en las apps.
 - **Perfil de energía:** con `power-profiles-daemon` (y con `tuned-ppd`), que `busctl` lea y cambie el perfil sin pedir contraseña desde la sesión, que un cambio hecho con `powerprofilesctl set` se vea enseguida, y que al parar el servicio Ajustes diga que falta.
 
 ## Qué falta
