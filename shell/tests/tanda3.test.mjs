@@ -8,6 +8,7 @@ const U = load(new URL('../core/actualiz.js', import.meta.url));
 const V = load(new URL('../core/velocidad.js', import.meta.url));
 const T = load(new URL('../core/tempo.js', import.meta.url));
 const A = load(new URL('../core/auris.js', import.meta.url));
+const Q = load(new URL('../core/paquetes.js', import.meta.url));
 const C = load(new URL('../core/config.js', import.meta.url));
 const I = load(new URL('../i18n/i18n.js', import.meta.url));
 const en = (s, ...a) => I.tr('en', s, a);
@@ -92,24 +93,28 @@ test('download_and_summary_texts', () => {
     assert.equal(U.summary(lista([pkg('mesa', 'extra')], [], { download: 0 }), def, 'paru'), '1 de los repos oficiales · 0 MiB para bajar');
 });
 
+// Actualizar todo sigue con lo mismo que una instalación de Paquetes (`withState` y `busy` de
+// paquetes.js), que además guarda si conviene reiniciar.
 test('update_job_keeps_the_reboot_and_never_goes_back', () => {
-    let j = U.jobStart(7, 5, true);
-    assert.deepEqual(plain(j), { id: 7, n: 5, kernel: true, state: 'validando', phase: '', pct: 0, error: '', reboot: false });
-    j = U.withState(j, { ev: 'pkg_state', id: 7, state: 'corriendo', phase: 'descargando', pct: 40 });
-    j = U.withState(j, { ev: 'pkg_state', id: 7, state: 'corriendo', phase: 'instalando', pct: 30 });
+    let j = Object.assign({ id: 7 }, U.jobFields(5, true));
+    assert.deepEqual(plain(j), { id: 7, n: 5, kernel: true, state: 'validando', phase: '', pct: 0, error: '', apps: [], reboot: false });
+    j = Q.withState(j, { ev: 'pkg_state', id: 7, state: 'corriendo', phase: 'descargando', pct: 40 });
+    j = Q.withState(j, { ev: 'pkg_state', id: 7, state: 'corriendo', phase: 'instalando', pct: 30 });
     assert.equal(j.pct, 40);
     assert.equal(j.phase, 'instalando');
-    assert.equal(U.busy(j), true);
+    assert.equal(Q.busy(j), true);
     // Lo de otro pedido no cuenta.
-    assert.equal(U.withState(j, { ev: 'pkg_state', id: 8, state: 'ok', pct: 100 }), j);
-    j = U.withState(j, { ev: 'pkg_state', id: 7, state: 'ok', phase: '', pct: 100, reboot: true });
+    assert.equal(Q.withState(j, { ev: 'pkg_state', id: 8, state: 'ok', pct: 100 }), j);
+    j = Q.withState(j, { ev: 'pkg_state', id: 7, state: 'ok', phase: '', pct: 100, reboot: true });
     assert.equal(j.reboot, true);
-    assert.equal(U.busy(j), false);
-    assert.equal(U.busy(null), false);
+    assert.equal(j.n, 5);
+    assert.equal(Q.busy(j), false);
+    assert.equal(Q.busy(null), false);
+    assert.equal(U.withState, undefined);
 });
 
 test('update_notices', () => {
-    const ok = Object.assign(U.jobStart(1, 23, false), { state: 'ok' });
+    const ok = Object.assign({ id: 1 }, U.jobFields(23, false), { state: 'ok' });
     assert.deepEqual(plain(U.notice(ok)), { summary: 'Sistema actualizado', body: '23 paquetes actualizados', symbol: 'system_update_alt' });
     assert.deepEqual(plain(U.notice(Object.assign({}, ok, { n: 1 }))).body, '1 paquete actualizado');
     assert.deepEqual(plain(U.notice(Object.assign({}, ok, { reboot: true }))), { summary: 'Sistema actualizado: conviene reiniciar', body: 'Se actualizó el kernel', symbol: 'system_update_alt' });

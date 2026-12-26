@@ -93,7 +93,8 @@ function jobStart(id, item, cmd) {
     return { id: id, item: item, cmd: cmd, state: 'validando', phase: '', pct: 0, error: '', apps: [] };
 }
 
-// La instalación después de un `pkg_state`. El avance nunca baja.
+// La instalación (o la actualización del sistema) después de un `pkg_state`. El avance nunca
+// baja. `reboot`: se actualizó el kernel (en el último estado de una actualización).
 function withState(job, ev) {
     if (!job || ev.id !== job.id)
         return job;
@@ -103,7 +104,8 @@ function withState(job, ev) {
         phase: ev.phase || job.phase,
         pct: Math.max(job.pct, pct),
         error: ev.error || '',
-        apps: ev.apps || []
+        apps: ev.apps || [],
+        reboot: ev.reboot === true
     });
 }
 

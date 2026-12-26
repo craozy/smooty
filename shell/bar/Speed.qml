@@ -37,7 +37,7 @@ Island {
         if (ver === _mirando)
             return;
         _mirando = ver;
-        Velocidad.watch(ver);
+        Core.netWatch(ver);
     }
 
     Component.onCompleted: _mirar(sample === null)

@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import "actualiz.js" as U
-import "paquetes.js" as Q
 
 // Las actualizaciones del sistema: la lista que revisa el núcleo y «Actualizar todo», que sigue
 // como una instalación de Paquetes (los mismos `pkg_state` y `pkg_out`, la contraseña directo al
@@ -17,12 +16,12 @@ Singleton {
     readonly property bool kernel: U.hasKernel(list)
     // Se está revisando: se pidió con ↻ o el núcleo lo dice.
     readonly property bool checking: _pedido || (list !== null && list.checking)
-    // La actualización: la que corre o la última que terminó; null si no hay.
-    // {id, n, kernel, state, phase, pct, error, reboot} (ver U.jobStart).
-    property var job: null
-    readonly property bool running: U.busy(job)
+    // La actualización: la que corre o la última que terminó; null si no hay. Sigue como una
+    // instalación de Paquetes (ver Trabajo): {id, n, kernel, state, phase, pct, error, reboot}.
+    property alias job: trabajo.job
+    readonly property alias running: trabajo.running
     // La salida, como la de Paquetes: una línea por fila ({line, kind}).
-    property ListModel out: ListModel {}
+    readonly property ListModel out: trabajo.out
     // La contraseña no era y el panel no estaba abierto: al volver, lo dice.
     property bool wrongPending: false
 
@@ -48,12 +47,10 @@ Singleton {
         if (running || Core.pkgBusy || count === 0)
             return false;
         const cmds = U.commands(list, Config.c, Core.pkgHelper);
-        out.clear();
-        out.append({ line: "$ " + cmds[0], kind: "" });
         wrongPending = false;
         _aurCmd = cmds.length > 1 ? cmds[1] : "";
         _aur = U.aur(list, Config.c, Core.pkgHelper).length > 0;
-        job = U.jobStart(Core.updRun(password), count, kernel);
+        trabajo.start(Core.updRun(password), U.jobFields(count, kernel), cmds[0]);
         return true;
     }
 
@@ -62,49 +59,34 @@ Singleton {
         return Panels.current === "upd";
     }
 
-    function _avisar(j) {
-        const n = U.notice(j, I18n.t, I18n.msg);
-        Notifs.push({ id: "smooty", appName: "Smooty", summary: n.summary, body: n.body, symbol: n.symbol }, null);
-    }
-
-    function _estado(ev) {
-        if (!job || ev.id !== job.id)
-            return;
-        if (ev.state === "mal") {
-            const j = U.withState(job, ev);
-            job = null;
-            if (_aLaVista()) {
-                wrong();
-            } else {
-                wrongPending = true;
-                _avisar(j);
+    Trabajo {
+        id: trabajo
+        // Al terminar bien avisa siempre, como el prototipo; si no, solo con el panel cerrado.
+        noticeOk: true
+        shown: function () {
+            return root._aLaVista();
+        }
+        notice: function (j) {
+            return U.notice(j, I18n.t, I18n.msg);
+        }
+        onWrong: (j, visto) => {
+            if (visto)
+                root.wrong();
+            else
+                root.wrongPending = true;
+        }
+        onUpdated: j => {
+            // Empieza lo de AUR: la salida muestra su comando.
+            if (root._aurCmd !== "" && U.aurPhase(j.phase)) {
+                trabajo.append("$ " + root._aurCmd);
+                root._aurCmd = "";
             }
-            return;
+            // Recién actualizado, en 0; lo de AUR queda si no se incluyó (o no había con qué).
+            if (j.state === "ok") {
+                const l = root.list;
+                root._vaciada = Object.assign({}, l, { repo: [], aur: root._aur ? [] : l.aur, download: 0, checked: Date.now(), checking: false, error: "" });
+            }
         }
-        job = U.withState(job, ev);
-        // Empieza lo de AUR: la salida muestra su comando.
-        if (_aurCmd !== "" && U.aurPhase(job.phase)) {
-            out.append({ line: "$ " + _aurCmd, kind: "" });
-            _aurCmd = "";
-        }
-        if (job.state === "ok") {
-            // Lo de AUR queda si no se incluyó (o no había con qué).
-            const l = list;
-            _vaciada = Object.assign({}, l, { repo: [], aur: _aur ? [] : l.aur, download: 0, checked: Date.now(), checking: false, error: "" });
-            _avisar(job);
-        } else if (job.state === "error" && !_aLaVista()) {
-            _avisar(job);
-        }
-    }
-
-    function _linea(ev) {
-        if (!job || ev.id !== job.id)
-            return;
-        const line = String(ev.line);
-        out.append({ line: line, kind: Q.lineKind(line) });
-        const sobra = Q.overflow(out.count);
-        if (sobra > 0)
-            out.remove(0, sobra);
     }
 
     Connections {
@@ -113,13 +95,6 @@ Singleton {
         function onUpdChanged() {
             root._pedido = false;
             root._vaciada = null;
-        }
-
-        function onPkg(ev) {
-            if (ev.ev === "pkg_state")
-                root._estado(ev);
-            else if (ev.ev === "pkg_out")
-                root._linea(ev);
         }
     }
 }

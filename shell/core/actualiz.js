@@ -90,28 +90,11 @@ function summary(list, c, helper, t) {
         tr('{0} para bajar', mib(list, t)) + (hasKernel(list) ? tr(' · incluye el kernel') : '');
 }
 
-// Una actualización recién pedida, que todavía prueba la contraseña: `n` paquetes, `kernel` si
-// está entre ellos.
-function jobStart(id, n, kernel) {
-    return { id: id, n: n, kernel: kernel, state: 'validando', phase: '', pct: 0, error: '', reboot: false };
-}
-
-// Después de un `pkg_state`, como en Paquetes; el `ok` dice si conviene reiniciar (`reboot`).
-function withState(job, ev) {
-    if (!job || ev.id !== job.id)
-        return job;
-    const pct = Math.max(0, Math.min(100, Number(ev.pct) || 0));
-    return Object.assign({}, job, {
-        state: ev.state || job.state,
-        phase: ev.phase || job.phase,
-        pct: Math.max(job.pct, pct),
-        error: ev.error || '',
-        reboot: ev.reboot === true
-    });
-}
-
-function busy(job) {
-    return !!job && (job.state === 'validando' || job.state === 'corriendo');
+// Lo de una actualización recién pedida, que todavía prueba la contraseña: `n` paquetes,
+// `kernel` si está entre ellos. Después sigue como una instalación (ver Trabajo y `withState` en
+// paquetes.js).
+function jobFields(n, kernel) {
+    return { n: n, kernel: kernel, state: 'validando', phase: '', pct: 0, error: '', apps: [], reboot: false };
 }
 
 // El aviso al terminar. `msg` traduce el error del núcleo.

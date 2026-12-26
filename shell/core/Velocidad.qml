@@ -4,7 +4,8 @@ import Quickshell
 import "velocidad.js" as V
 
 // La velocidad de internet: la mide el núcleo, una muestra por segundo, solo mientras alguien la
-// mira (la isla en la barra o su panel abierto; ver `watch`). Acá queda el último minuto.
+// mira (la isla en la barra o su panel abierto; ver `Core.netWatch`, que lleva la cuenta). Acá
+// queda el último minuto.
 Singleton {
     id: root
 
@@ -18,29 +19,22 @@ Singleton {
     readonly property real todayDown: Core.netSpeed ? Core.netSpeed.today_rx : 0
     readonly property real todayUp: Core.netSpeed ? Core.netSpeed.today_tx : 0
 
-    property int _vistas: 0
-
-    // Cada watch(true) lleva su watch(false). Al empezar a mirar, el último minuto empieza de cero.
-    function watch(on) {
-        const antes = _vistas;
-        _vistas = Math.max(0, _vistas + (on ? 1 : -1));
-        if (antes === 0 && _vistas > 0) {
-            down = 0;
-            up = 0;
-            downs = [];
-            ups = [];
-            Core.netWatch(true);
-        } else if (antes > 0 && _vistas === 0) {
-            Core.netWatch(false);
-        }
-    }
-
     Connections {
         target: Core
 
+        // Al empezar a mirar, el último minuto empieza de cero.
+        function onNetWatchingChanged() {
+            if (!Core.netWatching)
+                return;
+            root.down = 0;
+            root.up = 0;
+            root.downs = [];
+            root.ups = [];
+        }
+
         function onNetSpeedChanged() {
             const s = Core.netSpeed;
-            if (!s || root._vistas === 0)
+            if (!s || !Core.netWatching)
                 return;
             root.down = s.rx;
             root.up = s.tx;

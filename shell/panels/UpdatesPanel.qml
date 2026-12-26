@@ -16,8 +16,8 @@ Column {
     readonly property var th: Theme.of(root)
     readonly property real em: Config.em
     readonly property var c: Config.c
-    // Icon.qml pide Qt ≥ 6.7: con un Qt más viejo (el de los tests) va sin íconos.
-    readonly property bool iconos: Qt.createComponent("../bar/Icon.qml").status === Component.Ready
+    // Sin Icon.qml (pide Qt ≥ 6.7; el de los tests es más viejo), sin íconos.
+    readonly property bool iconos: Ia.iconos
 
     // Lo asigna PanelItem.
     property var panel: null
@@ -614,7 +614,7 @@ Column {
         property real size: 1.2
         property color color: Theme.of(ico).on
 
-        active: Qt.createComponent("../bar/Icon.qml").status === Component.Ready && text !== ""
+        active: Ia.iconos && text !== ""
         visible: active
         source: "../bar/Icon.qml"
         onLoaded: {

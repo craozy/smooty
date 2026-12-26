@@ -69,6 +69,8 @@ Singleton {
     // muestra de la velocidad de internet; null hasta que llegan.
     property var upd: K.initial().upd
     property var netSpeed: K.initial().netSpeed
+    // Alguien mira la velocidad de internet (ver `netWatch`): el núcleo la mide.
+    readonly property bool netWatching: _netVistas > 0
     // `fuente:id` del último resultado que se tocó.
     property string webLast: ""
     // Ese resultado todavía baja y se va a poner de fondo al terminar.
@@ -130,7 +132,7 @@ Singleton {
     property bool _pkgInstOido: false
     // Esa es una actualización del sistema (`updRun`), no un paquete.
     property bool _pkgUpd: false
-    // Cuántos miran la velocidad de internet (la isla en cada barra y el panel).
+    // Cuántos miran la velocidad de internet (la isla en cada barra y el panel): la única cuenta.
     property int _netVistas: 0
     property string _pkgPkgb: ""
     // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
