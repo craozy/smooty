@@ -461,6 +461,20 @@ TestCase {
         compare(mandados("focus_window").length, 2);
     }
 
+    // Si fue el aviso del compositor el que hizo ir, no queda nada esperándolo: en un segundo
+    // Alt + Tab rápido, su aviso puede llegar antes que su atajo y vale para ese.
+    function test_el_aviso_que_hizo_ir_no_se_come_el_siguiente() {
+        evento({ ev: "compositor", name: "hyprland" });
+        blanco("alttab").next();
+        blanco("alttab").release();
+        compare(Panels.current, "");
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+        blanco("alttab").release();
+        blanco("alttab").next();
+        compare(Panels.current, "");
+        compare(mandados("focus_window").length, 2);
+    }
+
     // Abierto desde Ajustes o con `panel toggle`, nunca.
     function test_rapido_no_sin_el_atajo() {
         AltTab.autoIr = 100;

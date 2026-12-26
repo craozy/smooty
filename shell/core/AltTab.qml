@@ -59,8 +59,9 @@ Singleton {
     property bool _abriendo: false
     // Cuándo llegó un `alttab release` con el selector cerrado (ms desde 1970).
     property real _soltado: 0
-    // Cuándo fue la shell a la elegida de un Alt + Tab abierto con el atajo (ms desde 1970): el
-    // `alttab release` que llegue enseguida es el de ese Alt + Tab, no uno para el siguiente.
+    // Cuándo fue la shell a la elegida de un Alt + Tab abierto con el atajo sin que el compositor
+    // avisara (ms desde 1970; 0 si fue por el aviso): el `alttab release` que llegue enseguida es
+    // el de ese Alt + Tab, no uno para el siguiente.
     property real _fue: 0
     // El compositor avisa al soltar Alt: ya llegó `alttab release` en un Alt + Tab (en esta
     // sesión). Que sea Hyprland, donde el núcleo pone ese atajo, no alcanza: no se sabe si el
@@ -149,6 +150,8 @@ Singleton {
         if (kb && open) {
             _avisa = true;
             go(sel);
+            // Este aviso ya se usó: no queda ninguno por llegar de este Alt + Tab.
+            _fue = 0;
         } else if (open) {
             return;
         } else if (Date.now() - _fue < junto) {
