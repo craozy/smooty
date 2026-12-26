@@ -26,11 +26,6 @@ function aurNote(list, c, helper, t) {
         : tr('AUR tiene {0} pendientes, pero hace falta paru o yay para actualizarlos.', list.aur.length);
 }
 
-// Las etapas de paru o yay: con la primera, la salida muestra su comando.
-function aurPhase(phase) {
-    return phase === 'pkgbuild' || phase === 'compilando';
-}
-
 // Un kernel, con la misma regla que el núcleo: `linux` o `linux-<variante>` (lts, zen, hardened…),
 // sin el firmware ni sus headers o su documentación.
 function kernel(name) {
@@ -42,7 +37,8 @@ function hasKernel(list) {
 }
 
 // El comando que se muestra antes de actualizar (sin las opciones que agrega el núcleo): pacman y,
-// con AUR incluido, pendientes y un ayudante, paru o yay.
+// con AUR incluido, pendientes y un ayudante, paru o yay. La salida arranca con el primero; el de
+// AUR lo manda el núcleo con la salida, justo antes de correrlo.
 function commands(list, c, helper) {
     const out = ['sudo pacman -Syu --noconfirm'];
     if (aur(list, c, helper).length)

@@ -154,7 +154,7 @@ test('web_wallpaper_messages_from_the_core', () => {
 test('package_messages_from_the_core', () => {
     // También los de las actualizaciones y la velocidad de internet, que usan lo mismo.
     const src = ['pkg.rs', 'upd.rs', 'netspeed.rs'].map(f => read('../core/src/sys/' + f).split('#[cfg(test)]')[0]).join('\n');
-    const NO = [/^(Installed|Download) Size$/, /^Could not resolve host$/, /^Timeout was reached$/, /^Too many package results\.$/, /^Query arg too small\.$/, /^Downloaded PKGBUILD$/, /^Sorry, try again\.$/];
+    const NO = [/^(Installed|Download) Size$/, /^Could not resolve host$/, /^Timeout was reached$/, /^Too many package results\.$/, /^Query arg too small\.$/, /^Downloaded PKGBUILD$/, /^Sorry, try again\.$/, / -Sua --noconfirm$/];
     const msgs = new Set();
     for (const m of src.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
         const s = m[1];

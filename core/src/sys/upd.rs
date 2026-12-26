@@ -486,6 +486,8 @@ pub fn upgrade(t: &Tools, id: u64, password: Secret, aur: bool, emit: &dyn Fn(Ev
     {
         let args = ["-Sua", "--noconfirm", "--color", "never"];
         let command = pkg::aur_command(t, prog, helper, &ready.wrapper, &args);
+        // El de pacman lo muestra la shell al empezar; este, el que se ve en la tarjeta.
+        runner.show(&format!("{helper} -Sua --noconfirm"));
         result = runner.step(command, &ready.askpass, false, &mut seen);
     }
     // Ya no hace falta: se borra antes de avisar cómo terminó.
@@ -1290,7 +1292,19 @@ mod tests {
             })
             .collect();
         assert!(lines.contains(&"upgrading linux..."));
-        assert_eq!(lines.last(), Some(&"upgrading paru..."));
+        // El comando de AUR, justo antes de lo que dice paru (el de pacman lo pone la shell
+        // al empezar).
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.starts_with("$ "))
+                .collect::<Vec<_>>(),
+            [&"$ paru -Sua --noconfirm"]
+        );
+        assert_eq!(
+            lines[lines.len() - 2..],
+            ["$ paru -Sua --noconfirm", "upgrading paru..."]
+        );
         // No quedó nada de la instalación.
         let left: Vec<_> = fs::read_dir(t.runtime.as_ref().unwrap().join("smooty"))
             .unwrap()
@@ -1307,13 +1321,23 @@ mod tests {
         fake(d, "sudo", "[ \"$1\" = -k ] && exit 0; shift; exec \"$@\"");
         fake(d, "pacman", "echo 'upgrading mesa...'");
         fake(d, "paru", "exit 0");
-        let last = |aur: bool| {
+        // El último evento; el comando de AUR sale en la salida solo si AUR se corrió.
+        let last = |aur: bool, cmd: &[&str]| {
             let (events, emit) = sink();
             upgrade(&t, 4, Secret("clave".into()), aur, &emit);
-            events.lock().unwrap().last().unwrap().clone()
+            let events = events.lock().unwrap();
+            let shown: Vec<&str> = events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::PkgOut { line, .. } if line.starts_with("$ ") => Some(line.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(shown, cmd);
+            events.last().unwrap().clone()
         };
         // Sin «Incluir AUR», solo pacman; sin linux, no hace falta reiniciar.
-        match last(false) {
+        match last(false, &[]) {
             Event::PkgState { state, reboot, .. } => {
                 assert_eq!((state.as_str(), reboot), ("ok", Some(false)));
             }
@@ -1336,7 +1360,7 @@ mod tests {
             ),
         ] {
             fake(d, "pacman", &format!("echo '{said}'; exit 1"));
-            match last(true) {
+            match last(true, &[]) {
                 Event::PkgState {
                     state,
                     error,
@@ -1353,7 +1377,7 @@ mod tests {
         // El kernel ya se actualizó y AUR falló: el error también dice que conviene reiniciar.
         fake(d, "pacman", "echo 'upgrading linux...'");
         fake(d, "paru", "echo 'error: failed to build zoom'; exit 1");
-        match last(true) {
+        match last(true, &["$ paru -Sua --noconfirm"]) {
             Event::PkgState {
                 state,
                 error,

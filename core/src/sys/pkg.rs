@@ -643,7 +643,12 @@ fn phase_of(line: &str) -> Option<&'static str> {
     } else if starts(&[
         "==> Making package",
         "==> Retrieving sources",
-        "==> Starting",
+        // Las funciones del PKGBUILD que corre makepkg; no el «==> Starting build: '…'» de
+        // mkinitcpio, que pacman corre al actualizar el kernel.
+        "==> Starting prepare()",
+        "==> Starting build()",
+        "==> Starting check()",
+        "==> Starting package()",
     ]) {
         Some("compilando")
     } else if starts(&[":: Retrieving"]) || pacman_download(line) {
@@ -1792,6 +1797,14 @@ impl<'a> Runner<'a> {
         }
     }
 
+    /// Muestra en la salida el comando de un paso, antes de correrlo: después de lo que
+    /// faltaba del paso anterior y siempre, aunque la salida venga salteada.
+    pub fn show(&mut self, command: &str) {
+        let mut lines = self.flow.flush();
+        lines.push(format!("$ {command}"));
+        self.out(lines);
+    }
+
     /// Corre `command` con las variables del socket, sin tiempo límite (ver [`stream`]).
     /// `sudo` dice si es un `sudo` (si no, paru o yay, que lanzan el suyo). Cada línea
     /// limpia pasa también por `seen`.
@@ -2122,6 +2135,7 @@ mod tests {
     const AUR_BTOP: &str = include_str!("../../tests/fixtures/pkg/aur-search-btop.json");
     const PACMAN_OUT: &str = include_str!("../../tests/fixtures/pkg/pacman-install-btop.txt");
     const PARU_OUT: &str = include_str!("../../tests/fixtures/pkg/paru-install-vscode.txt");
+    const SYU_OUT: &str = include_str!("../../tests/fixtures/upd/pacman-Syu.txt");
 
     fn names(items: &[PkgItem]) -> Vec<&str> {
         items.iter().map(|i| i.name.as_str()).collect()
@@ -2716,6 +2730,26 @@ mod tests {
         assert_eq!(p.phase, "descargando");
         p.feed("upgrading btop...");
         assert_eq!(p.phase, "instalando");
+        // Las etapas de makepkg son compilar; el «==> Starting build: '…'» de mkinitcpio (un
+        // gancho de pacman al actualizar el kernel) no.
+        for line in [
+            "==> Starting prepare()...",
+            "==> Starting build()...",
+            "==> Starting check()...",
+            "==> Starting package()...",
+        ] {
+            let mut p = Progress::default();
+            p.feed("upgrading linux...");
+            p.feed(line);
+            assert_eq!(p.phase, "compilando", "{line}");
+        }
+        assert_eq!(
+            phases(SYU_OUT),
+            (
+                vec!["resolviendo", "descargando", "verificando", "instalando"],
+                true
+            )
+        );
         // Actualizar todo empieza bajando las bases de los repos: es parte de resolver.
         let mut p = Progress::default();
         p.feed(":: Synchronizing package databases...");

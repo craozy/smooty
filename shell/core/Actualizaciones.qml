@@ -29,9 +29,7 @@ Singleton {
     signal wrong
 
     property bool _pedido: false
-    // El comando de AUR de la actualización que corre (vacío: sin AUR), hasta mostrarlo en la
-    // salida, y si se actualiza lo de AUR.
-    property string _aurCmd: ""
+    // Si la actualización que corre incluye lo de AUR.
     property bool _aur: false
     property var _vaciada: null
 
@@ -42,15 +40,14 @@ Singleton {
     }
 
     // Actualiza todo con la contraseña de sudo, que va directo al núcleo: acá no se guarda.
-    // Devuelve si salió (una a la vez, también con una instalación de Paquetes).
+    // Devuelve si salió (una a la vez, también con una instalación de Paquetes). La salida arranca
+    // con el comando de pacman; el de AUR lo manda el núcleo antes de correrlo.
     function run(password) {
         if (running || Core.pkgBusy || count === 0)
             return false;
-        const cmds = U.commands(list, Config.c, Core.pkgHelper);
         wrongPending = false;
-        _aurCmd = cmds.length > 1 ? cmds[1] : "";
         _aur = U.aur(list, Config.c, Core.pkgHelper).length > 0;
-        trabajo.start(Core.updRun(password), U.jobFields(count, kernel), cmds[0]);
+        trabajo.start(Core.updRun(password), U.jobFields(count, kernel), U.commands(list, Config.c, Core.pkgHelper)[0]);
         return true;
     }
 
@@ -76,11 +73,6 @@ Singleton {
                 root.wrongPending = true;
         }
         onUpdated: j => {
-            // Empieza lo de AUR: la salida muestra su comando.
-            if (root._aurCmd !== "" && U.aurPhase(j.phase)) {
-                trabajo.append("$ " + root._aurCmd);
-                root._aurCmd = "";
-            }
             // Recién actualizado, en 0; lo de AUR queda si no se incluyó (o no había con qué).
             if (j.state === "ok") {
                 const l = root.list;

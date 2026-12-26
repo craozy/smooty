@@ -498,6 +498,16 @@ fn upgrade_all_asks_through_the_same_socket() {
     assert!(up, "{seen:?}");
     assert_eq!(seen.first().map(String::as_str), Some("resolviendo"));
     assert_eq!(seen.last().map(String::as_str), Some("instalando"));
+    // mkinitcpio («==> Starting build: '…'») no es compilar.
+    assert!(!seen.iter().any(|p| p == "compilando"), "{seen:?}");
+    // El comando de AUR sale justo antes de lo que dice paru.
+    let out = lines(&events);
+    let at = out.iter().position(|l| l == "$ paru -Sua --noconfirm");
+    assert_eq!(
+        at.map(|i| &out[i + 1]).map(String::as_str),
+        Some("upgrading visual-studio-code-bin..."),
+        "{out:?}"
+    );
     assert!(!fakes.logs().contains(PASSWORD));
     nothing_left(&fakes);
 }

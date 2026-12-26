@@ -307,16 +307,19 @@ TestCase {
         compare(Panels.current, "pow");
     }
 
-    // Cuando empieza lo de AUR, la salida muestra su comando.
+    // El comando de AUR lo manda el núcleo con la salida, justo antes de correrlo: la shell no lo
+    // adivina por la etapa (mkinitcpio, a mitad de pacman, parece una compilación).
     function test_la_salida_muestra_el_comando_de_aur() {
         const id = actualizar("clave");
         estado(id, "corriendo", { phase: "instalando", pct: 40 });
-        compare(Actualizaciones.out.count, 1);
+        evento({ ev: "pkg_out", id: id, line: "==> Starting build: '6.18.2-arch1-1'" });
+        estado(id, "corriendo", { phase: "compilando", pct: 45 });
         estado(id, "corriendo", { phase: "pkgbuild", pct: 70 });
         compare(Actualizaciones.out.count, 2);
-        compare(Actualizaciones.out.get(1).line, "$ paru -Sua --noconfirm");
-        estado(id, "corriendo", { phase: "compilando", pct: 80 });
-        compare(Actualizaciones.out.count, 2);
+        compare(Actualizaciones.out.get(1).line, "==> Starting build: '6.18.2-arch1-1'");
+        evento({ ev: "pkg_out", id: id, line: "$ paru -Sua --noconfirm" });
+        compare(Actualizaciones.out.count, 3);
+        compare(Actualizaciones.out.get(2).line, "$ paru -Sua --noconfirm");
     }
 
     // Sin paru ni yay, lo de AUR no se puede actualizar: no cuenta, no se lista, y lo dice.
