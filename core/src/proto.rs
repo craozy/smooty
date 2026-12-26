@@ -478,7 +478,7 @@ pub enum Event {
     /// Cómo va la instalación `id`. `state` es `"validando"`, `"mal"` (contraseña incorrecta:
     /// no se corrió nada), `"corriendo"` (con `phase` y `pct`), `"ok"` (con las `apps` que
     /// trajo) o `"error"`. El `"ok"` de «Actualizar todo» trae `reboot`: si se actualizó el
-    /// kernel.
+    /// kernel; su `"error"` lo trae (`true`) solo si el kernel ya se había actualizado.
     PkgState {
         id: u64,
         state: String,

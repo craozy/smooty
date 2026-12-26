@@ -1803,21 +1803,21 @@ impl<'a> Runner<'a> {
         })
     }
 
-    /// Termina: manda lo que faltaba de la salida y cuenta cómo salió `result` (el último
-    /// paso que se corrió). Si salió bien, el `ok` lo arma `ok` con la etapa.
+    /// Termina: manda lo que faltaba de la salida y devuelve el `pkg_state` final según
+    /// `result` (el último paso que se corrió): si salió bien, el que arma `ok` con la etapa;
+    /// si no, el error.
     pub fn finish(
         mut self,
         result: io::Result<ExitStatus>,
         ok: impl FnOnce(&'static str) -> Event,
-    ) {
+    ) -> Event {
         let lines = self.flow.flush();
         self.out(lines);
-        let event = match result {
+        match result {
             Ok(status) if status.success() => ok(self.progress.phase),
             Ok(status) => failed(self.id, &self.said.reason(status)),
             Err(e) => failed(self.id, &format!("No se pudo correr el instalador: {e}")),
-        };
-        (self.emit)(event);
+        }
     }
 }
 
@@ -1869,7 +1869,7 @@ pub fn install(t: &Tools, job: Job, emit: &dyn Fn(Event)) {
     let result = runner.step(command, &ready.askpass, !aur, &mut |_| {});
     // Ya no hace falta: se borra antes de avisar cómo terminó.
     drop(ready);
-    runner.finish(result, |phase| Event::PkgState {
+    emit(runner.finish(result, |phase| Event::PkgState {
         id,
         state: "ok".into(),
         phase: phase.into(),
@@ -1877,7 +1877,7 @@ pub fn install(t: &Tools, job: Job, emit: &dyn Fn(Event)) {
         error: String::new(),
         apps: apps(t, &job.name),
         reboot: None,
-    });
+    }));
 }
 
 /// El último de los pedidos que se juntaron en `rx`, esperando si no hay ninguno.

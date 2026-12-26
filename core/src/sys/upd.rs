@@ -421,7 +421,8 @@ pub fn watch(
 /// «Actualizar todo» (el pedido `id`): `sudo -A pacman -Syu --noconfirm` y, con `aur` y
 /// paru o yay, `<paru|yay> -Sua --noconfirm`. Cuenta cómo va como una instalación de
 /// Paquetes; el `ok` dice si se actualizó el kernel (`reboot`). Devuelve si llegó a correr
-/// algo (para volver a revisar).
+/// algo (para volver a revisar). Si falla después de que pacman actualizó el kernel, el
+/// error también trae `reboot: true`.
 pub fn upgrade(t: &Tools, id: u64, password: Secret, aur: bool, emit: &dyn Fn(Event)) -> bool {
     let fail = |msg: &str| emit(pkg::failed(id, msg));
     let Some(sudo) = t.program(pkg::SUDO) else {
@@ -460,7 +461,7 @@ pub fn upgrade(t: &Tools, id: u64, password: Secret, aur: bool, emit: &dyn Fn(Ev
     }
     // Ya no hace falta: se borra antes de avisar cómo terminó.
     drop(ready);
-    runner.finish(result, |phase| Event::PkgState {
+    let mut done = runner.finish(result, |phase| Event::PkgState {
         id,
         state: "ok".into(),
         phase: phase.into(),
@@ -469,6 +470,16 @@ pub fn upgrade(t: &Tools, id: u64, password: Secret, aur: bool, emit: &dyn Fn(Ev
         apps: Vec::new(),
         reboot: Some(reboot),
     });
+    // Si pacman ya actualizó el kernel y después falló AUR, el error también lo dice.
+    if let Event::PkgState {
+        reboot: shown @ None,
+        ..
+    } = &mut done
+        && reboot
+    {
+        *shown = Some(true);
+    }
+    emit(done);
     true
 }
 
@@ -1195,6 +1206,21 @@ mod tests {
             }
         }
         assert_eq!(log(d, "paru"), "");
+        // El kernel ya se actualizó y AUR falló: el error también dice que conviene reiniciar.
+        fake(d, "pacman", "echo 'upgrading linux...'");
+        fake(d, "paru", "echo 'error: failed to build zoom'; exit 1");
+        match last(true) {
+            Event::PkgState {
+                state,
+                error,
+                reboot,
+                ..
+            } => assert_eq!(
+                (state.as_str(), error.as_str(), reboot),
+                ("error", "failed to build zoom", Some(true))
+            ),
+            other => panic!("{other:?}"),
+        }
         // Con el candado de pacman, ni se valida la contraseña.
         fs::write(t.fixed(pkg::LOCK), "").unwrap();
         let sudo_before = log(d, "sudo");
