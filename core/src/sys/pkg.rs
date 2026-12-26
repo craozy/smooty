@@ -46,8 +46,8 @@ pub const LOCK: &str = "/var/lib/pacman/db.lck";
 
 /// sudo, pacman, paru y yay con su ruta fija (bajo la raíz de [`Tools`]): nunca los de una
 /// carpeta de la persona en el `PATH`, que correrían como root o verían la contraseña.
-const SUDO: &str = "/usr/bin/sudo";
-const PACMAN: &str = "/usr/bin/pacman";
+pub(crate) const SUDO: &str = "/usr/bin/sudo";
+pub(crate) const PACMAN: &str = "/usr/bin/pacman";
 const MAKEPKG: &str = "/usr/bin/makepkg";
 
 /// El guion que paru y yay usan de makepkg (`--makepkg`): corre el de verdad sin las
@@ -102,13 +102,13 @@ const POLL: Duration = Duration::from_millis(20);
 /// quedó con las tuberías.
 const LINGER: Duration = Duration::from_secs(2);
 
-const NO_PACMAN: &str = "Falta pacman para buscar e instalar paquetes.";
-const NO_SUDO: &str = "Falta sudo para instalar paquetes.";
+pub(crate) const NO_PACMAN: &str = "Falta pacman para buscar e instalar paquetes.";
+pub(crate) const NO_SUDO: &str = "Falta sudo para instalar paquetes.";
 const NO_HELPER: &str = "Para AUR hace falta paru o yay.";
 const NO_CURL: &str = "Falta curl para buscar en AUR.";
 const BAD_NAME: &str = "El nombre del paquete no es válido.";
 const BAD_ORIGIN: &str = "El origen del paquete no es válido.";
-const BUSY: &str = "Ya hay una instalación en curso.";
+pub(crate) const BUSY: &str = "Ya hay una instalación en curso.";
 const LOCKED: &str = "Otro programa está instalando: probá en un rato.";
 const NOT_SUDOER: &str = "Tu usuario no puede usar sudo.";
 const ACCOUNT_LOCKED: &str =
@@ -122,6 +122,11 @@ const TOO_MANY: &str = "Hay demasiados resultados en AUR: escribí algo más pre
 const NOT_IN_AUR: &str = "Ese paquete no está en AUR.";
 const CUT_OFF: &str = "El instalador se cortó.";
 const UPDATED: &str = "Smooty se actualizó: reinicialo para instalar paquetes.";
+const NO_NETWORK: &str = "No se pudo bajar lo necesario: revisá la conexión y probá de nuevo.";
+const CONFLICT: &str = "Hay archivos en conflicto y pacman no cambió nada: la salida dice cuáles.";
+const DEPENDENCIES: &str =
+    "Hay dependencias que no se pueden resolver y pacman no cambió nada: la salida dice cuáles.";
+const NO_SPACE: &str = "No hay lugar suficiente en el disco.";
 
 /// Pedidos para el trabajador de paquetes.
 #[derive(Debug, PartialEq)]
@@ -189,12 +194,12 @@ impl Tools {
     }
 
     /// `path` (absoluta) bajo la raíz.
-    fn fixed(&self, path: &str) -> PathBuf {
+    pub(crate) fn fixed(&self, path: &str) -> PathBuf {
         self.root.join(path.trim_start_matches('/'))
     }
 
     /// El programa `path` (absoluta) bajo la raíz, si está y se puede correr.
-    fn program(&self, path: &str) -> Option<PathBuf> {
+    pub(crate) fn program(&self, path: &str) -> Option<PathBuf> {
         let file = self.fixed(path);
         file.metadata()
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -212,7 +217,7 @@ impl Tools {
     /// Un comando con el `PATH` de las herramientas y la salida en inglés (las etapas y las
     /// etiquetas de pacman se reconocen por su texto). `C.UTF-8` (que glibc trae adentro)
     /// y no `C`: así los nombres y descripciones con acentos no se rompen.
-    fn command(&self, prog: &Path) -> Command {
+    pub(crate) fn command(&self, prog: &Path) -> Command {
         let mut command = Command::new(prog);
         command.env("LC_ALL", "C.UTF-8");
         if let Some(path) = &self.path {
@@ -222,7 +227,7 @@ impl Tools {
     }
 
     /// Corre pacman con `args` y devuelve su salida, salga como salga.
-    fn pacman(&self, args: &[&str]) -> Result<cmd::Output, String> {
+    pub(crate) fn pacman(&self, args: &[&str]) -> Result<cmd::Output, String> {
         let pacman = self.program(PACMAN).ok_or(NO_PACMAN)?;
         let mut command = self.command(&pacman);
         command.args(args);
@@ -329,6 +334,12 @@ fn bytes(size: &str) -> Option<u64> {
 
 /// `(repo, nombre, bytes instalados)` de cada paquete de la salida de `pacman -Si`.
 pub fn parse_sizes(text: &str) -> Vec<(String, String, u64)> {
+    size_field(text, "Installed Size")
+}
+
+/// `(repo, nombre, bytes)` de cada paquete de la salida de `pacman -Si`, con los bytes del
+/// campo `field` (`Installed Size`, `Download Size`).
+pub(crate) fn size_field(text: &str, field: &str) -> Vec<(String, String, u64)> {
     let mut out = Vec::new();
     let (mut repo, mut name) = (String::new(), String::new());
     for line in text.lines() {
@@ -339,7 +350,7 @@ pub fn parse_sizes(text: &str) -> Vec<(String, String, u64)> {
         match key.trim() {
             "Repository" => repo = value.into(),
             "Name" => name = value.into(),
-            "Installed Size" => {
+            key if key == field => {
                 if let Some(size) = bytes(value) {
                     out.push((repo.clone(), name.clone(), size));
                 }
@@ -622,7 +633,7 @@ fn phase_of(line: &str) -> Option<&'static str> {
     let line = line.trim_start_matches(' ');
     let starts = |p: &[&str]| p.iter().any(|p| line.starts_with(p));
     let has = |p: &[&str]| p.iter().any(|p| line.contains(p));
-    if starts(&[":: Resolving"]) || has(&["resolving dependencies"]) {
+    if starts(&[":: Resolving", ":: Synchronizing"]) || has(&["resolving dependencies"]) {
         Some("resolviendo")
     } else if starts(&[":: Downloading PKGBUILDs"]) || has(&["Downloaded PKGBUILD"]) {
         Some("pkgbuild")
@@ -811,7 +822,7 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
 }
 
 /// Corre `command` sin entrada y devuelve cómo salió y lo que escribió.
-fn collect(mut command: Command, timeout: Duration) -> io::Result<cmd::Output> {
+pub(crate) fn collect(mut command: Command, timeout: Duration) -> io::Result<cmd::Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1446,11 +1457,29 @@ pub fn ask(sock: &Path, token: &str) -> io::Result<Vec<u8>> {
     Ok(password)
 }
 
-/// Lo que se le muestra a la persona cuando la instalación falla: la última línea de error
-/// de la salida o, sin ninguna, cómo terminó.
+/// Lo que se le muestra a la persona cuando la instalación falla: lo que se reconoce de la
+/// última línea de error (pacman ocupado, sin red, archivos en conflicto, dependencias
+/// imposibles, sin lugar) en palabras claras, si no esa línea y, sin ninguna, cómo terminó.
 fn reason(last_error: &str, status: ExitStatus) -> String {
-    if last_error.contains("unable to lock database") {
+    let says = |p: &[&str]| p.iter().any(|p| last_error.contains(p));
+    if says(&["unable to lock database"]) {
         LOCKED.into()
+    } else if says(&[
+        "failed to synchronize",
+        "failed retrieving file",
+        "failed to retrieve some files",
+    ]) {
+        NO_NETWORK.into()
+    } else if says(&["conflicting files"]) {
+        CONFLICT.into()
+    } else if says(&[
+        "unresolvable package conflicts",
+        "could not satisfy dependencies",
+        "conflicting dependencies",
+    ]) {
+        DEPENDENCIES.into()
+    } else if says(&["not enough free disk space", "too full"]) {
+        NO_SPACE.into()
     } else if !last_error.is_empty() {
         last_error.into()
     } else {
@@ -1593,21 +1622,182 @@ enum Origin {
     Aur(&'static str),
 }
 
+/// Lo listo para correr con `sudo`: el socket con la contraseña ya validada (se da todas las
+/// veces que la pidan) y, para paru o yay, el guion de makepkg.
+pub(crate) struct Authorized {
+    pub askpass: Askpass,
+    pub wrapper: PathBuf,
+}
+
+/// Lo común antes de correr algo con `sudo` para el pedido `id`: que pacman no esté ocupado,
+/// la contraseña (vacía o con saltos de línea, ni se prueba), `XDG_RUNTIME_DIR`, que este
+/// programa no se haya reemplazado, el socket (y, con `aur`, el guion de makepkg) y la
+/// validación con `sudo -k -A -v`. Cuenta con `pkg_state` lo que pasa (`validando`, `mal` o
+/// el error) y, si no se puede seguir, devuelve `None` sin dejar nada.
+pub(crate) fn authorize(
+    t: &Tools,
+    id: u64,
+    sudo: &Path,
+    password: Secret,
+    aur: bool,
+    emit: &dyn Fn(Event),
+) -> Option<Authorized> {
+    let fail = |msg: &str| {
+        emit(failed(id, msg));
+        None
+    };
+    if t.fixed(LOCK).exists() {
+        return fail(LOCKED);
+    }
+    if password.0.is_empty() || password.0.contains(['\n', '\r', '\0']) {
+        emit(state(id, "mal", "", 0));
+        return None;
+    }
+    let Some(runtime) = &t.runtime else {
+        return fail("No se pudo preparar la instalación: falta XDG_RUNTIME_DIR.");
+    };
+    // El ayudante es un enlace a este programa: si ya no está, sudo no lo encuentra.
+    if replaced(&t.exe) {
+        return fail(UPDATED);
+    }
+    let mut askpass = match Askpass::start(runtime, &t.exe, password, t.parent.clone()) {
+        Ok(askpass) => askpass,
+        Err(e) => return fail(&format!("No se pudo preparar la instalación: {e}")),
+    };
+    let wrapper = if aur {
+        match askpass.makepkg(&t.fixed(MAKEPKG)) {
+            Ok(wrapper) => wrapper,
+            Err(e) => return fail(&format!("No se pudo preparar la instalación: {e}")),
+        }
+    } else {
+        PathBuf::new()
+    };
+
+    emit(state(id, "validando", "", 0));
+    if let Err(refusal) = validate(t, sudo, &askpass) {
+        drop(askpass);
+        return match refusal {
+            Refusal::Mal => {
+                emit(state(id, "mal", "", 0));
+                None
+            }
+            Refusal::Locked => fail(ACCOUNT_LOCKED),
+            Refusal::NotSudoer => fail(NOT_SUDOER),
+            Refusal::Other(msg) => fail(&msg),
+        };
+    }
+    askpass.unlimit();
+    Some(Authorized { askpass, wrapper })
+}
+
+/// paru o yay (`prog`, que es `helper`) con `args`, sin revisar el PKGBUILD (paru lo
+/// mostraría aun con `--noconfirm`), con el guion de makepkg y con `sudo -A`.
+pub(crate) fn aur_command(
+    t: &Tools,
+    prog: &Path,
+    helper: &str,
+    wrapper: &Path,
+    args: &[&str],
+) -> Command {
+    let mut c = t.command(prog);
+    c.args(args);
+    if helper == "paru" {
+        c.arg("--skipreview");
+    }
+    c.arg("--makepkg").arg(wrapper).args(["--sudoflags", "-A"]);
+    c
+}
+
+/// Corre los pasos de una instalación y cuenta cómo va con `pkg_state` y `pkg_out`: la
+/// etapa y el avance siguen de un paso al otro, y del error se queda con el último que dijo
+/// el último paso.
+pub(crate) struct Runner<'a> {
+    id: u64,
+    emit: &'a dyn Fn(Event),
+    progress: Progress,
+    flow: Flow,
+    last_error: String,
+}
+
+impl<'a> Runner<'a> {
+    /// Avisa que empieza a correr.
+    pub fn start(id: u64, emit: &'a dyn Fn(Event)) -> Runner<'a> {
+        emit(state(id, "corriendo", "", 0));
+        Runner {
+            id,
+            emit,
+            progress: Progress::default(),
+            flow: Flow::new(Instant::now()),
+            last_error: String::new(),
+        }
+    }
+
+    fn out(&self, lines: Vec<String>) {
+        for line in lines {
+            (self.emit)(Event::PkgOut { id: self.id, line });
+        }
+    }
+
+    /// Corre `command` con las variables del socket, sin tiempo límite (ver [`stream`]).
+    /// `sudo` dice si es un `sudo` (si no, paru o yay, que lanzan el suyo). Cada línea
+    /// limpia pasa también por `seen`.
+    pub fn step(
+        &mut self,
+        mut command: Command,
+        askpass: &Askpass,
+        sudo: bool,
+        seen: &mut dyn FnMut(&str),
+    ) -> io::Result<ExitStatus> {
+        self.last_error.clear();
+        command.envs(askpass.vars());
+        let spawned = |pid| askpass.allow(pid, sudo);
+        stream(command, &askpass.output, &spawned, &mut |line| {
+            let Some(line) = line else {
+                let lines = self.flow.tick(Instant::now());
+                self.out(lines);
+                return;
+            };
+            seen(&line);
+            if let Some(e) = error_in(&line) {
+                self.last_error = e.to_string();
+            }
+            let changed = self.progress.feed(&line);
+            let lines = self.flow.admit(line, Instant::now());
+            self.out(lines);
+            if changed {
+                (self.emit)(state(
+                    self.id,
+                    "corriendo",
+                    self.progress.phase,
+                    self.progress.pct,
+                ));
+            }
+        })
+    }
+
+    /// Termina: manda lo que faltaba de la salida y cuenta cómo salió `result` (el último
+    /// paso que se corrió). Si salió bien, el `ok` lo arma `ok` con la etapa.
+    pub fn finish(
+        mut self,
+        result: io::Result<ExitStatus>,
+        ok: impl FnOnce(&'static str) -> Event,
+    ) {
+        let lines = self.flow.flush();
+        self.out(lines);
+        let event = match result {
+            Ok(status) if status.success() => ok(self.progress.phase),
+            Ok(status) => failed(self.id, &reason(&self.last_error, status)),
+            Err(e) => failed(self.id, &format!("No se pudo correr el instalador: {e}")),
+        };
+        (self.emit)(event);
+    }
+}
+
 /// Instala el paquete de `job` y cuenta cómo va con `pkg_state` y `pkg_out`. Antes de
 /// correr nada revisa el nombre, que esté lo necesario y que pacman no esté ocupado, y
 /// valida la contraseña con `sudo -k -A -v`: si no sirve, `mal`.
 pub fn install(t: &Tools, job: Job, emit: &dyn Fn(Event)) {
     let id = job.id;
-    let state = |state: &str, phase: &str, pct: u8, error: &str, apps: Vec<PkgApp>| {
-        emit(Event::PkgState {
-            id,
-            state: state.into(),
-            phase: phase.into(),
-            pct,
-            error: error.into(),
-            apps,
-        });
-    };
     let fail = |msg: &str| emit(failed(id, msg));
     if !valid_name(&job.name) {
         return fail(BAD_NAME);
@@ -1631,46 +1821,10 @@ pub fn install(t: &Tools, job: Job, emit: &dyn Fn(Event)) {
         Ok(prog) => prog,
         Err(msg) => return fail(msg),
     };
-    if t.fixed(LOCK).exists() {
-        return fail(LOCKED);
-    }
-    let password = job.password;
-    if password.0.is_empty() || password.0.contains(['\n', '\r', '\0']) {
-        return state("mal", "", 0, "", Vec::new());
-    }
-    let Some(runtime) = &t.runtime else {
-        return fail("No se pudo preparar la instalación: falta XDG_RUNTIME_DIR.");
+    let aur = matches!(origin, Origin::Aur(_));
+    let Some(ready) = authorize(t, id, &sudo, job.password, aur, emit) else {
+        return;
     };
-    // El ayudante es un enlace a este programa: si ya no está, sudo no lo encuentra.
-    if replaced(&t.exe) {
-        return fail(UPDATED);
-    }
-    let mut askpass = match Askpass::start(runtime, &t.exe, password, t.parent.clone()) {
-        Ok(askpass) => askpass,
-        Err(e) => return fail(&format!("No se pudo preparar la instalación: {e}")),
-    };
-    let wrapper = match origin {
-        Origin::Repo => PathBuf::new(),
-        Origin::Aur(_) => match askpass.makepkg(&t.fixed(MAKEPKG)) {
-            Ok(wrapper) => wrapper,
-            Err(e) => return fail(&format!("No se pudo preparar la instalación: {e}")),
-        },
-    };
-
-    state("validando", "", 0, "", Vec::new());
-    match validate(t, &sudo, &askpass) {
-        Ok(()) => {}
-        Err(refusal) => {
-            drop(askpass);
-            return match refusal {
-                Refusal::Mal => state("mal", "", 0, "", Vec::new()),
-                Refusal::Locked => fail(ACCOUNT_LOCKED),
-                Refusal::NotSudoer => fail(NOT_SUDOER),
-                Refusal::Other(msg) => fail(&msg),
-            };
-        }
-    }
-    askpass.unlimit();
 
     let base = ["-S", "--needed", "--noconfirm", "--color", "never"];
     let mut command = match origin {
@@ -1679,56 +1833,23 @@ pub fn install(t: &Tools, job: Job, emit: &dyn Fn(Event)) {
             c.arg("-A").arg(&prog).args(base);
             c
         }
-        Origin::Aur(helper) => {
-            let mut c = t.command(&prog);
-            c.args(base);
-            // Con --noconfirm paru igual mostraría el PKGBUILD para revisar.
-            if helper == "paru" {
-                c.arg("--skipreview");
-            }
-            c.arg("--makepkg").arg(&wrapper).args(["--sudoflags", "-A"]);
-            c
-        }
+        Origin::Aur(helper) => aur_command(t, &prog, helper, &ready.wrapper, &base),
     };
-    command.arg("--").arg(&job.name).envs(askpass.vars());
+    command.arg("--").arg(&job.name);
 
-    state("corriendo", "", 0, "", Vec::new());
-    let mut progress = Progress::default();
-    let mut flow = Flow::new(Instant::now());
-    let mut last_error = String::new();
-    let out = |line: String| emit(Event::PkgOut { id, line });
-    let sudo = matches!(origin, Origin::Repo);
-    let spawned = |pid| askpass.allow(pid, sudo);
-    let result = stream(command, &askpass.output, &spawned, &mut |line| {
-        let Some(line) = line else {
-            for line in flow.tick(Instant::now()) {
-                out(line);
-            }
-            return;
-        };
-        if let Some(e) = error_in(&line) {
-            last_error = e.to_string();
-        }
-        let changed = progress.feed(&line);
-        for line in flow.admit(line, Instant::now()) {
-            out(line);
-        }
-        if changed {
-            state("corriendo", progress.phase, progress.pct, "", Vec::new());
-        }
-    });
-    for line in flow.flush() {
-        out(line);
-    }
+    let mut runner = Runner::start(id, emit);
+    let result = runner.step(command, &ready.askpass, !aur, &mut |_| {});
     // Ya no hace falta: se borra antes de avisar cómo terminó.
-    drop(askpass);
-    match result {
-        Ok(status) if status.success() => {
-            state("ok", progress.phase, 100, "", apps(t, &job.name));
-        }
-        Ok(status) => fail(&reason(&last_error, status)),
-        Err(e) => fail(&format!("No se pudo correr el instalador: {e}")),
-    }
+    drop(ready);
+    runner.finish(result, |phase| Event::PkgState {
+        id,
+        state: "ok".into(),
+        phase: phase.into(),
+        pct: 100,
+        error: String::new(),
+        apps: apps(t, &job.name),
+        reboot: None,
+    });
 }
 
 /// El último de los pedidos que se juntaron en `rx`, esperando si no hay ninguno.
@@ -1740,8 +1861,21 @@ fn latest<T>(rx: &Receiver<T>) -> Option<T> {
     Some(next)
 }
 
+/// La instalación `id` está en `state` (sin error ni apps).
+fn state(id: u64, state: &str, phase: &str, pct: u8) -> Event {
+    Event::PkgState {
+        id,
+        state: state.into(),
+        phase: phase.into(),
+        pct,
+        error: String::new(),
+        apps: Vec::new(),
+        reboot: None,
+    }
+}
+
 /// La instalación `id` no se pudo hacer por `msg`.
-fn failed(id: u64, msg: &str) -> Event {
+pub(crate) fn failed(id: u64, msg: &str) -> Event {
     Event::PkgState {
         id,
         state: "error".into(),
@@ -1749,11 +1883,24 @@ fn failed(id: u64, msg: &str) -> Event {
         pct: 0,
         error: msg.into(),
         apps: Vec::new(),
+        reboot: None,
+    }
+}
+
+/// Una instalación a la vez entre Paquetes y «Actualizar todo»: los dos trabajadores
+/// comparten este candado.
+#[derive(Clone, Default)]
+pub struct OneAtATime(Arc<AtomicBool>);
+
+impl OneAtATime {
+    /// El turno, si no hay otra instalación en curso; se suelta al soltar lo que devuelve.
+    pub(crate) fn take(&self) -> Option<Busy> {
+        (!self.0.swap(true, Ordering::SeqCst)).then(|| Busy(self.0.clone()))
     }
 }
 
 /// Se suelta al terminar una instalación, también si entra en pánico.
-struct Busy(Arc<AtomicBool>);
+pub(crate) struct Busy(Arc<AtomicBool>);
 
 impl Drop for Busy {
     fn drop(&mut self) {
@@ -1761,11 +1908,30 @@ impl Drop for Busy {
     }
 }
 
+/// Corre `work` (una instalación `id`) en su hilo con el turno `guard`; si entra en pánico,
+/// lo cuenta como el error de esa instalación.
+pub(crate) fn spawn_install(
+    guard: Busy,
+    id: u64,
+    emit: Emit,
+    work: impl FnOnce(&dyn Fn(Event)) + Send + 'static,
+) {
+    thread::spawn(move || {
+        let _guard = guard;
+        let done = panic::catch_unwind(AssertUnwindSafe(|| work(&*emit)));
+        if let Err(payload) = done {
+            let msg = format!("Falló la instalación: {}", panic_text(&*payload));
+            emit(failed(id, &msg));
+        }
+    });
+}
+
 /// Atiende los pedidos hasta que se suelta el `Sender`. Cada cosa en su hilo: la búsqueda
 /// en los repos (al instante, y después le pasa la misma a AUR, para que llegue en ese
-/// orden), la de AUR (por internet), los PKGBUILD y la instalación (una a la vez). De las
-/// búsquedas que se juntan mientras se contesta una, solo importa la última.
-pub fn run(tools: Tools, rx: Receiver<PkgMsg>, emit: Emit) {
+/// orden), la de AUR (por internet), los PKGBUILD y la instalación (una a la vez, también
+/// con «Actualizar todo»: ver [`OneAtATime`]). De las búsquedas que se juntan mientras se
+/// contesta una, solo importa la última.
+pub fn run(tools: Tools, turn: OneAtATime, rx: Receiver<PkgMsg>, emit: Emit) {
     if let Some(runtime) = &tools.runtime {
         sweep(runtime);
     }
@@ -1809,7 +1975,6 @@ pub fn run(tools: Tools, rx: Receiver<PkgMsg>, emit: Emit) {
             }
         });
     }
-    let busy = Arc::new(AtomicBool::new(false));
     // Si un hilo ya no está, el pedido se pierde: no hay a quién dárselo.
     for msg in rx {
         match msg {
@@ -1823,21 +1988,13 @@ pub fn run(tools: Tools, rx: Receiver<PkgMsg>, emit: Emit) {
                 let _ = pkgbuild_tx.send(name);
             }
             PkgMsg::Install(job) => {
-                if busy.swap(true, Ordering::SeqCst) {
+                let Some(guard) = turn.take() else {
                     emit(failed(job.id, BUSY));
                     continue;
-                }
-                let guard = Busy(busy.clone());
-                let (tools, emit) = (tools.clone(), emit.clone());
-                thread::spawn(move || {
-                    let _guard = guard;
-                    let id = job.id;
-                    let done =
-                        panic::catch_unwind(AssertUnwindSafe(|| install(&tools, job, &*emit)));
-                    if let Err(payload) = done {
-                        let msg = format!("Falló la instalación: {}", panic_text(&*payload));
-                        emit(failed(id, &msg));
-                    }
+                };
+                let tools = tools.clone();
+                spawn_install(guard, job.id, emit.clone(), move |emit| {
+                    install(&tools, job, emit);
                 });
             }
         }
@@ -1898,8 +2055,8 @@ fn curl_get(prog: &Path, url: &str) -> Result<(u16, String), String> {
 }
 
 /// El trabajador de verdad. No se lo espera al cerrar: una instalación puede tardar horas.
-pub fn worker(env: Env, rx: Receiver<PkgMsg>, emit: Emit) {
-    run(Tools::from_env(&env), rx, emit);
+pub fn worker(env: Env, turn: OneAtATime, rx: Receiver<PkgMsg>, emit: Emit) {
+    run(Tools::from_env(&env), turn, rx, emit);
 }
 
 #[cfg(test)]
@@ -2484,6 +2641,10 @@ mod tests {
         assert_eq!(p.phase, "descargando");
         p.feed("upgrading btop...");
         assert_eq!(p.phase, "instalando");
+        // Actualizar todo empieza bajando las bases de los repos: es parte de resolver.
+        let mut p = Progress::default();
+        p.feed(":: Synchronizing package databases...");
+        assert_eq!(p.phase, "resolviendo");
         // Muchas líneas de una etapa suben el avance, pero no más que su tope.
         let mut p = Progress::default();
         p.feed("==> Making package: x 1-1");
@@ -2547,6 +2708,35 @@ mod tests {
             LOCKED
         );
         assert_eq!(reason("target not found: x", failed), "target not found: x");
+        // Sin red, con archivos en conflicto (`--noconfirm` no los resuelve), con
+        // dependencias imposibles o sin lugar: un error claro.
+        for (said, msg) in [
+            (
+                "failed to synchronize all databases (download library error)",
+                NO_NETWORK,
+            ),
+            (
+                "failed retrieving file 'core.db' from mirror : Could not resolve host: mirror",
+                NO_NETWORK,
+            ),
+            (
+                "failed to commit transaction (failed to retrieve some files)",
+                NO_NETWORK,
+            ),
+            ("failed to commit transaction (conflicting files)", CONFLICT),
+            ("unresolvable package conflicts detected", DEPENDENCIES),
+            (
+                "failed to prepare transaction (could not satisfy dependencies)",
+                DEPENDENCIES,
+            ),
+            (
+                "Partition / too full: 63 blocks needed, 10 blocks free",
+                NO_SPACE,
+            ),
+            ("not enough free disk space", NO_SPACE),
+        ] {
+            assert_eq!(reason(said, failed), msg, "{said}");
+        }
     }
 
     #[test]
@@ -3159,7 +3349,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let (events, emit) = sink();
         let emit: Emit = Arc::new(emit);
-        let worker = thread::spawn(move || run(t, rx, emit));
+        let worker = thread::spawn(move || run(t, OneAtATime::default(), rx, emit));
         tx.send(PkgMsg::Search {
             id: 1,
             q: " btop\n".into(),
@@ -3210,6 +3400,7 @@ mod tests {
             pct: 0,
             error: BUSY.into(),
             apps: vec![],
+            reboot: None,
         };
         assert!(events.contains(&busy), "{events:?}");
         assert!(

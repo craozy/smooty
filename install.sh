@@ -43,11 +43,12 @@ TODAY=$(date +%F)
 # xdg-desktop-portal-gtk: les dice a las apps si el sistema está en modo claro u oscuro, que
 # los portales de Hyprland y de wlroots no dan; libsecret: `secret-tool`, que guarda las
 # claves de la IA en el llavero; wtype: escribe lo dictado; qt6-multimedia: reproduce los
-# fondos animados).
+# fondos animados; pacman-contrib: `checkupdates`, que revisa las actualizaciones sin tocar
+# la base del sistema, y fakeroot, que `checkupdates` necesita y pacman-contrib no trae).
 PAQUETES=(
     grim wl-clipboard cliphist curl wf-recorder wlsunset xdg-utils
     networkmanager pipewire wireplumber libpulse glib2 diffutils
-    xdg-desktop-portal-gtk libsecret wtype qt6-multimedia
+    xdg-desktop-portal-gtk libsecret wtype qt6-multimedia pacman-contrib fakeroot
     ttf-jetbrains-mono ttf-nunito ttf-material-symbols-variable
 )
 # Solo con la pantalla de inicio: greetd y su respaldo.

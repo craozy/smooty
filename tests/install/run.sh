@@ -162,6 +162,8 @@ t_installs_and_switches_greetd() {
     grep -q '^sudo pacman -S --needed --noconfirm .* xdg-desktop-portal-gtk ' "$T/log" || falla "falta xdg-desktop-portal-gtk"
     # Los fondos animados: QtMultimedia para reproducirlos (ffmpeg, para sus miniaturas, es opcional).
     grep -q '^sudo pacman -S --needed --noconfirm .* qt6-multimedia ' "$T/log" || falla "falta qt6-multimedia"
+    # Las actualizaciones de la barra: `checkupdates` y el fakeroot que usa.
+    grep -q '^sudo pacman -S --needed --noconfirm .* pacman-contrib fakeroot ' "$T/log" || falla "faltan pacman-contrib y fakeroot"
     no_anotado '^sudo pacman -S .* (rust|wlr-randr) '
     grep -q '^sudo pacman -S --needed --noconfirm greetd greetd-tuigreet .* diffutils ' "$T/log" || falla "faltan greetd y diffutils"
     anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship ollama gnome-keyring whisper-cpp ffmpeg"
