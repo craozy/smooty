@@ -18,7 +18,7 @@ var OTHERS = ['Otros', 'more_horiz'];
 
 // Dónde guarda Smooty los atajos en cada compositor, o lo que cambia ahí.
 var NOTES = {
-    hyprland: 'En Hyprland Smooty guarda estos atajos en hyprland.conf: si cambiás alguno en Ajustes → Atajos, se ve acá.',
+    hyprland: 'En Hyprland Smooty guarda estos atajos en la configuración de Hyprland: si cambiás alguno en Ajustes → Atajos, se ve acá.',
     niri: 'En Niri los escritorios van uno debajo del otro: con <b>Mover el foco</b>, ← y → pasan de columna, y ↑ y ↓, de ventana en la columna.',
     mango: 'En MangoWC los escritorios son etiquetas: <b>Llevar la ventana a un espacio</b> le cambia la etiqueta.',
     sway: 'En Sway Smooty los escribe en el config de Sway: si cambiás alguno en Ajustes → Atajos, se ve acá.'
@@ -82,19 +82,23 @@ function columns(groups, n) {
     return cols;
 }
 
-// El pie, como el de `ksP`: con qué se abre (la combinación de la chuleta y Super + F1) y que
-// Esc la cierra. [['k', tecla] o ['t', texto]], como el de Alt + Tab.
+// El pie, como el de `ksP`: con qué se abre (las combinaciones de la chuleta: la fila `atajos` y
+// las que el núcleo mande aparte, como `atajos_f1`) y que Esc la cierra. [['k', tecla] o ['t',
+// texto]], como el de Alt + Tab.
 function foot(rows) {
     const k = s => ['k', s], t = s => ['t', s];
-    const r = rows.find(x => x.id === 'atajos');
+    const mine = rows.filter(x => x.id === 'atajos' || x.id.indexOf('atajos_') === 0);
     const out = [];
-    if (r) {
+    mine.forEach((r, j) => {
+        if (j > 0)
+            out.push(t('o'));
         r.keys.split(' + ').forEach((p, i) => {
             if (i > 0)
                 out.push(t('+'));
             out.push(k(p));
         });
-        out.push(t('o'), k('Super'), t('+'), k('F1'), t('la abren desde cualquier lado ·'));
-    }
+    });
+    if (mine.length > 0)
+        out.push(t(mine.length > 1 ? 'la abren desde cualquier lado ·' : 'la abre desde cualquier lado ·'));
     return out.concat([k('Esc'), t('la cierra')]);
 }

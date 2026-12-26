@@ -97,7 +97,7 @@ TestCase {
                 accion("bloquear", "Bloquear", "shell", "Super + L"),
                 accion("asistente", "Asistente", "shell", "Super + A"),
                 accion("alttab", "Cambiar de ventana", "ventanas", "Alt + Tab"),
-                accion("cerrar", "Cerrar la ventana activa", "ventanas", "Super + Q"),
+                accion("cerrar", "Cerrar la ventana", "ventanas", "Super + Q"),
                 accion("foco", "Mover el foco", "ventanas", "Super", true),
                 accion("espacio", "Ir a un espacio", "espacios", "Super", true),
                 accion("atajos", "Chuleta de atajos", "shell", "Super + /")
@@ -133,7 +133,7 @@ TestCase {
         Config.set("atajos", { bloquear: "Super + Q" });
         Motion.still = true;
         abrir();
-        compare(uno("choque", uno("atajo-bloquear")).text, "Repetido con Cerrar la ventana activa");
+        compare(uno("choque", uno("atajo-bloquear")).text, "Repetido con Cerrar la ventana");
         compare(uno("choque", uno("atajo-cerrar")).text, "Repetido con Bloquear");
         compare(todos("choque").length, 2);
         // Las teclas, como las cambió la persona.
@@ -160,7 +160,7 @@ TestCase {
     function test_la_nota_de_la_sesion() {
         abrir();
         const n = uno("nota");
-        verify(textos(n)[0].indexOf("<b>Sesión: Hyprland.</b> En Hyprland Smooty guarda estos atajos en hyprland.conf") === 0);
+        verify(textos(n)[0].indexOf("<b>Sesión: Hyprland.</b> En Hyprland Smooty guarda estos atajos en la configuración de Hyprland") === 0);
         evento({ ev: "compositor", name: "niri" });
         verify(textos(n)[0].indexOf("<b>Sesión: Niri.</b> En Niri") === 0);
         evento({ ev: "compositor", name: "" });

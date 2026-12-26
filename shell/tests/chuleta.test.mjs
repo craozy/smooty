@@ -11,7 +11,7 @@ const binds = readFileSync(new URL('../../core/src/config/binds.rs', import.meta
 const row = (id, label, keys, extra) => ({ id, label, group: 'shell', keys, mods_only: false, ...extra });
 const ROWS = [
     row('alttab', 'Cambiar de ventana', 'Alt + Tab', { group: 'ventanas' }),
-    row('cerrar', 'Cerrar la ventana activa', 'Super + Q', { group: 'ventanas' }),
+    row('cerrar', 'Cerrar la ventana', 'Super + Q', { group: 'ventanas' }),
     row('foco', 'Mover el foco', 'Super', { group: 'ventanas', mods_only: true }),
     row('espacio', 'Ir a un espacio', 'Super', { group: 'espacios', mods_only: true }),
     row('run', 'Launcher', 'Super + Espacio'),
@@ -72,19 +72,20 @@ test('marks_rows_that_share_a_combination', () => {
     const s = plain(H.sheet(rows, '', null));
     const all = s.flatMap(g => g.items);
     assert.equal(all.find(i => i.id === 'cerrar').dupe, 'Otro');
-    assert.equal(all.find(i => i.id === 'otro').dupe, 'Cerrar la ventana activa');
+    assert.equal(all.find(i => i.id === 'otro').dupe, 'Cerrar la ventana');
     assert.equal(all.find(i => i.id === 'run').dupe, '');
     // Las de solo modificadores chocan con cada flecha.
     const s2 = plain(H.sheet([...ROWS, row('x', 'X', 'Super + ←')], '', null)).flatMap(g => g.items);
     assert.equal(s2.find(i => i.id === 'foco').dupe, 'X');
-    assert.deepEqual(plain(K.dupes(K.current(rows, {}))), { cerrar: 'Otro', otro: 'Cerrar la ventana activa' });
+    assert.deepEqual(plain(K.dupes(K.current(rows, {}))), { cerrar: 'Otro', otro: 'Cerrar la ventana' });
 });
 
 test('notes_per_session', () => {
     // Como `KN` del prototipo, pero con lo que de verdad escribe Smooty: en Niri, ← y → pasan de
     // columna (no de escritorio) y en MangoWC no hay un atajo para sumar etiquetas.
     assert.deepEqual(Object.keys(plain(H.NOTES)).sort(), ['hyprland', 'mango', 'niri', 'sway']);
-    assert.match(H.note('hyprland'), /^En Hyprland Smooty guarda estos atajos en hyprland\.conf/);
+    // Desde Hyprland 0.57 es hyprland.lua: sin nombrar el archivo.
+    assert.match(H.note('hyprland'), /^En Hyprland Smooty guarda estos atajos en la configuración de Hyprland:/);
     assert.match(H.note('sway'), /^En Sway Smooty los escribe en el config de Sway/);
     assert.match(H.note('niri'), /^En Niri los escritorios van uno debajo del otro/);
     assert.match(H.note('mango'), /^En MangoWC los escritorios son etiquetas/);
@@ -113,8 +114,11 @@ test('how_many_columns_fit', () => {
 
 test('foot_says_how_to_open_and_close_it', () => {
     const text = rows => plain(H.foot(rows)).map(([k, s]) => k === 'k' ? `<kbd>${s}</kbd>` : s).join(' ');
-    // Como el pie de `ksP`, con la combinación que tenga la chuleta (y Super + F1, que va siempre).
+    // Como el pie de `ksP`, con las combinaciones que de verdad tiene la chuleta.
     assert.equal(text([...ROWS, row('atajos', 'Chuleta de atajos', 'Super + /')]),
+        '<kbd>Super</kbd> + <kbd>/</kbd> la abre desde cualquier lado · <kbd>Esc</kbd> la cierra');
+    // Super + F1 solo si el núcleo lo manda como otra fila de la chuleta.
+    assert.equal(text([...ROWS, row('atajos', 'Chuleta de atajos', 'Super + /'), row('atajos_f1', 'Chuleta de atajos', 'Super + F1')]),
         '<kbd>Super</kbd> + <kbd>/</kbd> o <kbd>Super</kbd> + <kbd>F1</kbd> la abren desde cualquier lado · <kbd>Esc</kbd> la cierra');
     assert.match(html, /la abren desde cualquier lado · <kbd>Esc<\/kbd> la cierra/);
     // Sin la fila (un núcleo viejo), solo cómo se cierra.
@@ -123,7 +127,7 @@ test('foot_says_how_to_open_and_close_it', () => {
 
 test('texts_are_translated', () => {
     const I = load(new URL('../i18n/i18n.js', import.meta.url));
-    const foot = plain(H.foot([row('atajos', 'Chuleta de atajos', 'Super + /')])).filter(t => t[0] === 't').map(t => t[1]);
+    const foot = [[row('atajos', 'Chuleta de atajos', 'Super + /')], [row('atajos', 'C', 'Super + /'), row('atajos_f1', 'C', 'Super + F1')]].flatMap(r => plain(H.foot(r)).filter(t => t[0] === 't').map(t => t[1]));
     const texts = [...plain(H.GROUPS).map(g => g[0]), H.OTHERS[0], ...Object.values(plain(H.NOTES)), ...foot, 'Chuleta de atajos'];
     for (const l of Object.keys(I.DICT))
         assert.deepEqual(texts.filter(s => /[a-záéíóúñ]/i.test(s) && !(s in I.DICT[l])), [], l);
