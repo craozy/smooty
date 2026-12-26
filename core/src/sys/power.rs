@@ -6,12 +6,13 @@
 //! `busctl monitor` pide ser root en el bus del sistema, como en logind. Si `gdbus` no está o
 //! se cae, se vuelve a leer cada `POLL`: es una llamada corta.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -42,6 +43,19 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// Cada cuánto se vuelve a leer si no se puede escuchar.
 const POLL: Duration = Duration::from_secs(10);
 
+/// La primera espera para volver a arrancar `gdbus` si se cae; se duplica hasta `MAX_RETRY`.
+const RETRY: Duration = Duration::from_secs(1);
+const MAX_RETRY: Duration = Duration::from_secs(60);
+
+/// Las esperas del trabajador.
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    /// Cada cuánto se vuelve a leer mientras no se escucha.
+    pub poll: Duration,
+    /// La primera espera para volver a escuchar.
+    pub retry: Duration,
+}
+
 /// Pedidos para el trabajador del perfil de energía.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PowerMsg {
@@ -56,10 +70,17 @@ pub struct Tools {
 }
 
 impl Tools {
-    pub fn system() -> Tools {
+    /// `/usr/bin/busctl` y `/usr/bin/gdbus`; con `SMOOTY_ROOT` (no vacío), colgando de esa
+    /// carpeta, como las demás rutas fijas.
+    pub fn from_env(env: &Env) -> Tools {
+        let root = env
+            .get("SMOOTY_ROOT")
+            .filter(|root| !root.is_empty())
+            .map_or("/", String::as_str);
+        let root = PathBuf::from(root);
         Tools {
-            busctl: PathBuf::from("/usr/bin/busctl"),
-            gdbus: PathBuf::from("/usr/bin/gdbus"),
+            busctl: root.join("usr/bin/busctl"),
+            gdbus: root.join("usr/bin/gdbus"),
         }
     }
 }
@@ -109,8 +130,10 @@ fn set(tools: &Tools, i: usize, profile: &str) -> Result<(), String> {
         return Err(format!("perfil desconocido: {profile}"));
     }
     let (service, path) = SERVICES[i];
+    // Sin preguntar: un pedido de polkit sin agente esperaría hasta el tiempo límite.
     let args = [
         "--system",
+        "--allow-interactive-authorization=no",
         "set-property",
         service,
         path,
@@ -150,30 +173,36 @@ enum Input {
     /// `gdbus` dijo algo: puede haber cambiado el perfil, o aparecido o desaparecido el
     /// servicio.
     Changed,
-    /// `gdbus` cerró su salida.
-    Deaf,
+    /// El `gdbus` con este pid cerró su salida.
+    Deaf(u32),
     /// Se soltó el `Sender` de los pedidos.
     Closed,
 }
 
-/// `gdbus` escuchando al servicio `service`; lo que imprima llega como `Changed`.
-fn listen(tools: &Tools, env: &Env, service: &str, tx: &Sender<Input>) -> Option<Tracked> {
-    let file = pidfile::path(env, "power");
-    if let Some(file) = &file {
-        pidfile::reap(file, &["gdbus"], "TERM", Duration::from_secs(1));
-    }
-    let mut command = Command::new(&tools.gdbus);
-    command
-        .args(["monitor", "--system", "--dest", service])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = Tracked::spawn(&mut command, file).ok()?;
-    forward_lines(child.child().stdout.take(), tx.clone());
-    Some(child)
+/// `gdbus` escuchando a cada uno de `services` (índices de `SERVICES`); lo que impriman
+/// llega como `Changed`. Los que no arrancan no están.
+fn listen(tools: &Tools, env: &Env, services: &[usize], tx: &Sender<Input>) -> Vec<Tracked> {
+    services
+        .iter()
+        .filter_map(|&i| {
+            let file = pidfile::path(env, &format!("power-{i}"));
+            if let Some(file) = &file {
+                pidfile::reap(file, &["gdbus"], "TERM", Duration::from_secs(1));
+            }
+            let mut command = Command::new(&tools.gdbus);
+            command
+                .args(["monitor", "--system", "--dest", SERVICES[i].0])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            let mut child = Tracked::spawn(&mut command, file).ok()?;
+            forward_lines(child.id(), child.child().stdout.take(), tx.clone());
+            Some(child)
+        })
+        .collect()
 }
 
-fn forward_lines(out: Option<ChildStdout>, tx: Sender<Input>) {
+fn forward_lines(pid: u32, out: Option<ChildStdout>, tx: Sender<Input>) {
     thread::spawn(move || {
         if let Some(out) = out {
             for _line in BufReader::new(out).lines().map_while(Result::ok) {
@@ -182,57 +211,100 @@ fn forward_lines(out: Option<ChildStdout>, tx: Sender<Input>) {
                 }
             }
         }
-        let _ = tx.send(Input::Deaf);
+        let _ = tx.send(Input::Deaf(pid));
     });
+}
+
+/// A quién escuchar: al servicio que contestó o, si no contestó ninguno, a los dos nombres
+/// (no se sabe cuál va a aparecer).
+fn dests(last: &Event, service: usize) -> Vec<usize> {
+    match last {
+        Event::PowerProfile { available, .. } if !available.is_empty() => vec![service],
+        _ => (0..SERVICES.len()).collect(),
+    }
 }
 
 /// Atiende los pedidos hasta que se suelta el `Sender`.
 pub fn worker(env: Env, rx: Receiver<PowerMsg>, emit: &dyn Fn(Event)) {
-    run(&Tools::system(), &env, rx, emit, POLL);
+    let timing = Timing {
+        poll: POLL,
+        retry: RETRY,
+    };
+    run(&env, rx, emit, timing);
 }
 
-/// Como `worker`, con estos programas y cada cuánto leer si no se puede escuchar.
-pub fn run(tools: &Tools, env: &Env, rx: Receiver<PowerMsg>, emit: &dyn Fn(Event), poll: Duration) {
+/// Como `worker`, con otras esperas.
+pub fn run(env: &Env, rx: Receiver<PowerMsg>, emit: &dyn Fn(Event), timing: Timing) {
+    let tools = Tools::from_env(env);
     // El servicio que contestó la última vez.
     let mut service = 0;
-    let mut last = state(tools, &mut service, None);
+    let mut last = state(&tools, &mut service, None);
     emit(last.clone());
 
     let (tx, inputs) = mpsc::channel();
-    let dest = match &last {
-        Event::PowerProfile { error, .. } if error.is_empty() => SERVICES[service].0,
-        _ => SERVICES[0].0,
-    };
-    let mut monitor = listen(tools, env, dest, &tx);
-    thread::spawn(move || {
-        for msg in rx {
-            let _ = tx.send(Input::Msg(msg));
-        }
-        let _ = tx.send(Input::Closed);
-    });
+    let mut monitors = listen(&tools, env, &dests(&last, service), &tx);
+    // Si no hay ningún `gdbus`, cuándo probar de nuevo y cuánto esperar la próxima vez.
+    let mut backoff = timing.retry;
+    let mut retry_at = monitors.is_empty().then(|| Instant::now() + backoff);
+    {
+        let tx = tx.clone();
+        thread::spawn(move || {
+            for msg in rx {
+                let _ = tx.send(Input::Msg(msg));
+            }
+            let _ = tx.send(Input::Closed);
+        });
+    }
+    // Lo que llegó mientras se juntaba una ráfaga y queda por atender.
+    let mut pending: VecDeque<Input> = VecDeque::new();
     loop {
-        // Sin `gdbus` se vuelve a leer cada tanto.
-        let input = match monitor {
-            Some(_) => inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            None => inputs.recv_timeout(poll),
+        let input = match pending.pop_front() {
+            Some(input) => Ok(input),
+            // Escuchando, se espera sin límite; si no, se vuelve a leer cada tanto.
+            None => match retry_at {
+                None => inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                Some(at) => {
+                    let until = at.saturating_duration_since(Instant::now());
+                    inputs.recv_timeout(until.min(timing.poll))
+                }
+            },
         };
         match input {
             // Siempre se contesta, para que la shell no se quede esperando.
             Ok(Input::Msg(PowerMsg::Set(profile))) => {
-                let error = set(tools, service, &profile)
+                let error = set(&tools, service, &profile)
                     .err()
                     .map(|e| format!("No se pudo cambiar el perfil de energía: {e}"));
-                last = state(tools, &mut service, error);
+                last = state(&tools, &mut service, error);
                 emit(last.clone());
             }
             Ok(Input::Changed) | Err(RecvTimeoutError::Timeout) => {
-                let now = state(tools, &mut service, None);
+                if matches!(input, Ok(Input::Changed)) {
+                    backoff = timing.retry;
+                }
+                // Una ráfaga de señales se atiende con una sola lectura.
+                while let Ok(more) = inputs.try_recv() {
+                    if !matches!(more, Input::Changed) {
+                        pending.push_back(more);
+                    }
+                }
+                let now = state(&tools, &mut service, None);
                 if now != last {
                     emit(now.clone());
                     last = now;
                 }
+                if retry_at.is_some_and(|at| Instant::now() >= at) {
+                    monitors = listen(&tools, env, &dests(&last, service), &tx);
+                    backoff = (backoff * 2).min(MAX_RETRY);
+                    retry_at = monitors.is_empty().then(|| Instant::now() + backoff);
+                }
             }
-            Ok(Input::Deaf) => monitor = None,
+            Ok(Input::Deaf(pid)) => {
+                monitors.retain(|child| child.id() != pid);
+                if monitors.is_empty() && retry_at.is_none() {
+                    retry_at = Some(Instant::now() + backoff);
+                }
+            }
             Ok(Input::Closed) | Err(RecvTimeoutError::Disconnected) => break,
         }
     }
@@ -284,7 +356,7 @@ mod tests {
     }
 
     impl Fake {
-        fn start(service: Option<&str>, gdbus: bool, poll: Duration) -> Fake {
+        fn start(service: Option<&str>, gdbus: Gdbus, poll: Duration) -> Fake {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().display().to_string();
             let profiles = GET.lines().nth(1).unwrap();
@@ -299,22 +371,32 @@ mod tests {
                 &format!(
                     "#!/bin/sh\n\
                      echo \"$*\" >> {root}/args\n\
-                     if [ \"$2\" = set-property ]; then svc=$3; else svc=$4; fi\n\
+                     verb=; svc=; last=\n\
+                     for a; do case $a in --*) ;; *)\n\
+                     if [ -z \"$verb\" ]; then verb=$a; elif [ -z \"$svc\" ]; then svc=$a; fi; last=$a;;\n\
+                     esac; done\n\
                      if [ \"$svc\" != \"$(cat {root}/service 2>/dev/null)\" ]; then\n\
                      echo '{missing}' >&2; exit 1; fi\n\
-                     if [ \"$2\" = set-property ]; then\n\
+                     if [ \"$verb\" = set-property ]; then\n\
                      if [ -e {root}/deny ]; then echo 'Access denied' >&2; exit 1; fi\n\
-                     printf %s \"$8\" > {root}/active; exit 0; fi\n\
+                     printf %s \"$last\" > {root}/active; exit 0; fi\n\
                      printf '{{\"type\":\"s\",\"data\":\"%s\"}}\\n' \"$(cat {root}/active)\"\n\
                      cat {root}/profiles\n"
                 ),
             );
-            if gdbus {
+            if gdbus != Gdbus::Missing {
+                // El que se cae termina enseguida, salvo que exista `stay`.
+                let falls = if gdbus == Gdbus::Falls {
+                    format!("[ -e {root}/stay ] || exit 0\n")
+                } else {
+                    String::new()
+                };
                 cmd::write_program(
                     &dir.path().join("gdbus"),
                     &format!(
                         "#!/bin/sh\n\
-                         echo \"$*\" > {root}/monitor-args\n\
+                         echo \"$*\" >> {root}/monitor-args\n\
+                         {falls}\
                          while [ -d {root} ]; do\n\
                          if mv {root}/say {root}/said 2>/dev/null; then cat {root}/said; fi\n\
                          sleep 0.02\n\
@@ -322,22 +404,32 @@ mod tests {
                     ),
                 );
             }
-            let tools = Tools {
-                busctl: dir.path().join("busctl"),
-                gdbus: dir.path().join("gdbus"),
-            };
-            let env = Env::from([("XDG_RUNTIME_DIR".to_string(), root.clone())]);
+            // Con `SMOOTY_ROOT`, las rutas fijas cuelgan de la carpeta de la prueba.
+            let usr = dir.path().join("usr/bin");
+            fs::create_dir_all(&usr).unwrap();
+            for name in ["busctl", "gdbus"] {
+                if dir.path().join(name).exists() {
+                    std::os::unix::fs::symlink(dir.path().join(name), usr.join(name)).unwrap();
+                }
+            }
+            let env = Env::from([
+                ("XDG_RUNTIME_DIR".to_string(), root.clone()),
+                ("SMOOTY_ROOT".to_string(), root.clone()),
+            ]);
             let (tx, rx) = mpsc::channel();
             let (emit, events) = mpsc::channel();
             let worker = thread::spawn(move || {
+                let timing = Timing {
+                    poll,
+                    retry: Duration::from_millis(50),
+                };
                 run(
-                    &tools,
                     &env,
                     rx,
                     &|e| {
                         let _ = emit.send(e);
                     },
-                    poll,
+                    timing,
                 );
             });
             Fake {
@@ -373,6 +465,14 @@ mod tests {
             fs::rename(tmp, self.path("say")).unwrap();
         }
 
+        fn monitors(&self) -> Vec<String> {
+            fs::read_to_string(self.path("monitor-args"))
+                .unwrap_or_default()
+                .lines()
+                .map(String::from)
+                .collect()
+        }
+
         fn args(&self) -> Vec<String> {
             fs::read_to_string(self.path("args"))
                 .unwrap_or_default()
@@ -393,6 +493,15 @@ mod tests {
         fn drop(&mut self) {
             self.close();
         }
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Gdbus {
+        /// Escucha hasta que termina la prueba.
+        Stays,
+        /// Termina enseguida (hasta que aparece `stay`).
+        Falls,
+        Missing,
     }
 
     fn wait_for(path: &Path) {
@@ -416,7 +525,7 @@ mod tests {
 
     #[test]
     fn emits_at_start_and_sets_a_profile() {
-        let mut fake = Fake::start(Some(NEW), true, Duration::from_secs(60));
+        let mut fake = Fake::start(Some(NEW), Gdbus::Stays, Duration::from_secs(60));
         assert_eq!(fake.event(), profile("balanced", all(), ""));
         fake.send(PowerMsg::Set("performance".into()));
         assert_eq!(fake.event(), profile("performance", all(), ""));
@@ -428,24 +537,19 @@ mod tests {
                     "--system --json=short get-property {NEW} /org/freedesktop/UPower/PowerProfiles {NEW} ActiveProfile Profiles"
                 ),
                 format!(
-                    "--system set-property {NEW} /org/freedesktop/UPower/PowerProfiles {NEW} ActiveProfile s performance"
+                    "--system --allow-interactive-authorization=no set-property {NEW} /org/freedesktop/UPower/PowerProfiles {NEW} ActiveProfile s performance"
                 ),
                 format!(
                     "--system --json=short get-property {NEW} /org/freedesktop/UPower/PowerProfiles {NEW} ActiveProfile Profiles"
                 ),
             ]
         );
-        assert_eq!(
-            fs::read_to_string(fake.path("monitor-args"))
-                .unwrap()
-                .trim(),
-            format!("monitor --system --dest {NEW}")
-        );
+        assert_eq!(fake.monitors(), [format!("monitor --system --dest {NEW}")]);
     }
 
     #[test]
     fn follows_changes_made_elsewhere() {
-        let fake = Fake::start(Some(NEW), true, Duration::from_secs(60));
+        let fake = Fake::start(Some(NEW), Gdbus::Stays, Duration::from_secs(60));
         assert_eq!(fake.event(), profile("balanced", all(), ""));
         // Otro programa lo cambia: llega la señal y se vuelve a leer, una vez por cambio.
         fs::write(fake.path("active"), "power-saver").unwrap();
@@ -456,32 +560,38 @@ mod tests {
 
     #[test]
     fn falls_back_to_the_old_name() {
-        let mut fake = Fake::start(Some(OLD), true, Duration::from_secs(60));
+        let mut fake = Fake::start(Some(OLD), Gdbus::Stays, Duration::from_secs(60));
         assert_eq!(fake.event(), profile("balanced", all(), ""));
         fake.send(PowerMsg::Set("power-saver".into()));
         assert_eq!(fake.event(), profile("power-saver", all(), ""));
         fake.close();
         assert!(
             fake.args()
-                .contains(&format!("--system set-property {OLD} /net/hadess/PowerProfiles {OLD} ActiveProfile s power-saver")),
+                .contains(&format!("--system --allow-interactive-authorization=no set-property {OLD} /net/hadess/PowerProfiles {OLD} ActiveProfile s power-saver")),
             "{:?}",
             fake.args()
         );
-        assert_eq!(
-            fs::read_to_string(fake.path("monitor-args"))
-                .unwrap()
-                .trim(),
-            format!("monitor --system --dest {OLD}")
-        );
+        assert_eq!(fake.monitors(), [format!("monitor --system --dest {OLD}")]);
     }
 
     #[test]
     fn without_the_daemon_says_so() {
-        let fake = Fake::start(None, true, Duration::from_secs(60));
+        let fake = Fake::start(None, Gdbus::Stays, Duration::from_secs(60));
         assert_eq!(fake.event(), profile("", vec![], MISSING));
         // Pedir un cambio contesta igual, para que la shell no se quede esperando.
         fake.send(PowerMsg::Set("performance".into()));
         assert_eq!(fake.event(), profile("", vec![], MISSING));
+        // Sin saber cuál va a aparecer, se escuchan los dos nombres.
+        wait_until(|| fake.monitors().len() == 2);
+        let mut monitors = fake.monitors();
+        monitors.sort();
+        assert_eq!(
+            monitors,
+            [
+                format!("monitor --system --dest {OLD}"),
+                format!("monitor --system --dest {NEW}"),
+            ]
+        );
         // Si después aparece el servicio, `gdbus` lo cuenta.
         fs::write(fake.path("service"), NEW).unwrap();
         fake.say("The name org.freedesktop.UPower.PowerProfiles is owned by :1.42\n");
@@ -490,7 +600,7 @@ mod tests {
 
     #[test]
     fn a_refused_change_is_reported() {
-        let fake = Fake::start(Some(NEW), true, Duration::from_secs(60));
+        let fake = Fake::start(Some(NEW), Gdbus::Stays, Duration::from_secs(60));
         assert_eq!(fake.event(), profile("balanced", all(), ""));
         fs::write(fake.path("deny"), "").unwrap();
         fake.send(PowerMsg::Set("performance".into()));
@@ -517,10 +627,49 @@ mod tests {
 
     #[test]
     fn polls_without_gdbus() {
-        let fake = Fake::start(Some(NEW), false, Duration::from_millis(50));
+        let fake = Fake::start(Some(NEW), Gdbus::Missing, Duration::from_millis(50));
         assert_eq!(fake.event(), profile("balanced", all(), ""));
         fs::write(fake.path("active"), "performance").unwrap();
         assert_eq!(fake.event(), profile("performance", all(), ""));
         fake.quiet();
+    }
+
+    fn wait_until(mut ok: impl FnMut() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(3);
+        while !ok() {
+            assert!(Instant::now() < limit, "no pasó a tiempo");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_burst_of_signals_is_one_read() {
+        let fake = Fake::start(Some(NEW), Gdbus::Stays, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        fs::write(fake.path("active"), "power-saver").unwrap();
+        // Cuatro líneas juntas: se lee una vez (o dos, si llegan mientras se lee), no cuatro.
+        fake.say(MONITOR);
+        assert_eq!(fake.event(), profile("power-saver", all(), ""));
+        thread::sleep(Duration::from_millis(200));
+        let reads = fake
+            .args()
+            .iter()
+            .filter(|a| a.contains("get-property"))
+            .count();
+        assert!((2..=3).contains(&reads), "{reads} lecturas");
+    }
+
+    #[test]
+    fn restarts_gdbus_when_it_falls() {
+        let fake = Fake::start(Some(NEW), Gdbus::Falls, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        // Se cae enseguida: vuelve a arrancar, esperando cada vez un poco más.
+        wait_until(|| fake.monitors().len() >= 3);
+        fs::write(fake.path("stay"), "").unwrap();
+        let started = fake.monitors().len();
+        fs::write(fake.path("active"), "performance").unwrap();
+        fake.say(MONITOR);
+        assert_eq!(fake.event(), profile("performance", all(), ""));
+        assert!(fake.monitors().len() >= started);
     }
 }
