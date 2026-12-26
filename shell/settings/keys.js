@@ -43,6 +43,7 @@ var QT = {
     Key_ParenRight: 0x29,
     Key_Comma: 0x2c,
     Key_Period: 0x2e,
+    Key_Slash: 0x2f,
     Key_0: 0x30,
     Key_1: 0x31,
     Key_9: 0x39,
@@ -86,6 +87,7 @@ var NAMES = (function () {
     n[QT.Key_Delete] = 'Supr';
     n[QT.Key_Comma] = ',';
     n[QT.Key_Period] = '.';
+    n[QT.Key_Slash] = '/';
     for (let i = 0; i < 12; i++)
         n[QT.Key_F1 + i] = 'F' + (i + 1);
     return n;

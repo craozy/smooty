@@ -2,7 +2,8 @@
 
 // Paneles: de qué isla salen y cuánto miden, como el `DF` del prototipo.
 // s: isla de origen; w: ancho en rem; a: alineación ('c' centro, 'r' derecha);
-// file: el QML del contenido; tr: los de paso, que se cierran solos a los `tr` ms.
+// file: el QML del contenido; tr: los de paso, que se cierran solos a los `tr` ms; mid: salen de
+// su isla pero se acomodan en el medio de la pantalla.
 var DF = {
     dash: { s: '#p-clock', w: 44, a: 'c', file: 'Dash.qml' },
     run: { s: '#p-clock', w: 34, a: 'c', file: 'Launcher.qml' },
@@ -19,11 +20,14 @@ var DF = {
     // Tanda 3. Actualizar todo, mientras corre, pide 34 (ver `ancho` en UpdatesPanel).
     upd: { s: '#p-upd', w: 30, a: 'r', file: 'UpdatesPanel.qml' },
     net: { s: '#p-net', w: 24, a: 'r', file: 'SpeedPanel.qml' },
-    tim: { s: '#p-tim', w: 24, a: 'r', file: 'TempoPanel.qml' }
+    tim: { s: '#p-tim', w: 24, a: 'r', file: 'TempoPanel.qml' },
+    // Tanda 4. Alt + Tab pide su ancho según el estilo y cuántas ventanas hay (ver alttab.js).
+    alt: { s: '#p-clock', w: 40, a: 'c', file: 'CambiarVentana.qml', mid: 1 },
+    keys: { s: '#p-clock', w: 60, a: 'c', file: 'Chuleta.qml', mid: 1 }
 };
 
 // Otros nombres que se aceptan por IPC.
-var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai' };
+var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai', ventanas: 'alt', chuleta: 'keys', atajos: 'keys' };
 
 function has(o, k) {
     return Object.prototype.hasOwnProperty.call(o, k);

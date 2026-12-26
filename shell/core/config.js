@@ -42,6 +42,8 @@ var DEF = {
     // devolver. Se guarda por si la shell se cierra en medio (ver Temporizador).
     pdndAntes: -1,
     auris: 'ambos',
+    // Tanda 4. Alt + Tab: el estilo y si muestra solo las ventanas de este escritorio.
+    altab: 'vista', atSolo: 'no',
     // Etapa 2: clima, notificaciones y luz cálida.
     city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60,
     // Etapa 4: Ajustes.
@@ -160,6 +162,8 @@ var ENUMS = {
     pdnd: ['si', 'no'],
     pdndAntes: [-1, 0, 1],
     auris: ['ambos', 'icono', 'ocultar'],
+    altab: ['vista', 'iconos', 'lista'],
+    atSolo: ['no', 'si'],
     cancion: ['si', 'no'],
     volnum: ['si', 'no'],
     tapas: [0, 1],

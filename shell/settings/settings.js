@@ -9,7 +9,7 @@ var VERSION = '0.4';
 
 // Los grupos de la columna, como `SG` del prototipo: [título, [claves]].
 var GROUPS = [
-    ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
+    ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento', 'ventanas']],
     ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
     ['Sistema', ['avisos', 'atajos', 'energia', 'ia', 'apps', 'terminal', 'sistema']]
 ];
@@ -20,6 +20,7 @@ var SEC = [
     ['barra', 'Barra superior', 'toolbar'],
     ['modulos', 'Módulos', 'widgets'],
     ['movimiento', 'Movimiento', 'animation'],
+    ['ventanas', 'Ventanas', 'select_window'],
     ['pantalla', 'Pantalla', 'desktop_windows'],
     ['sonido', 'Sonido', 'volume_up'],
     ['mouse', 'Mouse', 'mouse'],
@@ -36,6 +37,7 @@ var SEC = [
 
 // Sección → su archivo, relativo a esta carpeta.
 var FILES = {
+    ventanas: 'sections/Ventanas.qml',
     pantalla: 'sections/Pantalla.qml',
     sonido: 'sections/Sonido.qml',
     barra: 'sections/Barra.qml',
@@ -56,8 +58,9 @@ var FILES = {
 
 // Lo que encuentra la búsqueda: [texto, sección, tarjeta de Módulos a la que baja (opcional; `web`
 // es la pestaña Web del fondo, `fav` sus favoritos, `rot` la rotación automática y `esc` el fondo
-// por escritorio, en Apariencia; las `ia…`, los grupos de Inteligencia artificial)].
-// El `IDX` del prototipo, lo nuevo de la etapa 4 y lo que el prototipo suma con la tanda 3.
+// por escritorio, en Apariencia; las `ia…`, los grupos de Inteligencia artificial; `altab`, Alt +
+// Tab en Ventanas)].
+// El `IDX` del prototipo, lo nuevo de la etapa 4 y lo que el prototipo suma con las tandas 3 y 4.
 var IDX = [
     ['Resolución', 'pantalla'], ['Frecuencia, Hz', 'pantalla'], ['Escala', 'pantalla'], ['Rotación', 'pantalla'],
     ['Frecuencia variable, VRR', 'pantalla'], ['Brillo', 'pantalla'], ['Luz cálida', 'pantalla'],
@@ -110,7 +113,10 @@ var IDX = [
     ['checkupdates, paru y yay', 'modulos', 'upd'], ['Velocidad de internet', 'modulos', 'net'],
     ['Unidad: MB/s o Mbit/s', 'modulos', 'net'], ['Temporizador', 'modulos', 'tim'],
     ['Pomodoro, concentración y descansos', 'modulos', 'tim'], ['No molestar durante la concentración', 'modulos', 'tim'],
-    ['Batería de los auriculares', 'modulos', 'ctl'], ['Auriculares Bluetooth, conectar', 'bluetooth']
+    ['Batería de los auriculares', 'modulos', 'ctl'], ['Auriculares Bluetooth, conectar', 'bluetooth'],
+    ['Alt + Tab, cambiar de ventana', 'ventanas', 'altab'], ['Vista previa de las ventanas', 'ventanas', 'altab'],
+    ['Selector de ventanas: íconos o lista', 'ventanas', 'altab'], ['Solo las ventanas de este escritorio', 'ventanas', 'altab'],
+    ['Chuleta de atajos', 'atajos']
 ];
 
 // Ajustes → Módulos, como `ST` del prototipo: módulo → [clave de la config, [[estilo, nombre]],
