@@ -242,9 +242,21 @@ test('headphones_that_report_battery', () => {
     // El de menor batería primero.
     assert.deepEqual(plain(lst).map(h => [h.name, h.level]), [['Buds', 40], ['Over-ear', 76]]);
     assert.deepEqual(plain(A.list(null)), []);
-    assert.equal(A.lowCrossed(80, 15), true);
-    assert.equal(A.lowCrossed(-1, 12), true);
-    assert.equal(A.lowCrossed(15, 14), false);
-    assert.equal(A.lowCrossed(16, 16), false);
-    assert.equal(A.lowCrossed(10, -1), false);
+});
+
+// El aviso de poca batería, con histéresis: avisa al llegar a 15 % y se vuelve a armar recién
+// pasando el 20 % (también si se desconectan y vuelven cargados).
+test('low_battery_notice_rearms_above_twenty', () => {
+    assert.equal(A.LOW, 15);
+    assert.equal(A.REARM, 20);
+    const paso = (armed, level) => plain(A.step(armed, level));
+    assert.deepEqual(paso(true, 16), { armed: true, notify: false });
+    assert.deepEqual(paso(true, 15), { armed: false, notify: true });
+    assert.deepEqual(paso(false, 12), { armed: false, notify: false });
+    // Entre 15 y 20 todavía no se arma; sin auriculares, tampoco.
+    assert.deepEqual(paso(false, 18), { armed: false, notify: false });
+    assert.deepEqual(paso(false, 20), { armed: false, notify: false });
+    assert.deepEqual(paso(false, -1), { armed: false, notify: false });
+    assert.deepEqual(paso(false, 21), { armed: true, notify: false });
+    assert.deepEqual(paso(true, -1), { armed: true, notify: false });
 });

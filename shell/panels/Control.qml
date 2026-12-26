@@ -5,6 +5,7 @@ import "../core"
 import "../widgets"
 import "../bar/bar.js" as B
 import "ctl.js" as K
+import "../core/auris.js" as A
 
 // El Centro de control, como `ctl()` del prototipo.
 Column {
@@ -141,7 +142,8 @@ Column {
             id: aurisIco
             x: .9 * control.em
             y: .7 * control.em
-            icon: Qt.createComponent("../bar/Icon.qml").status === Component.Ready ? "headphones" : ""
+            // Como los demás íconos del panel; solo con auriculares.
+            icon: Auriculares.shown ? "headphones" : ""
         }
 
         Column {
@@ -179,7 +181,7 @@ Column {
                         id: pieza
 
                         required property var modelData
-                        readonly property bool low: modelData.level <= 15
+                        readonly property bool low: modelData.level <= A.LOW
                         readonly property color fg: low ? Theme.of(pieza).err : Theme.of(pieza).on
 
                         objectName: "bateria-auriculares"

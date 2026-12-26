@@ -5,7 +5,8 @@ import Quickshell.Bluetooth
 import "auris.js" as A
 
 // Los auriculares Bluetooth conectados que informan batería (del módulo Bluetooth de Quickshell).
-// Con varios, cuenta el de menor batería. Al bajar a 15 % o menos, avisa.
+// Con varios, cuenta el de menor batería. Al bajar a 15 % o menos, avisa; vuelve a avisar recién
+// después de pasar el 20 % (aunque se desconecten y se vuelvan a conectar sin cargar).
 Singleton {
     id: root
 
@@ -16,11 +17,14 @@ Singleton {
     readonly property int level: shown ? list[0].level : -1
     readonly property bool low: shown && level <= A.LOW
 
-    property int _antes: -1
+    // El aviso está armado.
+    property bool _armado: true
 
     // También al arrancar, si ya estaban con poca batería.
     function _revisar() {
-        if (A.lowCrossed(_antes, level))
+        const r = A.step(_armado, level);
+        _armado = r.armed;
+        if (r.notify)
             Notifs.push({
                 id: "smooty",
                 appName: "Smooty",
@@ -28,7 +32,6 @@ Singleton {
                 body: I18n.t("Guardalos un rato en el estuche para cargarlos"),
                 symbol: "battery_alert"
             }, null);
-        _antes = level;
     }
 
     onLevelChanged: _revisar()

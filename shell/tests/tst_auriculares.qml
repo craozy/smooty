@@ -155,17 +155,33 @@ TestCase {
         compare(Notifs.count, 1);
         compare(Notifs.list[0].title, "Auriculares con poca batería: 15 %");
         compare(Notifs.list[0].body, "Guardalos un rato en el estuche para cargarlos");
-        // Una vez por bajada.
+        // Una vez por bajada: subir un poco (16 %, 18 %) no lo vuelve a armar.
         buds.battery = .12;
         compare(Notifs.count, 1);
+        buds.battery = .16;
+        buds.battery = .14;
+        buds.battery = .18;
+        buds.battery = .13;
+        compare(Notifs.count, 1);
+        // Pasando el 20 %, sí.
         buds.battery = .5;
         buds.battery = .1;
         compare(Notifs.count, 2);
+        // Desconectados con poca batería y otra vez conectados, sin cargar: no avisa de nuevo.
+        buds.connected = false;
+        buds.connected = true;
+        compare(Notifs.count, 2);
+        // Desconectados, cargados en el estuche y conectados otra vez: se arma.
+        buds.connected = false;
+        buds.battery = .9;
+        buds.connected = true;
+        buds.battery = .15;
+        compare(Notifs.count, 3);
     }
 
     function test_centro_de_control() {
-        // Los íconos del panel (son 11), como en tst_control_night.
-        iconos(11);
+        // Los íconos del panel (son 11, como en tst_control_night) y el de los auriculares.
+        iconos(12);
         const c = createTemporaryObject(cControl, caso);
         verify(!findChild(c, "auriculares").visible);
         const buds = aparato({ battery: .8 });

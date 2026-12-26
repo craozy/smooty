@@ -3,6 +3,7 @@ import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import "../core"
 import "../core/config.js" as C
+import "../core/auris.js" as A
 import "bar.js" as B
 import "islands.js" as I
 
@@ -162,7 +163,7 @@ Island {
         icon: isla.withAuris ? "headphones" : ""
         value: Math.max(0, isla.auris)
         text: isla.withAuris && Config.c.auris === "ambos" && isla.style !== "anillo" ? isla.auris + " %" : ""
-        alert: isla.auris >= 0 && isla.auris <= 15
+        alert: isla.auris >= 0 && isla.auris <= A.LOW
     }
 
     Valor {

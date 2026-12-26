@@ -4,8 +4,9 @@
 // (`battery`, de 0 a 1, solo si `batteryAvailable`): BlueZ da un solo porcentaje, sin el de cada
 // lado ni el del estuche.
 
-// Con poca batería, se avisa.
+// Con poca batería, se avisa; el aviso se vuelve a armar recién pasando REARM.
 var LOW = 15;
+var REARM = 20;
 
 // Un aparato de audio para la cabeza, según el ícono que le da el sistema.
 function headphones(d) {
@@ -24,7 +25,9 @@ function list(devices) {
     return out.sort((a, b) => a.level - b.level);
 }
 
-// Bajó a LOW o menos desde arriba (`before` -1: no había ninguno).
-function lowCrossed(before, now) {
-    return now >= 0 && now <= LOW && (before < 0 || before > LOW);
+// Un paso del aviso con la batería `level` (-1: sin auriculares): avisa si estaba armado y llegó
+// a LOW; se vuelve a armar por encima de REARM. Devuelve {armed, notify}.
+function step(armed, level) {
+    const notify = armed && level >= 0 && level <= LOW;
+    return { armed: notify ? false : armed || level > REARM, notify: notify };
 }
