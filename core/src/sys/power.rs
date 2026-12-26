@@ -204,7 +204,7 @@ fn watch(last: &Event, service: usize) -> Watch {
 }
 
 /// `gdbus` escuchando lo que dice `watch`; lo que imprima llega como `Changed` (del bus, solo
-/// lo que nombra a uno de los servicios: el resto son otros programas que se conectan).
+/// lo que importa, ver `ours`: el resto son otros programas que se conectan).
 /// `None` si no arranca.
 fn listen(tools: &Tools, env: &Env, watch: Watch, tx: &Sender<Input>) -> Option<Tracked> {
     // Uno que haya quedado de un núcleo anterior, escuchara lo que escuchara.
@@ -234,13 +234,21 @@ fn listen(tools: &Tools, env: &Env, watch: Watch, tx: &Sender<Input>) -> Option<
     Some(child)
 }
 
+/// Si una línea de `gdbus` escuchando al bus importa: nombra a uno de los servicios, o es la
+/// de cuando empieza a escuchar (dice quién es el dueño del bus). Esa hace leer una vez más, por
+/// si el servicio apareció entre la primera lectura y la suscripción.
+fn ours(line: &str) -> bool {
+    SERVICES.iter().any(|(name, _)| line.contains(name))
+        || line.starts_with(&format!("The name {BUS} is owned by"))
+}
+
 /// Manda un `Changed` por línea de `out` (con `only_ours`, solo por las que nombran a uno de
 /// los servicios) y, al cerrarse, `Deaf(pid)`.
 fn forward_lines(pid: u32, out: Option<ChildStdout>, only_ours: bool, tx: Sender<Input>) {
     thread::spawn(move || {
         if let Some(out) = out {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if only_ours && !SERVICES.iter().any(|(name, _)| line.contains(name)) {
+                if only_ours && !ours(&line) {
                     continue;
                 }
                 if tx.send(Input::Changed).is_err() {
@@ -655,6 +663,20 @@ mod tests {
         fs::write(fake.path("active"), "performance").unwrap();
         fake.say(MONITOR);
         assert_eq!(fake.event(), profile("performance", all(), ""));
+    }
+
+    #[test]
+    fn reads_again_once_listening_to_the_bus() {
+        // El servicio aparece entre la primera lectura y que `gdbus` empieza a escuchar: el
+        // aviso de que ya escucha (el dueño del bus) hace leer una vez más.
+        let fake = Fake::start(None, Gdbus::Stays, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("", vec![], MISSING));
+        fs::write(fake.path("service"), NEW).unwrap();
+        fake.say(
+            "Monitoring signals from all objects owned by org.freedesktop.DBus\n\
+             The name org.freedesktop.DBus is owned by org.freedesktop.DBus\n",
+        );
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
     }
 
     #[test]
