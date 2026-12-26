@@ -8,10 +8,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
 
-use super::{Env, Keyboard, Output, State, Window, Workspace, fill_numbered, layout_name};
+use super::{
+    Env, Keyboard, Output, State, Toplevel, Window, Workspace, fill_numbered, layout_name,
+};
 
 /// Eventos de `.socket2.sock` que pueden cambiar el estado.
-const EVENTS: [&str; 25] = [
+const EVENTS: [&str; 26] = [
     "workspace",
     "workspacev2",
     "focusedmon",
@@ -37,6 +39,7 @@ const EVENTS: [&str; 25] = [
     "monitorremovedv2",
     "activelayout",
     "configreloaded",
+    "fullscreen",
 ];
 
 /// Arma el estado con las respuestas de `j/monitors`, `j/workspaces` y `j/activewindow`.
@@ -85,6 +88,7 @@ pub fn build(monitors: &Value, workspaces: &Value, active: &Value, count: u32) -
     State {
         outputs,
         window,
+        windows: None,
         keyboard: None,
         rounding: None,
     }
@@ -145,12 +149,18 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
     let mut events = BufReader::new(connect(env, ".socket2.sock")?);
     let mut line = Vec::new();
     loop {
+        let monitors = query(env, "j/monitors")?;
+        let active = query(env, "j/activewindow")?;
         let mut state = build(
-            &query(env, "j/monitors")?,
+            &monitors,
             &query(env, "j/workspaces")?,
-            &query(env, "j/activewindow")?,
+            &active,
             count.load(Ordering::Relaxed),
         );
+        // Como el teclado: si no se puede leer, los espacios siguen.
+        state.windows = query(env, "j/clients")
+            .ok()
+            .map(|clients| windows(&clients, &monitors, &active));
         state.keyboard = query_keyboard(env);
         state.rounding = query_rounding(env);
         if !emit(state) {
@@ -176,19 +186,11 @@ pub fn focus(env: &Env, id: &str) -> io::Result<()> {
     let id: u32 = id
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    if request(env, &format!("dispatch workspace {id}"))? == "ok" {
-        return Ok(());
-    }
-    // Forma de la configuración en Lua.
-    let reply = request(
+    dispatch(
         env,
-        &format!("dispatch hl.dsp.focus({{ workspace = {id} }})"),
-    )?;
-    if reply == "ok" {
-        Ok(())
-    } else {
-        Err(io::Error::other(reply))
-    }
+        &format!("workspace {id}"),
+        &format!("hl.dsp.focus({{ workspace = {id} }})"),
+    )
 }
 
 /// Pasa todos los teclados a la próxima distribución.
@@ -227,6 +229,100 @@ pub(crate) fn request(env: &Env, command: &str) -> io::Result<String> {
 
 fn query(env: &Env, command: &str) -> io::Result<Value> {
     Ok(serde_json::from_str(&request(env, command)?)?)
+}
+
+/// Las ventanas de `j/clients` que están en pantalla, con el nombre de su monitor (de
+/// `j/monitors`) y el foco de `j/activewindow`.
+pub fn windows(clients: &Value, monitors: &Value, active: &Value) -> Vec<Toplevel> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let monitor = |id: &Value| {
+        monitors
+            .as_array()
+            .and_then(|list| list.iter().find(|m| m["id"] == *id && id.is_i64()))
+            .map(|m| text(&m["name"]))
+            .unwrap_or_default()
+    };
+    let focused = active["address"].as_str();
+    clients
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|c| c["mapped"] != false)
+        .filter_map(|c| {
+            let id = c["address"].as_str()?;
+            Some(Toplevel {
+                id: id.to_string(),
+                app: text(&c["class"]),
+                title: text(&c["title"]),
+                // Los espacios especiales tienen id negativo (o, desde la 0.57, ninguno).
+                workspace: c["workspace"]["id"]
+                    .as_i64()
+                    .filter(|&n| n > 0)
+                    .map(|n| n.to_string())
+                    .unwrap_or_default(),
+                output: monitor(&c["monitor"]),
+                focused: focused == Some(id),
+                // Un número desde la 0.42 (1 es maximizada; 2, pantalla completa); antes, sí o no.
+                fullscreen: c["fullscreen"]
+                    .as_u64()
+                    .map_or(c["fullscreen"] == true, |mode| mode & 2 != 0),
+                used: 0,
+                rank: c["focusHistoryID"]
+                    .as_i64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(u32::MAX),
+            })
+        })
+        .collect()
+}
+
+/// Enfoca la ventana con esa dirección (`0x…`), cambiando de espacio si hace falta.
+pub fn focus_window(env: &Env, id: &str) -> io::Result<()> {
+    let address = address(id)?;
+    dispatch(
+        env,
+        &format!("focuswindow address:{address}"),
+        &format!("hl.dsp.focus({{ window = \"address:{address}\" }})"),
+    )
+}
+
+/// Le pide a la ventana con esa dirección que se cierre.
+pub fn close_window(env: &Env, id: &str) -> io::Result<()> {
+    let address = address(id)?;
+    dispatch(
+        env,
+        &format!("closewindow address:{address}"),
+        &format!("hl.dsp.window.close({{ window = \"address:{address}\" }})"),
+    )
+}
+
+/// La dirección de una ventana (`0x` y dígitos hexadecimales): termina dentro de un
+/// pedido y de una expresión Lua.
+fn address(id: &str) -> io::Result<&str> {
+    id.strip_prefix("0x")
+        .filter(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|_| id)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("ventana inválida: {id}"),
+            )
+        })
+}
+
+/// Manda una acción con la forma de `hyprland.conf` y, si Hyprland no la toma, con la de
+/// la configuración en Lua (`lua`).
+fn dispatch(env: &Env, classic: &str, lua: &str) -> io::Result<()> {
+    if request(env, &format!("dispatch {classic}"))? == "ok" {
+        return Ok(());
+    }
+    let reply = request(env, &format!("dispatch {lua}"))?;
+    if reply == "ok" {
+        Ok(())
+    } else {
+        Err(io::Error::other(reply))
+    }
 }
 
 #[cfg(test)]
@@ -311,7 +407,114 @@ mod tests {
         ] {
             assert!(relevant(line), "{line}");
         }
+        // Entrar o salir de pantalla completa cambia la lista de ventanas.
+        assert!(relevant("fullscreen>>1"));
         assert!(!relevant("submap>>resize"));
+    }
+
+    #[test]
+    fn windows_from_clients() {
+        let list = windows(
+            &json_of(include_str!("../../tests/fixtures/hyprland/clients.json")),
+            &json_of(include_str!("../../tests/fixtures/hyprland/monitors.json")),
+            &json!({"address": "0x55d0c8f3a910", "class": "firefox"}),
+        );
+        let field = |f: fn(&Toplevel) -> String| list.iter().map(f).collect::<Vec<_>>();
+        // La que no está en pantalla (`mapped: false`) no cuenta.
+        assert_eq!(
+            field(|w| w.id.clone()),
+            [
+                "0x55d0c8a1b2c0",
+                "0x55d0c8f3a910",
+                "0x55d0c9012e40",
+                "0x55d0c90a7700"
+            ]
+        );
+        assert_eq!(
+            field(|w| w.app.clone()),
+            [
+                "kitty",
+                "firefox",
+                "steam_app_1245620",
+                "org.gnome.Calculator"
+            ]
+        );
+        assert_eq!(list[1].title, "Wayland — Mozilla Firefox");
+        // La del espacio especial no está en uno numerado.
+        assert_eq!(field(|w| w.workspace.clone()), ["1", "6", "7", ""]);
+        assert_eq!(
+            field(|w| w.output.clone()),
+            ["DP-1", "HDMI-A-1", "HDMI-A-1", "DP-1"]
+        );
+        assert_eq!(
+            list.iter().map(|w| w.focused).collect::<Vec<_>>(),
+            [false, true, false, false]
+        );
+        // Maximizada (1) no es pantalla completa; 2 sí.
+        assert_eq!(
+            list.iter().map(|w| w.fullscreen).collect::<Vec<_>>(),
+            [false, false, true, false]
+        );
+        assert_eq!(
+            list.iter().map(|w| w.rank).collect::<Vec<_>>(),
+            [1, 0, 2, 3]
+        );
+        assert!(list.iter().all(|w| w.used == 0));
+    }
+
+    #[test]
+    fn windows_from_other_versions() {
+        // Hyprland 0.57 no da id a los espacios especiales; antes de la 0.42,
+        // `fullscreen` era un booleano. Sin ventana activa (`{}`) ninguna tiene el foco.
+        let clients = json!([
+            {"address": "0xa1", "mapped": true, "monitor": 0, "class": "mpv", "title": "x",
+             "workspace": {"address": "0x0", "type": "special", "name": "magic"},
+             "fullscreen": true, "focusHistoryID": 0},
+            {"address": "0xb2", "mapped": true, "monitor": -1, "class": "foot", "title": "~",
+             "workspace": {"address": "0x0", "id": 4, "type": "default", "name": "4"},
+             "fullscreen": false, "focusHistoryID": 1}
+        ]);
+        let list = windows(&clients, &json!([{"id": 0, "name": "eDP-1"}]), &json!({}));
+        assert_eq!(list[0].workspace, "");
+        assert!(list[0].fullscreen && !list[1].fullscreen);
+        assert_eq!(
+            (list[1].workspace.as_str(), list[1].output.as_str()),
+            ("4", "")
+        );
+        assert!(list.iter().all(|w| !w.focused));
+    }
+
+    #[test]
+    fn window_actions_fall_back_to_lua() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("hypr/x")).unwrap();
+        let listener =
+            std::os::unix::net::UnixListener::bind(dir.path().join("hypr/x/.socket.sock")).unwrap();
+        // La forma de `hyprland.conf` no la toma; la de Lua sí.
+        let server = std::thread::spawn(move || {
+            ["Invalid dispatcher", "ok"].map(|reply| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0; 256];
+                let n = stream.read(&mut buf).unwrap();
+                stream.write_all(reply.as_bytes()).unwrap();
+                String::from_utf8_lossy(&buf[..n]).into_owned()
+            })
+        });
+        let env = Env::from([
+            ("HYPRLAND_INSTANCE_SIGNATURE".to_string(), "x".to_string()),
+            (
+                "XDG_RUNTIME_DIR".to_string(),
+                dir.path().to_str().unwrap().to_string(),
+            ),
+        ]);
+        close_window(&env, "0x55d0c8f3a910").unwrap();
+        assert_eq!(
+            server.join().unwrap(),
+            [
+                "dispatch closewindow address:0x55d0c8f3a910",
+                "dispatch hl.dsp.window.close({ window = \"address:0x55d0c8f3a910\" })"
+            ]
+        );
     }
 
     #[test]

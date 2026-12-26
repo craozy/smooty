@@ -370,8 +370,8 @@ fn lua_body_has_start_monitors_keyboard_borders_blur_binds() {
 fn lua_binds_no_duplicates() {
     let (lines, errors) = binds::lua_lines(&BTreeMap::new(), &apps());
     assert_eq!(errors, Vec::<String>::new());
-    // 20 filas sueltas, 2 de 4 flechas y 2 de 9 espacios.
-    assert_eq!(lines.len(), 20 + 2 * 4 + 2 * 9);
+    // 24 filas sueltas (la chuleta con Super + F1 de más), 2 de 4 flechas y 2 de 9 espacios.
+    assert_eq!(lines.len(), 24 + 1 + 2 * 4 + 2 * 9);
     for line in [
         "hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(\"kitty\"))",
         "hl.bind(\"SUPER + A\", hl.dsp.exec_cmd(\"qs -c smooty ipc call panel toggle ai\"))",
@@ -386,6 +386,11 @@ fn lua_binds_no_duplicates() {
         "hl.bind(\"SUPER + SHIFT + Right\", hl.dsp.window.move({ direction = \"right\" }))",
         "hl.bind(\"SUPER + 3\", hl.dsp.focus({ workspace = 3 }))",
         "hl.bind(\"SUPER + SHIFT + 3\", hl.dsp.window.move({ workspace = 3 }))",
+        "hl.bind(\"ALT + Tab\", hl.dsp.exec_cmd(\"qs -c smooty ipc call alttab next\"))",
+        "hl.bind(\"SUPER + period\", hl.dsp.exec_cmd(\"qs -c smooty ipc call emojis toggle\"))",
+        "hl.bind(\"SUPER + slash\", hl.dsp.exec_cmd(\"qs -c smooty ipc call atajos toggle\"))",
+        "hl.bind(\"SUPER + F1\", hl.dsp.exec_cmd(\"qs -c smooty ipc call atajos toggle\"))",
+        "hl.bind(\"SUPER + G\", hl.dsp.exec_cmd(\"qs -c smooty ipc call juego toggle\"))",
     ] {
         assert!(
             lines.iter().any(|l| l == line),

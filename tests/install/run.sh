@@ -289,6 +289,33 @@ t_zen_never_copies_into_home() {
     anotado "sudo install -Dm644 $T/run/smooty/zen/policies.json $T/root/etc/zen/policies/policies.json"
 }
 
+# El perfil de energía: power-profiles-daemon va con los necesarios, salvo que esté tlp (chocan
+# y pacman cortaría todo) o algo que ya lo da (tuned-ppd).
+t_power_profiles_daemon() {
+    instalar -- --yes
+    codigo 0
+    grep -q '^sudo pacman -S --needed --noconfirm .* fakeroot power-profiles-daemon ' "$T/log" ||
+        falla "falta power-profiles-daemon"
+}
+
+t_power_profiles_daemon_not_with_tlp() {
+    instalar FAKE_INSTALLED=tlp -- --yes
+    codigo 0
+    no_anotado '^sudo pacman -S .*power-profiles-daemon'
+    grep -q '^sudo pacman -S --needed --noconfirm .* fakeroot ttf-jetbrains-mono ' "$T/log" ||
+        falla "faltan los demás paquetes"
+    dice "Aviso: Está tlp, que choca con power-profiles-daemon: no se instala"
+}
+
+t_power_profiles_daemon_already_provided() {
+    instalar FAKE_PROVIDED=power-profiles-daemon -- --yes
+    codigo 0
+    no_anotado '^sudo pacman -S .*power-profiles-daemon'
+    if grep -qF "power-profiles-daemon" "$T/salida"; then
+        falla "avisó sin motivo: $(grep -F power-profiles-daemon "$T/salida")"
+    fi
+}
+
 t_mango_brings_its_packages() {
     sin niri
     compositor mango

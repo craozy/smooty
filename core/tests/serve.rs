@@ -276,6 +276,61 @@ fn focus_error_is_reported() {
 }
 
 #[test]
+fn windows_and_window_commands() {
+    let (_dir, env, _conns) = fake_niri();
+    let mut serve = Serve::start(env);
+    // La lista sale del flujo de Niri (vacía hasta que llegan las ventanas), con el uso
+    // puesto por el núcleo.
+    let windows = loop {
+        let (windows, _) = serve.until("windows");
+        if windows["list"].as_array().is_some_and(|l| !l.is_empty()) {
+            break windows;
+        }
+    };
+    let focused: Vec<_> = windows["list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| w["focused"] == true)
+        .collect();
+    assert_eq!(focused.len(), 1, "{windows}");
+    assert!(focused[0]["used"].as_u64().unwrap() > 0, "{windows}");
+    // Un id que no es de Niri no llega al socket: vuelve un error del compositor.
+    serve.send(r#"{"cmd":"focus_window","id":"x; rm"}"#);
+    let (error, _) = serve.until("error");
+    assert_eq!(error["source"], "compositor", "{error}");
+    assert!(
+        error["msg"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("no se pudo enfocar la ventana: ")),
+        "{error}"
+    );
+    serve.send(r#"{"cmd":"close_window","id":""}"#);
+    let (error, _) = serve.until("error");
+    assert!(
+        error["msg"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("no se pudo cerrar la ventana: ")),
+        "{error}"
+    );
+    serve.close();
+}
+
+#[test]
+fn window_commands_without_compositor() {
+    let mut serve = Serve::start(Env::new());
+    serve.next();
+    serve.send(r#"{"cmd":"close_window","id":"7"}"#);
+    let error = serve.next();
+    assert_eq!(
+        error,
+        serde_json::json!({"ev":"error","source":"compositor",
+            "msg":"no se pudo cerrar la ventana: compositor desconocido"})
+    );
+    serve.close();
+}
+
+#[test]
 fn invalid_command_is_reported_and_ignored() {
     let mut serve = Serve::start(Env::new());
     serve.next();

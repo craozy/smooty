@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::compositor::Output;
+use crate::compositor::{Output, Toplevel};
 use crate::config::{Gen, OutputCfg};
 use crate::cursor::Choice;
 use crate::greeter::Look;
@@ -202,6 +202,10 @@ pub enum Event {
     Window {
         app_id: String,
         title: String,
+    },
+    /// Las ventanas abiertas, para Alt + Tab. `used` (ms del último foco) lo lleva el núcleo.
+    Windows {
+        list: Vec<Toplevel>,
     },
     Palette {
         seeds: Vec<(f64, f64)>,
@@ -517,6 +521,13 @@ pub enum Event {
         today_rx: u64,
         today_tx: u64,
     },
+    /// El perfil de energía en uso y los que hay; sin power-profiles-daemon, `available`
+    /// vacía y `error` lo dice. Con `error` y un perfil, falló el último cambio.
+    PowerProfile {
+        current: String,
+        available: Vec<String>,
+        error: String,
+    },
 }
 
 impl Event {
@@ -557,6 +568,18 @@ pub struct PaletteRequest {
 pub enum Command {
     FocusWorkspace {
         id: String,
+    },
+    /// Enfoca la ventana con ese id del compositor, cambiando de espacio si hace falta.
+    FocusWindow {
+        id: String,
+    },
+    /// Cierra la ventana con ese id del compositor (como su botón de cerrar).
+    CloseWindow {
+        id: String,
+    },
+    /// Cambia el perfil de energía: `power-saver`, `balanced` o `performance`.
+    PowerProfile {
+        set: String,
     },
     WorkspaceCount {
         n: u32,
@@ -1511,6 +1534,56 @@ mod tests {
                 error: String::new(),
             }),
             r#"{"ev":"dictate","state":"escuchando","level":0.5,"text":"","error":""}"#
+        );
+    }
+
+    #[test]
+    fn window_and_power_messages() {
+        assert_eq!(
+            parse(r#"{"cmd":"focus_window","id":"0x55d0c8a1b2c0"}"#),
+            Command::FocusWindow {
+                id: "0x55d0c8a1b2c0".into()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"close_window","id":"12"}"#),
+            Command::CloseWindow { id: "12".into() }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"power_profile","set":"performance"}"#),
+            Command::PowerProfile {
+                set: "performance".into()
+            }
+        );
+
+        let json = |e: Event| serde_json::to_string(&e).unwrap();
+        let window = Toplevel {
+            id: "12".into(),
+            app: "kitty".into(),
+            title: "~".into(),
+            workspace: "2".into(),
+            output: "DP-1".into(),
+            focused: true,
+            fullscreen: false,
+            used: 1_798_000_000_000,
+            rank: 3,
+        };
+        // El orden que informa el compositor no sale: el núcleo lo pasa a `used`.
+        assert_eq!(
+            json(Event::Windows { list: vec![window] }),
+            r#"{"ev":"windows","list":[{"id":"12","app":"kitty","title":"~","workspace":"2","output":"DP-1","focused":true,"fullscreen":false,"used":1798000000000}]}"#
+        );
+        assert_eq!(
+            json(Event::PowerProfile {
+                current: "balanced".into(),
+                available: vec![
+                    "power-saver".into(),
+                    "balanced".into(),
+                    "performance".into()
+                ],
+                error: String::new(),
+            }),
+            r#"{"ev":"power_profile","current":"balanced","available":["power-saver","balanced","performance"],"error":""}"#
         );
     }
 }

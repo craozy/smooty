@@ -19,7 +19,7 @@ use smooty_core::serve::serve;
 pub const WAIT: Duration = Duration::from_secs(5);
 
 /// Eventos que el núcleo emite al arrancar sin que nadie los pida.
-pub const STARTUP: [&str; 10] = [
+pub const STARTUP: [&str; 11] = [
     "caps",
     "greeter",
     "binds",
@@ -30,6 +30,7 @@ pub const STARTUP: [&str; 10] = [
     "ai_key",
     "pkg_helper",
     "upd_list",
+    "power_profile",
 ];
 
 /// Fuentes de los `error` que pueden llegar al arrancar (falta `busctl` o la sesión).

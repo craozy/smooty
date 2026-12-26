@@ -23,6 +23,7 @@ pub mod netspeed;
 pub mod night;
 pub mod pidfile;
 pub mod pkg;
+pub mod power;
 pub mod rec;
 pub mod ruido;
 pub mod stats;

@@ -1,0 +1,526 @@
+//! El perfil de energía de power-profiles-daemon, por D-Bus.
+//!
+//! Se lee y se cambia con `busctl` (de systemd): con `--json` su salida se lee sin adivinar,
+//! y anda igual con tuned-ppd, que da el mismo servicio sin `powerprofilesctl`. Los cambios
+//! (de otro programa, o de la batería) se escuchan con `gdbus monitor` (de glib2):
+//! `busctl monitor` pide ser root en el bus del sistema, como en logind. Si `gdbus` no está o
+//! se cae, se vuelve a leer cada `POLL`: es una llamada corta.
+
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{ChildStdout, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::compositor::Env;
+use crate::proto::Event;
+use crate::sys::cmd;
+use crate::sys::pidfile::{self, Tracked};
+
+/// El nombre de ahora (power-profiles-daemon 0.20 o más nuevo) y el de antes, con su ruta.
+/// La interfaz se llama como el servicio.
+const SERVICES: [(&str, &str); 2] = [
+    (
+        "org.freedesktop.UPower.PowerProfiles",
+        "/org/freedesktop/UPower/PowerProfiles",
+    ),
+    ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+];
+
+/// Los perfiles que se pueden pedir.
+pub const PROFILES: [&str; 3] = ["power-saver", "balanced", "performance"];
+
+/// Lo que se avisa si no contesta el servicio.
+pub const MISSING: &str = "Falta power-profiles-daemon.";
+
+/// Cuánto se espera a `busctl`.
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Cada cuánto se vuelve a leer si no se puede escuchar.
+const POLL: Duration = Duration::from_secs(10);
+
+/// Pedidos para el trabajador del perfil de energía.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PowerMsg {
+    /// Pasar a este perfil.
+    Set(String),
+}
+
+/// Los programas que se usan, con su ruta fija.
+pub struct Tools {
+    pub busctl: PathBuf,
+    pub gdbus: PathBuf,
+}
+
+impl Tools {
+    pub fn system() -> Tools {
+        Tools {
+            busctl: PathBuf::from("/usr/bin/busctl"),
+            gdbus: PathBuf::from("/usr/bin/gdbus"),
+        }
+    }
+}
+
+/// El perfil en uso y los que hay, de la salida de `busctl --json=short get-property …
+/// ActiveProfile Profiles`: una línea por propiedad.
+pub fn parse(out: &str) -> Option<(String, Vec<String>)> {
+    let mut lines = out
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(serde_json::from_str::<Value>);
+    let active = lines.next()?.ok()?;
+    let profiles = lines.next()?.ok()?;
+    let current = active["data"].as_str()?.to_string();
+    let available = profiles["data"]
+        .as_array()?
+        .iter()
+        .filter_map(|p| p["Profile"]["data"].as_str().map(String::from))
+        .collect();
+    Some((current, available))
+}
+
+/// Lee el perfil del servicio `first` o, si no contesta, del otro. Devuelve también cuál
+/// contestó.
+fn read(tools: &Tools, first: usize) -> Option<(String, Vec<String>, usize)> {
+    [first, 1 - first].into_iter().find_map(|i| {
+        let (service, path) = SERVICES[i];
+        let args = [
+            "--system",
+            "--json=short",
+            "get-property",
+            service,
+            path,
+            service,
+            "ActiveProfile",
+            "Profiles",
+        ];
+        let out = cmd::run(&tools.busctl, &args, TIMEOUT).ok()?;
+        let (current, available) = parse(&out)?;
+        Some((current, available, i))
+    })
+}
+
+/// Pide el perfil `profile` al servicio `i`.
+fn set(tools: &Tools, i: usize, profile: &str) -> Result<(), String> {
+    if !PROFILES.contains(&profile) {
+        return Err(format!("perfil desconocido: {profile}"));
+    }
+    let (service, path) = SERVICES[i];
+    let args = [
+        "--system",
+        "set-property",
+        service,
+        path,
+        service,
+        "ActiveProfile",
+        "s",
+        profile,
+    ];
+    cmd::run(&tools.busctl, &args, TIMEOUT)
+        .map(drop)
+        .map_err(|e| e.to_string())
+}
+
+/// El evento con lo que se lee ahora (del servicio `service`, o del otro, que pasa a ser
+/// `service`) y `error`, si falló un cambio. Sin servicio, el error es que falta.
+fn state(tools: &Tools, service: &mut usize, error: Option<String>) -> Event {
+    match read(tools, *service) {
+        Some((current, available, i)) => {
+            *service = i;
+            Event::PowerProfile {
+                current,
+                available,
+                error: error.unwrap_or_default(),
+            }
+        }
+        None => Event::PowerProfile {
+            current: String::new(),
+            available: Vec::new(),
+            error: MISSING.into(),
+        },
+    }
+}
+
+/// Lo que le llega al trabajador.
+enum Input {
+    Msg(PowerMsg),
+    /// `gdbus` dijo algo: puede haber cambiado el perfil, o aparecido o desaparecido el
+    /// servicio.
+    Changed,
+    /// `gdbus` cerró su salida.
+    Deaf,
+    /// Se soltó el `Sender` de los pedidos.
+    Closed,
+}
+
+/// `gdbus` escuchando al servicio `service`; lo que imprima llega como `Changed`.
+fn listen(tools: &Tools, env: &Env, service: &str, tx: &Sender<Input>) -> Option<Tracked> {
+    let file = pidfile::path(env, "power");
+    if let Some(file) = &file {
+        pidfile::reap(file, &["gdbus"], "TERM", Duration::from_secs(1));
+    }
+    let mut command = Command::new(&tools.gdbus);
+    command
+        .args(["monitor", "--system", "--dest", service])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = Tracked::spawn(&mut command, file).ok()?;
+    forward_lines(child.child().stdout.take(), tx.clone());
+    Some(child)
+}
+
+fn forward_lines(out: Option<ChildStdout>, tx: Sender<Input>) {
+    thread::spawn(move || {
+        if let Some(out) = out {
+            for _line in BufReader::new(out).lines().map_while(Result::ok) {
+                if tx.send(Input::Changed).is_err() {
+                    return;
+                }
+            }
+        }
+        let _ = tx.send(Input::Deaf);
+    });
+}
+
+/// Atiende los pedidos hasta que se suelta el `Sender`.
+pub fn worker(env: Env, rx: Receiver<PowerMsg>, emit: &dyn Fn(Event)) {
+    run(&Tools::system(), &env, rx, emit, POLL);
+}
+
+/// Como `worker`, con estos programas y cada cuánto leer si no se puede escuchar.
+pub fn run(tools: &Tools, env: &Env, rx: Receiver<PowerMsg>, emit: &dyn Fn(Event), poll: Duration) {
+    // El servicio que contestó la última vez.
+    let mut service = 0;
+    let mut last = state(tools, &mut service, None);
+    emit(last.clone());
+
+    let (tx, inputs) = mpsc::channel();
+    let dest = match &last {
+        Event::PowerProfile { error, .. } if error.is_empty() => SERVICES[service].0,
+        _ => SERVICES[0].0,
+    };
+    let mut monitor = listen(tools, env, dest, &tx);
+    thread::spawn(move || {
+        for msg in rx {
+            let _ = tx.send(Input::Msg(msg));
+        }
+        let _ = tx.send(Input::Closed);
+    });
+    loop {
+        // Sin `gdbus` se vuelve a leer cada tanto.
+        let input = match monitor {
+            Some(_) => inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            None => inputs.recv_timeout(poll),
+        };
+        match input {
+            // Siempre se contesta, para que la shell no se quede esperando.
+            Ok(Input::Msg(PowerMsg::Set(profile))) => {
+                let error = set(tools, service, &profile)
+                    .err()
+                    .map(|e| format!("No se pudo cambiar el perfil de energía: {e}"));
+                last = state(tools, &mut service, error);
+                emit(last.clone());
+            }
+            Ok(Input::Changed) | Err(RecvTimeoutError::Timeout) => {
+                let now = state(tools, &mut service, None);
+                if now != last {
+                    emit(now.clone());
+                    last = now;
+                }
+            }
+            Ok(Input::Deaf) => monitor = None,
+            Ok(Input::Closed) | Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::Path;
+    use std::time::Instant;
+
+    const GET: &str = include_str!("../../tests/fixtures/power/get-property.jsonl");
+    const MISSING_SERVICE: &str = include_str!("../../tests/fixtures/power/missing.txt");
+    const MONITOR: &str = include_str!("../../tests/fixtures/power/gdbus-monitor.txt");
+
+    fn all() -> Vec<String> {
+        PROFILES.iter().map(|p| p.to_string()).collect()
+    }
+
+    #[test]
+    fn parse_busctl_json() {
+        assert_eq!(parse(GET), Some(("balanced".into(), all())));
+        // Sin ventilador ni plataforma, solo dos perfiles.
+        let two = r#"{"type":"s","data":"power-saver"}
+{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"power-saver"},"Driver":{"type":"s","data":"placeholder"}},{"Profile":{"type":"s","data":"balanced"},"Driver":{"type":"s","data":"placeholder"}}]}
+"#;
+        assert_eq!(
+            parse(two),
+            Some((
+                "power-saver".into(),
+                vec!["power-saver".into(), "balanced".into()]
+            ))
+        );
+        for bad in ["", MISSING_SERVICE, r#"{"type":"s","data":"balanced"}"#] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
+
+    /// El trabajador con un `busctl` y un `gdbus` de mentira. `busctl` contesta desde
+    /// `service` (el nombre que da el servicio; sin el archivo, ninguno), `active` y
+    /// `profiles`, cambia `active` (salvo con `deny`) y anota sus argumentos en `args`.
+    /// `gdbus` imprime lo que se deje en `say`.
+    struct Fake {
+        dir: tempfile::TempDir,
+        tx: Option<Sender<PowerMsg>>,
+        events: Receiver<Event>,
+        worker: Option<thread::JoinHandle<()>>,
+    }
+
+    impl Fake {
+        fn start(service: Option<&str>, gdbus: bool, poll: Duration) -> Fake {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().display().to_string();
+            let profiles = GET.lines().nth(1).unwrap();
+            fs::write(dir.path().join("profiles"), format!("{profiles}\n")).unwrap();
+            fs::write(dir.path().join("active"), "balanced").unwrap();
+            if let Some(service) = service {
+                fs::write(dir.path().join("service"), service).unwrap();
+            }
+            let missing = MISSING_SERVICE.trim().replace("'", "");
+            cmd::write_program(
+                &dir.path().join("busctl"),
+                &format!(
+                    "#!/bin/sh\n\
+                     echo \"$*\" >> {root}/args\n\
+                     if [ \"$2\" = set-property ]; then svc=$3; else svc=$4; fi\n\
+                     if [ \"$svc\" != \"$(cat {root}/service 2>/dev/null)\" ]; then\n\
+                     echo '{missing}' >&2; exit 1; fi\n\
+                     if [ \"$2\" = set-property ]; then\n\
+                     if [ -e {root}/deny ]; then echo 'Access denied' >&2; exit 1; fi\n\
+                     printf %s \"$8\" > {root}/active; exit 0; fi\n\
+                     printf '{{\"type\":\"s\",\"data\":\"%s\"}}\\n' \"$(cat {root}/active)\"\n\
+                     cat {root}/profiles\n"
+                ),
+            );
+            if gdbus {
+                cmd::write_program(
+                    &dir.path().join("gdbus"),
+                    &format!(
+                        "#!/bin/sh\n\
+                         echo \"$*\" > {root}/monitor-args\n\
+                         while [ -d {root} ]; do\n\
+                         if mv {root}/say {root}/said 2>/dev/null; then cat {root}/said; fi\n\
+                         sleep 0.02\n\
+                         done\n"
+                    ),
+                );
+            }
+            let tools = Tools {
+                busctl: dir.path().join("busctl"),
+                gdbus: dir.path().join("gdbus"),
+            };
+            let env = Env::from([("XDG_RUNTIME_DIR".to_string(), root.clone())]);
+            let (tx, rx) = mpsc::channel();
+            let (emit, events) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                run(
+                    &tools,
+                    &env,
+                    rx,
+                    &|e| {
+                        let _ = emit.send(e);
+                    },
+                    poll,
+                );
+            });
+            Fake {
+                dir,
+                tx: Some(tx),
+                events,
+                worker: Some(worker),
+            }
+        }
+
+        fn path(&self, name: &str) -> std::path::PathBuf {
+            self.dir.path().join(name)
+        }
+
+        fn send(&self, msg: PowerMsg) {
+            self.tx.as_ref().unwrap().send(msg).unwrap();
+        }
+
+        fn event(&self) -> Event {
+            self.events.recv_timeout(Duration::from_secs(3)).unwrap()
+        }
+
+        fn quiet(&self) {
+            let extra = self.events.recv_timeout(Duration::from_millis(200));
+            assert!(extra.is_err(), "no se esperaba {extra:?}");
+        }
+
+        /// Lo que imprime `gdbus` cuando cambia algo (después de que arrancó).
+        fn say(&self, text: &str) {
+            wait_for(&self.path("monitor-args"));
+            let tmp = self.path("say.tmp");
+            fs::write(&tmp, text).unwrap();
+            fs::rename(tmp, self.path("say")).unwrap();
+        }
+
+        fn args(&self) -> Vec<String> {
+            fs::read_to_string(self.path("args"))
+                .unwrap_or_default()
+                .lines()
+                .map(String::from)
+                .collect()
+        }
+
+        fn close(&mut self) {
+            drop(self.tx.take());
+            if let Some(worker) = self.worker.take() {
+                worker.join().unwrap();
+            }
+        }
+    }
+
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            self.close();
+        }
+    }
+
+    fn wait_for(path: &Path) {
+        let limit = Instant::now() + Duration::from_secs(3);
+        while !path.exists() {
+            assert!(Instant::now() < limit, "no apareció {}", path.display());
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn profile(current: &str, available: Vec<String>, error: &str) -> Event {
+        Event::PowerProfile {
+            current: current.into(),
+            available,
+            error: error.into(),
+        }
+    }
+
+    const NEW: &str = "org.freedesktop.UPower.PowerProfiles";
+    const OLD: &str = "net.hadess.PowerProfiles";
+
+    #[test]
+    fn emits_at_start_and_sets_a_profile() {
+        let mut fake = Fake::start(Some(NEW), true, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        fake.send(PowerMsg::Set("performance".into()));
+        assert_eq!(fake.event(), profile("performance", all(), ""));
+        fake.close();
+        assert_eq!(
+            fake.args(),
+            [
+                format!(
+                    "--system --json=short get-property {NEW} /org/freedesktop/UPower/PowerProfiles {NEW} ActiveProfile Profiles"
+                ),
+                format!(
+                    "--system set-property {NEW} /org/freedesktop/UPower/PowerProfiles {NEW} ActiveProfile s performance"
+                ),
+                format!(
+                    "--system --json=short get-property {NEW} /org/freedesktop/UPower/PowerProfiles {NEW} ActiveProfile Profiles"
+                ),
+            ]
+        );
+        assert_eq!(
+            fs::read_to_string(fake.path("monitor-args"))
+                .unwrap()
+                .trim(),
+            format!("monitor --system --dest {NEW}")
+        );
+    }
+
+    #[test]
+    fn follows_changes_made_elsewhere() {
+        let fake = Fake::start(Some(NEW), true, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        // Otro programa lo cambia: llega la señal y se vuelve a leer, una vez por cambio.
+        fs::write(fake.path("active"), "power-saver").unwrap();
+        fake.say(MONITOR);
+        assert_eq!(fake.event(), profile("power-saver", all(), ""));
+        fake.quiet();
+    }
+
+    #[test]
+    fn falls_back_to_the_old_name() {
+        let mut fake = Fake::start(Some(OLD), true, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        fake.send(PowerMsg::Set("power-saver".into()));
+        assert_eq!(fake.event(), profile("power-saver", all(), ""));
+        fake.close();
+        assert!(
+            fake.args()
+                .contains(&format!("--system set-property {OLD} /net/hadess/PowerProfiles {OLD} ActiveProfile s power-saver")),
+            "{:?}",
+            fake.args()
+        );
+        assert_eq!(
+            fs::read_to_string(fake.path("monitor-args"))
+                .unwrap()
+                .trim(),
+            format!("monitor --system --dest {OLD}")
+        );
+    }
+
+    #[test]
+    fn without_the_daemon_says_so() {
+        let fake = Fake::start(None, true, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("", vec![], MISSING));
+        // Pedir un cambio contesta igual, para que la shell no se quede esperando.
+        fake.send(PowerMsg::Set("performance".into()));
+        assert_eq!(fake.event(), profile("", vec![], MISSING));
+        // Si después aparece el servicio, `gdbus` lo cuenta.
+        fs::write(fake.path("service"), NEW).unwrap();
+        fake.say("The name org.freedesktop.UPower.PowerProfiles is owned by :1.42\n");
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+    }
+
+    #[test]
+    fn a_refused_change_is_reported() {
+        let fake = Fake::start(Some(NEW), true, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        fs::write(fake.path("deny"), "").unwrap();
+        fake.send(PowerMsg::Set("performance".into()));
+        assert_eq!(
+            fake.event(),
+            profile(
+                "balanced",
+                all(),
+                "No se pudo cambiar el perfil de energía: Access denied"
+            )
+        );
+        // Un perfil que no existe no llega a `busctl`.
+        fake.send(PowerMsg::Set("turbo".into()));
+        assert_eq!(
+            fake.event(),
+            profile(
+                "balanced",
+                all(),
+                "No se pudo cambiar el perfil de energía: perfil desconocido: turbo"
+            )
+        );
+        assert!(!fake.args().iter().any(|a| a.contains("turbo")));
+    }
+
+    #[test]
+    fn polls_without_gdbus() {
+        let fake = Fake::start(Some(NEW), false, Duration::from_millis(50));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        fs::write(fake.path("active"), "performance").unwrap();
+        assert_eq!(fake.event(), profile("performance", all(), ""));
+        fake.quiet();
+    }
+}

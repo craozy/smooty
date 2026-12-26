@@ -5,7 +5,7 @@ pub mod mango;
 pub mod niri;
 pub mod sway;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 
 use serde::Serialize;
@@ -66,6 +66,64 @@ pub struct Window {
     pub title: String,
 }
 
+/// Una ventana abierta, para Alt + Tab.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct Toplevel {
+    /// El id del compositor (`0x…` en Hyprland, un número en los demás).
+    pub id: String,
+    pub app: String,
+    pub title: String,
+    /// El número del espacio (el `index` de `workspaces`), junto con `output`; vacío si la
+    /// ventana no está en uno numerado (el scratchpad, un espacio especial).
+    pub workspace: String,
+    pub output: String,
+    pub focused: bool,
+    pub fullscreen: bool,
+    /// Cuándo tuvo el foco por última vez, en ms desde 1970; 0 si nunca desde que arrancó
+    /// el núcleo. Lo pone [`Recency`].
+    pub used: u64,
+    /// El orden de uso que informa el compositor (0, la más reciente), si lo informa; si
+    /// no, el de la lista. Solo sirve para el primer orden y no se manda.
+    #[serde(skip)]
+    pub rank: u32,
+}
+
+/// Cuándo tuvo el foco cada ventana: lo que va en `used`.
+#[derive(Debug, Default)]
+pub struct Recency {
+    used: HashMap<String, u64>,
+    focused: Option<String>,
+}
+
+impl Recency {
+    /// Pone `used` en cada ventana de `list`; `now` en ms desde 1970. La que tiene el foco,
+    /// si recién lo toma, pasa a `now`. Si no se conoce ninguna (al arrancar, o al volver a
+    /// conectarse con otro compositor), las demás quedan justo antes de `now`, en el orden de
+    /// `rank`; una que aparece después sin el foco queda en 0. Las que ya no están se olvidan.
+    pub fn stamp(&mut self, list: &mut [Toplevel], now: u64) {
+        let first = !list.iter().any(|w| self.used.contains_key(&w.id));
+        let focused = list.iter().find(|w| w.focused).map(|w| w.id.clone());
+        if let Some(id) = &focused
+            && self.focused.as_ref() != Some(id)
+        {
+            self.used.insert(id.clone(), now);
+        }
+        self.focused = focused;
+        for w in list.iter_mut() {
+            let rank = u64::from(w.rank);
+            w.used = *self.used.entry(w.id.clone()).or_insert_with(|| {
+                if first {
+                    now.saturating_sub(1 + rank)
+                } else {
+                    0
+                }
+            });
+            w.rank = 0;
+        }
+        self.used.retain(|id, _| list.iter().any(|w| &w.id == id));
+    }
+}
+
 /// Distribuciones del teclado y cuál está en uso (índice en `layouts`).
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub struct Keyboard {
@@ -77,6 +135,8 @@ pub struct Keyboard {
 pub struct State {
     pub outputs: Vec<Output>,
     pub window: Option<Window>,
+    /// Las ventanas abiertas; `None` si no se pudieron leer.
+    pub windows: Option<Vec<Toplevel>>,
     /// `None` si el compositor no informa el teclado.
     pub keyboard: Option<Keyboard>,
     /// El radio de las ventanas, en px; `None` si no lo informa.
@@ -113,6 +173,37 @@ pub fn switch_layout(kind: Kind, env: &Env) -> io::Result<()> {
         Kind::Sway => sway::switch_layout(env),
         Kind::Mango => mango::switch_layout(env),
     }
+}
+
+/// Enfoca la ventana `id` (el de [`Toplevel`]), cambiando de espacio si hace falta.
+pub fn focus_window(kind: Kind, env: &Env, id: &str) -> io::Result<()> {
+    match kind {
+        Kind::Hyprland => hyprland::focus_window(env, id),
+        Kind::Niri => niri::focus_window(env, id),
+        Kind::Sway => sway::focus_window(env, id),
+        Kind::Mango => mango::focus_window(env, id),
+    }
+}
+
+/// Le pide a la ventana `id` que se cierre, como su botón de cerrar.
+pub fn close_window(kind: Kind, env: &Env, id: &str) -> io::Result<()> {
+    match kind {
+        Kind::Hyprland => hyprland::close_window(env, id),
+        Kind::Niri => niri::close_window(env, id),
+        Kind::Sway => sway::close_window(env, id),
+        Kind::Mango => mango::close_window(env, id),
+    }
+}
+
+/// El id numérico de una ventana (Niri, Sway, Mango): cualquier otra cosa podría colar
+/// otro comando.
+fn numeric_id(id: &str) -> io::Result<u64> {
+    id.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("ventana inválida: {id}"),
+        )
+    })
 }
 
 /// Nombre corto de una distribución, para la isla: `Spanish` → `ES`.
@@ -179,6 +270,74 @@ mod tests {
         p.iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    fn listed(id: &str, focused: bool, rank: u32) -> Toplevel {
+        Toplevel {
+            id: id.into(),
+            focused,
+            rank,
+            ..Toplevel::default()
+        }
+    }
+
+    fn used(list: &[Toplevel]) -> Vec<(&str, u64)> {
+        list.iter().map(|w| (w.id.as_str(), w.used)).collect()
+    }
+
+    #[test]
+    fn recency_orders_first_by_rank_then_by_focus() {
+        let mut recency = Recency::default();
+        // Al arrancar: la del foco ahora y las demás justo antes, según su orden.
+        let mut list = vec![
+            listed("a", false, 1),
+            listed("b", true, 0),
+            listed("c", false, 2),
+        ];
+        recency.stamp(&mut list, 10_000);
+        assert_eq!(used(&list), [("a", 9_998), ("b", 10_000), ("c", 9_997)]);
+        // El orden del compositor no se manda ni cuenta para comparar.
+        assert!(list.iter().all(|w| w.rank == 0));
+
+        // El foco pasa a `a`; `d` aparece sin foco: nunca se usó.
+        let mut list = vec![
+            listed("a", true, 0),
+            listed("b", false, 1),
+            listed("c", false, 2),
+            listed("d", false, 3),
+        ];
+        recency.stamp(&mut list, 20_000);
+        assert_eq!(
+            used(&list),
+            [("a", 20_000), ("b", 10_000), ("c", 9_997), ("d", 0)]
+        );
+
+        // Otro cambio sin mover el foco (un título) no cambia nada.
+        recency.stamp(&mut list, 25_000);
+        assert_eq!(used(&list)[0], ("a", 20_000));
+
+        // Sin foco (un espacio vacío) y de vuelta a `a`: es un foco nuevo.
+        let mut none = vec![listed("a", false, 0), listed("b", false, 1)];
+        recency.stamp(&mut none, 30_000);
+        assert_eq!(used(&none), [("a", 20_000), ("b", 10_000)]);
+        let mut back = vec![listed("a", true, 0), listed("b", false, 1)];
+        recency.stamp(&mut back, 40_000);
+        assert_eq!(used(&back), [("a", 40_000), ("b", 10_000)]);
+
+        // Las que se cerraron se olvidan: si vuelve el id, es otra ventana.
+        let mut list = vec![listed("a", true, 0), listed("c", false, 1)];
+        recency.stamp(&mut list, 50_000);
+        assert_eq!(used(&list), [("a", 40_000), ("c", 0)]);
+    }
+
+    #[test]
+    fn recency_starts_over_with_unknown_windows() {
+        // Al reconectarse con otro compositor (ids nuevos) vale el orden que informa.
+        let mut recency = Recency::default();
+        recency.stamp(&mut [listed("a", true, 0)], 1_000);
+        let mut list = vec![listed("x", false, 0), listed("y", true, 1)];
+        recency.stamp(&mut list, 5_000);
+        assert_eq!(used(&list), [("x", 4_999), ("y", 5_000)]);
     }
 
     #[test]
@@ -331,6 +490,121 @@ mod tests {
             let server = answer(&path, reply);
             switch_layout(kind, &env).unwrap();
             assert_eq!(server.join().unwrap(), request, "{}", kind.name());
+        }
+    }
+
+    #[test]
+    fn window_commands_reach_each_compositor() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().to_str().unwrap();
+        std::fs::create_dir_all(dir.path().join("hypr/x")).unwrap();
+        type Action = fn(Kind, &Env, &str) -> io::Result<()>;
+        let (focus, close): (Action, Action) = (focus_window, close_window);
+        let cases = [
+            (
+                Kind::Hyprland,
+                focus,
+                "0x55d0c8a1b2c0",
+                "hypr/x/.socket.sock",
+                b"dispatch focuswindow address:0x55d0c8a1b2c0".to_vec(),
+                b"ok".to_vec(),
+            ),
+            (
+                Kind::Hyprland,
+                close,
+                "0x55d0c8a1b2c0",
+                "hypr/x/.socket.sock",
+                b"dispatch closewindow address:0x55d0c8a1b2c0".to_vec(),
+                b"ok".to_vec(),
+            ),
+            (
+                Kind::Niri,
+                focus,
+                "12",
+                "niri.sock",
+                b"{\"Action\":{\"FocusWindow\":{\"id\":12}}}\n".to_vec(),
+                b"{\"Ok\":\"Handled\"}\n".to_vec(),
+            ),
+            (
+                Kind::Niri,
+                close,
+                "12",
+                "niri.sock",
+                b"{\"Action\":{\"CloseWindow\":{\"id\":12}}}\n".to_vec(),
+                b"{\"Ok\":\"Handled\"}\n".to_vec(),
+            ),
+            (
+                Kind::Sway,
+                focus,
+                "7",
+                "sway.sock",
+                sway::encode(0, "[con_id=7] focus"),
+                sway::encode(0, r#"[{"success":true}]"#),
+            ),
+            (
+                Kind::Sway,
+                close,
+                "7",
+                "sway.sock",
+                sway::encode(0, "[con_id=7] kill"),
+                sway::encode(0, r#"[{"success":true}]"#),
+            ),
+            (
+                Kind::Mango,
+                focus,
+                "375",
+                "mango.sock",
+                b"dispatch focusid client,375\n".to_vec(),
+                b"{\"success\":true}\n".to_vec(),
+            ),
+            (
+                Kind::Mango,
+                close,
+                "375",
+                "mango.sock",
+                b"dispatch killclient client,375\n".to_vec(),
+                b"{\"success\":true}\n".to_vec(),
+            ),
+        ];
+        for (kind, action, id, socket, request, reply) in cases {
+            let path = dir.path().join(socket);
+            let _ = std::fs::remove_file(&path);
+            let path_text = path.to_str().unwrap();
+            let env = env(&[
+                ("HYPRLAND_INSTANCE_SIGNATURE", "x"),
+                ("XDG_RUNTIME_DIR", runtime),
+                ("NIRI_SOCKET", path_text),
+                ("SWAYSOCK", path_text),
+                ("MANGO_INSTANCE_SIGNATURE", path_text),
+            ]);
+            let server = answer(&path, reply);
+            action(kind, &env, id).unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&server.join().unwrap()),
+                String::from_utf8_lossy(&request),
+                "{}",
+                kind.name()
+            );
+        }
+    }
+
+    #[test]
+    fn window_ids_are_checked_before_sending() {
+        // El id termina dentro de un comando o de Lua: solo se aceptan los de cada uno.
+        let env = Env::new();
+        for (kind, id) in [
+            (Kind::Hyprland, "0x12 }) os.exit("),
+            (Kind::Hyprland, "1234"),
+            (Kind::Hyprland, "0x"),
+            (Kind::Niri, "12a"),
+            (Kind::Sway, "7] exec rm"),
+            (Kind::Mango, "-1"),
+            (Kind::Mango, "0"),
+        ] {
+            for action in [focus_window, close_window] {
+                let err = action(kind, &env, id).unwrap_err();
+                assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{kind:?} {id}");
+            }
         }
     }
 

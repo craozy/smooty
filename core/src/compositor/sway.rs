@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
 
-use super::{Env, Keyboard, Output, State, Window, Workspace, fill_numbered};
+use super::{Env, Keyboard, Output, State, Toplevel, Window, Workspace, fill_numbered};
 
 const MAGIC: &[u8] = b"i3-ipc";
 /// Magia + largo (u32 LE) + tipo (u32 LE).
@@ -83,6 +83,7 @@ pub fn build(workspaces: &Value, tree: &Value, count: u32) -> State {
     State {
         outputs,
         window: focused_window(tree),
+        windows: None,
         keyboard: None,
         rounding: None,
     }
@@ -180,6 +181,7 @@ pub fn watch(env: &Env, count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) 
         let tree = request(&mut queries, GET_TREE, "")?;
         let inputs = request(&mut queries, GET_INPUTS, "")?;
         let mut state = build(&workspaces, &tree, count.load(Ordering::Relaxed));
+        state.windows = Some(windows(&tree));
         state.keyboard = keyboard(&inputs);
         if !emit(state) {
             return Ok(());
@@ -208,6 +210,121 @@ pub(crate) fn switch_layout(env: &Env) -> io::Result<()> {
     let reply = request(&mut connect(env)?, RUN_COMMAND, command)?;
     if reply[0]["success"] != true {
         return Err(io::Error::other("Sway rechazó el cambio de teclado"));
+    }
+    Ok(())
+}
+
+/// Las ventanas del árbol (`GET_TREE`), de la usada más recientemente a la más vieja: cada
+/// contenedor guarda en `focus` el orden en que se usaron sus hijos.
+pub fn windows(tree: &Value) -> Vec<Toplevel> {
+    let mut list = Vec::new();
+    collect(tree, "", "", &mut list);
+    for (rank, window) in list.iter_mut().enumerate() {
+        window.rank = u32::try_from(rank).unwrap_or(u32::MAX);
+    }
+    list
+}
+
+/// Junta las ventanas de `node` en `list`. `output` y `workspace` son los de más arriba.
+fn collect(node: &Value, output: &str, workspace: &str, list: &mut Vec<Toplevel>) {
+    let number;
+    let (output, workspace) = match node["type"].as_str() {
+        // El scratchpad cuelga de la salida `__i3`, que no es un monitor.
+        Some("output") => (
+            node["name"]
+                .as_str()
+                .filter(|n| *n != "__i3")
+                .unwrap_or_default(),
+            "",
+        ),
+        // El número, como en `workspaces` (`2: web` es el 2). Los espacios solo con nombre
+        // (y el scratchpad) traen num -1.
+        Some("workspace") => {
+            number = node["num"]
+                .as_i64()
+                .filter(|&n| n >= 0)
+                .map(|n| n.to_string())
+                .unwrap_or_default();
+            (output, number.as_str())
+        }
+        _ => (output, workspace),
+    };
+    let mut kids: Vec<&Value> = children(node).collect();
+    if kids.is_empty() {
+        if is_view(node) {
+            list.push(view(node, output, workspace));
+        }
+        return;
+    }
+    let order = node["focus"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    kids.sort_by_key(|kid| {
+        order
+            .iter()
+            .position(|id| *id == kid["id"])
+            .unwrap_or(usize::MAX)
+    });
+    for kid in kids {
+        collect(kid, output, workspace, list);
+    }
+}
+
+/// Si el nodo es una ventana: un contenedor sin hijos con su programa.
+fn is_view(node: &Value) -> bool {
+    (node["type"] == "con" || node["type"] == "floating_con")
+        && (node["app_id"].is_string() || node["window_properties"].is_object())
+}
+
+fn view(node: &Value, output: &str, workspace: &str) -> Toplevel {
+    // Las ventanas de XWayland no tienen app_id: se usa la clase de X11.
+    let app = node["app_id"]
+        .as_str()
+        .or_else(|| node["window_properties"]["class"].as_str());
+    Toplevel {
+        id: node["id"]
+            .as_u64()
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        app: app.unwrap_or_default().to_string(),
+        title: node["name"].as_str().unwrap_or_default().to_string(),
+        workspace: workspace.to_string(),
+        output: output.to_string(),
+        focused: node["focused"] == true,
+        fullscreen: node["fullscreen_mode"]
+            .as_u64()
+            .is_some_and(|mode| mode != 0),
+        used: 0,
+        rank: 0,
+    }
+}
+
+/// Enfoca la ventana con ese `con_id`, cambiando de espacio si hace falta.
+pub fn focus_window(env: &Env, id: &str) -> io::Result<()> {
+    let id = super::numeric_id(id)?;
+    run(
+        env,
+        &format!("[con_id={id}] focus"),
+        "Sway no enfocó la ventana",
+    )
+}
+
+/// Le pide a la ventana con ese `con_id` que se cierre.
+pub fn close_window(env: &Env, id: &str) -> io::Result<()> {
+    let id = super::numeric_id(id)?;
+    run(
+        env,
+        &format!("[con_id={id}] kill"),
+        "Sway no cerró la ventana",
+    )
+}
+
+/// Corre un comando de Sway; si lo rechaza, el error es `refused`.
+fn run(env: &Env, command: &str, refused: &str) -> io::Result<()> {
+    let reply = request(&mut connect(env)?, RUN_COMMAND, command)?;
+    if reply[0]["success"] != true {
+        return Err(io::Error::other(refused.to_string()));
     }
     Ok(())
 }
@@ -269,6 +386,47 @@ mod tests {
             "name": "Steam", "app_id": null, "window_properties": {"class": "Steam"}}]});
         let state = build(&json!([]), &tree, 5);
         assert_eq!(state.window.unwrap().app_id, "Steam");
+    }
+
+    #[test]
+    fn windows_from_tree() {
+        let list = windows(&fixture(include_str!(
+            "../../tests/fixtures/sway/tree-windows.json"
+        )));
+        let field = |f: fn(&Toplevel) -> String| list.iter().map(f).collect::<Vec<_>>();
+        // En el orden en que se usaron: Sway guarda en `focus` el de cada contenedor.
+        assert_eq!(field(|w| w.id.clone()), ["11", "12", "14", "17", "20"]);
+        assert_eq!(
+            list.iter().map(|w| w.rank).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4]
+        );
+        // Las de XWayland traen la clase de X11.
+        assert_eq!(
+            field(|w| w.app.clone()),
+            [
+                "kitty",
+                "foot",
+                "firefox",
+                "steam_app_1245620",
+                "org.gnome.Calculator"
+            ]
+        );
+        assert_eq!(list[1].title, "nvim README.md");
+        // El número del espacio (el 2 se llama «2: web»); la del scratchpad no está en uno
+        // numerado ni en un monitor.
+        assert_eq!(field(|w| w.workspace.clone()), ["1", "1", "2", "6", ""]);
+        assert_eq!(
+            field(|w| w.output.clone()),
+            ["DP-1", "DP-1", "DP-1", "HDMI-A-1", ""]
+        );
+        assert_eq!(
+            list.iter().map(|w| w.focused).collect::<Vec<_>>(),
+            [true, false, false, false, false]
+        );
+        assert_eq!(
+            list.iter().map(|w| w.fullscreen).collect::<Vec<_>>(),
+            [false, false, true, false, false]
+        );
     }
 
     #[test]
