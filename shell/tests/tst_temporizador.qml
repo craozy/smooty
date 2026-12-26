@@ -115,7 +115,7 @@ TestCase {
         // En pausa, No molestar vuelve; al seguir, se prende otra vez.
         Temporizador.pomoGo();
         compare(Config.c.dnd, 0);
-        compare(Temporizador.active, "");
+        verify(!Temporizador.pomo.run);
         Temporizador.pomoGo();
         compare(Config.c.dnd, 1);
         let n = terminar("P");
