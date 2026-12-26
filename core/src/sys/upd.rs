@@ -208,15 +208,26 @@ fn installed(t: &Tools) -> Option<HashMap<String, String>> {
 }
 
 /// Revisa las actualizaciones de los repos (con la copia de las bases en `db`) y, si hay
-/// paru o yay, las de AUR. Con un error, el motivo en palabras de la persona.
-pub fn check(t: &Tools, db: &Path) -> Result<Known, String> {
+/// paru o yay, las de AUR. Si fallan los repos, el motivo en palabras de la persona; si
+/// falla solo AUR, lo de los repos y, aparte, el motivo (la lista de AUR queda vacía).
+pub fn check(t: &Tools, db: &Path) -> Result<(Known, Option<String>), String> {
+    check_in(t, db, CHECK_TIMEOUT, AUR_TIMEOUT)
+}
+
+/// Como [`check`], con cuánto puede tardar cada parte.
+fn check_in(
+    t: &Tools,
+    db: &Path,
+    repo_timeout: Duration,
+    aur_timeout: Duration,
+) -> Result<(Known, Option<String>), String> {
     let prog = t.program(CHECKUPDATES).ok_or(NO_CHECKUPDATES)?;
     // La carpeta es solo de este trabajador, que revisa de a una vez: un candado ahí lo dejó
     // una revisión que se cortó.
     let _ = fs::remove_file(db.join("db.lck"));
     let mut command = t.command(&prog);
     command.env("CHECKUPDATES_DB", db);
-    let out = pkg::collect(command, CHECK_TIMEOUT).map_err(|_| CHECK_FAILED)?;
+    let out = pkg::collect(command, repo_timeout).map_err(|_| CHECK_FAILED)?;
     // 0: hay; 2: no hay; otra cosa: no pudo.
     let repo = match out.status.code() {
         Some(0) => parse_updates(&String::from_utf8_lossy(&out.stdout), ""),
@@ -247,24 +258,26 @@ pub fn check(t: &Tools, db: &Path) -> Result<Known, String> {
         }
     }
     let helper = t.helper();
-    if let Some(prog) = t
+    let Some(prog) = t
         .program(&format!("/usr/bin/{helper}"))
         .filter(|_| !helper.is_empty())
-    {
-        let mut command = t.command(&prog);
-        command.arg("-Qua");
-        let out = pkg::collect(command, AUR_TIMEOUT).map_err(|_| AUR_FAILED)?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        known.aur = parse_updates(&text, "aur");
-        // Sin nada para actualizar sale con 1 y no dice nada.
-        let said_error = String::from_utf8_lossy(&out.stderr)
-            .lines()
-            .any(|line| pkg::clean(line).trim_start().starts_with("error"));
-        if !out.status.success() && known.aur.is_empty() && said_error {
-            return Err(AUR_FAILED.into());
-        }
+    else {
+        return Ok((known, None));
+    };
+    let mut command = t.command(&prog);
+    command.arg("-Qua");
+    let Ok(out) = pkg::collect(command, aur_timeout) else {
+        return Ok((known, Some(AUR_FAILED.into())));
+    };
+    known.aur = parse_updates(&String::from_utf8_lossy(&out.stdout), "aur");
+    // Sin nada para actualizar sale con 1 y no dice nada.
+    let said_error = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .any(|line| pkg::clean(line).trim_start().starts_with("error"));
+    if !out.status.success() && known.aur.is_empty() && said_error {
+        return Ok((known, Some(AUR_FAILED.into())));
     }
-    Ok(known)
+    Ok((known, None))
 }
 
 /// La copia privada de las bases: `<runtime>/smooty/checkup-db`.
@@ -344,10 +357,15 @@ impl Checker<'_> {
             Some(_) => db_dir(self.t).and_then(|db| check(self.t, &db)),
         };
         match result {
-            Ok(mut known) => {
+            Ok((mut known, aur_error)) => {
                 known.checked = now;
+                // Si AUR no contestó, queda lo que se sabía de AUR y se prueba de nuevo como
+                // con cualquier revisión fallida.
+                if aur_error.is_some() {
+                    known.aur = std::mem::take(&mut self.known.aur);
+                }
                 self.known = known;
-                self.failed = None;
+                self.failed = aur_error.map(|e| (now, e));
                 self.known.save(self.home);
             }
             Err(e) => self.failed = Some((now, e)),
@@ -714,7 +732,8 @@ mod tests {
         );
         // Un candado que dejó una revisión cortada no la traba.
         fs::write(db.join("db.lck"), "").unwrap();
-        let known = check(&t, &db).unwrap();
+        let (known, aur_error) = check(&t, &db).unwrap();
+        assert_eq!(aur_error, None);
         assert!(!db.join("db.lck").exists());
         assert_eq!(
             known.repo,
@@ -757,7 +776,7 @@ mod tests {
         // Sin nada para actualizar sale con 2 (y paru, con 1 y nada que decir).
         fake(d, "checkupdates", "exit 2");
         fake(d, "yay", "exit 1");
-        assert_eq!(check(&t, &db), Ok(Known::default()));
+        assert_eq!(check(&t, &db), Ok((Known::default(), None)));
         assert_eq!(log(d, "pacman"), "");
         fake(
             d,
@@ -782,7 +801,86 @@ mod tests {
             "yay",
             "echo 'error: Could not resolve host: aur.archlinux.org' >&2; exit 1",
         );
-        assert_eq!(check(&t, &db), Err(AUR_FAILED.into()));
+        // Si falla AUR, lo de los repos se sabe igual.
+        fake(d, "checkupdates", "echo 'linux 1-1 -> 2-1'");
+        let fresh = Known {
+            repo: vec![item("linux", "1-1", "2-1", "")],
+            ..Known::default()
+        };
+        assert_eq!(check(&t, &db), Ok((fresh.clone(), Some(AUR_FAILED.into()))));
+        // Si AUR no contesta a tiempo, también.
+        fake(d, "yay", "exec /bin/sleep 5");
+        let start = std::time::Instant::now();
+        assert_eq!(
+            check_in(&t, &db, Duration::from_secs(5), Duration::from_millis(200)),
+            Ok((fresh, Some(AUR_FAILED.into())))
+        );
+        assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn a_failed_aur_check_keeps_the_fresh_repos_and_the_previous_aur() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_path_buf();
+        let t = tools(&d);
+        let home = d.join("home");
+        let start = 1_000 * HOUR;
+        Known {
+            checked: start - 7 * HOUR,
+            repo: vec![item("mesa", "1-1", "2-1", "extra")],
+            aur: vec![item("paru", "1-1", "2-1", "aur")],
+            download: 10,
+        }
+        .save(Some(&home));
+        fake(&d, "checkupdates", "echo 'linux 1-1 -> 2-1'");
+        fake(
+            &d,
+            "pacman",
+            "case \"$*\" in *-Si*) printf 'Repository : core\\nName : linux\\nDownload Size : 1.00 KiB\\n';; *) exit 1;; esac",
+        );
+        fake(
+            &d,
+            "paru",
+            "echo 'error: Could not resolve host' >&2; exit 1",
+        );
+        let (_, read) = clock();
+        let (events, emit) = sink();
+        let (tx, rx) = mpsc::channel();
+        let worker = {
+            let (t, home) = (t.clone(), home.clone());
+            thread::spawn(move || {
+                watch(
+                    &t,
+                    Some(&home),
+                    &rx,
+                    &emit,
+                    &read,
+                    Duration::from_millis(10),
+                );
+            })
+        };
+        wait_for(&events, 2);
+        drop(tx);
+        worker.join().unwrap();
+        match &events.lock().unwrap()[1] {
+            Event::UpdList {
+                checked,
+                next,
+                repo,
+                aur,
+                download,
+                checking,
+                error,
+            } => {
+                assert_eq!((*checked, *next), (start, start + RETRY));
+                assert_eq!(repo, &[item("linux", "1-1", "2-1", "core")]);
+                assert_eq!(aur, &[item("paru", "1-1", "2-1", "aur")]);
+                assert_eq!((*download, *checking), (1024, false));
+                assert_eq!(error, AUR_FAILED);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(Known::load(Some(&home)).aur.len(), 1);
     }
 
     /// Un reloj que avanza a mano.
