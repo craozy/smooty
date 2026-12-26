@@ -26,6 +26,16 @@ test('target_right_panel_from_status_island', () => {
     same(T('ctl', 'r', S, G, 300), { x: 1188, y: 8, w: 432, h: 300, r: 30.4, o: 1 });
 });
 
+// El contenido puede pedir otro ancho (el lanzador, en Paquetes, 40 rem).
+test('target_with_content_width', () => {
+    const src = { x: 900, y: 8, w: 100, h: 40 };
+    near(plain(M.target('run', 'c', src, G, 300, 40)).w, 640, 'w');
+    near(plain(M.target('run', 'c', src, G, 300, 40)).x, 640, 'x');
+    near(plain(M.target('run', 'c', src, G, 300, 0)).w, 544, 'sin pedir');
+    // También se queda adentro de la pantalla.
+    near(plain(M.target('run', 'c', src, { ...G, W: 500 }, 300, 40)).w, 484, 'chica');
+});
+
 test('target_center_and_left', () => {
     const d = T('dash', 'c', { x: 900, y: 8, w: 100, h: 40 }, G, 300);
     near(d.x, 608, 'x');

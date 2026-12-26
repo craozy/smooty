@@ -10,7 +10,7 @@ use smooty_core::config::{Gen, write};
 use smooty_core::greeter::{self, Look, auto, host};
 use smooty_core::serve::{chosen_seed, image_seeds, palette_event, serve};
 use smooty_core::setup;
-use smooty_core::sys::{cmd, files};
+use smooty_core::sys::{cmd, files, pkg};
 use smooty_core::themes::{Pal, zen};
 
 const USAGE: &str = "uso: smooty-core serve | detect
@@ -22,7 +22,8 @@ const USAGE: &str = "uso: smooty-core serve | detect
        smooty-core greeter-sync --wallpaper <imagen> [--dir <carpeta>] [--session <nombre>]
        smooty-core greetd-config --command <comando> --user <usuario> < config.toml
        smooty-core ai cmd <lo que querés hacer>
-       smooty-core ai ask <pregunta>";
+       smooty-core ai ask <pregunta>
+       smooty-core askpass";
 
 fn process_env() -> Env {
     std::env::vars_os()
@@ -315,7 +316,37 @@ fn run_ai(args: &[String]) -> ExitCode {
     }
 }
 
+/// `askpass`: el ayudante de `sudo -A` mientras Smooty instala un paquete. Le pide la
+/// contraseña al núcleo por el socket de `SMOOTY_ASKPASS_SOCK`, con el token de
+/// `SMOOTY_ASKPASS_TOKEN`, y la escribe en una línea para `sudo`. `sudo` le pasa el texto
+/// con que pediría la contraseña: no se usa.
+fn askpass() -> ExitCode {
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let (Some(sock), Some(token)) = (var(pkg::SOCK_VAR), var(pkg::TOKEN_VAR)) else {
+        eprintln!("smooty-core askpass: solo lo usa sudo mientras Smooty instala un paquete");
+        return ExitCode::FAILURE;
+    };
+    let mut password = match pkg::ask(Path::new(&sock), &token.to_string_lossy()) {
+        Ok(password) => password,
+        Err(_) => return ExitCode::FAILURE,
+    };
+    password.push(b'\n');
+    let mut out = std::io::stdout().lock();
+    let written = out.write_all(&password).and_then(|()| out.flush());
+    cmd::wipe(&mut password);
+    if written.is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn main() -> ExitCode {
+    // `sudo -A` corre el enlace `smooty-askpass` que deja el núcleo al instalar.
+    let me = std::env::args_os().next().unwrap_or_default();
+    if Path::new(&me).file_name() == Some(pkg::ASKPASS.as_ref()) {
+        return askpass();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("serve") if args.len() == 1 => {
@@ -339,6 +370,7 @@ fn main() -> ExitCode {
         Some("greeter-sync") => greeter_sync(&args[1..]),
         Some("greetd-config") => greetd_config(&args[1..]),
         Some("ai") => run_ai(&args[1..]),
+        Some("askpass") => askpass(),
         _ => usage(),
     }
 }

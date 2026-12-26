@@ -96,9 +96,9 @@ Item {
         const src = _source();
         let t;
         if (on) {
-            _cur.boxW = M.target(name, side, src, geo, 0).w;
+            _cur.boxW = M.target(name, side, src, geo, 0, _cur.wide).w;
             _cur.maxH = M.maxHeight(geo);
-            t = M.target(name, side, src, geo, _cur.fullH);
+            t = M.target(name, side, src, geo, _cur.fullH, _cur.wide);
         } else {
             t = M.rest(src, geo);
         }
@@ -328,6 +328,9 @@ Item {
         readonly property real fullH: (carga.item ? carga.item.implicitHeight : 0) + 2 * pad
         readonly property Item content: carga.item
         readonly property bool current: owner._cur === slot
+        // El ancho en rem que pide el contenido con `ancho` (el lanzador en Paquetes); 0: el de
+        // panels.js.
+        readonly property real wide: carga.item && carga.item.ancho > 0 ? carga.item.ancho : 0
 
         x: current ? owner.f.inLeft : owner.f.ghostLeft
         y: owner.geo.abajo ? owner.height - height : 0
@@ -345,6 +348,10 @@ Item {
         clip: true
 
         onFullHChanged: {
+            if (current && owner.on)
+                owner.place();
+        }
+        onWideChanged: {
             if (current && owner.on)
                 owner.place();
         }

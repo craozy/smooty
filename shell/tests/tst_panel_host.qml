@@ -281,6 +281,18 @@ TestCase {
         compare(Panels.current, "");
     }
 
+    // El contenido pide otro ancho (el lanzador en Paquetes): el panel crece y vuelve.
+    function test_content_can_ask_for_its_width() {
+        Panels.toggle("run", "DP-1");
+        const p = panel();
+        tryCompare(p, "width", 34 * Config.em, 3000);
+        p.content.ancho = 40;
+        tryCompare(p, "width", 40 * Config.em, 3000);
+        tryCompare(p.content, "width", 40 * Config.em - 2.2 * Config.em, 3000);
+        p.content.ancho = 0;
+        tryCompare(p, "width", 34 * Config.em, 3000);
+    }
+
     function test_without_islands_opens_from_the_center() {
         barra.vacia = true;
         Panels.toggle("ctl", "DP-1");

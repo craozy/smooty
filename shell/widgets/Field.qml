@@ -17,6 +17,10 @@ FocusScope {
     property alias text: input.text
     // Supr no edita el texto: avisa con `deletePressed`, para borrar lo elegido en una lista.
     property bool passDelete: false
+    // Para una contraseña: no se ve lo escrito.
+    property bool password: false
+    // Lo escrito no sirvió (la contraseña): el borde en err.
+    property bool bad: false
     // Algo al final, adentro del campo (un botón): el texto no pasa por debajo.
     default property alias trailing: cola.data
 
@@ -57,8 +61,8 @@ FocusScope {
             radius: parent.radius
             color: "transparent"
             border.width: 2
-            border.color: field.th.pri
-            visible: input.activeFocus
+            border.color: field.bad ? field.th.err : field.th.pri
+            visible: input.activeFocus || field.bad
         }
     }
 
@@ -87,6 +91,7 @@ FocusScope {
         selectionColor: field.th.pri
         selectedTextColor: field.th.onpri
         selectByMouse: true
+        echoMode: field.password ? TextInput.Password : TextInput.Normal
         font: Qt.font({ family: Theme.family, pixelSize: Math.round(field.textSize * field.em), weight: 600 })
         onAccepted: field.accepted(text)
         Keys.onDeletePressed: event => field.suprimir(event)

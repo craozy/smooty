@@ -4,6 +4,8 @@ import "../../core"
 // Contenido de mentira para los tests del panel: lo que cargaría Dash.qml o Control.qml.
 Column {
     property var panel
+    // El ancho que pide, en rem (0: el del panel), como el lanzador en Paquetes.
+    property real ancho: 0
 
     spacing: .9 * Config.em
 

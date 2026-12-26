@@ -78,7 +78,9 @@ function initial() {
         // cómo termina: la clave nunca vuelve entera) y la última prueba de cada motor.
         ai: { ollama: '', models: [], cloud: '', provider: '', images: false },
         aiKeys: {},
-        aiTests: {}
+        aiTests: {},
+        // El ayudante de AUR que hay: 'paru', 'yay' o '' (ninguno).
+        pkgHelper: ''
     };
 }
 
@@ -279,6 +281,8 @@ function reduce(state, event) {
         tests[event.engine] = { busy: false, ok: !!event.ok, ms: event.ms || 0, error: event.error || '' };
         return Object.assign({}, state, { aiTests: tests });
     }
+    case 'pkg_helper':
+        return Object.assign({}, state, { pkgHelper: event.aur === 'paru' || event.aur === 'yay' ? event.aur : '' });
     // Las respuestas de cada pedido (`ai_delta`, `ai_done`, `ai_image`, `dictate`) no son
     // estado: Core las avisa con señales.
     // `logind` no es estado: Core lo avisa con una señal.

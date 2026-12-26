@@ -61,6 +61,8 @@ Singleton {
     property var ai: K.initial().ai
     property var aiKeys: K.initial().aiKeys
     property var aiTests: K.initial().aiTests
+    // El ayudante de AUR que hay: 'paru', 'yay' o '' (ninguno).
+    property string pkgHelper: K.initial().pkgHelper
     // `fuente:id` del último resultado que se tocó.
     property string webLast: ""
     // Ese resultado todavía baja y se va a poner de fondo al terminar.
@@ -90,6 +92,9 @@ Singleton {
     signal dictated(var ev)
     // El texto entero de una entrada del portapapeles (`clipText`): el evento, sin cambios.
     signal clipTexted(var ev)
+    // Paquetes: cada `pkg_results`, `pkg_pkgbuild`, `pkg_state` y `pkg_out`, sin cambios. Lo
+    // pedido termina siempre: si el núcleo no está o se reinicia, con error (ver `_pkgCortado`).
+    signal pkg(var ev)
     // El último error de cada fuente ({source: msg}), para que la sección lo muestre al abrirse
     // aunque haya llegado con ella cerrada (S4-R10). Se borra con el próximo pedido de ese tipo
     // (K.errorSource) o al cerrar el aviso (clearError).
@@ -110,6 +115,14 @@ Singleton {
     // Los textos del portapapeles pedidos a `clipText` que todavía no llegaron ("[id,pinned]").
     property var _clipPend: ({})
     property bool _dictando: false
+    // Paquetes: el `id` del último pedido, la búsqueda que espera resultados ({id, falta:
+    // [orígenes]}), la instalación que no terminó (su `id`, 0 si ninguna) y el PKGBUILD pedido.
+    property int _pkgId: 0
+    property var _pkgBusca: null
+    property int _pkgInst: 0
+    // Ya llegó algún estado de esa instalación: el núcleo leyó el pedido.
+    property bool _pkgInstOido: false
+    property string _pkgPkgb: ""
     // El último resultado que se tocó y todavía baja: {key, screen, punto}; `punto` es null si ya
     // no está su miniatura. Al terminar se pone de fondo; uno anterior, no.
     property var _eleccion: null
@@ -126,7 +139,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests", "pkgHelper"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -547,6 +560,106 @@ Singleton {
         return false;
     }
 
+    // ---------- paquetes ----------
+
+    // Busca `q` en los repos oficiales y en AUR: los resultados llegan por `pkg` con el `id` que
+    // devuelve, primero los oficiales.
+    function pkgSearch(q) {
+        const id = ++_pkgId;
+        _pkgBusca = { id: id, falta: ["repo", "aur"] };
+        if (!send({ cmd: "pkg_search", id: id, q: q }))
+            Qt.callLater(_pkgBuscaFin, id, I18n.t("El núcleo de Smooty no está corriendo."));
+        return id;
+    }
+
+    function pkgPkgbuild(name) {
+        _pkgPkgb = name;
+        if (!send({ cmd: "pkg_pkgbuild", name: name }))
+            Qt.callLater(_pkgPkgbFin, name, I18n.t("El núcleo de Smooty no está corriendo."));
+    }
+
+    // Vuelve a preguntar qué ayudante de AUR hay (llega a `pkgHelper`): paru o yay se pueden
+    // instalar sin reiniciar.
+    function pkgHelperCheck() {
+        send({ cmd: "pkg_helper" });
+    }
+
+    // Instala `name` (`origin`: 'repo' o 'aur'). La contraseña va directo al núcleo: no se guarda.
+    function pkgInstall(name, origin, password) {
+        const id = ++_pkgId;
+        _pkgInst = id;
+        _pkgInstOido = false;
+        if (!send({ cmd: "pkg_install", id: id, name: name, origin: origin, password: password }))
+            Qt.callLater(_pkgInstFin, id, I18n.t("El núcleo de Smooty no está corriendo."));
+        return id;
+    }
+
+    // Los orígenes de la búsqueda `id` que no llegaron terminan vacíos y con el error `msg`.
+    function _pkgBuscaFin(id, msg) {
+        const b = _pkgBusca;
+        if (!b || b.id !== id)
+            return;
+        for (const origin of b.falta)
+            _pkgEvento({ ev: "pkg_results", id: id, origin: origin, items: [], error: msg });
+    }
+
+    function _pkgPkgbFin(name, msg) {
+        if (_pkgPkgb === name)
+            _pkgEvento({ ev: "pkg_pkgbuild", name: name, text: "", error: msg });
+    }
+
+    function _pkgInstFin(id, msg) {
+        if (_pkgInst === id)
+            _pkgEvento({ ev: "pkg_state", id: id, state: "error", phase: "", pct: 0, error: msg, apps: [] });
+    }
+
+    // El núcleo se reinició: lo que esperaba ya no llega. Una instalación a medias no se sabe cómo
+    // terminó.
+    function _pkgCortado() {
+        const msg = I18n.t("Se reinició el núcleo de Smooty. Probá de nuevo.");
+        if (_pkgBusca)
+            _pkgBuscaFin(_pkgBusca.id, msg);
+        if (_pkgPkgb)
+            _pkgPkgbFin(_pkgPkgb, msg);
+        if (_pkgInst)
+            _pkgInstFin(_pkgInst, I18n.t("Se reinició el núcleo de Smooty y no se sabe cómo terminó la instalación."));
+    }
+
+    // Solo pasa lo que se espera: lo de una búsqueda vieja, un PKGBUILD que ya no se pide o una
+    // instalación que ya terminó (también la que se dio por terminada al reiniciarse) no llega.
+    function _pkgEvento(ev) {
+        switch (ev.ev) {
+        case "pkg_results": {
+            const b = _pkgBusca;
+            if (!b || b.id !== ev.id || b.falta.indexOf(ev.origin) < 0)
+                return true;
+            const falta = b.falta.filter(o => o !== ev.origin);
+            _pkgBusca = falta.length ? { id: b.id, falta: falta } : null;
+            break;
+        }
+        case "pkg_pkgbuild":
+            if (_pkgPkgb !== ev.name)
+                return true;
+            _pkgPkgb = "";
+            break;
+        case "pkg_state":
+            if (_pkgInst !== ev.id)
+                return true;
+            _pkgInstOido = true;
+            if (["ok", "error", "mal"].indexOf(ev.state) >= 0)
+                _pkgInst = 0;
+            break;
+        case "pkg_out":
+            if (_pkgInst !== ev.id)
+                return true;
+            break;
+        default:
+            return false;
+        }
+        pkg(ev);
+        return true;
+    }
+
     // Pantalla de inicio: el aspecto, y "Entrar sin contraseña" (la contraseña no se guarda).
     function greeterSync(look) {
         send({ cmd: "greeter_sync", look: look });
@@ -584,6 +697,10 @@ Singleton {
             failed(ev.source || "", ev.msg);
             if (ev.source === "palette" && _esperando)
                 endPreview();
+            // Un pedido que el núcleo no pudo leer (no dice cuál) con una instalación de la que
+            // no llegó nada: es ella, y si no termina queda probando la contraseña para siempre.
+            if (!ev.source && /^pedido inválido/.test(ev.msg) && _pkgInst && !_pkgInstOido)
+                _pkgInstFin(_pkgInst, I18n.t("El núcleo de Smooty no entendió el pedido de instalación."));
             // Los de la luz cálida nombran su programa o a ella (sys/night.rs y serve.rs).
             if (/wlsunset|hyprsunset|la luz cálida/.test(ev.msg))
                 _fallo = true;
@@ -602,7 +719,7 @@ Singleton {
             logind(ev.event);
             return;
         }
-        if (_aiEvento(ev))
+        if (_aiEvento(ev) || _pkgEvento(ev))
             return;
         if (ev.ev === "clip_text") {
             _clipTexto(ev);
@@ -648,6 +765,7 @@ Singleton {
             // Lo que se le pidió al núcleo anterior ya no va a llegar: queda con error.
             root._webCortado();
             root._aiCortado();
+            root._pkgCortado();
             // Las fuentes que se miran no dependen de config.json.
             for (const cmd of K.watchCommands(root._vistas))
                 root.send(cmd);

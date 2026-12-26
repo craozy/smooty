@@ -157,6 +157,28 @@ pub struct WebItem {
     pub have: String,
 }
 
+/// Un paquete encontrado en los repos oficiales (`repo` es el repo: `"core"`, `"extra"`…) o
+/// en AUR (`repo` es `"aur"`). `size` son los bytes instalados (solo los oficiales; 0 si no
+/// se sabe), `votes` los votos de AUR y `outdated` si en AUR lo marcaron desactualizado.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct PkgItem {
+    pub name: String,
+    pub version: String,
+    pub repo: String,
+    pub desc: String,
+    pub size: u64,
+    pub votes: u64,
+    pub installed: bool,
+    pub outdated: bool,
+}
+
+/// Una app que trajo un paquete: su nombre y su archivo `.desktop`.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct PkgApp {
+    pub name: String,
+    pub desktop: String,
+}
+
 /// Lo que el núcleo le manda a la shell.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "ev", rename_all = "snake_case")]
@@ -425,6 +447,40 @@ pub enum Event {
         text: String,
         error: String,
     },
+    /// Los paquetes de `origin` (`"repo"` o `"aur"`) para la búsqueda `id`: hasta 5, los que
+    /// empiezan con lo buscado primero. Con `error`, ese origen falló y `items` va vacío.
+    PkgResults {
+        id: u64,
+        origin: String,
+        items: Vec<PkgItem>,
+        error: String,
+    },
+    /// El ayudante de AUR instalado: `"paru"`, `"yay"` o `""`.
+    PkgHelper {
+        aur: String,
+    },
+    /// El PKGBUILD de un paquete de AUR (hasta 64 KiB), o el error.
+    PkgPkgbuild {
+        name: String,
+        text: String,
+        error: String,
+    },
+    /// Cómo va la instalación `id`. `state` es `"validando"`, `"mal"` (contraseña incorrecta:
+    /// no se corrió nada), `"corriendo"` (con `phase` y `pct`), `"ok"` (con las `apps` que
+    /// trajo) o `"error"`.
+    PkgState {
+        id: u64,
+        state: String,
+        phase: String,
+        pct: u8,
+        error: String,
+        apps: Vec<PkgApp>,
+    },
+    /// Una línea de la salida de la instalación `id`, sin colores ni secuencias de terminal.
+    PkgOut {
+        id: u64,
+        line: String,
+    },
 }
 
 impl Event {
@@ -649,6 +705,25 @@ pub enum Command {
     /// Empieza a escuchar (`on`) o termina y pasa a texto.
     Dictate {
         on: bool,
+    },
+    /// Busca paquetes: contesta `pkg_results` de los repos oficiales y después de AUR.
+    PkgSearch {
+        id: u64,
+        q: String,
+    },
+    /// Qué ayudante de AUR hay.
+    PkgHelper,
+    /// El PKGBUILD de un paquete de AUR.
+    PkgPkgbuild {
+        name: String,
+    },
+    /// Instala `name` de `origin` (`"repo"` o `"aur"`) con `sudo`; la contraseña es solo
+    /// para esta instalación.
+    PkgInstall {
+        id: u64,
+        name: String,
+        origin: String,
+        password: Secret,
     },
 }
 
@@ -1086,6 +1161,93 @@ mod tests {
             })
             .unwrap(),
             r#"{"ev":"web_download","source":"wallhaven","id":"3ll3wd","state":"listo","progress":1.0,"path":"/h/wallhaven-3ll3wd.jpg","msg":""}"#
+        );
+    }
+
+    #[test]
+    fn pkg_commands_parse_and_events_serialize() {
+        assert_eq!(
+            parse(r#"{"cmd":"pkg_search","id":4,"q":"btop"}"#),
+            Command::PkgSearch {
+                id: 4,
+                q: "btop".into()
+            }
+        );
+        assert_eq!(parse(r#"{"cmd":"pkg_helper"}"#), Command::PkgHelper);
+        assert_eq!(
+            parse(r#"{"cmd":"pkg_pkgbuild","name":"visual-studio-code-bin"}"#),
+            Command::PkgPkgbuild {
+                name: "visual-studio-code-bin".into()
+            }
+        );
+        let install = parse(
+            r#"{"cmd":"pkg_install","id":9,"name":"btop","origin":"repo","password":"clave-sudo"}"#,
+        );
+        assert_eq!(
+            install,
+            Command::PkgInstall {
+                id: 9,
+                name: "btop".into(),
+                origin: "repo".into(),
+                password: Secret("clave-sudo".into()),
+            }
+        );
+        // La contraseña no sale en `Debug`.
+        let debug = format!("{install:?}");
+        assert!(!debug.contains("clave-sudo"), "{debug}");
+
+        let item = PkgItem {
+            name: "btop".into(),
+            version: "1.4.5-1".into(),
+            repo: "extra".into(),
+            desc: "A monitor of resources".into(),
+            size: 1993216,
+            votes: 0,
+            installed: true,
+            outdated: false,
+        };
+        let json = |e: Event| serde_json::to_string(&e).unwrap();
+        assert_eq!(
+            json(Event::PkgResults {
+                id: 4,
+                origin: "repo".into(),
+                items: vec![item],
+                error: String::new(),
+            }),
+            r#"{"ev":"pkg_results","id":4,"origin":"repo","items":[{"name":"btop","version":"1.4.5-1","repo":"extra","desc":"A monitor of resources","size":1993216,"votes":0,"installed":true,"outdated":false}],"error":""}"#
+        );
+        assert_eq!(
+            json(Event::PkgHelper { aur: "paru".into() }),
+            r#"{"ev":"pkg_helper","aur":"paru"}"#
+        );
+        assert_eq!(
+            json(Event::PkgPkgbuild {
+                name: "x".into(),
+                text: "pkgname=x\n".into(),
+                error: String::new(),
+            }),
+            r#"{"ev":"pkg_pkgbuild","name":"x","text":"pkgname=x\n","error":""}"#
+        );
+        assert_eq!(
+            json(Event::PkgState {
+                id: 9,
+                state: "ok".into(),
+                phase: "instalando".into(),
+                pct: 100,
+                error: String::new(),
+                apps: vec![PkgApp {
+                    name: "btop++".into(),
+                    desktop: "/usr/share/applications/btop.desktop".into(),
+                }],
+            }),
+            r#"{"ev":"pkg_state","id":9,"state":"ok","phase":"instalando","pct":100,"error":"","apps":[{"name":"btop++","desktop":"/usr/share/applications/btop.desktop"}]}"#
+        );
+        assert_eq!(
+            json(Event::PkgOut {
+                id: 9,
+                line: "installing btop...".into(),
+            }),
+            r#"{"ev":"pkg_out","id":9,"line":"installing btop..."}"#
         );
     }
 

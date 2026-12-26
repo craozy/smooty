@@ -472,6 +472,7 @@ dependencies = [
  "flate2",
  "image",
  "resvg",
+ "rustix",
  "serde",
  "serde_json",
  "tar",

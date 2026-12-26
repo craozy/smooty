@@ -23,6 +23,7 @@ use crate::proto::{Command, Event, PaletteRequest, Secret};
 use crate::sys::clip::{self, ClipMsg};
 use crate::sys::logind::{self, LogindMsg};
 use crate::sys::night::{self, Night};
+use crate::sys::pkg::{self, Job, PkgMsg};
 use crate::sys::rec::{self, RecMsg};
 use crate::sys::ruido::{self, RuidoMsg};
 use crate::sys::sun::Locator;
@@ -614,6 +615,15 @@ fn spawn_web<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
     tx
 }
 
+/// Busca e instala paquetes en un hilo propio. No se lo espera al cerrar: una
+/// instalación puede tardar horas, y lo que emita después se descarta.
+fn spawn_pkg<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<PkgMsg> {
+    let (tx, rx) = mpsc::channel::<PkgMsg>();
+    let env = shared.env.clone();
+    thread::spawn(move || pkg::worker(env, rx, Arc::new(move |e| shared.emit(&e))));
+    tx
+}
+
 /// Atiende los pedidos de IA en un hilo propio (cada pedido en el suyo).
 fn spawn_ai<W: Write + Send + 'static>(
     shared: Arc<Shared<W>>,
@@ -622,6 +632,15 @@ fn spawn_ai<W: Write + Send + 'static>(
     let env = shared.env.clone();
     let worker = thread::spawn(move || ai::worker(env, rx, Arc::new(move |e| shared.emit(&e))));
     (tx, worker)
+}
+
+/// El pedido de una línea. Puede traer una contraseña (que en el pedido queda en un
+/// `Secret`): después de leerla se pone en cero `line`, la copia que da `split`. Lo que quedó
+/// en el búfer de `input`, y lo que dejó `split` al agrandar su vector, no se borra.
+fn read_request(line: &mut [u8]) -> serde_json::Result<Command> {
+    let command = serde_json::from_slice::<Command>(line);
+    cmd::wipe(line);
+    command
 }
 
 /// Atiende al compositor y a los pedidos que llegan por `input`, uno por línea, y
@@ -673,6 +692,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let (ruido, ruido_worker) = spawn_worker(shared.clone(), ruido::worker);
     let (walls, wall_worker) = spawn_worker(shared.clone(), wallpapers::worker);
     let webs = spawn_web(shared.clone());
+    let pkgs = spawn_pkg(shared.clone());
     let (ais, ai_worker) = spawn_ai(shared.clone());
     // No se espera al cerrar: a lo sumo deja una imagen a medio leer.
     let (previews, _) = spawn_worker(shared.clone(), preview::worker);
@@ -680,11 +700,11 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let bright = brightness::setter(emit);
 
     for line in input.split(b'\n') {
-        let Ok(line) = line else { break };
+        let Ok(mut line) = line else { break };
         if line.trim_ascii().is_empty() {
             continue;
         }
-        let command = match serde_json::from_slice::<Command>(&line) {
+        let command = match read_request(&mut line) {
             Ok(command) => command,
             Err(e) => {
                 shared.emit(&Event::error(format!("pedido inválido: {e}")));
@@ -927,6 +947,28 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::Dictate { on } => {
                 let _ = ais.send(AiMsg::Dictate(on));
             }
+            Command::PkgSearch { id, q } => {
+                let _ = pkgs.send(PkgMsg::Search { id, q });
+            }
+            Command::PkgHelper => {
+                let _ = pkgs.send(PkgMsg::Helper);
+            }
+            Command::PkgPkgbuild { name } => {
+                let _ = pkgs.send(PkgMsg::Pkgbuild(name));
+            }
+            Command::PkgInstall {
+                id,
+                name,
+                origin,
+                password,
+            } => {
+                let _ = pkgs.send(PkgMsg::Install(Job {
+                    id,
+                    name,
+                    origin,
+                    password,
+                }));
+            }
             Command::GreeterSync { look } => {
                 let _ = greeters.send(GreeterMsg::Sync(look));
             }
@@ -949,7 +991,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     feeds.stop_all();
     drop((
         palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
-        logind, ruido, walls, previews, webs, ais,
+        logind, ruido, walls, previews, webs, pkgs, ais,
     ));
     // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
@@ -985,6 +1027,19 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_lines_are_wiped_after_reading() {
+        let mut line =
+            br#"{"cmd":"pkg_install","id":1,"name":"btop","origin":"repo","password":"clave"}"#
+                .to_vec();
+        let command = read_request(&mut line).unwrap();
+        assert!(matches!(command, Command::PkgInstall { .. }));
+        assert!(line.iter().all(|&b| b == 0), "{line:?}");
+        let mut bad = b"{\"cmd\":\"otro\",\"password\":\"clave\"}".to_vec();
+        assert!(read_request(&mut bad).is_err());
+        assert!(bad.iter().all(|&b| b == 0));
+    }
 
     fn state(output: &str) -> State {
         State {

@@ -157,6 +157,22 @@ function withAi(hits, rows) {
     return rows[0].ai === 'act' || !hits.length ? rows.concat(hits.slice(0, 5)) : hits.slice(0, 5).concat(rows);
 }
 
+// El paquete de «instalar btop» (o «instalá», «instala», «install»), o '' si no es eso.
+function wanted(q) {
+    const m = /^\s*(instal(?:a|á|ar)|install)\s+([a-z0-9@._+-]+)\s*$/i.exec(String(q));
+    return m ? m[2] : '';
+}
+
+// Con «instalar btop», arriba de todo la fila que lo busca en Paquetes, como `runL` del prototipo.
+// Quedan seis como mucho.
+function withInstall(hits, q, t) {
+    const tr = t || I.es, name = wanted(q);
+    if (!name)
+        return hits;
+    const row = { t: tr('Buscar «{0}» en Paquetes', name), i: 'package_2', s: tr('Repos oficiales y AUR'), c: 0, icon: '', entry: null, pk: name };
+    return [row].concat(hits.slice(0, 5));
+}
+
 // Cómo abrir una app de terminal en `term`, el comando de la terminal elegida.
 function terminalCommand(command, term) {
     return ['sh', '-c', 'exec ' + (term || 'kitty') + ' -e "$@"', 'sh'].concat(Array.from(command));

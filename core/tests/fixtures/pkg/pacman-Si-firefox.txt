@@ -1,0 +1,99 @@
+Repository      : extra
+Name            : firefox
+Version         : 162.0.2-1
+Description     : Fast, Private & Safe Web Browser
+Architecture    : x86_64
+URL             : https://www.firefox.com/
+Licenses        : MPL-2.0
+Groups          : None
+Provides        : None
+Depends On      : alsa-lib  at-spi2-core  bash  cairo  dbus  ffmpeg  fontconfig  freetype2  gcc-libs  gdk-pixbuf2  glib2  glibc  gtk3  hicolor-icon-theme  libpulse  libx11  libxcb  libxcomposite  libxdamage  libxext  libxfixes  libxrandr  libxss  libxt  mime-types  nspr  nss  pango  ttf-font
+Optional Deps   : hunspell-en_US: Spell checking, American English
+                  libnotify: Notification integration
+                  networkmanager: Location detection via available WiFi networks
+                  speech-dispatcher: Text-to-Speech
+                  xdg-desktop-portal: Screensharing with Wayland
+Conflicts With  : None
+Replaces        : None
+Download Size   : 88.49 MiB
+Installed Size  : 308.14 MiB
+Packager        : Christian Hesse <eworm@archlinux.org>
+Build Date      : Sun 21 Dec 2026 01:03:45 PM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+
+Repository      : extra
+Name            : firefoxpwa
+Version         : 2.21.0-1
+Description     : A tool to install, manage and use Progressive Web Apps (PWAs) in Mozilla Firefox
+Architecture    : x86_64
+URL             : https://pwasforfirefox.filips.si/
+Licenses        : MPL-2.0
+Groups          : None
+Provides        : None
+Depends On      : gcc-libs  glibc  openssl
+Optional Deps   : firefox: Support for Mozilla Firefox
+Conflicts With  : None
+Replaces        : None
+Download Size   : 6.27 MiB
+Installed Size  : 25.96 MiB
+Packager        : Filip Štamcar <filips@archlinux.org>
+Build Date      : Wed 03 Dec 2026 09:12:30 AM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+
+Repository      : extra
+Name            : firefox-pgo-data
+Version         : 162.0.2-1
+Description     : PGO profile used to build Firefox
+Architecture    : x86_64
+URL             : https://www.firefox.com/
+Licenses        : MPL-2.0
+Groups          : None
+Provides        : None
+Depends On      : None
+Optional Deps   : None
+Conflicts With  : None
+Replaces        : None
+Download Size   : 128.14 MiB
+Installed Size  : 132.03 MiB
+Packager        : Christian Hesse <eworm@archlinux.org>
+Build Date      : Sun 21 Dec 2026 01:03:45 PM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+
+Repository      : extra
+Name            : firefox-tridactyl
+Version         : 1.25.0-1
+Description     : Replace Firefox's control mechanism with one modelled on Vim
+Architecture    : any
+URL             : https://github.com/tridactyl/tridactyl
+Licenses        : Apache-2.0
+Groups          : firefox-addons
+Provides        : None
+Depends On      : firefox
+Optional Deps   : None
+Conflicts With  : None
+Replaces        : None
+Download Size   : 5.19 MiB
+Installed Size  : 5.29 MiB
+Packager        : Daniel M. Capella <polyzen@archlinux.org>
+Build Date      : Fri 07 Nov 2026 04:21:10 PM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+
+Repository      : extra
+Name            : firefox-i18n-es-ar
+Version         : 162.0.2-1
+Description     : Spanish (Argentina) language pack for Firefox
+Architecture    : any
+URL             : https://www.mozilla.org/firefox/
+Licenses        : MPL-2.0
+Groups          : firefox-i18n
+Provides        : None
+Depends On      : None
+Optional Deps   : None
+Conflicts With  : None
+Replaces        : None
+Download Size   : 468.60 KiB
+Installed Size  : 521.24 KiB
+Packager        : Christian Hesse <eworm@archlinux.org>
+Build Date      : Sun 21 Dec 2026 01:10:02 PM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+

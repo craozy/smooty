@@ -1,6 +1,6 @@
 //! Lecturas y acciones sobre el sistema: uso, red, brillo, luz cálida, clima,
 //! portapapeles, grabación, fechas y archivos, logind, reducción de ruido, horario del
-//! sol, programas instalados, carpeta de fondos y fondos de la web.
+//! sol, programas instalados, carpeta de fondos, fondos de la web y paquetes.
 
 use std::any::Any;
 use std::io;
@@ -20,6 +20,7 @@ pub mod logind;
 pub mod net;
 pub mod night;
 pub mod pidfile;
+pub mod pkg;
 pub mod rec;
 pub mod ruido;
 pub mod stats;
