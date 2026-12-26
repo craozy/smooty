@@ -29,8 +29,8 @@ Item {
     // Hacia dónde se abre: 'l', 'c' o 'r'.
     readonly property string side: M.anchor(name, entry ? entry.zone : undefined)
     readonly property var geo: host ? host.geo : ({})
-    // Cuelga del borde de la pantalla, como el notch.
-    readonly property bool hang: M.hang(geo)
+    // Cuelga del borde de la pantalla, como el notch; los que van en el medio, nunca.
+    readonly property bool hang: M.hang(geo) && !(P.DF[name] && P.DF[name].mid)
     // Sale del notch entero, no de una isla.
     readonly property bool fromNotch: hang && !!entry && entry.zone === 1
     // Los colores del panel (ver `Theme.of`).

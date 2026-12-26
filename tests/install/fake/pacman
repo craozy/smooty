@@ -1,6 +1,6 @@
 #!/bin/sh
-# pacman de mentira: todo está en los repos salvo lo de $FAKE_NOT_IN_REPOS; nada está
-# instalado.
+# pacman de mentira: todo está en los repos salvo lo de $FAKE_NOT_IN_REPOS; solo está
+# instalado lo de $FAKE_INSTALLED, y `-T` da por cumplido además lo de $FAKE_PROVIDED.
 echo "pacman $*" >>"$FAKE_LOG"
 case $1 in
     -Si)
@@ -9,6 +9,18 @@ case $1 in
         done
         exit 0
         ;;
-    -Q | -Qi) exit 1 ;;
+    -Q | -Qi)
+        for p in ${FAKE_INSTALLED:-}; do
+            [ "$p" = "$2" ] && exit 0
+        done
+        exit 1
+        ;;
+    -T)
+        for p in ${FAKE_INSTALLED:-} ${FAKE_PROVIDED:-}; do
+            [ "$p" = "$2" ] && exit 0
+        done
+        echo "$2"
+        exit 127
+        ;;
 esac
 exit 0

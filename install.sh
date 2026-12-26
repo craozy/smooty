@@ -44,12 +44,13 @@ TODAY=$(date +%F)
 # los portales de Hyprland y de wlroots no dan; libsecret: `secret-tool`, que guarda las
 # claves de la IA en el llavero; wtype: escribe lo dictado; qt6-multimedia: reproduce los
 # fondos animados; pacman-contrib: `checkupdates`, que revisa las actualizaciones sin tocar
-# la base del sistema, y fakeroot, que `checkupdates` necesita y pacman-contrib no trae).
+# la base del sistema, y fakeroot, que `checkupdates` necesita y pacman-contrib no trae;
+# power-profiles-daemon: el perfil de energía de Ajustes y del modo juego).
 PAQUETES=(
     grim wl-clipboard cliphist curl wf-recorder wlsunset xdg-utils
     networkmanager pipewire wireplumber libpulse glib2 diffutils
     xdg-desktop-portal-gtk libsecret wtype qt6-multimedia pacman-contrib fakeroot
-    ttf-jetbrains-mono ttf-nunito ttf-material-symbols-variable
+    power-profiles-daemon ttf-jetbrains-mono ttf-nunito ttf-material-symbols-variable
 )
 # Solo con la pantalla de inicio: greetd y su respaldo.
 PAQUETES_GREETER=(greetd greetd-tuigreet)
@@ -147,6 +148,15 @@ tiene_copia() {
 # Si $1 está en el PATH.
 hay() { command -v "$1" >/dev/null 2>&1; }
 
+# Saca el paquete $1 de PAQUETES.
+sin_paquete() {
+    local quedan=() p
+    for p in "${PAQUETES[@]}"; do
+        [[ $p == "$1" ]] || quedan+=("$p")
+    done
+    PAQUETES=("${quedan[@]}")
+}
+
 # La carpeta de los temporales que copia sudo, como `files::private_runtime_dir`, en
 # TEMPORALES: `$XDG_RUNTIME_DIR/smooty/install`, solo si nadie más que la persona puede
 # tocarla (carpetas de verdad, no enlaces, suyas y sin permisos para los demás). Sin
@@ -242,6 +252,14 @@ PACMAN=(sudo pacman -S --needed)
 ((YES)) && PACMAN+=(--noconfirm)
 # Con rustup ya hay cargo: el paquete rust chocaría.
 hay cargo || PAQUETES=(rust "${PAQUETES[@]}")
+# power-profiles-daemon choca con tlp (pacman cortaría todo) y tuned-ppd ya da lo mismo: con
+# cualquiera de los dos no se pide.
+if pacman -Q tlp >/dev/null 2>&1; then
+    aviso "Está tlp, que choca con power-profiles-daemon: no se instala, y el perfil de energía de Ajustes queda desactivado."
+    sin_paquete power-profiles-daemon
+elif pacman -T power-profiles-daemon >/dev/null 2>&1; then
+    sin_paquete power-profiles-daemon
+fi
 [[ " ${COMPOSITORES[*]} " == *" mango "* ]] && PAQUETES+=("${PAQUETES_MANGO[@]}")
 ((GREETER)) && PAQUETES=("${PAQUETES_GREETER[@]}" "${PAQUETES[@]}")
 run "${PACMAN[@]}" "${PAQUETES[@]}" || corta "pacman no pudo instalar los paquetes. No se tocó nada más."

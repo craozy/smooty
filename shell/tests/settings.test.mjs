@@ -9,13 +9,18 @@ const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.met
 
 // Evalúa una expresión JS del prototipo.
 const proto = src => new Function(`return (${src})`)();
+// Lo que el prototipo suma con la tanda 4: la sección Ventanas, al final de Personalización.
+const t4sec = proto(html.match(/^SEC\.push\((\[.*?\])\);SG\[0\]\[1\]\.push\('ventanas'\);$/m)[1]);
 
 test('sec_and_files_match_prototype', () => {
-    const SEC = proto(html.match(/^const SEC=(\[.*?\]);/m)[1]);
-    // Mouse y Terminal no están en el prototipo.
-    assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), SEC);
+    const SEC = proto(html.match(/^const SEC=(\[.*?\]);/m)[1]).concat([t4sec]);
+    // Mouse y Terminal no están en el prototipo; Ventanas va en el orden de su grupo.
+    const order = plain(S.GROUPS).flatMap(g => g[1]);
+    const byGroup = l => l.slice().sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+    assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), byGroup(SEC));
+    assert.deepEqual(t4sec, ['ventanas', 'Ventanas', 'select_window']);
     const files = {
-        pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', modulos: 'Modulos', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
+        ventanas: 'Ventanas', pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', modulos: 'Modulos', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
         bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', ia: 'IA', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
     };
     assert.deepEqual(Object.keys(plain(S.FILES)), Object.keys(files));
@@ -28,11 +33,12 @@ test('sec_and_files_match_prototype', () => {
 
 test('groups_follow_the_prototype_and_cover_every_section', () => {
     assert.deepEqual(plain(S.GROUPS), [
-        ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
+        ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento', 'ventanas']],
         ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
         ['Sistema', ['avisos', 'atajos', 'energia', 'ia', 'apps', 'terminal', 'sistema']]
     ]);
     const SG = proto(html.match(/^const SG=(\[.*?\]);/m)[1]);
+    SG[0][1].push('ventanas');
     // Mouse y Terminal no están en el prototipo.
     assert.deepEqual(plain(S.GROUPS).map(([t, a]) => [t, a.filter(k => !['mouse', 'terminal'].includes(k))]), SG);
     // Las secciones van en el orden de los grupos, cada una en uno solo.
@@ -48,7 +54,7 @@ test('search_still_reaches_every_section', () => {
 test('idx_is_the_prototype_one_plus_stage_four', () => {
     const IDX = proto(html.match(/^const IDX=(\[.*?\]);/m)[1]);
     // Lo que el prototipo suma después con la tanda 3.
-    const t3 = proto('[' + html.match(/^IDX\.push\((.*)\);$/m)[1] + ']');
+    const [t3, t4] = [...html.matchAll(/^IDX\.push\((.*)\);$/gm)].map(m => proto('[' + m[1] + ']'));
     const extra = [
         ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
         ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
@@ -62,7 +68,9 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     // El tercer dato del prototipo es la tarjeta de Módulos (o la pestaña Web) a la que salta.
     // Por ahora solo Wallhaven: "Wallhaven y Wallhalla" del prototipo es "Wallhaven".
     const idx = IDX.map(x => x[0] === 'Wallhaven y Wallhalla' ? ['Wallhaven', ...x.slice(1)] : x);
-    assert.deepEqual(plain(S.IDX), [...idx, ...extra, ...t3]);
+    // La tanda 4 entera: Alt + Tab, los emojis, la chuleta y el modo juego.
+    assert.equal(t4.length, 12);
+    assert.deepEqual(plain(S.IDX), [...idx, ...extra, ...t3, ...t4]);
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
@@ -71,6 +79,12 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
             assert.equal(tab, 'apariencia', label);
         else if (['iamotor', 'ialocal', 'ianube', 'iapriv', 'iafun'].includes(card))
             assert.equal(tab, 'ia', label);
+        else if (card === 'altab')
+            assert.equal(tab, 'ventanas', label);
+        else if (card === 'emo')
+            assert.equal(tab, 'atajos', label);
+        else if (card === 'gm')
+            assert.equal(tab, 'energia', label);
         else if (card !== undefined) {
             assert.equal(tab, 'modulos', label);
             assert.ok(card in S.ST, label);

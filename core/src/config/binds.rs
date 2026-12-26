@@ -1,10 +1,11 @@
 //! La lista de atajos y sus líneas en cada compositor.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use super::Apps;
 use super::hyprland_lua;
-use super::keys::{self, Combo};
+use super::keys::{self, Combo, Mod};
 use crate::compositor::Kind;
 use crate::proto::BindAction;
 
@@ -18,6 +19,21 @@ pub struct Action {
     pub keys: &'static str,
     /// La fila edita solo los modificadores (espacios y flechas).
     pub mods_only: bool,
+    /// Otra combinación fija que hace lo mismo (`""`, ninguna): la chuleta también abre con
+    /// Super + F1, porque en las distribuciones latinas la `/` va con Mayús. Nunca le gana
+    /// a una fila.
+    pub also: &'static str,
+    /// Fila agregada después: pierde los choques con las de antes (si la persona ya usaba
+    /// esa combinación, queda la suya), aunque se muestre antes.
+    pub yields: bool,
+    /// La llamada de la misma combinación con Mayús (`""`, ninguna): Alt + Mayús + Tab
+    /// vuelve. Como `also`, nunca le gana a una fila.
+    pub shifted: &'static str,
+    /// La llamada al soltar cualquier modificador de la combinación (`""`, ninguna): la
+    /// shell se entera de que se soltó Alt aunque todavía no tenga el teclado. Solo en
+    /// Hyprland: Sway y Mango descartan el atajo al soltar si en el medio se tocó otra tecla
+    /// (Tab), y Niri no los tiene.
+    pub release: &'static str,
 }
 
 /// Las acciones, en el orden en que se muestran.
@@ -54,12 +70,19 @@ pub const ACTIONS: &[Action] = &[
     // Empieza a escuchar y otra vez termina: no todos los compositores avisan al soltar.
     action("dictado", "Dictado", "shell", "Super + H"),
     action("ajustes", "Ajustes", "shell", "Super + ,"),
-    action(
-        "cerrar",
-        "Cerrar la ventana activa",
-        "ventanas",
-        "Super + Q",
-    ),
+    // Los de la tanda 4 ceden: si alguien ya usaba esa combinación en otra fila, gana la suya.
+    action("emojis", "Selector de emojis", "shell", "Super + .").yields(),
+    action("atajos", "Chuleta de atajos", "shell", "Super + /")
+        .yields()
+        .also("Super + F1"),
+    action("juego", "Modo juego", "shell", "Super + G").yields(),
+    // Abre el selector; mientras está abierto, la shell toma el teclado para ver cuándo se
+    // suelta Alt, pero el compositor igual ataja Alt + Tab: cada vez pasa a la siguiente.
+    action("alttab", "Cambiar de ventana", "ventanas", "Alt + Tab")
+        .yields()
+        .shifted("alttab prev")
+        .release("alttab release"),
+    action("cerrar", "Cerrar la ventana", "ventanas", "Super + Q"),
     action("completa", "Pantalla completa", "ventanas", "Super + F"),
     action(
         "flotante",
@@ -96,6 +119,41 @@ const fn action(
         group,
         keys,
         mods_only: false,
+        also: "",
+        yields: false,
+        shifted: "",
+        release: "",
+    }
+}
+
+impl Action {
+    /// La acción con otra combinación fija (ver `also`).
+    const fn also(self, keys: &'static str) -> Action {
+        Action { also: keys, ..self }
+    }
+
+    /// La acción con otra llamada para la combinación con Mayús (ver `shifted`).
+    const fn shifted(self, call: &'static str) -> Action {
+        Action {
+            shifted: call,
+            ..self
+        }
+    }
+
+    /// La acción con una llamada al soltar el modificador (ver `release`).
+    const fn release(self, call: &'static str) -> Action {
+        Action {
+            release: call,
+            ..self
+        }
+    }
+
+    /// La acción como fila agregada después (ver `yields`).
+    const fn yields(self) -> Action {
+        Action {
+            yields: true,
+            ..self
+        }
     }
 }
 
@@ -126,6 +184,7 @@ pub fn actions(_kind: Option<Kind>) -> Vec<BindAction> {
             group: a.group.into(),
             keys: a.keys.into(),
             mods_only: a.mods_only,
+            also: a.also.into(),
         })
         .collect()
 }
@@ -157,7 +216,11 @@ fn lines_in(
     let mut errors = Vec::new();
     // Qué fila usa cada combinación. Repetir una hace que Niri rechace todo el archivo.
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
-    for action in ACTIONS {
+    // Las filas escritas, con su combinación, para sumarles después sus líneas fijas.
+    let mut written: Vec<(&Action, &str)> = Vec::new();
+    // Las filas nuevas pierden los choques con las de antes, se muestren donde se muestren.
+    let rows = ACTIONS.iter().filter(|a| !a.yields);
+    for action in rows.chain(ACTIONS.iter().filter(|a| a.yields)) {
         let keys = overrides.get(action.id).map_or(action.keys, String::as_str);
         match action_lines(kind, lua, action, keys, apps) {
             Ok(new) => match new.iter().find_map(|(combo, _)| used.get(combo)) {
@@ -170,12 +233,93 @@ fn lines_in(
                         used.insert(combo, action.label);
                         lines.push(line);
                     }
+                    written.push((action, keys));
                 }
             },
             Err(e) => errors.push(format!("{}: {e}", action.label)),
         }
     }
+    // Las líneas fijas de más van al final: nunca le ganan a una fila. Si ya están tomadas
+    // (por cualquier fila, también la misma), se saltean sin aviso.
+    for (action, keys) in written {
+        for (combo, line) in extra_lines(kind, lua, action, keys, apps) {
+            if let Entry::Vacant(free) = used.entry(combo) {
+                free.insert(action.label);
+                lines.push(line);
+            }
+        }
+    }
     (lines, errors)
+}
+
+/// Las líneas fijas de más de una fila escrita con `keys`, cada una con su combinación: la
+/// segunda combinación (`also`), la misma con Mayús (`shifted`) y, en Hyprland, soltar
+/// cada uno de sus modificadores (`release`).
+fn extra_lines(
+    kind: Kind,
+    lua: bool,
+    action: &Action,
+    keys: &str,
+    apps: &Apps,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if !action.also.is_empty() {
+        out.extend(action_lines(kind, lua, action, action.also, apps).unwrap_or_default());
+    }
+    // Lo demás sale de una combinación sola, no de las filas de flechas o espacios.
+    if action.mods_only {
+        return out;
+    }
+    let Ok(combo) = keys::parse(keys) else {
+        return out;
+    };
+    let call = |c: &str| format!("qs -c smooty ipc call {c}");
+    if !action.shifted.is_empty() && !combo.mods.contains(&Mod::Shift) {
+        let mut mods = combo.mods.clone();
+        mods.push(Mod::Shift);
+        mods.sort();
+        let shifted = Combo {
+            mods,
+            key: combo.key.clone(),
+        };
+        if let Ok(mut rendered) = keys::render(kind, &shifted) {
+            let run = Run::Exec(call(action.shifted));
+            let line = if lua {
+                rendered = lua_combo(&rendered);
+                lua_line(&rendered, &run)
+            } else {
+                line(kind, &rendered, &run)
+            };
+            out.push((rendered, line));
+        }
+    }
+    if !action.release.is_empty() && kind == Kind::Hyprland {
+        let command = call(action.release);
+        // Soltar cualquiera de los modificadores de la combinación, izquierdo o derecho.
+        let keys = combo.mods.iter().flat_map(|m| match m {
+            Mod::Super => ["Super_L", "Super_R"],
+            Mod::Ctrl => ["Control_L", "Control_R"],
+            Mod::Alt => ["Alt_L", "Alt_R"],
+            Mod::Shift => ["Shift_L", "Shift_R"],
+        });
+        for key in keys {
+            // `n`: la tecla igual les llega a las apps (si no, Alt dejaría de andar en ellas).
+            // `i`: vale con otros modificadores todavía apretados (Mayús, después de
+            // Alt + Mayús + Tab).
+            let line = if lua {
+                format!(
+                    "hl.bind({}, hl.dsp.exec_cmd({}), {{ release = true, non_consuming = true, ignore_mods = true }})",
+                    hyprland_lua::string(key),
+                    hyprland_lua::string(&command)
+                )
+            } else {
+                format!("bindrni = , {key}, exec, {command}")
+            };
+            // Al soltar no choca con las de apretar.
+            out.push((format!("soltar {key}"), line));
+        }
+    }
+    out
 }
 
 /// Las combinaciones de una fila: una, o una por flecha o espacio.
@@ -272,6 +416,10 @@ fn run(kind: Kind, lua: bool, id: &str, i: usize, apps: &Apps) -> Result<Run, St
         "asistente" => ipc("panel toggle ai"),
         "dictado" => ipc("dictate toggle"),
         "ajustes" => ipc("settings toggle"),
+        "emojis" => ipc("emojis toggle"),
+        "atajos" => ipc("atajos toggle"),
+        "juego" => ipc("juego toggle"),
+        "alttab" => ipc("alttab next"),
         _ if lua => Ok(Run::Native(native_lua(id, i))),
         _ => Ok(Run::Native(native(kind, id, i))),
     }
@@ -454,6 +602,10 @@ mod tests {
                 "asistente",
                 "dictado",
                 "ajustes",
+                "emojis",
+                "atajos",
+                "juego",
+                "alttab",
                 "cerrar",
                 "completa",
                 "flotante",
@@ -468,6 +620,24 @@ mod tests {
         assert_eq!(list[13].keys, "Super + A");
         assert_eq!(list[14].keys, "Super + H");
         assert_eq!(list[15].keys, "Super + ,");
+        // Los de la tanda 4, con los textos del prototipo.
+        let row = |id: &str| list.iter().find(|a| a.id == id).unwrap();
+        for (id, label, group, keys) in [
+            ("emojis", "Selector de emojis", "shell", "Super + ."),
+            ("atajos", "Chuleta de atajos", "shell", "Super + /"),
+            ("juego", "Modo juego", "shell", "Super + G"),
+            ("alttab", "Cambiar de ventana", "ventanas", "Alt + Tab"),
+            ("cerrar", "Cerrar la ventana", "ventanas", "Super + Q"),
+            ("completa", "Pantalla completa", "ventanas", "Super + F"),
+            ("foco", "Mover el foco", "ventanas", "Super"),
+        ] {
+            let a = row(id);
+            assert_eq!(
+                (a.label.as_str(), a.group.as_str(), a.keys.as_str()),
+                (label, group, keys),
+                "{id}"
+            );
+        }
         assert_eq!(
             list.iter()
                 .filter(|a| a.mods_only)
@@ -479,10 +649,33 @@ mod tests {
     }
 
     #[test]
+    fn actions_carry_the_fixed_second_combo() {
+        // La shell muestra Super + F1 en el pie de la chuleta: le llega con la fila.
+        let list = actions(None);
+        let row = |id: &str| list.iter().find(|a| a.id == id).unwrap();
+        assert_eq!(row("atajos").also, "Super + F1");
+        assert!(
+            list.iter()
+                .filter(|a| a.id != "atajos")
+                .all(|a| a.also.is_empty()),
+            "{list:#?}"
+        );
+        // Y se serializa para la shell.
+        let json = serde_json::to_value(row("atajos")).unwrap();
+        assert_eq!(json["also"], "Super + F1");
+    }
+
+    #[test]
     fn every_default_renders_everywhere() {
         for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
-            // 20 filas sueltas, 2 de 4 flechas y 2 de 9 espacios.
-            assert_eq!(built(kind, &[]).len(), 20 + 2 * 4 + 2 * 9);
+            // 24 filas sueltas, más Super + F1 de la chuleta y Alt + Mayús + Tab; en Hyprland
+            // también soltar Alt. 2 filas de 4 flechas y 2 de 9 espacios.
+            let release = 2 * usize::from(kind == Kind::Hyprland);
+            assert_eq!(
+                built(kind, &[]).len(),
+                24 + 2 + release + 2 * 4 + 2 * 9,
+                "{kind:?}"
+            );
         }
     }
 
@@ -571,12 +764,254 @@ mod tests {
             ("Mod4+a", "panel toggle ai"),
             ("Mod4+h", "dictate toggle"),
             ("Mod4+comma", "settings toggle"),
+            ("Mod4+period", "emojis toggle"),
+            ("Mod4+slash", "atajos toggle"),
+            ("Mod4+F1", "atajos toggle"),
+            ("Mod4+g", "juego toggle"),
+            ("Mod1+Tab", "alttab next"),
         ] {
             has(
                 &l,
                 &format!("bindsym {combo} exec qs -c smooty ipc call {call}"),
             );
         }
+    }
+
+    #[test]
+    fn new_rows_in_each_compositor() {
+        let call = |c: &str| format!("qs -c smooty ipc call {c}");
+        let h = built(Kind::Hyprland, &[]);
+        has(
+            &h,
+            &format!("bind = ALT, Tab, exec, {}", call("alttab next")),
+        );
+        has(
+            &h,
+            &format!("bind = SUPER, period, exec, {}", call("emojis toggle")),
+        );
+        has(
+            &h,
+            &format!("bind = SUPER, slash, exec, {}", call("atajos toggle")),
+        );
+        has(
+            &h,
+            &format!("bind = SUPER, F1, exec, {}", call("atajos toggle")),
+        );
+        has(
+            &h,
+            &format!("bind = SUPER, G, exec, {}", call("juego toggle")),
+        );
+
+        let n = built(Kind::Niri, &[]);
+        let spawn = |c: &str| format!(r#"{{ spawn "sh" "-c" "{}"; }}"#, call(c));
+        has(&n, &format!("Alt+Tab {}", spawn("alttab next")));
+        has(&n, &format!("Super+period {}", spawn("emojis toggle")));
+        has(&n, &format!("Super+slash {}", spawn("atajos toggle")));
+        has(&n, &format!("Super+F1 {}", spawn("atajos toggle")));
+        has(&n, &format!("Super+G {}", spawn("juego toggle")));
+
+        let m = built(Kind::Mango, &[]);
+        has(&m, &format!("bind=ALT,Tab,spawn,{}", call("alttab next")));
+        has(
+            &m,
+            &format!("bind=SUPER,period,spawn,{}", call("emojis toggle")),
+        );
+        has(
+            &m,
+            &format!("bind=SUPER,slash,spawn,{}", call("atajos toggle")),
+        );
+        has(
+            &m,
+            &format!("bind=SUPER,F1,spawn,{}", call("atajos toggle")),
+        );
+        has(&m, &format!("bind=SUPER,g,spawn,{}", call("juego toggle")));
+
+        let (lua, errors) = lua_lines(&over(&[]), &apps());
+        assert_eq!(errors, Vec::<String>::new());
+        has(
+            &lua,
+            &format!(
+                "hl.bind(\"ALT + Tab\", hl.dsp.exec_cmd(\"{}\"))",
+                call("alttab next")
+            ),
+        );
+        has(
+            &lua,
+            &format!(
+                "hl.bind(\"SUPER + F1\", hl.dsp.exec_cmd(\"{}\"))",
+                call("atajos toggle")
+            ),
+        );
+    }
+
+    #[test]
+    fn second_combo_follows_its_row() {
+        // Cambiar la chuleta deja Super + F1; si otra fila ya usa F1, esa queda y la
+        // chuleta pierde solo la segunda, sin aviso (no la eligió la persona).
+        let l = built(Kind::Sway, &[("atajos", "Super + K")]);
+        has(
+            &l,
+            "bindsym Mod4+k exec qs -c smooty ipc call atajos toggle",
+        );
+        has(
+            &l,
+            "bindsym Mod4+F1 exec qs -c smooty ipc call atajos toggle",
+        );
+        assert!(!l.iter().any(|l| l.starts_with("bindsym Mod4+slash ")));
+
+        let l = built(Kind::Sway, &[("ctl", "Super + F1")]);
+        has(
+            &l,
+            "bindsym Mod4+F1 exec qs -c smooty ipc call panel toggle ctl",
+        );
+        has(
+            &l,
+            "bindsym Mod4+slash exec qs -c smooty ipc call atajos toggle",
+        );
+        assert_eq!(
+            l.iter()
+                .filter(|l| l.starts_with("bindsym Mod4+F1 "))
+                .count(),
+            1
+        );
+
+        // Si la chuleta pasa a Super + F1, va una sola vez.
+        let l = built(Kind::Niri, &[("atajos", "Super + F1")]);
+        assert_eq!(l.iter().filter(|l| l.starts_with("Super+F1 ")).count(), 1);
+
+        // Super + F1 nunca le gana a una fila: una de más abajo que lo quiere se lo queda,
+        // y la chuleta sigue con Super + /.
+        let l = built(Kind::Sway, &[("salir", "Super + F1")]);
+        has(&l, "bindsym Mod4+F1 exit");
+        has(
+            &l,
+            "bindsym Mod4+slash exec qs -c smooty ipc call atajos toggle",
+        );
+        assert_eq!(
+            l.iter()
+                .filter(|l| l.starts_with("bindsym Mod4+F1 "))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn alttab_goes_back_and_hears_alt_released() {
+        let call = |c: &str| format!("qs -c smooty ipc call {c}");
+        let h = built(Kind::Hyprland, &[]);
+        has(
+            &h,
+            &format!("bind = ALT SHIFT, Tab, exec, {}", call("alttab prev")),
+        );
+        // Soltar Alt (izquierdo o derecho), sin quitárselo a las apps (`n`) y con cualquier
+        // otro modificador apretado (`i`: Mayús sigue abajo después de Alt + Mayús + Tab):
+        // si se suelta antes de que la shell tome el teclado, igual se entera.
+        let released: Vec<_> = h.iter().filter(|l| l.contains("alttab release")).collect();
+        assert_eq!(
+            released,
+            [
+                &format!("bindrni = , Alt_L, exec, {}", call("alttab release")),
+                &format!("bindrni = , Alt_R, exec, {}", call("alttab release")),
+            ]
+        );
+        let (lua, errors) = lua_lines(&over(&[]), &apps());
+        assert_eq!(errors, Vec::<String>::new());
+        has(
+            &lua,
+            &format!(
+                "hl.bind(\"ALT + SHIFT + Tab\", hl.dsp.exec_cmd(\"{}\"))",
+                call("alttab prev")
+            ),
+        );
+        for key in ["Alt_L", "Alt_R"] {
+            has(
+                &lua,
+                &format!(
+                    "hl.bind(\"{key}\", hl.dsp.exec_cmd(\"{}\"), {{ release = true, non_consuming = true, ignore_mods = true }})",
+                    call("alttab release")
+                ),
+            );
+        }
+
+        // Sway, Niri y Mango: solo volver. Sus atajos al soltar no sirven acá (Sway y Mango
+        // los descartan si se tocó otra tecla en el medio, como Tab; Niri no los tiene).
+        let s = built(Kind::Sway, &[]);
+        has(
+            &s,
+            &format!("bindsym Mod1+Shift+Tab exec {}", call("alttab prev")),
+        );
+        let n = built(Kind::Niri, &[]);
+        has(
+            &n,
+            &format!(
+                r#"Alt+Shift+Tab {{ spawn "sh" "-c" "{}"; }}"#,
+                call("alttab prev")
+            ),
+        );
+        let m = built(Kind::Mango, &[]);
+        has(
+            &m,
+            &format!("bind=ALT+SHIFT,Tab,spawn,{}", call("alttab prev")),
+        );
+        for lines in [&s, &n, &m] {
+            assert!(
+                !lines.iter().any(|l| l.contains("alttab release")),
+                "{lines:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn alttab_extras_follow_the_row_and_yield() {
+        let call = |c: &str| format!("qs -c smooty ipc call {c}");
+        // Con Super + Tab, volver es Super + Mayús + Tab y se escucha soltar Super.
+        let h = built(Kind::Hyprland, &[("alttab", "Super + Tab")]);
+        has(
+            &h,
+            &format!("bind = SUPER SHIFT, Tab, exec, {}", call("alttab prev")),
+        );
+        has(
+            &h,
+            &format!("bindrni = , Super_L, exec, {}", call("alttab release")),
+        );
+        // Con dos modificadores, soltar cualquiera de los dos.
+        let h = built(Kind::Hyprland, &[("alttab", "Ctrl + Alt + Tab")]);
+        let released: Vec<_> = h
+            .iter()
+            .filter(|l| l.contains("alttab release"))
+            .map(|l| l.split(", ").nth(1).unwrap())
+            .collect();
+        assert_eq!(released, ["Control_L", "Control_R", "Alt_L", "Alt_R"]);
+        // Si otra fila usa Alt + Mayús + Tab, queda esa, sin aviso.
+        let (l, errors) = lines(Kind::Sway, &over(&[("ctl", "Alt + Mayús + Tab")]), &apps());
+        assert_eq!(errors, Vec::<String>::new());
+        has(
+            &l,
+            &format!("bindsym Mod1+Shift+Tab exec {}", call("panel toggle ctl")),
+        );
+        assert!(!l.iter().any(|l| l.contains("alttab prev")));
+    }
+
+    #[test]
+    fn new_rows_lose_to_the_rows_from_before() {
+        // Las filas de la tanda 4 pierden los choques con las de antes, aunque se muestren
+        // primero: si la persona ya usaba esa combinación, queda la suya.
+        let (l, errors) = lines(
+            Kind::Sway,
+            &over(&[("cerrar", "Alt + Tab"), ("salir", "Super + G")]),
+            &apps(),
+        );
+        has(&l, "bindsym Mod1+Tab kill");
+        has(&l, "bindsym Mod4+g exit");
+        assert!(!l.iter().any(|l| l.contains("alttab next")));
+        assert!(!l.iter().any(|l| l.contains("juego toggle")));
+        assert_eq!(
+            errors,
+            [
+                "Modo juego: la combinación ya la usa Salir de la sesión",
+                "Cambiar de ventana: la combinación ya la usa Cerrar la ventana",
+            ]
+        );
     }
 
     #[test]
@@ -659,7 +1094,7 @@ mod tests {
             assert!(!l.iter().any(|l| l == close), "{l:#?}");
             assert_eq!(
                 errors,
-                ["Cerrar la ventana activa: la combinación ya la usa Launcher"]
+                ["Cerrar la ventana: la combinación ya la usa Launcher"]
             );
         }
     }

@@ -161,7 +161,7 @@ test('stage_four_defaults', () => {
         assert.equal(clean({ [k]: 'x' })[k], 'x', k);
         assert.equal(clean({ [k]: 3 })[k], '', k);
     }
-    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'favoritos', 'fondosEspacio', 'ia', 'iaPal', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'favoritos', 'fondosEspacio', 'gmPrev', 'ia', 'iaPal', 'juegos', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
 });
 
 test('per_workspace_wallpaper_keys', () => {

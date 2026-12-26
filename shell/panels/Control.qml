@@ -127,6 +127,12 @@ Column {
         }
     }
 
+    // El modo juego, a lo ancho debajo de los mosaicos (`gmTile` del prototipo).
+    JuegoTile {
+        objectName: "juego"
+        width: control.width
+    }
+
     // Los auriculares conectados que informan batería, como `hpCard` del prototipo: BlueZ da un
     // solo porcentaje (sin el de cada lado ni el del estuche).
     Rectangle {

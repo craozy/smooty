@@ -122,6 +122,33 @@ Column {
         onTriggered: seccion.stop()
     }
 
+    // La chuleta (Super + /) sale de esta misma lista.
+    Item {
+        objectName: "chuleta"
+        width: seccion.width
+        height: Math.max(chuletaTexto.implicitHeight, verChuleta.height)
+
+        Label {
+            id: chuletaTexto
+            x: .3 * Config.em
+            width: parent.width - x - verChuleta.width - Config.em
+            anchors.verticalCenter: parent.verticalCenter
+            text: I18n.t("La chuleta de atajos se arma con esta misma lista.")
+            dim: true
+            wrapMode: Text.Wrap
+        }
+
+        Btn {
+            id: verChuleta
+            objectName: "ver-chuleta"
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            icon: Ia.iconos ? "keyboard" : ""
+            text: I18n.t("Ver la chuleta")
+            onClicked: Panels.toggle("keys", Settings.screen)
+        }
+    }
+
     Consent {}
 
     // Si no se pudo empezar o terminar la captura de teclas, o cambiar el teclado.
@@ -191,4 +218,7 @@ Column {
             }
         }
     }
+
+    // El selector de emojis: escribir o copiar, el tono y los recientes.
+    EmojisAjustes {}
 }

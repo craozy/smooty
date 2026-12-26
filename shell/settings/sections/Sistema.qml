@@ -20,16 +20,20 @@ Column {
     // Aparte, para que el campo se actualice solo si cambia la ciudad y no pise lo que se escribe.
     readonly property string ciudad: c.city
     // Lo que vuelve al estado inicial: la apariencia (también apaga la rotación de fondos) y la barra,
-    // con los ajustes de sus módulos.
+    // con los ajustes de sus módulos, Alt + Tab, los emojis y las opciones del modo juego (no la
+    // lista de juegos ni la marca `gmPrev`: el modo juego se apaga antes y la borra él).
     readonly property var deFabrica: ["barra", "costados", "ncolor", "nancho", "lente", "lugar", "abrir", "rebote", "velocidad", "redondez", "alto",
         "separacion", "opacidad", "blur", "escala", "letra", "fuente", "fondo", "semilla", "estilo", "modo",
         "tema", "calma", "mods", "fecha", "segundos", "formato", "tags", "cancion", "volnum", "fondoPropio",
         "espacios", "reloj", "musica", "estado", "sistema", "bateria", "lanzador", "titulo", "clima", "avisos",
         "apagar", "bandeja", "idioma", "ajustes", "campana", "grupos", "divisor", "rotar", "cada", "orden",
         "porEspacio", "fondosEspacio", "pausaAnimados", "actualiz", "ocultarAct", "trafico", "unidad", "tempo", "auris",
-        "revisar", "incAur", "foco", "corto", "largo", "ciclos", "pdnd"]
+        "revisar", "incAur", "foco", "corto", "largo", "ciclos", "pdnd", "altab", "atSolo", "emoAl", "emoTono",
+        "jAuto", "jBarra"]
 
     function _restablecer() {
+        // Antes, el modo juego devuelve lo suyo (como `ACT.reset` del prototipo).
+        ModoJuego.set(false);
         // El fondo nuevo crece desde arriba al centro de cada monitor.
         for (let i = 0; i < Quickshell.screens.length; i++)
             Ctl.wallFrom(Quickshell.screens[i].name, Quickshell.screens[i].width / 2, 0);

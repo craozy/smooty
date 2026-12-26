@@ -23,7 +23,7 @@ const ACTIONS = [
     ['clip', 'Portapapeles', 'shell', 'Super + V'],
     ['notes', 'Notificaciones', 'shell', 'Super + N'],
     ['ajustes', 'Ajustes', 'shell', 'Super + ,'],
-    ['cerrar', 'Cerrar la ventana activa', 'ventanas', 'Super + Q'],
+    ['cerrar', 'Cerrar la ventana', 'ventanas', 'Super + Q'],
     ['completa', 'Pantalla completa', 'ventanas', 'Super + F'],
     ['flotante', 'Ventana flotante', 'ventanas', 'Super + Mayús + Espacio'],
     ['foco', 'Mover el foco', 'ventanas', 'Super', true],
@@ -155,7 +155,9 @@ test('mods_only_requires_modifier', () => {
 test('current_applies_overrides', () => {
     const rows = K.current(ACTIONS, { ctl: 'Super + C', espacio: 'Super + Alt' });
     assert.equal(rows.length, 22);
-    assert.deepEqual(plain(row(rows, 'ctl')), { id: 'ctl', label: 'Centro de control', group: 'shell', keys: 'Super + C', mods_only: false });
+    assert.deepEqual(plain(row(rows, 'ctl')), { id: 'ctl', label: 'Centro de control', group: 'shell', keys: 'Super + C', mods_only: false, also: '' });
+    // La otra combinación fija de la fila, como la manda el núcleo.
+    assert.equal(K.current([{ ...ACTIONS[0], also: 'Super + F1' }], {})[0].also, 'Super + F1');
     assert.equal(row(rows, 'espacio').keys, 'Super + Alt');
     assert.equal(row(rows, 'run').keys, 'Super + Espacio');
     // Sin cambios, ni con un valor vacío.
@@ -207,4 +209,10 @@ test('valid_layout', () => {
         assert.equal(K.validLayout(ok), true, ok);
     for (const bad of ['US', 'us, es', 'us;rm', 'us,', '(intl)', 'es(Ñ)'])
         assert.equal(K.validLayout(bad), false, bad);
+});
+
+test('slash_for_the_cheat_sheet', () => {
+    // Super + / abre la chuleta: también se puede elegir a mano en Atajos.
+    assert.equal(K.combo(K.QT.MetaModifier, K.QT.Key_Slash, 61), 'Super + /');
+    assert.equal(K.needsModifier(0, '/'), true);
 });

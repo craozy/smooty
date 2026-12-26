@@ -69,6 +69,8 @@ function maxHeight(geo) {
 // Adónde va el panel abierto. `contentH` es el alto del contenido con su relleno; `wide`, el
 // ancho en rem que pide el contenido (0: el de `DF`).
 function target(name, a, src, geo, contentH, wide) {
+    if (P.DF[name].mid)
+        return middle(name, geo, contentH, wide);
     // La curva tampoco se sale de la pantalla.
     const e = curve(geo), m = geo.gap + e;
     const w = Math.min((wide > 0 ? wide : P.DF[name].w) * geo.em, geo.W - 2 * m);
@@ -82,6 +84,22 @@ function target(name, a, src, geo, contentH, wide) {
         h: h,
         r: Math.min((hang(geo) ? 2.1 : 1.9) * geo.em * geo.redondez / 100, h / 2),
         e: e,
+        o: 1
+    };
+}
+
+// Uno de los que van en el medio de la pantalla (`mid`), sin curva ni nada que lo pegue a la barra.
+// Con la barra abajo, `y` es su borde de abajo, como el de los demás.
+function middle(name, geo, contentH, wide) {
+    const w = Math.min((wide > 0 ? wide : P.DF[name].w) * geo.em, geo.W - 2 * geo.gap);
+    const h = Math.min(contentH, maxHeight(geo));
+    return {
+        x: (geo.W - w) / 2,
+        y: geo.abajo ? (geo.H + h) / 2 : (geo.H - h) / 2,
+        w: w,
+        h: h,
+        r: Math.min(1.9 * geo.em * geo.redondez / 100, h / 2),
+        e: 0,
         o: 1
     };
 }

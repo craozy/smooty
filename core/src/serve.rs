@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::ai::{self, AiMsg, AskReq, image::ImageReq};
 use crate::color::{self, Style};
-use crate::compositor::{self, Env, Keyboard, Kind, Output, State, Window};
+use crate::compositor::{self, Env, Keyboard, Kind, Output, Recency, State, Toplevel, Window};
 use crate::config::display::{self, DisplayMsg};
 use crate::config::write::{self as config_write, ConfigMsg};
 use crate::cursor::{self, CursorMsg};
@@ -24,6 +24,7 @@ use crate::sys::clip::{self, ClipMsg};
 use crate::sys::logind::{self, LogindMsg};
 use crate::sys::night::{self, Night};
 use crate::sys::pkg::{self, Job, OneAtATime, PkgMsg};
+use crate::sys::power::{self, PowerMsg};
 use crate::sys::rec::{self, RecMsg};
 use crate::sys::ruido::{self, RuidoMsg};
 use crate::sys::sun::Locator;
@@ -81,6 +82,9 @@ struct Out<W> {
     generation: u64,
     workspaces: Option<Vec<Output>>,
     window: Option<Window>,
+    windows: Option<Vec<Toplevel>>,
+    /// Cuándo tuvo el foco cada ventana: sigue igual aunque se reconecte.
+    recency: Recency,
     keyboard: Option<Keyboard>,
     rounding: Option<u32>,
     closed: bool,
@@ -101,6 +105,7 @@ impl<W: Write> Out<W> {
         self.generation += 1;
         self.workspaces = None;
         self.window = None;
+        self.windows = None;
         self.keyboard = None;
         self.rounding = None;
         self.generation
@@ -111,6 +116,15 @@ struct Shared<W> {
     env: Env,
     count: AtomicU32,
     out: Mutex<Out<W>>,
+    /// La hora en ms desde 1970, para el uso de las ventanas.
+    clock: fn() -> u64,
+}
+
+/// La hora del sistema en ms desde 1970.
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 impl<W: Write> Shared<W> {
@@ -123,10 +137,13 @@ impl<W: Write> Shared<W> {
                 generation: 0,
                 workspaces: None,
                 window: None,
+                windows: None,
+                recency: Recency::default(),
                 keyboard: None,
                 rounding: None,
                 closed: false,
             }),
+            clock: now_ms,
         }
     }
 
@@ -160,6 +177,14 @@ impl<W: Write> Shared<W> {
                 title: window.title.clone(),
             });
             out.window = Some(window);
+        }
+        if let Some(mut list) = state.windows {
+            let now = (self.clock)();
+            out.recency.stamp(&mut list, now);
+            if out.windows.as_ref() != Some(&list) {
+                out.write(&Event::Windows { list: list.clone() });
+                out.windows = Some(list);
+            }
         }
         if let Some(keyboard) = state.keyboard
             && out.keyboard.as_ref() != Some(&keyboard)
@@ -196,6 +221,7 @@ impl<W: Write> Shared<W> {
         // Al reconectarse se vuelve a mandar el estado entero.
         out.workspaces = None;
         out.window = None;
+        out.windows = None;
         out.keyboard = None;
         out.rounding = None;
         true
@@ -607,6 +633,33 @@ fn spawn_worker<W: Write + Send + 'static, M: Send + 'static>(
     (tx, worker)
 }
 
+/// Enfoca o cierra (`what`) una ventana en un hilo propio, como el cambio de espacio: un
+/// compositor colgado no frena los pedidos.
+fn window_action<W: Write + Send + 'static>(
+    shared: &Arc<Shared<W>>,
+    kind: Option<Kind>,
+    id: String,
+    what: &'static str,
+    action: fn(Kind, &Env, &str) -> io::Result<()>,
+) {
+    let Some(kind) = kind else {
+        shared.emit(&Event::error_from(
+            COMPOSITOR,
+            format!("no se pudo {what} la ventana: compositor desconocido"),
+        ));
+        return;
+    };
+    let shared = shared.clone();
+    thread::spawn(move || {
+        if let Err(e) = action(kind, &shared.env, &id) {
+            shared.emit(&Event::error_from(
+                COMPOSITOR,
+                format!("no se pudo {what} la ventana: {e}"),
+            ));
+        }
+    });
+}
+
 /// Busca y baja fondos de la web en un hilo propio. No se lo espera al cerrar: una
 /// bajada puede tardar dos minutos, y lo que emita después se descarta.
 fn spawn_web<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<WebMsg> {
@@ -713,6 +766,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let pkgs = spawn_pkg(shared.clone(), turn.clone());
     let upds = spawn_upd(shared.clone(), turn);
     let (speeds, speed_worker) = spawn_worker(shared.clone(), netspeed::worker);
+    let (powers, power_worker) = spawn_worker(shared.clone(), power::worker);
     let (ais, ai_worker) = spawn_ai(shared.clone());
     // No se espera al cerrar: a lo sumo deja una imagen a medio leer.
     let (previews, _) = spawn_worker(shared.clone(), preview::worker);
@@ -751,6 +805,15 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                         ));
                     }
                 });
+            }
+            Command::FocusWindow { id } => {
+                window_action(&shared, kind, id, "enfocar", compositor::focus_window);
+            }
+            Command::CloseWindow { id } => {
+                window_action(&shared, kind, id, "cerrar", compositor::close_window);
+            }
+            Command::PowerProfile { set } => {
+                let _ = powers.send(PowerMsg::Set(set));
             }
             Command::WorkspaceCount { n } => {
                 if shared.count.swap(n, Ordering::Relaxed) == n {
@@ -1020,7 +1083,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     feeds.stop_all();
     drop((
         palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
-        logind, ruido, walls, previews, webs, pkgs, ais, upds, speeds,
+        logind, ruido, walls, previews, webs, pkgs, ais, upds, speeds, powers,
     ));
     // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
@@ -1032,7 +1095,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     // pantalla vuelve atrás lo que no se confirmó, el de la configuración sale de la
     // captura de teclas, el del ruido cierra su `pipewire` y el de logind suelta el
     // inhibidor; el de IA cancela lo que quedaba y para el dictado; el de la velocidad guarda
-    // lo del día. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
+    // lo del día; el del perfil de energía cierra su `gdbus`. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
     // que emitan después se descarta.
     for worker in [
         night_worker,
@@ -1048,6 +1111,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         wall_worker,
         ai_worker,
         speed_worker,
+        power_worker,
     ] {
         let _ = worker.join();
     }
@@ -1079,6 +1143,7 @@ mod tests {
                 ..Output::default()
             }],
             window: None,
+            windows: None,
             keyboard: None,
             rounding: None,
         }
@@ -1182,6 +1247,61 @@ mod tests {
             .map(|e| e["px"].clone())
             .collect();
         assert_eq!(seen, [10, 0]);
+    }
+
+    fn with_windows(focused: &str) -> State {
+        let window = |id: &str, rank| Toplevel {
+            id: id.into(),
+            app: "kitty".into(),
+            focused: id == focused,
+            rank,
+            ..Toplevel::default()
+        };
+        State {
+            windows: Some(vec![window("1", 0), window("2", 1)]),
+            ..state("DP-1")
+        }
+    }
+
+    fn window_lists(shared: &Shared<Vec<u8>>) -> Vec<Vec<(String, u64)>> {
+        events(shared)
+            .into_iter()
+            .filter(|e| e["ev"] == "windows")
+            .map(|e| {
+                e["list"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|w| {
+                        (
+                            w["id"].as_str().unwrap().into(),
+                            w["used"].as_u64().unwrap(),
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn windows_are_stamped_and_emitted_on_change() {
+        let mut shared = Shared::new(Env::new(), Vec::new());
+        shared.clock = || 5_000;
+        let list = |a: u64, b: u64| vec![("1".to_string(), a), ("2".to_string(), b)];
+        shared.emit_state(0, with_windows("1"));
+        shared.emit_state(0, with_windows("1"));
+        assert_eq!(window_lists(&shared), [list(5_000, 4_998)]);
+
+        shared.clock = || 9_000;
+        shared.emit_state(0, with_windows("2"));
+        // Sin la lista (no se pudo leer) no se manda nada.
+        shared.emit_state(0, state("DP-1"));
+        assert_eq!(window_lists(&shared), [list(5_000, 9_000)]);
+
+        // Una conexión nueva la vuelve a mandar, con lo que ya se sabía del uso.
+        let generation = shared.out().restart();
+        shared.emit_state(generation, with_windows("2"));
+        assert_eq!(window_lists(&shared), [list(5_000, 9_000)]);
     }
 
     fn request(path: Option<&str>) -> PaletteRequest {

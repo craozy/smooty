@@ -43,6 +43,7 @@ var QT = {
     Key_ParenRight: 0x29,
     Key_Comma: 0x2c,
     Key_Period: 0x2e,
+    Key_Slash: 0x2f,
     Key_0: 0x30,
     Key_1: 0x31,
     Key_9: 0x39,
@@ -86,6 +87,7 @@ var NAMES = (function () {
     n[QT.Key_Delete] = 'Supr';
     n[QT.Key_Comma] = ',';
     n[QT.Key_Period] = '.';
+    n[QT.Key_Slash] = '/';
     for (let i = 0; i < 12; i++)
         n[QT.Key_F1 + i] = 'F' + (i + 1);
     return n;
@@ -177,7 +179,8 @@ function combo(modifiers, key, code) {
 }
 
 // Las acciones del evento `binds` con los cambios de la persona (`atajos`) encima. `t` traduce
-// los nombres (I18n.t).
+// los nombres (I18n.t). `also` es otra combinación fija de la fila (Super + F1 de la chuleta),
+// que el núcleo escribe solo si ninguna fila la usa; '' si no hay.
 function current(actions, atajos, t) {
     const own = atajos || {};
     return actions.map(a => ({
@@ -185,7 +188,8 @@ function current(actions, atajos, t) {
         label: t ? t(a.label) : a.label,
         group: a.group,
         keys: own[a.id] ? own[a.id] : a.keys,
-        mods_only: !!a.mods_only
+        mods_only: !!a.mods_only,
+        also: a.also || ''
     }));
 }
 

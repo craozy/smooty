@@ -13,6 +13,51 @@ const files = ext => readdirSync(at(''), { recursive: true })
 const read = f => readFileSync(at(f), 'utf8');
 const holes = s => (s.match(/\{\d\}/g) || []).sort().join();
 
+// Las claves de cada vez que aparece una en el diccionario de `lang`, leídas del texto del archivo:
+// en el objeto ya cargado una repetida no se ve (gana la última, sin aviso).
+function keysInSource(lang) {
+    const src = read(`i18n/${lang}.js`);
+    const body = src.slice(src.indexOf('var T = {') + 'var T = {'.length);
+    const keys = [];
+    let i = 0, depth = 1, last = null;
+    while (i < body.length && depth > 0) {
+        const c = body[i];
+        if (c === '/' && body[i + 1] === '/') {
+            i = body.indexOf('\n', i);
+            continue;
+        }
+        if (c === "'" || c === '"') {
+            let j = i + 1, text = '';
+            while (body[j] !== c) {
+                text += body[j] === '\\' ? body[++j] : body[j];
+                j++;
+            }
+            last = text;
+            i = j + 1;
+            continue;
+        }
+        if (c === ':' && depth === 1 && last !== null)
+            keys.push(last);
+        if (c === '{')
+            depth++;
+        else if (c === '}')
+            depth--;
+        if (!/\s/.test(c))
+            last = null;
+        i++;
+    }
+    return keys;
+}
+
+test('dictionaries_have_no_repeated_keys', () => {
+    for (const l of LANGS) {
+        const keys = keysInSource(l);
+        // Todas las del diccionario cargado se encontraron en el texto.
+        assert.equal(new Set(keys).size, Object.keys(I.DICT[l]).length, l);
+        assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), [], l);
+    }
+});
+
 test('language_from_choice_and_system', () => {
     assert.equal(I.resolve('auto', 'es_AR.UTF-8'), 'es');
     assert.equal(I.resolve('auto', 'pt_BR.UTF-8'), 'pt');

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{Env, Keyboard, Output, State, Window, Workspace, fill_numbered};
+use super::{Env, Keyboard, Output, State, Toplevel, Window, Workspace, fill_numbered};
 
 const STREAMS: [&str; 4] = [
     "watch all-tags",
@@ -30,6 +30,8 @@ pub struct Mango {
     /// Tags de cada monitor, por nombre de salida.
     tags: BTreeMap<String, Vec<Workspace>>,
     window: Option<Window>,
+    /// Las ventanas; `None` hasta que llega su flujo.
+    windows: Option<Vec<Toplevel>>,
     focused: Option<String>,
     /// Nombre XKB de la distribución en uso; Mango no informa la lista.
     layout: Option<String>,
@@ -54,13 +56,44 @@ impl Mango {
         let Some(clients) = msg["clients"].as_array() else {
             return;
         };
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         self.window = clients
             .iter()
             .find(|c| c["is_focused"] == true)
             .map(|c| Window {
-                app_id: c["appid"].as_str().unwrap_or_default().to_string(),
-                title: c["title"].as_str().unwrap_or_default().to_string(),
+                app_id: text(&c["appid"]),
+                title: text(&c["title"]),
             });
+        self.windows = Some(
+            clients
+                .iter()
+                .filter_map(|c| c["id"].as_u64().map(|id| (id, c)))
+                .enumerate()
+                .map(|(rank, (id, c))| Toplevel {
+                    id: id.to_string(),
+                    app: text(&c["appid"]),
+                    title: text(&c["title"]),
+                    // Con varios tags vale el primero: es el que muestra `focusid`.
+                    workspace: c["tags"]
+                        .as_array()
+                        .filter(|_| c["is_scratchpad"] != true)
+                        .and_then(|tags| {
+                            tags.iter()
+                                .filter_map(Value::as_u64)
+                                .filter(|&t| t > 0)
+                                .min()
+                        })
+                        .map(|tag| tag.to_string())
+                        .unwrap_or_default(),
+                    output: text(&c["monitor"]),
+                    focused: c["is_focused"] == true,
+                    fullscreen: c["is_fullscreen"] == true,
+                    used: 0,
+                    // Mango no informa el orden de uso.
+                    rank: u32::try_from(rank).unwrap_or(u32::MAX),
+                })
+                .collect(),
+        );
     }
 
     pub fn apply_monitors(&mut self, msg: &Value) {
@@ -93,6 +126,7 @@ impl Mango {
                 })
                 .collect(),
             window: self.window.clone(),
+            windows: self.windows.clone(),
             keyboard: self.layout.as_ref().map(|layout| Keyboard {
                 layouts: vec![layout.clone()],
                 current: 0,
@@ -233,6 +267,21 @@ fn rejected(reply: &str) -> bool {
     }
 }
 
+/// Enfoca la ventana con ese id de Mango, mostrando su tag si hace falta.
+pub fn focus_window(env: &Env, id: &str) -> io::Result<()> {
+    let id = super::numeric_id(id)?;
+    dispatch(socket_path(env)?, &format!("dispatch focusid client,{id}"))
+}
+
+/// Le pide a la ventana con ese id de Mango que se cierre.
+pub fn close_window(env: &Env, id: &str) -> io::Result<()> {
+    let id = super::numeric_id(id)?;
+    dispatch(
+        socket_path(env)?,
+        &format!("dispatch killclient client,{id}"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +349,79 @@ mod tests {
         let state = loaded().state(5);
         assert_eq!(state.outputs.len(), 2);
         assert!(state.outputs.iter().all(|o| !o.focused));
+    }
+
+    #[test]
+    fn windows_from_all_clients() {
+        let mut m = Mango::default();
+        m.apply_clients(&json(include_str!(
+            "../../tests/fixtures/mango/all-clients.json"
+        )));
+        let list = m.state(5).windows.unwrap();
+        let field = |f: fn(&Toplevel) -> String| list.iter().map(f).collect::<Vec<_>>();
+        assert_eq!(field(|w| w.id.clone()), ["375", "376", "380", "382"]);
+        assert_eq!(
+            field(|w| w.app.clone()),
+            [
+                "kitty",
+                "firefox",
+                "steam_app_1245620",
+                "org.gnome.Calculator"
+            ]
+        );
+        assert_eq!(list[2].title, "ELDEN RING™");
+        // Con varios tags vale el primero, como al enfocarla; la del scratchpad no está en uno.
+        assert_eq!(field(|w| w.workspace.clone()), ["1", "1", "8", ""]);
+        assert_eq!(
+            field(|w| w.output.clone()),
+            ["DP-1", "HDMI-A-1", "DP-1", "DP-1"]
+        );
+        assert_eq!(
+            list.iter().map(|w| w.focused).collect::<Vec<_>>(),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            list.iter().map(|w| w.fullscreen).collect::<Vec<_>>(),
+            [false, false, true, false]
+        );
+        // Mango no informa el orden de uso: vale el de la lista.
+        assert_eq!(
+            list.iter().map(|w| w.rank).collect::<Vec<_>>(),
+            [0, 1, 2, 3]
+        );
+        assert_eq!(
+            m.state(5).window,
+            Some(Window {
+                app_id: "kitty".into(),
+                title: "~/smooty".into()
+            })
+        );
+    }
+
+    #[test]
+    fn tag_zero_is_not_a_workspace() {
+        // El tag 0 no existe (Mango lo usa para la vista general): no es un número de espacio.
+        let mut m = Mango::default();
+        m.apply_clients(&json(
+            r#"{"clients":[{"id":5,"appid":"a","title":"","tags":[0]},
+                {"id":6,"appid":"b","title":"","tags":[0,4]}]}"#,
+        ));
+        let list = m.state(5).windows.unwrap();
+        assert_eq!(list[0].workspace, "");
+        assert_eq!(list[1].workspace, "4");
+    }
+
+    #[test]
+    fn windows_before_the_clients_stream() {
+        // Hasta que llega el flujo de las ventanas no hay lista.
+        assert_eq!(Mango::default().state(5).windows, None);
+        // Un Mango que no manda tags ni monitor: la lista va igual, sin espacio.
+        let list = loaded().state(5).windows.unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(
+            list.iter()
+                .all(|w| w.workspace.is_empty() && w.output.is_empty())
+        );
     }
 
     #[test]

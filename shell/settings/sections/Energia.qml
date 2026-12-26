@@ -6,7 +6,8 @@ import "../../core/config.js" as C
 import "../../core/core.js" as K
 import "../../widgets" as W
 
-// Ajustes → Energía y bloqueo: la inactividad, bloquear ahora y la pantalla de inicio.
+// Ajustes → Energía y bloqueo: la inactividad, el rendimiento y el modo juego, bloquear ahora y la
+// pantalla de inicio.
 Column {
     id: seccion
 
@@ -120,6 +121,11 @@ Column {
                 onToggled: Ctl.awake = !Ctl.awake
             }
         }
+    }
+
+    // El perfil de energía y el modo juego (después de lo de inactividad, como el prototipo).
+    JuegoGrupo {
+        iconos: seccion.iconos
     }
 
     W.Group {

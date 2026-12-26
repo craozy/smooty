@@ -6,7 +6,8 @@ import "../core"
 // Atajos del compositor: `qs -c smooty ipc call <blanco> <función> [argumento]`. Va una sola
 // vez en la shell.
 Scope {
-    // `panel toggle <nombre>`: las claves de DF, más `energia`, `lanzador` y `portapapeles`.
+    // `panel toggle <nombre>`: las claves de DF, más `energia`, `lanzador`, `portapapeles`,
+    // `ventanas` (Alt + Tab, sin soltar Alt) y `chuleta` o `atajos` (la chuleta de atajos).
     IpcHandler {
         target: "panel"
 
@@ -17,6 +18,34 @@ Scope {
 
         function close(): void {
             Panels.close();
+        }
+    }
+
+    // `alttab next` (Alt + Tab) abre el selector de ventanas o pasa a la siguiente, y `alttab prev`
+    // (Alt + Mayús + Tab) a la anterior. Al soltar Alt va a la elegida; donde el compositor avisa
+    // al soltar una tecla, `alttab release` hace lo mismo aunque la shell todavía no tenga el teclado.
+    IpcHandler {
+        target: "alttab"
+
+        function next(): void {
+            AltTab.next(1);
+        }
+
+        function prev(): void {
+            AltTab.next(-1);
+        }
+
+        function release(): void {
+            AltTab.compositorReleased();
+        }
+    }
+
+    // `atajos toggle` (Super + / y Super + F1): abre o cierra la chuleta de atajos.
+    IpcHandler {
+        target: "atajos"
+
+        function toggle(): void {
+            Panels.toggle("keys", Panels.focusedScreen());
         }
     }
 
@@ -80,6 +109,24 @@ Scope {
 
         function open(section: string): void {
             Settings.open(section, "");
+        }
+    }
+
+    // `emojis toggle`: abre o cierra el selector de emojis (Super + .) en el monitor con el foco.
+    IpcHandler {
+        target: "emojis"
+
+        function toggle(): void {
+            Panels.toggle("emoji", Panels.focusedScreen());
+        }
+    }
+
+    // `juego toggle`: prende o apaga el modo juego (Super + G).
+    IpcHandler {
+        target: "juego"
+
+        function toggle(): void {
+            ModoJuego.toggle();
         }
     }
 }

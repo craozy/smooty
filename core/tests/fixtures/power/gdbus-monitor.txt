@@ -1,0 +1,4 @@
+Monitoring signals from all objects owned by org.freedesktop.UPower.PowerProfiles
+The name org.freedesktop.UPower.PowerProfiles is owned by :1.0
+/org/freedesktop/UPower/PowerProfiles: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.UPower.PowerProfiles', {'ActiveProfile': <'performance'>}, @as [])
+The name org.freedesktop.UPower.PowerProfiles does not have an owner

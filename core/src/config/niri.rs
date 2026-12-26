@@ -42,6 +42,12 @@ pub fn body(settings: &Gen, ctx: &Ctx, binds: &[String]) -> String {
             "window-rule {{\n    match app-id=\"{id}\"\n    open-floating true\n    open-maximized false{edges}\n    default-column-width {{ fixed {w}; }}\n    default-window-height {{ fixed {h}; }}\n}}"
         ));
     }
+    // Desde la 25.11 (la que tiene `include`) Niri trae su propio selector de ventanas,
+    // con Alt + Tab, Mod + Tab y Alt + `: se apaga, porque Alt + Tab es el de Smooty. Las
+    // versiones viejas no conocen la sección y rechazarían el archivo.
+    if ctx.include {
+        parts.push("recent-windows {\n    off\n}".to_string());
+    }
     let lines: String = binds.iter().map(|line| format!("    {line}\n")).collect();
     parts.push(format!("binds {{\n{lines}}}"));
     parts.push(if ctx.include {
@@ -257,6 +263,23 @@ mod tests {
         );
         assert!(
             new.contains("        }\n        numlock\n    }\n    touchpad {\n"),
+            "{new}"
+        );
+    }
+
+    /// Desde la 25.11 Niri trae su propio Alt + Tab (y Mod + Tab, Alt + `…), que se pisaría
+    /// con el de Smooty: se apaga. Las versiones viejas no conocen la sección.
+    #[test]
+    fn niri_recent_windows_off_only_when_known() {
+        let old = body(&Gen::default(), &Ctx::default(), &[]);
+        assert!(!old.contains("recent-windows"), "{old}");
+        let ctx = Ctx {
+            include: true,
+            ..Ctx::default()
+        };
+        let new = body(&Gen::default(), &ctx, &["Alt+Tab { spawn \"x\"; }".into()]);
+        assert!(
+            new.contains("\nrecent-windows {\n    off\n}\n\nbinds {\n"),
             "{new}"
         );
     }

@@ -217,3 +217,20 @@ test('done_when_settled_or_nearly_gone', () => {
     assert.equal(M.done({ x: 1501, w: 123, h: 41, o: .01 }, t, true), false);
     assert.equal(M.done({ x: 1501, w: 121, h: 43, o: .01 }, t, true), false);
 });
+
+// Alt + Tab y la chuleta salen de la isla central pero se acomodan en el medio de la pantalla,
+// como `place` en la tanda 4 del prototipo.
+test('target_mid_goes_to_the_middle_of_the_screen', () => {
+    const src = { x: 900, y: 8, w: 100, h: 40 };
+    const t = T('alt', 'c', src, G, 300);
+    same(t, { x: (1920 - 640) / 2, y: (1080 - 300) / 2, w: 640, h: 300 });
+    near(T('keys', 'c', src, G, 300).w, 960, 'w');
+    // Con la barra abajo `y` es el borde de abajo, como el de los demás.
+    near(T('alt', 'c', { x: 900, y: 1032, w: 100, h: 40 }, { ...G, abajo: true }, 300).y, (1080 + 300) / 2, 'y abajo');
+    // Aunque la isla sea de un costado, va al centro.
+    near(T('alt', 'r', S, G, 300).x, 640, 'x');
+    // También se queda adentro de la pantalla.
+    same(T('keys', 'c', src, { ...G, W: 800, H: 500 }, 900), { x: 8, y: 8, w: 784, h: 484 });
+    // Los demás, no.
+    near(T('dash', 'c', src, G, 300).y, 8, 'dash');
+});

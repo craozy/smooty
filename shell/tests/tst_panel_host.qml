@@ -343,6 +343,20 @@ TestCase {
         verify(host.busy);
     }
 
+    // Cuando no queda ningún panel en pantalla, avisa: la barra ya soltó el teclado (los emojis
+    // esperan eso para escribir).
+    function test_settled_when_nothing_is_left() {
+        const avisos = [];
+        const anotar = s => avisos.push(s);
+        Panels.settled.connect(anotar);
+        Panels.toggle("ctl", "DP-1");
+        Panels.close();
+        compare(avisos, []);
+        tryVerify(() => !host.busy, 3000);
+        compare(avisos, ["DP-1"]);
+        Panels.settled.disconnect(anotar);
+    }
+
     // Al abrirse uno en otro monitor, el de este suelta el teclado.
     function test_another_screen_takes_over() {
         Panels.toggle("run", "DP-1");
@@ -378,6 +392,30 @@ TestCase {
         compare(panel().width, 27 * Config.em);
         Panels.close();
         tryVerify(() => host.instances.length === 0, 1000);
+    }
+
+    // Alt + Tab y la chuleta salen del reloj pero van al medio de la pantalla; con el notch, no
+    // cuelgan del borde.
+    function test_mid_panels_go_to_the_middle() {
+        Motion.still = true;
+        Panels.toggle("keys", "DP-1");
+        const p = panel();
+        verify(reloj.morphed);
+        compare(p.width, 60 * Config.em);
+        compare(p.x, (1280 - 60 * Config.em) / 2);
+        compare(p.y, (800 - p.height) / 2);
+        verify(!p.hang);
+        Panels.close();
+        tryVerify(() => host.instances.length === 0, 1000);
+        Config.set("barra", "notch");
+        Motion.still = true;
+        Panels.toggle("alt", "DP-1");
+        verify(!panel().hang);
+        verify(!panel().fromNotch);
+        compare(panel().y, (800 - panel().height) / 2);
+        Panels.close();
+        tryVerify(() => host.instances.length === 0, 1000);
+        Config.set("barra", "islas");
     }
 
     // La sombra sigue para los paneles que se abren después.

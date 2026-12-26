@@ -57,7 +57,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `ollama` (opcional) | el motor Local de la IA, en `127.0.0.1:11434` (y bajar un modelo: `ollama pull llama3.2:3b`) | Ajustes → Inteligencia artificial dice que Ollama "No está instalado" y muestra cómo instalarlo; con el motor Automático se usa la nube, y las funciones privadas dicen "Sin motor" con cómo instalarlo |
 | `pw-record` (de `pipewire`) | grabar el micrófono para el dictado | el dictado avisa "Falta pw-record para grabar el micrófono" |
 | `whisper-cli` (de `whisper-cpp`, opcional) | pasar a texto lo dictado, en la PC (con el modelo de `~/.local/share/smooty/whisper/`) | el dictado avisa "Falta whisper-cli para el dictado" con cómo instalarlo |
-| `wtype` | escribir lo dictado donde está el foco | lo dictado queda copiado y se avisa "No se pudo escribir con wtype: el texto quedó copiado." |
+| `wtype` | escribir lo dictado y el emoji elegido donde está el foco | lo dictado queda copiado y se avisa "No se pudo escribir con wtype: el texto quedó copiado."; el emoji queda copiado y se avisa "No se pudo escribir: quedó copiado" |
 | `noise-suppression-for-voice` (opcional) | el filtro de la reducción de ruido | la opción queda desactivada: "Hace falta noise-suppression-for-voice" |
 | `matugen` (opcional) | el motor de color "Matugen" de Apariencia | la opción queda desactivada: "Hace falta instalar matugen" |
 | `qt6-multimedia` | reproducir los fondos animados de video (`mp4`, `webm`, `mkv`) | se ven quietos en su primer cuadro y Apariencia avisa "Para que los videos se muevan hace falta qt6-multimedia"; los GIF se mueven igual |
@@ -65,6 +65,7 @@ Smooty llama a estos programas como subprocesos. Si falta uno, esa parte se ocul
 | `zenity` o `kdialog` (opcional) | elegir una imagen, la carpeta de fondos o una plantilla propia | el "+" de los fondos abre la carpeta con el gestor de archivos; "Cambiar" la carpeta y "Sumar una plantilla propia" dicen "Hace falta zenity o kdialog" |
 | `wlr-randr` (Mango) | cambiar la pantalla en vivo en Mango | el núcleo avisa "no está instalado wlr-randr" |
 | `wlopm` (Mango) | apagar la pantalla por inactividad en Mango | el núcleo avisa "no está instalado wlopm" |
+| `power-profiles-daemon` (o `tuned-ppd`) | el perfil de energía (Ahorro · Equilibrado · Rendimiento) de Ajustes → Energía y del modo juego. El núcleo lo lee y lo cambia con `busctl` y escucha los cambios con un solo `gdbus monitor`: al servicio o, mientras no está (con tlp, por ejemplo), al bus, que avisa si aparece (si se cae, lo vuelve a arrancar esperando cada vez más, hasta un minuto; mientras tanto, y sin `gdbus`, lo vuelve a leer cada 10 s). Al cambiarlo no pregunta la contraseña: si polkit no lo deja, avisa | el perfil no se puede elegir y Ajustes avisa "Falta power-profiles-daemon." |
 | `upower` (opcional) | la batería en la barra ("Mostrar la batería", en Ajustes → Módulos) | la batería no aparece; Quickshell avisa una vez que no pudo arrancar UPower |
 | `starship` (opcional) | el prompt de Smooty en la terminal | Ajustes → Terminal no ofrece los estilos de prompt |
 | `sudo` | instalar el cargador de Zen, "Entrar sin contraseña" y los paquetes del lanzador (Paquetes usa `/usr/bin/sudo` y `/usr/bin/pacman`, con su ruta fija; cómo le llega la contraseña, en "Lanzador → Paquetes → Seguridad") | esas opciones no se pueden aplicar; Paquetes dice "Falta sudo para instalar paquetes." |
@@ -101,7 +102,7 @@ Qué hace, en orden:
 
 1. **Revisa el equipo.** Corta si lo corrés como root, si no hay `pacman` o si no hay ningún compositor instalado.
 2. **Instala lo que falta** con `pacman`:
-   - `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, `wlsunset`, `xdg-utils`, `networkmanager`, `pipewire`, `wireplumber`, `libpulse`, `glib2`, `diffutils`, `xdg-desktop-portal-gtk`, `libsecret`, `wtype`, `qt6-multimedia`, `pacman-contrib`, `fakeroot`, `ttf-jetbrains-mono`, `ttf-nunito` y `ttf-material-symbols-variable`;
+   - `grim`, `wl-clipboard`, `cliphist`, `curl`, `wf-recorder`, `wlsunset`, `xdg-utils`, `networkmanager`, `pipewire`, `wireplumber`, `libpulse`, `glib2`, `diffutils`, `xdg-desktop-portal-gtk`, `libsecret`, `wtype`, `qt6-multimedia`, `pacman-contrib`, `fakeroot`, `power-profiles-daemon`, `ttf-jetbrains-mono`, `ttf-nunito` y `ttf-material-symbols-variable`. `power-profiles-daemon` no se pide si está `tlp` (chocan: avisa y el perfil de energía queda desactivado) ni si algo ya lo da (`tuned-ppd`);
    - `rust`, solo si no hay `cargo` (con `rustup` ya está);
    - `greetd` y `greetd-tuigreet`, salvo con `--no-greeter`;
    - `wlr-randr` y `wlopm`, solo si está Mango;
@@ -301,6 +302,7 @@ hl.window_rule({ match = { class = "^kitty$" }, float = false })
 - **Sway:** la base incluye `/etc/sway/config.d/*`, como el archivo de fábrica. Fedora usa `/usr/share/sway/config.d`: poné `include /usr/share/sway/config.d/*` en tu archivo personal.
 - **Mango:** la base no trae los `gesturebind` ni los `axisbind` del archivo de fábrica. Si los usás, van en tu archivo personal.
 - **Niri:** `include` existe desde la 25.11. Antes, todo va en un solo archivo y lo tuyo vive en `~/.config/smooty/personal/niri`.
+- **Niri y Alt + Tab:** desde la 25.11 Niri trae su propio selector de ventanas (Alt + Tab, Mod + Tab, Alt + `…). Smooty lo apaga (`recent-windows { off }`) porque Alt + Tab es el suyo; en las versiones anteriores no existe y no se escribe.
 - **Niri sin barras de título:** la base trae `prefer-no-csd`, así las ventanas que lo admiten no dibujan su barra (cerrar, minimizar…). Si tu archivo personal ya lo tiene y Niri es anterior a la 25.11, va solo una vez. Las apps GTK4/libadwaita igual dibujan su barra: ver "Temas para otras apps".
 - **Otro programa de fondo** (swaybg, hyprpaper…): Smooty pinta su propio fondo. Si ve otro corriendo, avisa; sacalo del arranque en tu archivo personal.
 
@@ -326,7 +328,12 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 | Super + A | asistente de IA en la isla | `panel toggle ai` |
 | Super + H | dictado: empieza a escuchar y otra vez termina | `dictate toggle` |
 | Super + coma | abrir o cerrar Ajustes | `settings toggle` |
-| Super + Q | cerrar la ventana activa | — |
+| Super + punto | selector de emojis | `emojis toggle` |
+| Super + / (y Super + F1) | chuleta de atajos | `atajos toggle` |
+| Super + G | modo juego | `juego toggle` |
+| Alt + Tab | cambiar de ventana | `alttab next` |
+| Alt + Mayús + Tab | cambiar de ventana, hacia atrás | `alttab prev` |
+| Super + Q | cerrar la ventana | — |
 | Super + F | pantalla completa | — |
 | Super + Mayús + Espacio | ventana flotante | — |
 | Super + flechas | mover el foco | — |
@@ -339,19 +346,24 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 - Las filas de foco, ventana y espacios cambian solo los modificadores.
 - Un atajo necesita Super, Ctrl o Alt (salvo F1 a F12 e Impr). Las teclas del teclado numérico no se usan.
 - Al capturar en Ajustes, los números se toman por la tecla física (Mayús + número anda en cualquier distribución) y las letras, por la distribución activa. El archivo generado ata el nombre de la tecla (`1`, `2`…): en distribuciones sin los números en el nivel de base (AZERTY, por ejemplo), los atajos de los espacios pueden no andar.
-- Si dos filas usan la misma combinación, gana la primera de la tabla: la otra no se escribe y Atajos lo avisa.
+- Si dos filas usan la misma combinación, gana la primera de la tabla: la otra no se escribe y Atajos lo avisa. Las filas nuevas (Alt + Tab, emojis, chuleta y modo juego) pierden siempre contra las de antes: si ya usabas Super + G para otra cosa, queda la tuya.
+- La chuleta también abre con Super + F1, que no se cambia: en las distribuciones latinas la `/` va con Mayús (Super + Mayús + 7), y el compositor no la ve como Super + /. Nunca le gana a una fila: si le ponés Super + F1 a otra, queda esa (sin aviso) y la chuleta sigue con Super + /.
+- Alt + Tab abre el selector de ventanas. Mientras está abierto, la shell toma el teclado para saber cuándo se suelta Alt, pero el compositor igual ataja Alt + Tab: cada vez llama a `alttab next`, que pasa a la siguiente; con Mayús, `alttab prev`. Las dos siguen a la combinación de la fila (con Super + Tab, volver es Super + Mayús + Tab) y, como Super + F1, nunca le ganan a otra fila.
+- Soltar Alt: si se suelta antes de que la shell tome el teclado (un Alt + Tab muy rápido), solo el compositor lo ve. En Hyprland, Smooty escribe además `bindrni = , Alt_L, exec, … alttab release` (y lo mismo con `Alt_R`, y con cada modificador si la combinación tiene más de uno): al soltar, sin quitarle la tecla a las apps (`n`) y aunque siga apretado otro modificador, como Mayús (`i`). Se llama en cada Alt que se suelta: con el selector cerrado solo vale para un `alttab next` que llegue hasta 300 ms después, salvo que la shell acabe de ir a una ventana con Alt + Tab (es el aviso de ese, y el siguiente abre como siempre). En Sway y Mango no se puede: descartan el atajo al soltar si en el medio se tocó otra tecla (Tab); Niri no tiene atajos al soltar.
 - **Capturar una combinación que el compositor ya usa:** en Hyprland y Sway, mientras se captura, el compositor pasa a un modo vacío (`smooty-captura`) que sale solo con Esc, a los 15 s o al cerrarse la shell. En Niri y Mango no hay: primero cambiá la otra.
 
 Llamadas por IPC:
 
-- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ai` (o `asistente` o `ia`), `ctl`, `notes`, `dash`, `clima`, `fondos`, `music`, `osd` y `toast`. `panel close` cierra el que esté abierto.
+- `panel toggle <nombre>` abre el panel en el monitor con el foco, o lo cierra. Los nombres: `run` (o `lanzador`), `clip` (o `portapapeles`), `pow` (o `energia`), `ai` (o `asistente` o `ia`), `ctl`, `notes`, `dash`, `clima`, `fondos`, `music`, `osd`, `toast`, `keys` (o `chuleta` o `atajos`: la chuleta de atajos) y `alt` (o `ventanas`: Alt + Tab sin esperar que se suelte Alt). `panel close` cierra el que esté abierto.
+- `alttab next` es Alt + Tab: abre el selector de ventanas o, si ya está abierto, pasa a la siguiente; `alttab prev` (Alt + Mayús + Tab), a la anterior. Al soltar Alt va a la elegida. `alttab release` es soltar Alt avisado por el compositor (en Hyprland, un `bindrni` de Alt), por si Alt se suelta antes de que la shell tome el teclado.
 - `settings toggle` abre Ajustes en el monitor con el foco, o la cierra.
+- `emojis toggle`, `atajos toggle` y `juego toggle` abren o cierran el selector de emojis y la chuleta, y prenden o apagan el modo juego.
 - `dictate toggle` empieza a escuchar, o termina y escribe lo dictado. `dictate start` y `dictate stop` sirven para mantener apretada la tecla en un compositor que avisa al soltar (en Hyprland, un `bindr` para `stop`).
-- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `ia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
+- `settings open <sección>` abre Ajustes en esa sección: `pantalla`, `sonido`, `barra`, `modulos`, `apariencia`, `movimiento`, `ventanas`, `red`, `bluetooth`, `avisos`, `atajos`, `mouse`, `energia`, `ia`, `apps`, `terminal`, `sistema`, o `fondo` (la parte del fondo de Apariencia).
 
 ## Ajustes
 
-Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 16 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) vuelve a fábrica solo la apariencia, la barra y el movimiento.
+Se abre con Super + coma, con el botón de Ajustes de la barra o con el botón `tune` del Centro de control. Tiene 17 secciones y una búsqueda. Lo que se cambia se guarda en `~/.config/smooty/config.json`. Ese archivo también se puede editar a mano: un valor que no corresponde vuelve al de fábrica, y un número fuera de rango se lleva al borde. "Restablecer" (en Sistema) apaga el modo juego (devuelve lo que había cambiado) y vuelve a fábrica solo la apariencia, la barra, el movimiento, Alt + Tab, los emojis (escribir o copiar y el tono de piel) y las opciones del modo juego (prenderse solo y esconder la barra; tu lista de juegos queda).
 
 Algunas cosas que conviene saber:
 
@@ -523,6 +535,23 @@ Arriba tiene dos pestañas, **Apps** y **Paquetes**; Tab cambia de una a la otra
 - **Actualizar todo** (el módulo de actualizaciones de la barra) es una instalación más: el mismo camino de la contraseña, la misma salida y una instalación a la vez con Paquetes. Corre `sudo -A /usr/bin/pacman -Syu --noconfirm` y, si la tarjeta que se confirmó incluía lo de AUR (con "Incluir AUR", `paru` o `yay` y pendientes de AUR), `paru -Sua --noconfirm` (o `yay`), con `--sudoflags -A` y el mismo guion de makepkg. Si pacman está ocupado, no hay red, las bases de paquetes están viejas (un espejo contesta 404), falla la firma de un paquete (hay que actualizar `archlinux-keyring` primero), hay archivos en conflicto o dependencias imposibles (`--noconfirm` no los resuelve), termina con un error que lo dice y no corre lo de AUR; si el kernel ya se había actualizado y falla lo de AUR, el error también avisa que conviene reiniciar. Lo que hay para actualizar se revisa con `checkupdates` y `paru -Qua` (o `yay -Qua`), sin contraseña, al arrancar si ya tocaba, cada "Revisar cada" (1 h, 6 h o 1 día) y con ↻; si falla, queda la lista anterior y se prueba de nuevo en 15 minutos (si solo falla AUR, la de los repos se actualiza igual y la de AUR queda la anterior). Una revisión que tarda demasiado se corta con todo lo que lanzó. Lo último que se sabe se guarda en `~/.config/smooty/actualizaciones.json`.
 - **La velocidad de internet** (el módulo de la barra) la mide el núcleo solo mientras la shell la pide: una vez por segundo lee de `/proc/net/dev` los bytes de la interfaz por la que sale la ruta por defecto (al cambiar de Wi-Fi a cable, sigue con la nueva). Lo bajado y subido en el día se cuenta desde la medianoche (hora local) y se guarda en `~/.config/smooty/trafico.json` (cada minuto mientras mide, al dejar de medir y al cerrar), así sobrevive a reiniciar la shell; un contador que vuelve a empezar (una interfaz que se reconecta, otro arranque de la PC) no descuenta nada.
 
+### Alt + Tab
+
+Alt + Tab abre en el medio de la pantalla las ventanas abiertas, primero las de este escritorio y después las de los otros (con el número de su escritorio; las de un espacio especial de Hyprland o del scratchpad, sin número: "Fuera de los espacios"), de la más reciente a la más vieja, empezando por la anterior. Manteniendo Alt, Tab pasa a la siguiente, Mayús + Tab (o las flechas) a la anterior, y al soltar Alt vas a esa ventana, cambiando de escritorio si hace falta; Esc cancela. Supr o Q cierran la elegida (también el botón del medio del mouse) y el selector sigue con las demás. El mouse elige y un clic va.
+
+- **Estilos:** en Ajustes → Ventanas, "Vista previa" (de fábrica), "Íconos" o "Lista", y "Solo este escritorio". "Probar" lo abre sin esperar a Alt: Enter o un clic van a la ventana. En `config.json` son `altab` (`vista`, `iconos` o `lista`) y `atSolo` (`si` o `no`).
+- **Vista previa:** la ventana en vivo, sobre el fondo de su escritorio. La imagen la da el compositor con `hyprland-toplevel-export-v1`, así que por ahora solo en Hyprland (y con un Quickshell que traiga `ScreencopyView`); en los demás, o mientras no llega la imagen, va el ícono grande de la app.
+- **El teclado:** mientras está abierto, la shell tiene todo el teclado (como con cualquier panel) para ver cuándo se suelta Alt. Lo suelta al ir a una ventana, con Esc, si otra cosa se queda con el foco, si se cierra la última ventana y, si se abrió con Alt + Tab, a los 4 segundos sin ninguna tecla (cancela, sin hacer nada).
+- **Alt + Tab rápido:** si Alt se suelta antes de que la shell tome el teclado, la shell no se entera. Por eso, abierto con Alt + Tab, la primera tecla sin Alt cuenta como soltar Alt: va a la elegida y esa tecla no hace lo suyo (Q o Supr no cierran nada; Esc sí cancela). En Hyprland, que avisa al soltar una tecla, el compositor llama a `alttab release`, que va a la elegida aunque llegue antes que `alttab next` (hasta 300 ms antes).
+- **Alt + Tab rápido sin aviso al soltar Alt:** Niri, Sway y MangoWC no avisan, y en Hyprland no se da por hecho hasta verlo. Mientras tanto, si a los 450 ms de abrirlo con el atajo no llegó ninguna tecla (ni apretada ni soltada), ni otro Alt + Tab, ni se movió el puntero encima, va a la elegida (la anterior). El límite: si mantenés Alt apretado ese rato sin tocar nada, también va. Tocando Tab otra vez o moviendo el puntero sigue abierto como siempre. No pasa una vez que el compositor llamó a `alttab release` durante un Alt + Tab (desde ahí, por el resto de la sesión), ni abierto desde Ajustes o con `panel toggle alt`.
+- **Muchas ventanas:** se ven tres filas (ocho en Lista) y se desliza hasta la elegida; solo las que se ven tienen la imagen en vivo. Una lista nueva del núcleo no vuelve a crear las miniaturas que siguen.
+- **Qué imagen es de qué ventana:** en Hyprland, por la dirección de la ventana (con `Quickshell.Hyprland`). En los demás, por la app y el título, solo si no hay dudas: con dos ventanas iguales va el ícono.
+- Las ventanas, su escritorio y cuál se usó último los manda el núcleo (`windows`); enfocar y cerrar también pasan por él. Si el núcleo no manda la lista, van las ventanas que ve Quickshell, sin escritorio ni orden de uso (la activa primero), y se enfocan y cierran por Quickshell.
+
+### Chuleta de atajos
+
+Muestra todos los atajos, en grupos (Ventanas, Escritorios, Apps, Capturas, Sistema, Inteligencia artificial y Otros), con un buscador (por nombre, tecla o grupo, sin tildes) y las teclas como en el teclado. Sale de la misma lista que Ajustes → Atajos, con tus cambios: si dos usan la misma combinación, las dos dicen "Repetido con…". Arriba, una nota de dónde los guarda Smooty en el compositor de la sesión; "Cambiar atajos" abre Ajustes → Atajos. Se abre con Super + / o Super + F1 (`atajos toggle`) o con el botón "Ver la chuleta" de Ajustes → Atajos, y se cierra con Esc.
+
 ### Portapapeles
 
 - Smooty arranca su propio `wl-paste --watch cliphist store`. Si ya tenés uno en la configuración del compositor no molesta: `cliphist` descarta los repetidos.
@@ -534,6 +563,23 @@ Arriba tiene dos pestañas, **Apps** y **Paquetes**; Tab cambia de una a la otra
 - Las capturas van a `Screenshots` dentro de tu carpeta de imágenes, y las grabaciones a `Recordings` dentro de la de videos. Las dos carpetas salen de `~/.config/user-dirs.dirs` (`XDG_PICTURES_DIR` y `XDG_VIDEOS_DIR`); si no dice nada, `~/Pictures` y `~/Videos`.
 - La captura también queda copiada. Para capturar un área se arrastra dentro de un monitor; Esc cancela.
 - Se graba el monitor con el foco, sin audio. Al parar, el grabador recibe `INT` para que cierre bien el archivo. Al cerrar o recargar la shell, Quickshell mata con `KILL` a `sh`, el intermediario con que lanzó el núcleo: el núcleo ve que se cerró su entrada y para igual la grabación con `INT` (y el vigía del portapapeles). Si al que matan es el núcleo mismo (un `kill -9`, un cuelgue), el grabador sigue hasta el próximo arranque del núcleo, que lo para con `INT` y avisa "Grabación guardada".
+
+### Emojis
+
+Super + . abre el selector debajo del reloj (también desde Ajustes → Atajos → Selector de emojis → Probar). Busca por nombre y palabras en castellano y, si la shell está en otro idioma, también en ese; sin buscar, muestra Recientes y las categorías (caras, gestos, corazones, animales, comida, viajes, objetos, símbolos, banderas y kaomoji). Desde el campo: las flechas mueven, Enter elige, Tab y Mayús + Tab cambian de categoría y Esc cierra. Los seis círculos de abajo eligen el tono de piel de las manos y las personas.
+
+- **Al elegir:** con "Escribir" (de fábrica) el panel se cierra, el teclado vuelve a la ventana y `wtype` lo escribe donde está el foco; el emoji va por la entrada estándar de `wtype` (`wtype -`), nunca en sus argumentos. Si no hay una ventana con el foco, si se eligió "Copiar" o si `wtype` falla, queda copiado con `wl-copy` y lo avisa un cartelito debajo del reloj.
+- **Recientes:** los últimos 24, en `~/.config/smooty/emojis.json`. Se borran en Ajustes → Atajos.
+- **Los datos:** `shell/data/emojis.json`, con los nombres y las palabras de CLDR en castellano (con las de Latinoamérica), inglés y portugués, en el orden de Unicode. Lo arma `node tools/emojis.mjs`, que baja `emoji-test.txt` y las anotaciones de CLDR (cambiando `EMOJI` y `CLDR` en el guion se pasa a otra versión). Son datos de Unicode, Inc., con la licencia de `shell/data/LICENSE-UNICODE.txt`.
+
+### Modo juego
+
+Super + G, el mosaico ancho del Centro de control o Ajustes → Energía → Rendimiento y juegos lo prenden y lo apagan. Mientras está prendido, una píldora "Modo juego" al lado del reloj abre un panel con lo que cambió y un botón para apagarlo.
+
+- **Qué hace:** prende No molestar, pausa los fondos animados donde están, apaga las animaciones y el desenfoque de la shell, pide a `power-profiles-daemon` el perfil Rendimiento y pone la frecuencia variable en Siempre en cada monitor (como Ajustes → Pantalla, ya confirmado). Con "Ocultar la barra en juegos de pantalla completa" (de fábrica), la barra se va por el borde mientras haya cualquier ventana en pantalla completa a la vista (no solo las que cuentan como juego: un juego nativo de Steam no siempre trae `steam_app_`) y vuelve al salir.
+- **Al apagarlo** vuelve todo como estaba, salvo lo que cambiaste a mano mientras tanto (si pasaste a Ahorro, queda Ahorro). Lo de antes se guarda en `gmPrev` de `config.json`: si la shell se cierra con el modo prendido, al volver a arrancar se devuelve todo (el perfil y la frecuencia variable, cuando el núcleo dice cómo están). No molestar lo comparte con el Pomodoro: el que termina primero no lo apaga.
+- **Prender solo** ("Encender solo al abrir un juego", apagado de fábrica): se prende con una ventana en pantalla completa de Steam (app id `steam_app_…`), de `gamescope` o de una app de la lista `juegos` de `config.json` (por su app id), y se apaga al cerrarla. Si lo apagás a mano con el juego abierto, no se vuelve a prender hasta el próximo juego.
+- **El perfil de energía** también se elige en Ajustes → Energía (Ahorro · Equilibrado · Rendimiento). Sin `power-profiles-daemon` la fila lo dice y el modo juego no toca el perfil.
 
 ### Bloqueo
 
@@ -640,6 +686,14 @@ Lo de la etapa 4, en cada compositor:
   - el final del instalador: reiniciar, y cerrar la sesión con `c`.
 - **Sway en Fedora:** la ruta de `config.d` (ver "Notas de cada compositor").
 
+Lo de la tanda 4, en cada compositor:
+
+- **La lista de ventanas:** que estén todas (también las de XWayland), con el número de su escritorio y su monitor; que la del scratchpad (o de un espacio especial de Hyprland) no tenga número; que el orden de uso siga al foco; y que al hacer foco o cerrar desde Alt + Tab vaya a la ventana correcta, cambiando de escritorio. En Hyprland 0.57 con Lua, que tomen `hl.dsp.focus({ window = … })` y `hl.dsp.window.close({ window = … })`; en Mango, `dispatch focusid client,<id>` y `dispatch killclient client,<id>` por su socket (y que `watch all-clients` traiga `tags` y `monitor`).
+- **Pantalla completa:** que un juego en pantalla completa figure así en los cuatro. En Niri se deduce de que la tesela ocupe todo el monitor (Niri no lo informa; hace falta la 25.08 o más nueva): probalo con escala fraccionaria y con el monitor girado. Una ventana maximizada hasta los bordes no cuenta mientras se ve la barra (ocupa solo el área libre), pero con la barra escondida no se distingue y cuenta. Niri no avisa cuando cambia un monitor: el tamaño se vuelve a leer al cambiar los espacios.
+- **Los atajos nuevos:** Alt + Tab, Alt + Mayús + Tab, Super + punto, Super + /, Super + F1 y Super + G, también con un teclado latino. En Hyprland, que `bindrni = , Alt_L` llegue al soltar Alt después de Alt + Tab (y de Alt + Mayús + Tab, soltando Alt antes que Mayús) y que Alt siga andando en las apps.
+- **Sobre pantalla completa:** con un video o un juego en pantalla completa, que Alt + Tab, la chuleta y los emojis se vean encima (mientras están abiertos la barra pasa a la capa Overlay de ese monitor), que al cerrarlos la barra vuelva debajo de la ventana (a Top) y que el teclado vuelva al juego.
+- **Perfil de energía:** con `power-profiles-daemon` (y con `tuned-ppd`), que `busctl` lea y cambie el perfil sin pedir contraseña desde la sesión, que un cambio hecho con `powerprofilesctl set` se vea enseguida, y que al parar el servicio Ajustes diga que falta. Sin el servicio (con tlp), que corra un solo `gdbus monitor --system --dest org.freedesktop.DBus` y que al arrancar `power-profiles-daemon` Ajustes lo muestre enseguida.
+
 ## Qué falta
 
 - **Bluetooth con PIN:** Smooty no tiene un agente propio, así que los aparatos que piden un PIN pueden no vincularse. Vinculalos una vez con `bluetoothctl`.
@@ -679,6 +733,7 @@ Smooty incluye, con cambios donde se indica, partes de estos proyectos. Cada lic
 | [Omarchy](https://github.com/basecamp/omarchy) | cómo se arma el tema de Neovim (`core/templates/nvim-theme.lua`) | MIT |
 | [LazyVim starter](https://github.com/LazyVim/starter) | la base de la configuración de Neovim | Apache-2.0 |
 | [fx-autoconfig](https://github.com/MrOtherGuy/fx-autoconfig) | el cargador de scripts de Zen, sin cambios (`core/assets/zen/`) | MPL-2.0 |
+| [Unicode](https://www.unicode.org/) (emoji-test.txt y CLDR) | los emojis, su orden y sus nombres y palabras en castellano, inglés y portugués (`shell/data/emojis.json`, armado con `tools/emojis.mjs`) | Unicode License v3 (`shell/data/LICENSE-UNICODE.txt`) |
 
 ## Licencia
 

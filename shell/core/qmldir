@@ -5,6 +5,7 @@ singleton Core 1.0 Core.qml
 singleton I18n 1.0 I18n.qml
 singleton Theme 1.0 Theme.qml
 singleton Panels 1.0 Panels.qml
+singleton AltTab 1.0 AltTab.qml
 singleton Notifs 1.0 Notifs.qml
 singleton Ctl 1.0 Ctl.qml
 singleton Dirs 1.0 Dirs.qml
@@ -25,3 +26,5 @@ singleton Actualizaciones 1.0 Actualizaciones.qml
 singleton Velocidad 1.0 Velocidad.qml
 singleton Temporizador 1.0 Temporizador.qml
 singleton Auriculares 1.0 Auriculares.qml
+singleton ModoJuego 1.0 ModoJuego.qml
+singleton Emojis 1.0 Emojis.qml

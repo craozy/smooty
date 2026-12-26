@@ -15,6 +15,21 @@ Singleton {
     // Un panel de paso (OSD, aviso) se muestra un rato en ese monitor.
     signal flashed(string name, string screen)
 
+    // Un monitor terminó de cerrar sus paneles (PanelHost no tiene ninguno en pantalla): la barra
+    // ya soltó el teclado y el compositor se lo devuelve a la ventana.
+    signal settled(string screen)
+
+    // Los monitores conectados. Si se desconecta el del panel abierto, el panel se cierra: si no,
+    // al volver a enchufarlo (con el mismo nombre) la barra volvería con el panel y su máscara.
+    readonly property var _pantallas: Quickshell.screens.map(s => s.name)
+    on_PantallasChanged: {
+        if (shown.screen !== "" && _pantallas.indexOf(shown.screen) < 0)
+            close();
+    }
+
+    // Lo que dice el aviso corto (`tip` del prototipo): un ícono, el texto y, si va, un emoji.
+    property var tipNow: ({ icon: "", text: "", emoji: "" })
+
     // Con la sesión bloqueada no hace nada. Abrir un panel de verdad deja de elegir el área
     // de una captura.
     function toggle(name, screen) {
@@ -46,6 +61,12 @@ Singleton {
 
     function flash(name) {
         flashed(name, focusedScreen());
+    }
+
+    // Muestra un momento el aviso corto, debajo del reloj (Tip.qml).
+    function tip(icon, text, emoji) {
+        tipNow = { icon: icon, text: text, emoji: emoji || "" };
+        flash("tip");
     }
 
     // El nombre del monitor principal (el primero); vacío si no hay monitores.
