@@ -38,8 +38,9 @@ Column {
     readonly property bool suyo: item !== null && job !== null && job.item.name === item.name
     // Se muestra la salida: corre o ya terminó.
     readonly property bool salida: suyo && ["corriendo", "ok", "error"].indexOf(job.state) >= 0
-    // Corre la instalación de otro paquete: este no se puede instalar todavía.
-    readonly property bool otraCorre: Paquetes.running && !suyo
+    // Corre la instalación de otro paquete (o la actualización del sistema): este no se puede
+    // instalar todavía.
+    readonly property bool otraCorre: Core.pkgBusy && !suyo
     readonly property bool aur: item !== null && item.repo === "aur"
     readonly property string comando: item ? Q.command(item, Paquetes.helper) : ""
     // Se pide la contraseña: elegido, sin instalar y con un comando (en AUR hace falta paru o yay).
@@ -82,7 +83,7 @@ Column {
     function instalar() {
         const pw = clave.text;
         clave.text = "";
-        if (pw === "" || !item || Paquetes.running)
+        if (pw === "" || !item || Core.pkgBusy)
             return;
         bad = false;
         Paquetes.install(item, pw);
@@ -486,7 +487,7 @@ Column {
             implicitHeight: 3 * pp.em
             icon: pp.iconos ? "download" : ""
             text: I18n.t("Instalar")
-            enabled: !Paquetes.running
+            enabled: !Core.pkgBusy
             opacity: enabled ? 1 : .5
             onClicked: pp.instalar()
         }
@@ -519,7 +520,7 @@ Column {
         Label {
             objectName: "pk-nota"
             width: parent.width - (mal.visible ? mal.width + parent.spacing : 0)
-            text: pp.suyo ? I18n.t("Probando la contraseña…") : pp.otraCorre ? I18n.t("Ya hay una instalación en curso.")
+            text: pp.suyo ? I18n.t("Probando la contraseña…") : pp.otraCorre ? (Actualizaciones.running ? I18n.t("Se está actualizando el sistema.") : I18n.t("Ya hay una instalación en curso."))
                 : pp.aur ? I18n.t("La contraseña se le pasa a sudo durante esta instalación, también cuando paru o yay lo llaman: no se guarda ni queda en ningún registro.")
                 : I18n.t("La contraseña solo se le pasa a sudo esta vez: no se guarda ni queda en ningún registro.")
             size: .86
@@ -573,83 +574,11 @@ Column {
         }
     }
 
-    Rectangle {
-        id: barra
-
-        readonly property real pct: pp.salida ? pp.job.pct : 0
-
-        objectName: "pk-barra"
+    Salida {
         width: pp.width
-        height: .4 * pp.em
         visible: pp.salida
-        radius: height / 2
-        color: pp.th.s2
-        clip: true
-
-        Rectangle {
-            width: parent.width * barra.pct / 100
-            height: parent.height
-            radius: parent.radius
-            color: pp.th.pri
-
-            Behavior on width {
-                NumberAnimation { duration: Motion.still ? 0 : 300 }
-            }
-        }
-    }
-
-    Rectangle {
-        width: pp.width
-        height: 13.5 * pp.em
-        visible: pp.salida
-        radius: pp.em * Config.c.redondez / 100
-        color: pp.th.surface
-
-        ListView {
-            id: lista
-
-            // Se va al final con cada línea, salvo que la persona haya subido (con la rueda o
-            // arrastrando): vuelve a seguir cuando baja hasta el final.
-            property bool sigue: true
-
-            objectName: "pk-salida"
-            x: .9 * pp.em
-            y: .7 * pp.em
-            width: parent.width - 1.8 * pp.em
-            height: parent.height - 1.4 * pp.em
-            clip: true
-            model: Paquetes.out
-            boundsBehavior: Flickable.StopAtBounds
-
-            function alFinal() {
-                if (sigue)
-                    positionViewAtEnd();
-            }
-
-            onMovementStarted: sigue = false
-            onMovementEnded: sigue = contentY + height >= contentHeight + originY - 8
-            onCountChanged: Qt.callLater(alFinal)
-            onVisibleChanged: {
-                if (visible) {
-                    sigue = true;
-                    Qt.callLater(alFinal);
-                }
-            }
-            Component.onCompleted: Qt.callLater(alFinal)
-
-            delegate: Mono {
-                required property string line
-                required property string kind
-
-                objectName: "pk-linea"
-                width: lista.width
-                text: line
-                size: .8
-                wrapMode: Text.WrapAnywhere
-                color: kind === "b" ? pp.th.pri : kind === "i" ? pp.th.dim : pp.th.on
-                font.weight: kind === "b" ? 700 : 500
-            }
-        }
+        pct: pp.salida ? pp.job.pct : 0
+        model: Paquetes.out
     }
 
     Label {
@@ -688,52 +617,8 @@ Column {
     }
 
     // ---------- piezas ----------
-    // Los componentes en línea no ven los id de afuera: usan Theme, Config e Ia.
-
-    // Texto monoespaciado, siempre texto plano.
-    component Mono: Text {
-        id: mono
-
-        property real size: 1
-
-        color: Theme.of(mono).on
-        textFormat: Text.PlainText
-        font.family: "monospace"
-        font.pixelSize: Math.round(size * Config.em)
-        font.weight: 500
-    }
-
-    // Los tres puntos mientras busca o instala, como `.think`.
-    component Puntos: Row {
-        id: puntos
-
-        spacing: .3 * Config.em
-
-        Repeater {
-            model: 3
-
-            Rectangle {
-                id: punto
-
-                required property int index
-
-                width: .45 * Config.em
-                height: width
-                radius: width / 2
-                color: Theme.of(punto).pri
-                opacity: .3
-
-                SequentialAnimation on opacity {
-                    running: puntos.visible && !Motion.still
-                    loops: Animation.Infinite
-                    PauseAnimation { duration: 150 * punto.index }
-                    NumberAnimation { to: 1; duration: 300 }
-                    NumberAnimation { to: .3; duration: 300 }
-                    PauseAnimation { duration: 400 - 150 * punto.index }
-                }
-            }
-        }
-    }
+    // Los componentes en línea no ven los id de afuera: usan Theme, Config e Ia. Mono, Puntos,
+    // Repo, Caja y Aviso están aparte: los usa también el panel de las actualizaciones.
 
     // El título de un grupo de resultados, como `.pkh`.
     component Titulo: Item {
@@ -800,33 +685,6 @@ Column {
         dim: true
         wrapMode: Text.Wrap
         textFormat: Text.PlainText
-    }
-
-    // El repo de un paquete, como `.pkr`: AUR con borde.
-    component Repo: Rectangle {
-        id: chip
-
-        readonly property var th: Theme.of(chip)
-        property string repo
-        property bool sel
-
-        readonly property bool esAur: repo === "aur"
-
-        width: rotulo.implicitWidth + Config.em
-        height: rotulo.implicitHeight + .3 * Config.em
-        radius: .55 * Config.em
-        color: esAur ? "transparent" : sel ? th.pri : th.s3
-        border.width: esAur ? 1.5 : 0
-        border.color: sel ? th.onpric : th.ter
-
-        Mono {
-            id: rotulo
-            anchors.centerIn: parent
-            text: chip.repo
-            size: .72
-            font.weight: 650
-            color: chip.esAur ? (chip.sel ? chip.th.onpric : chip.th.ter) : chip.sel ? chip.th.onpri : chip.th.on
-        }
     }
 
     // Un resultado, como `pkIt`: nombre, versión, descripción, tamaño o votos (o «Instalado») y repo.
@@ -930,88 +788,6 @@ Column {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: fila.clicked()
-        }
-    }
-
-    // Una caja de texto monoespaciado, como `.iacmd` y `.pkpb`. Con `alto` (em) se desplaza.
-    component Caja: Rectangle {
-        id: caja
-
-        property real alto: 0
-        default property alias contenido: dentro.data
-        readonly property real lleno: dentro.childrenRect.height + 1.6 * Config.em
-
-        height: alto > 0 ? Math.min(alto * Config.em, lleno) : lleno
-        radius: Config.em * Config.c.redondez / 100
-        color: Theme.of(caja).surface
-        clip: true
-
-        Flickable {
-            x: .9 * Config.em
-            y: .8 * Config.em
-            width: parent.width - 1.8 * Config.em
-            height: parent.height - 1.6 * Config.em
-            contentWidth: Math.max(width, dentro.childrenRect.width)
-            contentHeight: dentro.childrenRect.height
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height || contentWidth > width
-
-            Item {
-                id: dentro
-            }
-        }
-    }
-
-    // Una tarjeta con ícono, texto y botones, como `.acard`.
-    component Aviso: Rectangle {
-        id: aviso
-
-        readonly property var th: Theme.of(aviso)
-        property string icono
-        property string texto
-        // El objectName del texto.
-        property string nombre
-        // Terminado bien: el ícono y el texto, apagados.
-        property bool hecho: false
-        default property alias botones: botonera.data
-
-        height: Math.max(3.5 * Config.em, rotulo.implicitHeight + Config.em, botonera.height + Config.em)
-        radius: Config.em * Config.c.redondez / 100
-        color: th.s2
-
-        Loader {
-            id: glifo
-            x: .85 * Config.em
-            anchors.verticalCenter: parent.verticalCenter
-            active: Ia.iconos
-            visible: active
-            source: "../bar/Icon.qml"
-            onLoaded: {
-                item.text = Qt.binding(() => aviso.icono);
-                item.color = Qt.binding(() => aviso.hecho ? aviso.th.dim : aviso.th.pri);
-                item.size = Qt.binding(() => 1.35 * Config.em);
-            }
-        }
-
-        Label {
-            id: rotulo
-            objectName: aviso.nombre
-            x: glifo.active ? glifo.x + glifo.width + .6 * Config.em : .85 * Config.em
-            width: botonera.x - x - .6 * Config.em
-            anchors.verticalCenter: parent.verticalCenter
-            text: aviso.texto
-            weight: 650
-            dim: aviso.hecho
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-        }
-
-        Row {
-            id: botonera
-            anchors.right: parent.right
-            anchors.rightMargin: .5 * Config.em
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: .4 * Config.em
         }
     }
 }

@@ -18,9 +18,9 @@ var DEF = {
     // Cuándo se pausan los fondos animados: con una ventana en pantalla completa, con cualquier
     // ventana en el espacio o nunca.
     pausaAnimados: 'completa',
-    mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'ctl', 'bell', 'set'] },
-    // Marca de que la barra ya tiene el asistente (ver `leer`).
-    iaMig: 1,
+    mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'upd', 'ctl', 'bell', 'set'] },
+    // Marcas de que la barra ya tiene el asistente y las actualizaciones (ver `leer`).
+    iaMig: 1, t3Mig: 1,
     // Módulos vecinos que comparten isla (ver groups.js) y la línea entre ellos.
     grupos: [], divisor: 'si',
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
@@ -31,6 +31,17 @@ var DEF = {
     bandeja: 'iconos', idioma: 'texto', ajustes: 'icono',
     // La campanita de las notificaciones se mece cuando llega un aviso.
     campana: 'si',
+    // Tanda 3. Actualizaciones: el estilo, si se esconde sin pendientes, cada cuántas horas se
+    // revisa (lo lee el núcleo) y si se incluye AUR. Velocidad de internet: el estilo y la unidad.
+    // Temporizador: el estilo, los minutos de concentración y de los descansos, los ciclos antes
+    // del largo y No molestar mientras te concentrás. Auriculares: cómo se ven en el estado.
+    actualiz: 'icono', ocultarAct: 'si', revisar: '6', incAur: 'si',
+    trafico: 'ambos', unidad: 'mb',
+    tempo: 'anillo', foco: 25, corto: 5, largo: 15, ciclos: 4, pdnd: 'si',
+    // No molestar como estaba antes de la concentración que lo prendió (0 o 1); -1: nada que
+    // devolver. Se guarda por si la shell se cierra en medio (ver Temporizador).
+    pdndAntes: -1,
+    auris: 'ambos',
     // Etapa 2: clima, notificaciones y luz cálida.
     city: '', tapas: 1, dnd: 0, tn: '5', hist: 1, crit: 1, night: 0, warm: 60,
     // Etapa 4: Ajustes.
@@ -66,14 +77,15 @@ var PROVEEDORES = ['anthropic', 'openai', 'gemini', 'openrouter'];
 var MIN = [['nunca', 'Nunca'], ['1', '1 minuto'], ['5', '5 minutos'], ['10', '10 minutos'], ['12', '12 minutos'], ['20', '20 minutos'], ['30', '30 minutos'], ['60', '1 hora']];
 var MINUTOS = MIN.map(m => m[0]);
 
-var MO_KEYS = ['ia', 'run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
+var MO_KEYS = ['ia', 'upd', 'net', 'tim', 'run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
 var ZONES = ['izq', 'cen', 'der'];
 
 // Claves numéricas: [mínimo, máximo] de los controles de Ajustes.
 var RANGES = {
     rebote: [0, 90], velocidad: [40, 200], redondez: [0, 150], alto: [30, 56],
     separacion: [2, 20], opacidad: [35, 100], escala: [80, 130], espacios: [1, 10],
-    nancho: [160, 420], warm: [0, 100], terTam: [0, 24], curTam: [16, 64]
+    nancho: [160, 420], warm: [0, 100], terTam: [0, 24], curTam: [16, 64],
+    foco: [5, 60], corto: [1, 15], largo: [5, 30], ciclos: [2, 8]
 };
 
 // Temas fijos: [nombre, tono, croma].
@@ -97,6 +109,7 @@ var TIMES = ['rotado'];
 var ENUMS = {
     zenDef: [1],
     iaMig: [1],
+    t3Mig: [1],
     barra: ['islas', 'continua', 'notch'],
     // El notch: lo de los costados, su color y si lleva la cámara y el parlante dibujados.
     costados: ['pestanas', 'sueltos'],
@@ -137,6 +150,16 @@ var ENUMS = {
     idioma: ['texto', 'icono', 'pildora'],
     ajustes: ['icono', 'giro', 'texto'],
     campana: ['si', 'no'],
+    actualiz: ['icono', 'numero', 'punto'],
+    ocultarAct: ['si', 'no'],
+    revisar: ['1', '6', '24'],
+    incAur: ['si', 'no'],
+    trafico: ['ambos', 'bajada', 'grafico'],
+    unidad: ['mb', 'mbit'],
+    tempo: ['anillo', 'texto', 'pildora'],
+    pdnd: ['si', 'no'],
+    pdndAntes: [-1, 0, 1],
+    auris: ['ambos', 'icono', 'ocultar'],
     cancion: ['si', 'no'],
     volnum: ['si', 'no'],
     tapas: [0, 1],
@@ -349,6 +372,9 @@ function sanitize(raw) {
     c.espacios = Math.round(c.espacios);
     c.warm = Math.round(c.warm);
     c.curTam = Math.round(c.curTam);
+    // Los minutos y los ciclos del Pomodoro, también.
+    for (const k of ['foco', 'corto', 'largo', 'ciclos'])
+        c[k] = Math.round(c[k]);
     // El tamaño de la terminal también; 0 es sin elegir, y con menos de 7 no se lee.
     c.terTam = c.terTam > 0 ? Math.max(7, Math.round(c.terTam)) : 0;
     for (const k in ENUMS) {
@@ -395,6 +421,19 @@ function leer(text, cambios) {
             raw.mods = Object.assign({}, m, { der: ['ia'].concat(Array.isArray(m.der) ? m.der : []) });
     }
     raw.iaMig = 1;
-    // `migrado`: hay que guardar ya la marca, para que no se vuelva a sumar.
-    return { roto: false, c: sanitize(Object.assign(raw, cambios)), migrado: migrado };
+    // Tanda 3: las actualizaciones se suman una vez a la derecha, antes del estado o de la isla
+    // que comparte (o al final, sin él), como `t3Mig` del prototipo.
+    const t3 = raw.t3Mig !== 1;
+    if (t3 && !(isObject(cambios) && 'mods' in cambios) && isObject(raw.mods)) {
+        const m = raw.mods, enBarra = ZONES.some(z => Array.isArray(m[z]) && m[z].indexOf('upd') >= 0);
+        if (!enBarra) {
+            const der = Array.isArray(m.der) ? m.der.slice() : [], g = G.groupOf(raw.grupos, 'ctl');
+            const i = der.indexOf(g >= 0 ? raw.grupos[g][0] : 'ctl');
+            der.splice(i < 0 ? der.length : i, 0, 'upd');
+            raw.mods = Object.assign({}, m, { der: der });
+        }
+    }
+    raw.t3Mig = 1;
+    // `migrado`: hay que guardar ya las marcas, para que no se vuelva a sumar.
+    return { roto: false, c: sanitize(Object.assign(raw, cambios)), migrado: migrado || t3 };
 }

@@ -47,6 +47,8 @@ test('search_still_reaches_every_section', () => {
 
 test('idx_is_the_prototype_one_plus_stage_four', () => {
     const IDX = proto(html.match(/^const IDX=(\[.*?\]);/m)[1]);
+    // Lo que el prototipo suma después con la tanda 3.
+    const t3 = proto('[' + html.match(/^IDX\.push\((.*)\);$/m)[1] + ']');
     const extra = [
         ['Monitor', 'pantalla'], ['Motor de color, matugen', 'apariencia'], ['Carpeta de fondos', 'apariencia'],
         ['Cantidad de espacios', 'barra'], ['Distribución del teclado', 'atajos'], ['Configuración del compositor', 'atajos'],
@@ -60,7 +62,7 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     // El tercer dato del prototipo es la tarjeta de Módulos (o la pestaña Web) a la que salta.
     // Por ahora solo Wallhaven: "Wallhaven y Wallhalla" del prototipo es "Wallhaven".
     const idx = IDX.map(x => x[0] === 'Wallhaven y Wallhalla' ? ['Wallhaven', ...x.slice(1)] : x);
-    assert.deepEqual(plain(S.IDX), [...idx, ...extra]);
+    assert.deepEqual(plain(S.IDX), [...idx, ...extra, ...t3]);
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
@@ -97,18 +99,36 @@ test('card_options_are_the_prototype_ones', () => {
     assert.deepEqual(plain(S.OPTS.clock[2].options), [['24', '24 h'], ['12', '12 h']]);
     assert.deepEqual(plain(rows('mus', 'clasico')), [['cancion', 'Mostrar el nombre de la canción', '']]);
     assert.deepEqual(plain(rows('mus', 'mini')), []);
-    assert.deepEqual(plain(rows('ctl', 'iconos')), [['volnum', 'Mostrar el volumen en número', ''], ['bateria', 'Mostrar la batería', '']]);
-    assert.deepEqual(plain(rows('ctl', 'texto')), [['bateria', 'Mostrar la batería', '']]);
+    const auris = ['auris', 'Auriculares', 'Batería de los auriculares Bluetooth, al lado del volumen'];
+    assert.deepEqual(plain(rows('ctl', 'iconos')), [['volnum', 'Mostrar el volumen en número', ''], ['bateria', 'Mostrar la batería', ''], auris]);
+    assert.deepEqual(plain(rows('ctl', 'texto')), [['bateria', 'Mostrar la batería', ''], auris]);
     assert.deepEqual(plain(rows('bell', 'punto')), [['campana', 'Animar la campanita', 'Se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto']]);
+    // Tanda 3: los auriculares van en el estado, al final.
+    assert.deepEqual(plain(rows('ctl', 'anillo')), [['bateria', 'Mostrar la batería', ''], auris]);
+    assert.deepEqual(plain(S.OPTS.ctl[2].options), [['ambos', 'Ícono y porcentaje'], ['icono', 'Solo ícono'], ['ocultar', 'Ocultar']]);
+    assert.deepEqual(plain(rows('upd', 'icono')), [
+        ['ocultarAct', 'Ocultar si no hay actualizaciones', ''], ['revisar', 'Revisar cada', ''],
+        ['incAur', 'Incluir AUR', 'Al actualizar todo también corre paru o yay -Sua --noconfirm'],
+        ['deDonde', 'De dónde salen', 'Usa checkupdates (pacman-contrib) y paru o yay']]);
+    assert.deepEqual(plain(S.OPTS.upd[1].options), [['1', '1 h'], ['6', '6 h'], ['24', '1 día']]);
+    assert.deepEqual(plain(rows('net', 'ambos')), [['unidad', 'Unidad', ''], ['interfaz', 'Interfaz', 'La que tiene la ruta por defecto']]);
+    assert.deepEqual(plain(S.OPTS.net[0].options), [['mb', 'MB/s'], ['mbit', 'Mbit/s']]);
+    assert.deepEqual(plain(rows('tim', 'anillo')), [
+        ['foco', 'Concentración', ''], ['corto', 'Descanso', ''], ['largo', 'Descanso largo', ''],
+        ['ciclos', 'Ciclos antes del descanso largo', ''], ['pdnd', 'No molestar durante la concentración', 'Los avisos se guardan sin mostrarse']]);
+    // Las de minutos y ciclos son deslizadores con el rango de la config; las de información, sin control.
+    assert.deepEqual(plain(S.OPTS.tim.filter(o => o.range).map(o => [o.key, o.unit])), [['foco', ' min'], ['corto', ' min'], ['largo', ' min'], ['ciclos', '']]);
+    for (const o of S.OPTS.tim.filter(o => o.range)) assert.ok(o.key in C.RANGES, o.key);
+    assert.deepEqual(plain([...S.OPTS.upd, ...S.OPTS.net].filter(o => o.info).map(o => [o.key, o.icon])), [['deDonde', 'info'], ['interfaz', 'router']]);
     for (const m of ['tags', 'sys', 'run', 'title', 'wea', 'pow', 'tray', 'lang', 'set'])
         assert.deepEqual(plain(rows(m, '')), [], m);
 });
 
 test('cards_follow_the_bar_then_the_rest', () => {
     const mods = { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] };
-    assert.deepEqual(plain(S.cards(mods)), ['run', 'tags', 'title', 'clock', 'mus', 'tray', 'ctl', 'bell', 'set', 'sys', 'wea', 'lang', 'pow']);
+    assert.deepEqual(plain(S.cards(mods)), ['run', 'tags', 'title', 'clock', 'mus', 'tray', 'ctl', 'bell', 'set', 'upd', 'net', 'tim', 'sys', 'wea', 'lang', 'pow']);
     assert.deepEqual(plain(S.cards({ izq: [], cen: ['pow'], der: ['sys'] })),
-        ['pow', 'sys', 'run', 'tags', 'title', 'clock', 'mus', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set']);
+        ['pow', 'sys', 'upd', 'net', 'tim', 'run', 'tags', 'title', 'clock', 'mus', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set']);
 });
 
 test('resolve_aliases', () => {

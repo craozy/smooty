@@ -57,7 +57,7 @@ var FILES = {
 // Lo que encuentra la búsqueda: [texto, sección, tarjeta de Módulos a la que baja (opcional; `web`
 // es la pestaña Web del fondo, `fav` sus favoritos, `rot` la rotación automática y `esc` el fondo
 // por escritorio, en Apariencia; las `ia…`, los grupos de Inteligencia artificial)].
-// El `IDX` del prototipo y lo nuevo de la etapa 4.
+// El `IDX` del prototipo, lo nuevo de la etapa 4 y lo que el prototipo suma con la tanda 3.
 var IDX = [
     ['Resolución', 'pantalla'], ['Frecuencia, Hz', 'pantalla'], ['Escala', 'pantalla'], ['Rotación', 'pantalla'],
     ['Frecuencia variable, VRR', 'pantalla'], ['Brillo', 'pantalla'], ['Luz cálida', 'pantalla'],
@@ -104,7 +104,13 @@ var IDX = [
     ['Copiar la configuración', 'sistema'], ['Idioma de la shell', 'sistema'],
     ['Prompt de la terminal', 'terminal'], ['Letra de la terminal', 'terminal'], ['Tamaño de la letra de la terminal', 'terminal'],
     ['Cursor del mouse', 'mouse'], ['Tamaño del cursor', 'mouse'], ['Sombra del cursor', 'mouse'],
-    ['Notch', 'barra'], ['Ancho mínimo del notch', 'barra'], ['Selector de fondos', 'apariencia']
+    ['Notch', 'barra'], ['Ancho mínimo del notch', 'barra'], ['Selector de fondos', 'apariencia'],
+    ['Actualizaciones del sistema', 'modulos', 'upd'], ['Revisar actualizaciones cada', 'modulos', 'upd'],
+    ['Incluir AUR al actualizar', 'modulos', 'upd'], ['Ocultar si no hay actualizaciones', 'modulos', 'upd'],
+    ['checkupdates, paru y yay', 'modulos', 'upd'], ['Velocidad de internet', 'modulos', 'net'],
+    ['Unidad: MB/s o Mbit/s', 'modulos', 'net'], ['Temporizador', 'modulos', 'tim'],
+    ['Pomodoro, concentración y descansos', 'modulos', 'tim'], ['No molestar durante la concentración', 'modulos', 'tim'],
+    ['Batería de los auriculares', 'modulos', 'ctl'], ['Auriculares Bluetooth, conectar', 'bluetooth']
 ];
 
 // Ajustes → Módulos, como `ST` del prototipo: módulo → [clave de la config, [[estilo, nombre]],
@@ -122,11 +128,16 @@ var ST = {
     pow: ['apagar', [['icono', 'Ícono'], ['acento', 'Acento'], ['texto', 'Texto']], 'Apagar'],
     tray: ['bandeja', [['iconos', 'Íconos'], ['recuadros', 'Recuadros'], ['plegada', 'Plegada']], 'Bandeja'],
     lang: ['idioma', [['texto', 'Texto'], ['icono', 'Con ícono'], ['pildora', 'Píldora']], 'Idioma del teclado'],
-    set: ['ajustes', [['icono', 'Ícono'], ['giro', 'Giro'], ['texto', 'Texto']], 'Ajustes']
+    set: ['ajustes', [['icono', 'Ícono'], ['giro', 'Giro'], ['texto', 'Texto']], 'Ajustes'],
+    upd: ['actualiz', [['icono', 'Ícono con número'], ['numero', 'Solo número'], ['punto', 'Punto']], 'Actualizaciones'],
+    net: ['trafico', [['ambos', 'Bajada y subida'], ['bajada', 'Solo bajada'], ['grafico', 'Gráfico']], 'Velocidad de internet'],
+    tim: ['tempo', [['anillo', 'Anillo'], ['texto', 'Texto'], ['pildora', 'Píldora con barra']], 'Temporizador y Pomodoro']
 };
 
 // Las opciones de cada tarjeta, debajo de los estilos, como `mrows` del prototipo: interruptores
-// de una clave 'si'/'no', o botones segmentados con `options`.
+// de una clave 'si'/'no', botones segmentados con `options`, deslizadores (`range`, con el rango
+// de `RANGES` de la config y su `unit`) o filas que solo informan (`info`, con su ícono; la de la
+// interfaz nombra la de ahora, ver ModuleCard).
 var OPTS = {
     clock: [
         { key: 'fecha', label: 'Mostrar la fecha' },
@@ -136,9 +147,27 @@ var OPTS = {
     mus: [{ key: 'cancion', label: 'Mostrar el nombre de la canción' }],
     ctl: [
         { key: 'volnum', label: 'Mostrar el volumen en número' },
-        { key: 'bateria', label: 'Mostrar la batería' }
+        { key: 'bateria', label: 'Mostrar la batería' },
+        { key: 'auris', label: 'Auriculares', desc: 'Batería de los auriculares Bluetooth, al lado del volumen', options: [['ambos', 'Ícono y porcentaje'], ['icono', 'Solo ícono'], ['ocultar', 'Ocultar']] }
     ],
-    bell: [{ key: 'campana', label: 'Animar la campanita', desc: 'Se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto' }]
+    bell: [{ key: 'campana', label: 'Animar la campanita', desc: 'Se mece un poquito cuando llega un aviso y, mientras haya avisos, cada tanto' }],
+    upd: [
+        { key: 'ocultarAct', label: 'Ocultar si no hay actualizaciones' },
+        { key: 'revisar', label: 'Revisar cada', options: [['1', '1 h'], ['6', '6 h'], ['24', '1 día']] },
+        { key: 'incAur', label: 'Incluir AUR', desc: 'Al actualizar todo también corre paru o yay -Sua --noconfirm' },
+        { key: 'deDonde', label: 'De dónde salen', desc: 'Usa checkupdates (pacman-contrib) y paru o yay', info: true, icon: 'info' }
+    ],
+    net: [
+        { key: 'unidad', label: 'Unidad', options: [['mb', 'MB/s'], ['mbit', 'Mbit/s']] },
+        { key: 'interfaz', label: 'Interfaz', desc: 'La que tiene la ruta por defecto', info: true, icon: 'router' }
+    ],
+    tim: [
+        { key: 'foco', label: 'Concentración', range: true, unit: ' min' },
+        { key: 'corto', label: 'Descanso', range: true, unit: ' min' },
+        { key: 'largo', label: 'Descanso largo', range: true, unit: ' min' },
+        { key: 'ciclos', label: 'Ciclos antes del descanso largo', range: true, unit: '' },
+        { key: 'pdnd', label: 'No molestar durante la concentración', desc: 'Los avisos se guardan sin mostrarse' }
+    ]
 };
 
 // Si la opción `key` se ve con el estilo `style`: Mini no muestra la canción y el número del

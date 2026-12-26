@@ -52,14 +52,19 @@ pub fn day_of_year(secs: u64) -> u32 {
 /// La fecha de hoy (`AAAA-MM-DD`) en la hora local, con `date +%F`; si no anda en
 /// 1 s, la de UTC.
 pub fn today() -> String {
+    local_today().unwrap_or_else(utc_today)
+}
+
+/// La fecha de hoy (`AAAA-MM-DD`) en la hora local, con `date +%F`, si anda en 1 s.
+pub fn local_today() -> Option<String> {
     cmd::run("date", &["+%F"], Duration::from_secs(1))
         .ok()
         .map(|out| out.trim().to_string())
         .filter(|date| is_date(date))
-        .unwrap_or_else(utc_today)
 }
 
-fn utc_today() -> String {
+/// La fecha de hoy (`AAAA-MM-DD`) en UTC.
+pub fn utc_today() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

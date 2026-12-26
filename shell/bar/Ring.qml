@@ -10,6 +10,8 @@ Shape {
     readonly property var th: Theme.of(ring)
 
     property real value: 0
+    // El color del arco (el del temporizador en un descanso es ter).
+    property color fill: ring.th.pri
     property real thickness: 3 / 16 * Config.em
     // Radio de la línea del medio del trazo.
     property real radius: (Math.min(width, height) - thickness) / 2
@@ -35,7 +37,7 @@ Shape {
 
     ShapePath {
         fillColor: "transparent"
-        strokeColor: ring.value > 0 ? ring.th.pri : "transparent"
+        strokeColor: ring.value > 0 ? ring.fill : "transparent"
         strokeWidth: ring.thickness
         capStyle: ShapePath.RoundCap
 

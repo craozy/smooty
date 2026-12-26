@@ -93,8 +93,15 @@ Singleton {
         });
     }
 
+    // A mano (Control, Ajustes, la IA). En medio de una concentración del Pomodoro, lo de antes
+    // anotado en `pdndAntes` pasa a ser esto: al terminar (o al volver a arrancar) queda lo último
+    // que se eligió (ver Temporizador).
     function setDnd(on) {
-        Config.set("dnd", on ? 1 : 0);
+        const v = on ? 1 : 0;
+        if (Config.c.pdndAntes >= 0)
+            Config.setAll({ dnd: v, pdndAntes: v });
+        else
+            Config.set("dnd", v);
     }
 
     function _soltar(key) {

@@ -3,16 +3,20 @@ import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import "../core"
 import "../core/config.js" as C
+import "../core/auris.js" as A
 import "bar.js" as B
 import "islands.js" as I
 
-// Red, volumen y batería. El estilo (`look`) dice si van solos (Íconos), con su porcentaje
-// (Texto) o con un anillo alrededor (Anillo). Con `sample` muestra esos datos y no lee nada.
+// Red, volumen, auriculares y batería. El estilo (`look`) dice si van solos (Íconos), con su
+// porcentaje (Texto) o con un anillo alrededor (Anillo). Los auriculares se ven si hay unos
+// conectados que informan batería: con el porcentaje en Íconos y Texto (salvo «Solo ícono») y en
+// err con 15 % o menos. Con `sample` muestra esos datos y no lee nada.
 Island {
     id: isla
 
     property string look: Config.c.estado
-    // { net: ícono, wifi: señal, volume, battery: 0 a 100 o null }.
+    // { net: ícono, wifi: señal, volume, battery: 0 a 100 o null, headphones: 0 a 100 (sin, no
+    // hay) }.
     property var sample: null
 
     readonly property string style: B.styleOf(C.ENUMS.estado, look)
@@ -32,6 +36,10 @@ Island {
         : device !== null && device.isLaptopBattery && device.isPresent ? Math.round(device.percentage * 100) : null
     readonly property bool withBattery: Config.c.bateria === "si" && battery !== null
 
+    // Los auriculares: la batería del de menor batería, o -1.
+    readonly property int auris: sample !== null ? (sample.headphones === undefined ? -1 : sample.headphones) : Auriculares.level
+    readonly property bool withAuris: auris >= 0 && Config.c.auris !== "ocultar"
+
     // La red se vigila solo mientras la isla se ve y no es una muestra.
     readonly property bool mirar: visible && sample === null
     // Si esta isla está pidiendo la red al núcleo.
@@ -44,8 +52,17 @@ Island {
 
     pad: anillo ? .4 * em : .85 * em
     gap: anillo ? .3 * em : style === "texto" ? .75 * em : .5 * em
-    full: natural([net !== "" ? red.whole : null, volumen.whole, withBattery ? bateria.whole : null])
-    parts: volumen.textWidth > 0 ? { "#volp": volumen.textWidth } : ({})
+    full: natural([net !== "" ? red.whole : null, volumen.whole, withAuris ? auriculares.whole : null, withBattery ? bateria.whole : null])
+    // Si no entra, se esconden primero los auriculares (con su separación) y después el número del
+    // volumen.
+    parts: {
+        const p = {};
+        if (withAuris)
+            p["#ghp"] = auriculares.whole + gap;
+        if (volumen.textWidth > 0)
+            p["#volp"] = volumen.textWidth;
+        return p;
+    }
 
     function _mirar(ver) {
         if (ver === _mirando)
@@ -137,6 +154,16 @@ Island {
         value: isla.percent
         text: isla.withPercent ? B.volText(isla.percent) : ""
         cut: isla.hides("#volp")
+    }
+
+    Valor {
+        id: auriculares
+        objectName: "auriculares"
+        visible: isla.withAuris && !isla.hides("#ghp")
+        icon: isla.withAuris ? "headphones" : ""
+        value: Math.max(0, isla.auris)
+        text: isla.withAuris && Config.c.auris === "ambos" && isla.style !== "anillo" ? isla.auris + " %" : ""
+        alert: isla.auris >= 0 && isla.auris <= A.LOW
     }
 
     Valor {

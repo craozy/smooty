@@ -179,6 +179,16 @@ pub struct PkgApp {
     pub desktop: String,
 }
 
+/// Un paquete con una versión nueva: la instalada (`old`), la nueva (`new`) y su repo
+/// (`"core"`, `"extra"`… o `"aur"`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct UpdItem {
+    pub name: String,
+    pub old: String,
+    pub new: String,
+    pub repo: String,
+}
+
 /// Lo que el núcleo le manda a la shell.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "ev", rename_all = "snake_case")]
@@ -467,7 +477,8 @@ pub enum Event {
     },
     /// Cómo va la instalación `id`. `state` es `"validando"`, `"mal"` (contraseña incorrecta:
     /// no se corrió nada), `"corriendo"` (con `phase` y `pct`), `"ok"` (con las `apps` que
-    /// trajo) o `"error"`.
+    /// trajo) o `"error"`. El `"ok"` de «Actualizar todo» trae `reboot`: si se actualizó el
+    /// kernel; su `"error"` lo trae (`true`) solo si el kernel ya se había actualizado.
     PkgState {
         id: u64,
         state: String,
@@ -475,11 +486,36 @@ pub enum Event {
         pct: u8,
         error: String,
         apps: Vec<PkgApp>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reboot: Option<bool>,
     },
     /// Una línea de la salida de la instalación `id`, sin colores ni secuencias de terminal.
     PkgOut {
         id: u64,
         line: String,
+    },
+    /// Las actualizaciones pendientes: `checked` es cuándo se revisó bien por última vez y
+    /// `next` cuándo se revisa de nuevo (milisegundos desde 1970; `checked` es 0 si nunca),
+    /// `download` los bytes que hay que bajar de los repos oficiales. Con `checking` se está
+    /// revisando (la lista es la anterior); con `error`, la revisión falló y la lista es la
+    /// anterior.
+    UpdList {
+        checked: u64,
+        next: u64,
+        repo: Vec<UpdItem>,
+        aur: Vec<UpdItem>,
+        download: u64,
+        checking: bool,
+        error: String,
+    },
+    /// La velocidad de la interfaz por la que sale internet (`iface`, vacía sin conexión), en
+    /// bytes por segundo, y lo bajado y subido hoy, en bytes.
+    NetSpeed {
+        iface: String,
+        rx: u64,
+        tx: u64,
+        today_rx: u64,
+        today_tx: u64,
     },
 }
 
@@ -724,6 +760,20 @@ pub enum Command {
         name: String,
         origin: String,
         password: Secret,
+    },
+    /// Revisa ya si hay actualizaciones: contesta `upd_list`.
+    UpdCheck,
+    /// «Actualizar todo» con `sudo`: contesta como `pkg_install`, con el mismo `id`. `aur`:
+    /// si la tarjeta que se confirmó incluía lo de AUR (sin el campo, no).
+    UpdRun {
+        id: u64,
+        password: Secret,
+        #[serde(default)]
+        aur: bool,
+    },
+    /// Empieza (`on`) o deja de mandar `net_speed` una vez por segundo.
+    NetWatch {
+        on: bool,
     },
 }
 
@@ -1239,6 +1289,7 @@ mod tests {
                     name: "btop++".into(),
                     desktop: "/usr/share/applications/btop.desktop".into(),
                 }],
+                reboot: None,
             }),
             r#"{"ev":"pkg_state","id":9,"state":"ok","phase":"instalando","pct":100,"error":"","apps":[{"name":"btop++","desktop":"/usr/share/applications/btop.desktop"}]}"#
         );
@@ -1248,6 +1299,83 @@ mod tests {
                 line: "installing btop...".into(),
             }),
             r#"{"ev":"pkg_out","id":9,"line":"installing btop..."}"#
+        );
+    }
+
+    #[test]
+    fn upd_and_net_commands_parse_and_events_serialize() {
+        assert_eq!(parse(r#"{"cmd":"upd_check"}"#), Command::UpdCheck);
+        let run = parse(r#"{"cmd":"upd_run","id":5,"password":"clave-sudo","aur":true}"#);
+        assert_eq!(
+            run,
+            Command::UpdRun {
+                id: 5,
+                password: Secret("clave-sudo".into()),
+                aur: true,
+            }
+        );
+        // Sin `aur`, lo de AUR no se corre.
+        assert_eq!(
+            parse(r#"{"cmd":"upd_run","id":5,"password":"clave-sudo"}"#),
+            Command::UpdRun {
+                id: 5,
+                password: Secret("clave-sudo".into()),
+                aur: false,
+            }
+        );
+        // La contraseña no sale en `Debug`.
+        let debug = format!("{run:?}");
+        assert!(!debug.contains("clave-sudo"), "{debug}");
+        assert_eq!(
+            parse(r#"{"cmd":"net_watch","on":true}"#),
+            Command::NetWatch { on: true }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"net_watch","on":false}"#),
+            Command::NetWatch { on: false }
+        );
+
+        let json = |e: Event| serde_json::to_string(&e).unwrap();
+        let item = |name: &str, old: &str, new: &str, repo: &str| UpdItem {
+            name: name.into(),
+            old: old.into(),
+            new: new.into(),
+            repo: repo.into(),
+        };
+        assert_eq!(
+            json(Event::UpdList {
+                checked: 1_798_000_000_000,
+                next: 1_798_021_600_000,
+                repo: vec![item("linux", "6.18.1.arch1-1", "6.18.2.arch1-1", "core")],
+                aur: vec![item("paru", "2.0.4-1", "2.0.5-1", "aur")],
+                download: 145_000_000,
+                checking: false,
+                error: String::new(),
+            }),
+            r#"{"ev":"upd_list","checked":1798000000000,"next":1798021600000,"repo":[{"name":"linux","old":"6.18.1.arch1-1","new":"6.18.2.arch1-1","repo":"core"}],"aur":[{"name":"paru","old":"2.0.4-1","new":"2.0.5-1","repo":"aur"}],"download":145000000,"checking":false,"error":""}"#
+        );
+        assert_eq!(
+            json(Event::NetSpeed {
+                iface: "wlan0".into(),
+                rx: 1_250_000,
+                tx: 40_000,
+                today_rx: 3_000_000_000,
+                today_tx: 120_000_000,
+            }),
+            r#"{"ev":"net_speed","iface":"wlan0","rx":1250000,"tx":40000,"today_rx":3000000000,"today_tx":120000000}"#
+        );
+        // El final de «Actualizar todo» dice si conviene reiniciar; el de Paquetes, no.
+        assert_eq!(
+            json(Event::PkgState {
+                id: 5,
+                state: "ok".into(),
+                phase: "instalando".into(),
+                pct: 100,
+                error: String::new(),
+                apps: vec![],
+                reboot: Some(true),
+            }),
+            r#"{"ev":"pkg_state","id":5,"state":"ok","phase":"instalando","pct":100,"error":"","apps":[],"reboot":true}"#
         );
     }
 

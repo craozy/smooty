@@ -19,13 +19,15 @@ Column {
     readonly property bool iconos: Qt.createComponent("../../bar/Icon.qml").status === Component.Ready
     // Aparte, para que el campo se actualice solo si cambia la ciudad y no pise lo que se escribe.
     readonly property string ciudad: c.city
-    // Lo que vuelve al estado inicial: la apariencia (también apaga la rotación de fondos) y la barra.
+    // Lo que vuelve al estado inicial: la apariencia (también apaga la rotación de fondos) y la barra,
+    // con los ajustes de sus módulos.
     readonly property var deFabrica: ["barra", "costados", "ncolor", "nancho", "lente", "lugar", "abrir", "rebote", "velocidad", "redondez", "alto",
         "separacion", "opacidad", "blur", "escala", "letra", "fuente", "fondo", "semilla", "estilo", "modo",
         "tema", "calma", "mods", "fecha", "segundos", "formato", "tags", "cancion", "volnum", "fondoPropio",
         "espacios", "reloj", "musica", "estado", "sistema", "bateria", "lanzador", "titulo", "clima", "avisos",
         "apagar", "bandeja", "idioma", "ajustes", "campana", "grupos", "divisor", "rotar", "cada", "orden",
-        "porEspacio", "fondosEspacio", "pausaAnimados"]
+        "porEspacio", "fondosEspacio", "pausaAnimados", "actualiz", "ocultarAct", "trafico", "unidad", "tempo", "auris",
+        "revisar", "incAur", "foco", "corto", "largo", "ciclos", "pdnd"]
 
     function _restablecer() {
         // El fondo nuevo crece desde arriba al centro de cada monitor.

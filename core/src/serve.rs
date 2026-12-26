@@ -23,13 +23,14 @@ use crate::proto::{Command, Event, PaletteRequest, Secret};
 use crate::sys::clip::{self, ClipMsg};
 use crate::sys::logind::{self, LogindMsg};
 use crate::sys::night::{self, Night};
-use crate::sys::pkg::{self, Job, PkgMsg};
+use crate::sys::pkg::{self, Job, OneAtATime, PkgMsg};
 use crate::sys::rec::{self, RecMsg};
 use crate::sys::ruido::{self, RuidoMsg};
 use crate::sys::sun::Locator;
+use crate::sys::upd::{self, UpdMsg};
 use crate::sys::wallpapers::{self, WallMsg};
 use crate::sys::webwall::{self, Download, Search, WebMsg};
-use crate::sys::{Emit, brightness, caps, cmd, feeds::Feeds, net, panic_text, weather};
+use crate::sys::{Emit, brightness, caps, cmd, feeds::Feeds, net, netspeed, panic_text, weather};
 use crate::themes::{self, Pal, ThemeMsg, matugen};
 
 type WatchFn = fn(&Env, &AtomicU32, &mut dyn FnMut(State) -> bool) -> io::Result<()>;
@@ -615,12 +616,28 @@ fn spawn_web<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
     tx
 }
 
-/// Busca e instala paquetes en un hilo propio. No se lo espera al cerrar: una
-/// instalación puede tardar horas, y lo que emita después se descarta.
-fn spawn_pkg<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<PkgMsg> {
+/// Busca e instala paquetes en un hilo propio, con el turno `turn` (una instalación a la
+/// vez con «Actualizar todo»). No se lo espera al cerrar: una instalación puede tardar
+/// horas, y lo que emita después se descarta.
+fn spawn_pkg<W: Write + Send + 'static>(
+    shared: Arc<Shared<W>>,
+    turn: OneAtATime,
+) -> mpsc::Sender<PkgMsg> {
     let (tx, rx) = mpsc::channel::<PkgMsg>();
     let env = shared.env.clone();
-    thread::spawn(move || pkg::worker(env, rx, Arc::new(move |e| shared.emit(&e))));
+    thread::spawn(move || pkg::worker(env, turn, rx, Arc::new(move |e| shared.emit(&e))));
+    tx
+}
+
+/// Revisa e instala las actualizaciones en un hilo propio, con el mismo turno que
+/// Paquetes. No se lo espera al cerrar, como a Paquetes.
+fn spawn_upd<W: Write + Send + 'static>(
+    shared: Arc<Shared<W>>,
+    turn: OneAtATime,
+) -> mpsc::Sender<UpdMsg> {
+    let (tx, rx) = mpsc::channel::<UpdMsg>();
+    let env = shared.env.clone();
+    thread::spawn(move || upd::worker(env, turn, rx, Arc::new(move |e| shared.emit(&e))));
     tx
 }
 
@@ -692,7 +709,10 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let (ruido, ruido_worker) = spawn_worker(shared.clone(), ruido::worker);
     let (walls, wall_worker) = spawn_worker(shared.clone(), wallpapers::worker);
     let webs = spawn_web(shared.clone());
-    let pkgs = spawn_pkg(shared.clone());
+    let turn = OneAtATime::default();
+    let pkgs = spawn_pkg(shared.clone(), turn.clone());
+    let upds = spawn_upd(shared.clone(), turn);
+    let (speeds, speed_worker) = spawn_worker(shared.clone(), netspeed::worker);
     let (ais, ai_worker) = spawn_ai(shared.clone());
     // No se espera al cerrar: a lo sumo deja una imagen a medio leer.
     let (previews, _) = spawn_worker(shared.clone(), preview::worker);
@@ -969,6 +989,15 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                     password,
                 }));
             }
+            Command::UpdCheck => {
+                let _ = upds.send(UpdMsg::Check);
+            }
+            Command::UpdRun { id, password, aur } => {
+                let _ = upds.send(UpdMsg::Run { id, password, aur });
+            }
+            Command::NetWatch { on } => {
+                let _ = speeds.send(on);
+            }
             Command::GreeterSync { look } => {
                 let _ = greeters.send(GreeterMsg::Sync(look));
             }
@@ -991,7 +1020,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     feeds.stop_all();
     drop((
         palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
-        logind, ruido, walls, previews, webs, pkgs, ais,
+        logind, ruido, walls, previews, webs, pkgs, ais, upds, speeds,
     ));
     // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
@@ -1002,7 +1031,8 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     // vigía, el de grabación la para y guarda el archivo (puede tardar 5 s), el de la
     // pantalla vuelve atrás lo que no se confirmó, el de la configuración sale de la
     // captura de teclas, el del ruido cierra su `pipewire` y el de logind suelta el
-    // inhibidor; el de IA cancela lo que quedaba y para el dictado. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
+    // inhibidor; el de IA cancela lo que quedaba y para el dictado; el de la velocidad guarda
+    // lo del día. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
     // que emitan después se descarta.
     for worker in [
         night_worker,
@@ -1017,6 +1047,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         ruido_worker,
         wall_worker,
         ai_worker,
+        speed_worker,
     ] {
         let _ = worker.join();
     }

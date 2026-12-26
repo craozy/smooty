@@ -11,9 +11,9 @@ const clean = raw => plain(C.sanitize(raw));
 test('def_has_the_prototype_values', () => {
     assert.equal(def.barra, 'islas');
     assert.equal(def.espacios, 5);
-    assert.deepEqual(def.mods, { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'ctl', 'bell', 'set'] });
+    assert.deepEqual(def.mods, { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'upd', 'ctl', 'bell', 'set'] });
     assert.deepEqual(plain(C.ZONES), ['izq', 'cen', 'der']);
-    assert.equal(C.MO_KEYS.length, 14);
+    assert.equal(C.MO_KEYS.length, 17);
 });
 
 test('sanitize_defaults_on_garbage', () => {
@@ -404,19 +404,77 @@ test('ia_is_cleaned_key_by_key', () => {
 
 // El asistente se suma una vez a la barra de quien ya tenía la suya guardada.
 test('assistant_joins_an_older_bar_once', () => {
-    const viejo = JSON.stringify({ mods: { izq: ['run'], cen: ['clock'], der: ['ctl', 'set'] } });
+    // Con las actualizaciones ya sumadas (ver la migración de la tanda 3).
+    const viejo = JSON.stringify({ t3Mig: 1, mods: { izq: ['run'], cen: ['clock'], der: ['ctl', 'set'] } });
     const r = plain(C.leer(viejo, {}));
     assert.deepEqual(r.c.mods, { izq: ['run'], cen: ['clock'], der: ['ia', 'ctl', 'set'] });
     assert.equal(r.c.iaMig, 1);
     // Recién migrado hay que guardarlo, para que no se repita.
     assert.equal(r.migrado, true);
     assert.equal(plain(C.leer(JSON.stringify(r.c), {})).migrado, false);
-    assert.equal(plain(C.leer('{"iaMig": 1}', {})).migrado, false);
+    assert.equal(plain(C.leer('{"iaMig": 1, "t3Mig": 1}', {})).migrado, false);
     // Si ya estaba, no se repite; si se sacó después, no vuelve.
-    assert.deepEqual(plain(C.leer(JSON.stringify({ mods: { izq: ['ia'], cen: [], der: ['set'] } }), {})).c.mods, { izq: ['ia'], cen: [], der: ['set'] });
-    assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, mods: { izq: [], cen: [], der: ['set'] } }), {})).c.mods, { izq: [], cen: [], der: ['set'] });
+    assert.deepEqual(plain(C.leer(JSON.stringify({ t3Mig: 1, mods: { izq: ['ia'], cen: [], der: ['set'] } }), {})).c.mods, { izq: ['ia'], cen: [], der: ['set'] });
+    assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, t3Mig: 1, mods: { izq: [], cen: [], der: ['set'] } }), {})).c.mods, { izq: [], cen: [], der: ['set'] });
     // Los módulos que la persona cambió antes de leer ganan.
     assert.deepEqual(plain(C.leer(viejo, { mods: { izq: [], cen: [], der: ['set'] } })).c.mods, { izq: [], cen: [], der: ['set'] });
     // Un config.json nuevo ya lo trae.
     assert.deepEqual(plain(C.leer('{}', {})).c.mods, def.mods);
+});
+
+// Tanda 3: actualizaciones, velocidad de internet, temporizador y auriculares, con los valores del
+// prototipo.
+test('stage_three_defaults_are_the_prototype_ones', () => {
+    const want = {
+        actualiz: 'icono', ocultarAct: 'si', revisar: '6', incAur: 'si', trafico: 'ambos', unidad: 'mb', tempo: 'anillo',
+        foco: 25, corto: 5, largo: 15, ciclos: 4, pdnd: 'si', auris: 'ambos', t3Mig: 1
+    };
+    for (const [k, v] of Object.entries(want)) assert.equal(def[k], v, k);
+    const enums = {
+        actualiz: ['icono', 'numero', 'punto'], ocultarAct: ['si', 'no'], revisar: ['1', '6', '24'], incAur: ['si', 'no'],
+        trafico: ['ambos', 'bajada', 'grafico'], unidad: ['mb', 'mbit'], tempo: ['anillo', 'texto', 'pildora'], pdnd: ['si', 'no'],
+        auris: ['ambos', 'icono', 'ocultar']
+    };
+    for (const [k, v] of Object.entries(enums)) assert.deepEqual(plain(C.ENUMS[k]), v, k);
+    assert.deepEqual(plain(C.MO_KEYS).slice(0, 4), ['ia', 'upd', 'net', 'tim']);
+    // Lo desconocido vuelve al de fábrica; los minutos y los ciclos, enteros y en su rango.
+    const c = clean({ actualiz: 'x', revisar: 6, unidad: 'kb', tempo: '', auris: 'oculto', foco: 90, corto: 0, largo: 'x', ciclos: 4.6 });
+    assert.deepEqual([c.actualiz, c.revisar, c.unidad, c.tempo, c.auris], ['icono', '6', 'mb', 'anillo', 'ambos']);
+    assert.deepEqual([c.foco, c.corto, c.largo, c.ciclos], [60, 1, 15, 5]);
+    assert.deepEqual(plain(C.RANGES.foco), [5, 60]);
+    assert.deepEqual(plain(C.RANGES.corto), [1, 15]);
+    assert.deepEqual(plain(C.RANGES.largo), [5, 30]);
+    assert.deepEqual(plain(C.RANGES.ciclos), [2, 8]);
+});
+
+// Las actualizaciones se suman una vez, antes del estado (o de la isla que comparte), a la barra
+// de quien ya tenía la suya guardada.
+test('updates_join_an_older_bar_once_before_the_status', () => {
+    const viejo = JSON.stringify({ iaMig: 1, mods: { izq: ['run'], cen: ['clock'], der: ['ia', 'ctl', 'set'] } });
+    const r = plain(C.leer(viejo, {}));
+    assert.deepEqual(r.c.mods, { izq: ['run'], cen: ['clock'], der: ['ia', 'upd', 'ctl', 'set'] });
+    assert.equal(r.c.t3Mig, 1);
+    assert.equal(r.migrado, true);
+    assert.equal(plain(C.leer(JSON.stringify(r.c), {})).migrado, false);
+    // Con el estado en una isla compartida, antes de la isla.
+    const grupo = JSON.stringify({ iaMig: 1, mods: { izq: [], cen: [], der: ['mus', 'tray', 'ctl', 'bell'] }, grupos: [['tray', 'ctl', 'bell']] });
+    const g = plain(C.leer(grupo, {})).c;
+    assert.deepEqual(g.mods.der, ['mus', 'upd', 'tray', 'ctl', 'bell']);
+    assert.deepEqual(g.grupos, [['tray', 'ctl', 'bell']]);
+    // Sin el estado, al final de la derecha; si ya estaba, no se repite; si se sacó, no vuelve.
+    assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, mods: { izq: ['ctl'], cen: [], der: ['set'] } }), {})).c.mods.der, ['set', 'upd']);
+    assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, mods: { izq: ['upd'], cen: [], der: ['ctl'] } }), {})).c.mods, { izq: ['upd'], cen: [], der: ['ctl'] });
+    assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, t3Mig: 1, mods: { izq: [], cen: [], der: ['ctl'] } }), {})).c.mods.der, ['ctl']);
+    // Las dos migraciones juntas, en una barra de antes del asistente.
+    assert.deepEqual(plain(C.leer(JSON.stringify({ mods: { izq: [], cen: [], der: ['ctl'] } }), {})).c.mods.der, ['ia', 'upd', 'ctl']);
+    // Los módulos que la persona cambió antes de leer ganan.
+    assert.deepEqual(plain(C.leer(viejo, { mods: { izq: [], cen: [], der: ['set'] } })).c.mods, { izq: [], cen: [], der: ['set'] });
+});
+
+// La marca de No molestar del Pomodoro: -1 (nada que devolver), 0 o 1 (lo que había antes).
+test('dnd_before_focus_marker', () => {
+    assert.equal(def.pdndAntes, -1);
+    assert.deepEqual(plain(C.ENUMS.pdndAntes), [-1, 0, 1]);
+    assert.equal(clean({ pdndAntes: 1 }).pdndAntes, 1);
+    assert.equal(clean({ pdndAntes: '0' }).pdndAntes, -1);
 });

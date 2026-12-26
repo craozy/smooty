@@ -29,6 +29,11 @@ ShellRoot {
     // Cambia el fondo solo, si está prendida la rotación automática.
     Rotacion {}
 
+    // Avisa cuando los auriculares se quedan con poca batería, aunque el estado no esté en la barra.
+    readonly property int _auriculares: Auriculares.level
+    // Devuelve No molestar si la shell se cerró en medio de una concentración del Pomodoro.
+    readonly property string _temporizador: Temporizador.active
+
     // La configuración del compositor la arma Gen.
     Component.onCompleted: Gen.start()
 

@@ -40,6 +40,7 @@ TestCase {
         Panels.close();
         Notifs.clear();
         Config.set("mudas", []);
+        Config.set("pdndAntes", -1);
         Config.set("dnd", 0);
         Config.set("city", "");
         Config.set("alto", 40);
@@ -137,6 +138,19 @@ TestCase {
         Config.set("tn", "5");
     }
 
+    // En medio de una concentración del Pomodoro (lo de antes anotado en `pdndAntes`), lo que se
+    // elige acá es lo que queda al terminar.
+    function test_no_molestar_durante_una_concentracion() {
+        Config.setAll({ pdndAntes: 1, dnd: 1 });
+        const p = crear(avisos);
+        mouseClick(uno(p, "dnd"));
+        compare(Config.c.dnd, 0);
+        compare(Config.c.pdndAntes, 0);
+        mouseClick(uno(p, "dnd"));
+        compare(Config.c.dnd, 1);
+        compare(Config.c.pdndAntes, 1);
+    }
+
     function test_icono_de_la_app() {
         const ruta = Qt.resolvedUrl("../assets/fondos/salar.jpg").toString().replace("file://", "");
         Notifs.push({ id: 1, appName: "Chat", appIcon: ruta, summary: "Hola" }, null);
@@ -195,6 +209,27 @@ TestCase {
         compare(origen.count, 1);
         const [pantalla, x, y] = origen.signalArguments[0];
         compare([pantalla, x, y], ["DP-1", 1280, 0]);
+    }
+
+    // Los módulos de la tanda 3 (actualizaciones, velocidad de internet, temporizador y
+    // auriculares) también vuelven a los de fábrica. Lo que no es un ajuste (No molestar, lo que
+    // había antes de concentrarse y la migración) queda.
+    function test_restablecer_los_modulos_de_la_tanda_3() {
+        const cambiados = { actualiz: "punto", ocultarAct: "no", trafico: "grafico", unidad: "mbit", tempo: "pildora",
+            auris: "ocultar", revisar: "24", incAur: "no", foco: 50, corto: 10, largo: 30, ciclos: 6, pdnd: "no" };
+        for (const k in cambiados)
+            Config.set(k, cambiados[k]);
+        Config.set("pdndAntes", 1);
+        Config.set("dnd", 1);
+        for (const k in cambiados)
+            verify(Config.c[k] !== C.DEF[k], k);
+        const p = crear(sistema);
+        mouseClick(uno(p, "restablecer"));
+        for (const k in cambiados)
+            compare(Config.c[k], C.DEF[k], k);
+        compare(Config.c.pdndAntes, 1);
+        compare(Config.c.dnd, 1);
+        compare(Config.c.t3Mig, 1);
     }
 
     function test_ciudad_con_enter() {

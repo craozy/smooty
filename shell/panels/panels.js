@@ -15,7 +15,11 @@ var DF = {
     notes: { s: '#p-bell', w: 26, a: 'r', file: 'Notes.qml' },
     toast: { s: '#p-bell', w: 25, a: 'r', file: 'Toast.qml', tr: 5000 },
     pow: { s: '#p-pow', w: 19, a: 'r', file: 'PowerPanel.qml' },
-    ai: { s: '#p-ai', w: 30, a: 'r', file: 'Asistente.qml' }
+    ai: { s: '#p-ai', w: 30, a: 'r', file: 'Asistente.qml' },
+    // Tanda 3. Actualizar todo, mientras corre, pide 34 (ver `ancho` en UpdatesPanel).
+    upd: { s: '#p-upd', w: 30, a: 'r', file: 'UpdatesPanel.qml' },
+    net: { s: '#p-net', w: 24, a: 'r', file: 'SpeedPanel.qml' },
+    tim: { s: '#p-tim', w: 24, a: 'r', file: 'TempoPanel.qml' }
 };
 
 // Otros nombres que se aceptan por IPC.

@@ -3,6 +3,7 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
@@ -584,6 +585,92 @@ fn stage_four_commands_parse_in_serve() {
         }
     }
     serve.close();
+}
+
+/// Actualizaciones y velocidad de punta a punta, con programas de mentira bajo la raíz:
+/// al arrancar revisa (nunca se revisó), `upd_check` vuelve a revisar, «Actualizar todo»
+/// sin sudo lo dice con el mismo `id`, y `net_watch` manda la velocidad hasta que se apaga.
+#[test]
+fn updates_and_net_speed_in_serve() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let dir = |d: &tempfile::TempDir| d.path().to_string_lossy().into_owned();
+    // La copia de las bases va en una carpeta privada de `XDG_RUNTIME_DIR`.
+    std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let bin = root.path().join("usr/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    common::write_program(
+        &bin.join("checkupdates"),
+        "#!/bin/sh\necho 'linux 6.18.1.arch1-1 -> 6.18.2.arch1-1'\n",
+    );
+    common::write_program(
+        &bin.join("pacman"),
+        "#!/bin/sh\ncase \"$*\" in *-Si*) printf 'Repository : core\\nName : linux\\nDownload Size : 1.00 MiB\\n';; esac\n",
+    );
+    let env = Env::from([
+        ("HOME".to_string(), dir(&home)),
+        ("XDG_RUNTIME_DIR".to_string(), dir(&home)),
+        ("SMOOTY_ROOT".to_string(), dir(&root)),
+        ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+    ]);
+    let mut serve = Serve::start(env);
+    let (first, _) = serve.until("upd_list");
+    assert_eq!(first["checking"], true, "{first}");
+    assert_eq!(first["checked"], 0, "{first}");
+    let (done, _) = serve.until("upd_list");
+    assert_eq!(done["checking"], false, "{done}");
+    assert_eq!(done["error"], "", "{done}");
+    assert_eq!(
+        done["repo"],
+        serde_json::json!([{"name":"linux","old":"6.18.1.arch1-1","new":"6.18.2.arch1-1","repo":"core"}])
+    );
+    assert_eq!(done["download"], 1_048_576);
+    assert!(done["next"].as_u64().unwrap() > done["checked"].as_u64().unwrap());
+
+    serve.send(r#"{"cmd":"upd_check"}"#);
+    assert_eq!(serve.until("upd_list").0["checking"], true);
+    assert_eq!(serve.until("upd_list").0["checking"], false);
+
+    serve.send(r#"{"cmd":"upd_run","id":12,"password":"clave"}"#);
+    let (state, _) = serve.until("pkg_state");
+    assert_eq!(
+        (
+            state["id"].as_u64(),
+            state["state"].as_str(),
+            state["error"].as_str()
+        ),
+        (
+            Some(12),
+            Some("error"),
+            Some("Falta sudo para instalar paquetes.")
+        ),
+        "{state}"
+    );
+
+    serve.send(r#"{"cmd":"net_watch","on":true}"#);
+    let (speed, _) = serve.until("net_speed");
+    for key in ["rx", "tx", "today_rx", "today_tx"] {
+        assert!(speed[key].is_u64(), "{speed}");
+    }
+    assert!(speed["iface"].is_string(), "{speed}");
+    serve.send(r#"{"cmd":"net_watch","on":false}"#);
+    let quiet = Instant::now() + Duration::from_millis(1500);
+    let mut after_off = 0;
+    while let Some(left) = quiet.checked_duration_since(Instant::now()) {
+        if let Ok(line) = serve.lines.recv_timeout(left) {
+            let event: Value = serde_json::from_str(&line).unwrap();
+            if event["ev"] == "net_speed" {
+                after_off += 1;
+            }
+        }
+    }
+    // A lo sumo una que ya estaba en camino.
+    assert!(after_off <= 1, "{after_off}");
+    serve.close();
+    // Lo que se sabe quedó guardado, y lo del día también.
+    let saved = home.path().join(".config/smooty");
+    assert!(saved.join("actualizaciones.json").exists());
+    assert!(saved.join("trafico.json").exists());
 }
 
 #[test]

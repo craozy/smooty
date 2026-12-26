@@ -61,7 +61,8 @@ Column {
             net: "wifi",
             wifi: Math.round(74 + 10 * Math.sin(t / 2300)),
             volume: Math.round(52 + 24 * Math.sin(t / 1500)),
-            battery: Math.round(78 - 5 * Math.sin(t / 4100))
+            battery: Math.round(78 - 5 * Math.sin(t / 4100)),
+            headphones: 76
         })
     readonly property var _sistema: ({
             cpu: Math.round(_cpu(t)),
@@ -74,6 +75,16 @@ Column {
     readonly property var _titulo: ({ title: I18n.t("Ajustes"), icon: "tune" })
     readonly property var _clima: ({ icon: "partly_cloudy_day", temp: 26, max: 31, min: 19 })
     readonly property var _idioma: ({ text: "ES" })
+    // Tanda 3: las pendientes de verdad (o 23), el tráfico en ráfagas y un Pomodoro que corre 9
+    // veces más rápido, como `t3pv` del prototipo.
+    readonly property var _actualiz: ({ count: Actualizaciones.count || 23, running: false })
+    readonly property var _trafico: ({
+            down: _bajada(t),
+            up: _subida(t),
+            downs: Array.from({ length: 20 }, (_, j) => _bajada(t - (19 - j) * 1000)),
+            ups: Array.from({ length: 20 }, (_, j) => _subida(t - (19 - j) * 1000))
+        })
+    readonly property var _tempo: ({ run: true, tot: 1500, left: 1500 - (t / 1000 * 9) % 1500, resting: false })
     readonly property var _nada: ({})
 
     // Los datos de muestra del módulo `m`. Solo lee la propiedad de ese módulo: cada tarjeta
@@ -100,6 +111,12 @@ Column {
             return _clima;
         case "lang":
             return _idioma;
+        case "upd":
+            return _actualiz;
+        case "net":
+            return _trafico;
+        case "tim":
+            return _tempo;
         default:
             return _nada;
         }
@@ -111,6 +128,15 @@ Column {
 
     function _gpu(x) {
         return 46 + 20 * Math.sin(x / 900 + 2) + 7 * Math.sin(x / 330);
+    }
+
+    // Bytes por segundo de la muestra de la velocidad.
+    function _bajada(x) {
+        return Math.max(0, 6.2e6 + 5.4e6 * Math.sin(x / 1700) + 1.8e6 * Math.sin(x / 530 + 1));
+    }
+
+    function _subida(x) {
+        return Math.max(0, 3.2e5 + 2.1e5 * Math.sin(x / 2300 + 2) + 6e4 * Math.sin(x / 610));
     }
 
     function _componente(m) {

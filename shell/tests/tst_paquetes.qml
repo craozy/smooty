@@ -731,6 +731,26 @@ TestCase {
         compare(mandados("pkg_install").length, 1);
     }
 
+    // Con la actualización del sistema en curso tampoco se instala: una a la vez.
+    function test_blocked_during_a_system_update() {
+        evento({ ev: "upd_list", checked: Date.now(), next: 0, repo: [{ name: "mesa", old: "1", new: "2", repo: "extra" }], aur: [], download: 0, checking: false, error: "" });
+        verify(Actualizaciones.run("clave"));
+        const upd = mandados("upd_run")[0].id;
+        evento({ ev: "pkg_state", id: upd, state: "corriendo", phase: "instalando", pct: 30, error: "", apps: [] });
+        conResultados();
+        elegir("btop");
+        compare(uno("pk-nota").text, "Se está actualizando el sistema.");
+        verify(!uno("pk-instalar").enabled);
+        escribirClave("clave");
+        keyClick(Qt.Key_Return);
+        compare(uno("pk-clave").text, "");
+        compare(mandados("pkg_install").length, 0);
+        // Terminada, ya se puede.
+        evento({ ev: "pkg_state", id: upd, state: "ok", phase: "", pct: 100, error: "", apps: [] });
+        verify(uno("pk-instalar").enabled);
+        Notifs.clear();
+    }
+
     function test_open_only_by_exact_id() {
         // bat está instalado, pero la app "bat-viewer" no es la suya.
         conResultados();

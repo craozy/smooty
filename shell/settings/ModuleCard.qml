@@ -2,11 +2,13 @@ import QtQuick
 import "../core"
 import "../widgets" as W
 import "../bar/bar.js" as B
+import "../core/config.js" as C
 import "editor.js" as E
 import "settings.js" as S
 
 // La tarjeta de un módulo en Ajustes → Módulos, como `#mc-<módulo>` del prototipo: un tile por
-// estilo y, debajo, sus opciones (`S.OPTS`) y "No está en la barra" si no está.
+// estilo y, debajo, sus opciones (`S.OPTS`: interruptores, botones segmentados, deslizadores y
+// filas que solo informan) y "No está en la barra" si no está.
 W.Group {
     id: card
 
@@ -130,15 +132,34 @@ W.Group {
 
             required property var modelData
             readonly property bool seg: modelData.options !== undefined
+            readonly property bool range: modelData.range === true
+            readonly property bool info: modelData.info === true
 
             objectName: "fila-" + modelData.key
             visible: S.optShown(modelData.key, card.current)
-            label: I18n.t(modelData.label)
-            desc: I18n.t(S.optDesc(modelData, card.current))
+            full: range
+            icon: info && card.iconos ? modelData.icon : ""
+            label: range ? "" : I18n.t(modelData.label)
+            // La de la interfaz nombra la de ahora, si el núcleo ya la dijo; la de AUR, el ayudante
+            // que hay (sin ninguno, paru o yay).
+            desc: modelData.key === "interfaz" && Velocidad.iface !== "" ? I18n.t("La que tiene la ruta por defecto: hoy {0}", Velocidad.iface)
+                : modelData.key === "incAur" && Core.pkgHelper !== "" ? I18n.t("Al actualizar todo también corre {0} -Sua --noconfirm", Core.pkgHelper)
+                : I18n.t(S.optDesc(modelData, card.current))
+
+            W.RangeOpt {
+                objectName: fila.range ? "control" : ""
+                visible: fila.range
+                width: parent ? parent.width : 0
+                key: fila.range ? fila.modelData.key : ""
+                label: I18n.t(fila.modelData.label)
+                min: fila.range ? C.RANGES[fila.modelData.key][0] : 0
+                max: fila.range ? C.RANGES[fila.modelData.key][1] : 100
+                unit: fila.modelData.unit || ""
+            }
 
             W.Switch {
-                objectName: fila.seg ? "" : "control"
-                visible: !fila.seg
+                objectName: fila.seg || fila.range || fila.info ? "" : "control"
+                visible: !fila.seg && !fila.range && !fila.info
                 checked: B.styleOf(["si", "no"], card.c[fila.modelData.key]) === "si"
                 onToggled: Config.set(fila.modelData.key, checked ? "no" : "si")
             }

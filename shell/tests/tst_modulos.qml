@@ -64,8 +64,11 @@ TestCase {
         Config.set("calma", "no");
         for (const m in S.ST)
             Config.set(S.ST[m][0], S.ST[m][1][0][0]);
-        for (const k of ["fecha", "cancion", "volnum", "bateria", "campana"])
+        for (const k of ["fecha", "cancion", "volnum", "bateria", "campana", "ocultarAct", "incAur", "pdnd"])
             Config.set(k, "si");
+        Config.set("revisar", "6");
+        Config.set("unidad", "mb");
+        Config.set("auris", "ambos");
         Settings.jump = "";
         Settings.tab = "modulos";
         // Después de Config.set, que lo vuelve a poner según `calma`.
@@ -150,11 +153,12 @@ TestCase {
 
     function test_tarjetas_en_el_orden_de_la_barra() {
         const s = crear();
-        compare(orden(s), ["run", "tags", "title", "clock", "mus", "tray", "ctl", "bell", "set", "sys", "wea", "lang", "pow"]);
+        compare(orden(s), ["run", "tags", "title", "clock", "mus", "tray", "ctl", "bell", "set", "upd", "net", "tim", "sys", "wea", "lang", "pow"]);
         const titulos = {
             run: "Launcher", tags: "Espacios", title: "Título de ventana", clock: "Reloj", mus: "Música",
             tray: "Bandeja", ctl: "Estado: red, volumen y batería", bell: "Notificaciones", set: "Ajustes",
-            sys: "Sistema: CPU y GPU", wea: "Clima", lang: "Idioma del teclado", pow: "Apagar"
+            sys: "Sistema: CPU y GPU", wea: "Clima", lang: "Idioma del teclado", pow: "Apagar",
+            upd: "Actualizaciones", net: "Velocidad de internet", tim: "Temporizador y Pomodoro"
         };
         for (const m in titulos)
             compare(tarjeta(s, m).title, titulos[m], m);
@@ -267,6 +271,50 @@ TestCase {
         compare(Config.c.campana, "si");
     }
 
+    // Tanda 3: las opciones de actualizaciones, velocidad, temporizador y auriculares.
+    function test_opciones_de_la_tanda_3() {
+        const s = crear(), u = tarjeta(s, "upd"), n = tarjeta(s, "net"), t = tarjeta(s, "tim"), e = tarjeta(s, "ctl");
+        compare(pieza(u, "fila-ocultarAct").label, "Ocultar si no hay actualizaciones");
+        pieza(pieza(u, "fila-ocultarAct"), "control").toggled();
+        compare(Config.c.ocultarAct, "no");
+        Config.set("ocultarAct", "si");
+        pieza(pieza(u, "fila-revisar"), "control").picked("24");
+        compare(Config.c.revisar, "24");
+        Config.set("revisar", "6");
+        // Nombra el ayudante que hay; sin ninguno, los dos.
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "pkg_helper", aur: "" }));
+        compare(pieza(u, "fila-incAur").desc, "Al actualizar todo también corre paru o yay -Sua --noconfirm");
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "pkg_helper", aur: "yay" }));
+        compare(pieza(u, "fila-incAur").desc, "Al actualizar todo también corre yay -Sua --noconfirm");
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "pkg_helper", aur: "paru" }));
+        compare(pieza(u, "fila-incAur").desc, "Al actualizar todo también corre paru -Sua --noconfirm");
+        // Las de información no tienen control.
+        const deDonde = pieza(u, "fila-deDonde");
+        compare(deDonde.desc, "Usa checkupdates (pacman-contrib) y paru o yay");
+        compare(findChild(deDonde, "control"), null);
+        pieza(pieza(n, "fila-unidad"), "control").picked("mbit");
+        compare(Config.c.unidad, "mbit");
+        Config.set("unidad", "mb");
+        compare(pieza(n, "fila-interfaz").desc, "La que tiene la ruta por defecto");
+        Stub.proceso.stdout.read(JSON.stringify({ ev: "net_speed", iface: "wlan0", rx: 0, tx: 0, today_rx: 0, today_tx: 0 }));
+        compare(pieza(n, "fila-interfaz").desc, "La que tiene la ruta por defecto: hoy wlan0");
+        // Los minutos y los ciclos, con un deslizador.
+        for (const [k, v] of [["foco", "25 min"], ["corto", "5 min"], ["largo", "15 min"], ["ciclos", "4"]]) {
+            const r = pieza(pieza(t, "fila-" + k), "control");
+            compare(r.valueText, v, k);
+        }
+        compare(pieza(pieza(t, "fila-foco"), "control").label, "Concentración");
+        pieza(pieza(t, "fila-pdnd"), "control").toggled();
+        compare(Config.c.pdnd, "no");
+        Config.set("pdnd", "si");
+        compare(pieza(e, "fila-auris").desc, "Batería de los auriculares Bluetooth, al lado del volumen");
+        conIconos(() => pieza(pieza(e, "fila-auris"), "control").picked("ocultar"));
+        compare(Config.c.auris, "ocultar");
+        verify(!pieza(tile(s, "ctl", "iconos").preview, "auriculares").visible);
+        conIconos(() => Config.set("auris", "ambos"));
+        verify(pieza(tile(s, "ctl", "iconos").preview, "auriculares").visible);
+    }
+
     function test_sistema_fuera_de_la_barra_se_suma() {
         const s = crear(), c = tarjeta(s, "sys");
         verify(!pieza(tarjeta(s, "clock"), "fila-sumar").visible);
@@ -284,7 +332,7 @@ TestCase {
         // Otro más: su tarjeta pasa con las de la barra, al final de la derecha.
         tocar(s, pieza(pieza(tarjeta(s, "lang"), "fila-sumar"), "sumar"));
         compare(Config.c.mods.der, ["mus", "tray", "ctl", "bell", "set", "sys", "lang"]);
-        compare(orden(s), ["run", "tags", "title", "clock", "mus", "tray", "ctl", "bell", "set", "sys", "lang", "wea", "pow"]);
+        compare(orden(s), ["run", "tags", "title", "clock", "mus", "tray", "ctl", "bell", "set", "sys", "lang", "upd", "net", "tim", "wea", "pow"]);
         compare(Settings.jump, "mc-lang");
     }
 

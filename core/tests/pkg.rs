@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use smooty_core::compositor::Env;
 use smooty_core::proto::{Event, Secret};
 use smooty_core::sys::pkg::{self, Askpass, Job, Parent, Tools};
+use smooty_core::sys::upd;
 
 use common::{Serve, write_program};
 
@@ -434,6 +435,81 @@ fn failure_says_why() {
         events.last().unwrap()["error"],
         "Otro programa está instalando: probá en un rato."
     );
+}
+
+/// «Actualizar todo» con el ayudante de verdad: pacman con `-Syu` y después paru con
+/// `-Sua`, que vuelve a pedir la contraseña por el socket con su propio sudo. La contraseña
+/// no sale en argumentos, entorno, entrada ni eventos, y no queda nada en la carpeta.
+#[test]
+fn upgrade_all_asks_through_the_same_socket() {
+    let fakes = Fakes::new();
+    fakes.sudo();
+    let syu = fakes.path("syu.txt");
+    fs::write(&syu, include_str!("fixtures/upd/pacman-Syu.txt")).unwrap();
+    fakes.program("pacman", &format!("/bin/cat '{}'", syu.display()));
+    let d = fakes.path("").display().to_string();
+    let sudo = fakes.path("root/usr/bin/sudo");
+    fakes.program(
+        "paru",
+        &format!(
+            "'{}' -A /bin/sh -c \"echo bien >> '{d}/paru.asked'\" || exit 9\necho 'upgrading visual-studio-code-bin...'",
+            sudo.display()
+        ),
+    );
+    fakes.program("makepkg", "exit 0");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let ran = upd::upgrade(
+        &fakes.tools(),
+        3,
+        Secret(PASSWORD.into()),
+        true,
+        &move |e: Event| sink.lock().unwrap().push(serde_json::to_value(&e).unwrap()),
+    );
+    assert!(ran);
+    let events = events.lock().unwrap().clone();
+    for e in &events {
+        assert!(!e.to_string().contains(PASSWORD), "{e}");
+    }
+    let last = events.last().unwrap();
+    assert_eq!(
+        (&last["state"], &last["pct"], &last["reboot"]),
+        (&json!("ok"), &json!(100), &json!(true)),
+        "{events:?}"
+    );
+    assert_eq!(states(&events)[0], "validando");
+    assert_eq!(fakes.read("paru.asked"), "bien\n");
+    assert_eq!(
+        fakes.read("sudo.args").lines().take(2).collect::<Vec<_>>(),
+        [
+            "-k -A -v".to_string(),
+            format!(
+                "-A {} -Syu --noconfirm --color never",
+                fakes.path("root/usr/bin/pacman").display()
+            )
+        ]
+    );
+    assert!(
+        fakes
+            .read("paru.args")
+            .starts_with("-Sua --noconfirm --color never --skipreview --makepkg ")
+    );
+    let (seen, up) = phases(&events);
+    assert!(up, "{seen:?}");
+    assert_eq!(seen.first().map(String::as_str), Some("resolviendo"));
+    assert_eq!(seen.last().map(String::as_str), Some("instalando"));
+    // mkinitcpio («==> Starting build: '…'») no es compilar.
+    assert!(!seen.iter().any(|p| p == "compilando"), "{seen:?}");
+    // El comando de AUR sale justo antes de lo que dice paru.
+    let out = lines(&events);
+    let at = out.iter().position(|l| l == "$ paru -Sua --noconfirm");
+    assert_eq!(
+        at.map(|i| &out[i + 1]).map(String::as_str),
+        Some("upgrading visual-studio-code-bin..."),
+        "{out:?}"
+    );
+    assert!(!fakes.logs().contains(PASSWORD));
+    nothing_left(&fakes);
 }
 
 #[test]
