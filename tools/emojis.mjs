@@ -9,7 +9,7 @@
 // nuevo y revisar lo que dice al final.
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { load } from '../shell/tests/run.mjs';
+import { load } from './qmljs.mjs';
 
 const EMOJI = '17.0.0';
 const CLDR = '48.1.0';
