@@ -69,6 +69,8 @@ Singleton {
     // muestra de la velocidad de internet; null hasta que llegan.
     property var upd: K.initial().upd
     property var netSpeed: K.initial().netSpeed
+    // Tanda 4: las ventanas abiertas del último evento `windows` (ver `withWindows` en core.js).
+    property var windows: K.initial().windows
     // Alguien mira la velocidad de internet (ver `netWatch`): el núcleo la mide.
     readonly property bool netWatching: _netVistas > 0
     // `fuente:id` del último resultado que se tocó.
@@ -151,7 +153,7 @@ Singleton {
     // Llegó un error de la luz cálida y todavía ningún evento `night`.
     property bool _fallo: false
     // Las claves del estado que se copian a las propiedades del mismo nombre.
-    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests", "pkgHelper", "upd", "netSpeed"]
+    readonly property var _claves: ["outputs", "windowTitle", "windowApp", "seeds", "colors", "dark", "rounding", "preview", "imageSeeds", "sys", "net", "brightness", "night", "weather", "clip", "rec", "greeter", "caps", "display", "compositorConfig", "binds", "keyboard", "themes", "zen", "nvim", "cursor", "ruido", "wallpapers", "web", "webDl", "webNew", "ai", "aiKeys", "aiTests", "pkgHelper", "upd", "netSpeed", "windows"]
 
     // Devuelve si se mandó. Si el núcleo no está corriendo, al arrancar recibe lo vigente.
     function send(obj) {
@@ -168,6 +170,16 @@ Singleton {
 
     function focusWorkspace(id) {
         send({ cmd: "focus_workspace", id: String(id) });
+    }
+
+    // Enfoca la ventana `id` (de `windows`), cambiando de escritorio si hace falta. Devuelve si
+    // se mandó.
+    function focusWindow(id) {
+        return send({ cmd: "focus_window", id: String(id) });
+    }
+
+    function closeWindow(id) {
+        return send({ cmd: "close_window", id: String(id) });
     }
 
     function outputFor(screenName) {

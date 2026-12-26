@@ -85,7 +85,9 @@ function initial() {
         // la velocidad de internet ({iface, rx, tx, today_rx, today_tx}, en bytes); null hasta que
         // llegan.
         upd: null,
-        netSpeed: null
+        netSpeed: null,
+        // Tanda 4: las ventanas abiertas (ver `withWindows`).
+        windows: []
     };
 }
 
@@ -290,6 +292,8 @@ function reduce(state, event) {
         return Object.assign({}, state, { upd: withUpdates(event) });
     case 'net_speed':
         return Object.assign({}, state, { netSpeed: { iface: String(event.iface || ''), rx: num(event.rx), tx: num(event.tx), today_rx: num(event.today_rx), today_tx: num(event.today_tx) } });
+    case 'windows':
+        return Object.assign({}, state, { windows: withWindows(event.list) });
     case 'pkg_helper':
         return Object.assign({}, state, { pkgHelper: event.aur === 'paru' || event.aur === 'yay' ? event.aur : '' });
     // Las respuestas de cada pedido (`ai_delta`, `ai_done`, `ai_image`, `dictate`) no son
@@ -315,6 +319,17 @@ function withUpdates(event) {
         checked: num(event.checked), next: num(event.next), repo: pkgs(event.repo), aur: pkgs(event.aur),
         download: num(event.download), checking: !!event.checking, error: typeof event.error === 'string' ? event.error : ''
     };
+}
+
+// Las ventanas del evento `windows`: {id, app, title, workspace, output, focused, fullscreen,
+// used (ms del último foco; 0 si nunca)}. Sin `id` no cuenta; lo demás que no es del tipo, vacío
+// (el escritorio también puede llegar como número).
+function withWindows(list) {
+    const text = v => typeof v === 'string' ? v : '';
+    return (Array.isArray(list) ? list : []).filter(w => w && typeof w.id === 'string' && w.id !== '').map(w => ({
+        id: w.id, app: text(w.app), title: text(w.title), workspace: typeof w.workspace === 'number' ? String(w.workspace) : text(w.workspace), output: text(w.output),
+        focused: w.focused === true, fullscreen: w.fullscreen === true, used: num(w.used)
+    }));
 }
 
 // `net_watch` según cuántos miran la velocidad (`count`) y el cambio `delta` (1 o -1): se prende

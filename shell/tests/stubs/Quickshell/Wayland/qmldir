@@ -3,3 +3,4 @@ WlSessionLock 1.0 WlSessionLock.qml
 WlSessionLockSurface 1.0 WlSessionLockSurface.qml
 IdleMonitor 1.0 IdleMonitor.qml
 singleton ToplevelManager 1.0 ToplevelManager.qml
+ScreencopyView 1.0 ScreencopyView.qml

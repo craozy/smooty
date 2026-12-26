@@ -20,6 +20,8 @@ Item {
     property string wallpaper: ""
     // Si Icon.qml carga (Qt ≥ 6.7); si no, va sin la tilde.
     property bool iconos: false
+    // El alto de la vista previa, en px; 0: el de la barra con su margen.
+    property real boxH: 0
 
     // El módulo que se ve en la vista previa.
     readonly property Item preview: _preview
@@ -101,7 +103,7 @@ Item {
         x: .4 * tile.em
         y: .4 * tile.em
         width: tile.width - .8 * tile.em
-        height: Config.c.alto / 16 * tile.em + 1.9 * tile.em
+        height: tile.boxH > 0 ? tile.boxH : Config.c.alto / 16 * tile.em + 1.9 * tile.em
         radius: esquina.value
         color: Theme.s1
 

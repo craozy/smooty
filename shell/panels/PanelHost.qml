@@ -82,8 +82,8 @@ FocusScope {
 
     function _open(name) {
         const e = M.source(name, bar ? bar.islands() : []);
-        // Los del centro son todos el mismo notch.
-        const key = !e ? "@" : M.hang(geo) && e.zone === 1 ? "notch" : e.sel;
+        // Los del centro son todos el mismo notch, menos los que van en el medio de la pantalla.
+        const key = !e ? "@" : M.hang(geo) && e.zone === 1 && !P.DF[name].mid ? "notch" : e.sel;
         const same = _items[key] || null;
         if (_cur && _cur !== same)
             _cur.shut();

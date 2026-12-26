@@ -208,3 +208,9 @@ test('valid_layout', () => {
     for (const bad of ['US', 'us, es', 'us;rm', 'us,', '(intl)', 'es(Ñ)'])
         assert.equal(K.validLayout(bad), false, bad);
 });
+
+test('slash_for_the_cheat_sheet', () => {
+    // Super + / abre la chuleta: también se puede elegir a mano en Atajos.
+    assert.equal(K.combo(K.QT.MetaModifier, K.QT.Key_Slash, 61), 'Super + /');
+    assert.equal(K.needsModifier(0, '/'), true);
+});
