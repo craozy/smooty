@@ -154,6 +154,36 @@ test('hint_like_the_prototype', () => {
     const proto = html.match(/AT\.kb\?'(.*?)':'(.*?)'\} · (<kbd>Esc<\/kbd> cancela)/);
     assert.equal(text(true), proto[1] + ' · ' + proto[3]);
     assert.equal(text(false), proto[2] + ' · ' + proto[3]);
+    // Con la fila cambiada, dice qué soltar.
+    const otra = mods => plain(A.hint(true, mods)).map(([k, s]) => k === 'k' ? `<kbd>${s}</kbd>` : s).join(' ');
+    assert.equal(otra(['Super']), '<kbd>Tab</kbd> siguiente · <kbd>Mayús</kbd> + <kbd>Tab</kbd> anterior · soltá <kbd>Super</kbd> para ir · <kbd>Esc</kbd> cancela');
+    assert.equal(otra(['Ctrl', 'Alt']), '<kbd>Tab</kbd> siguiente · <kbd>Mayús</kbd> + <kbd>Tab</kbd> anterior · soltá <kbd>Ctrl</kbd> + <kbd>Alt</kbd> para ir · <kbd>Esc</kbd> cancela');
+});
+
+test('modifiers_come_from_the_row', () => {
+    const Q = load(new URL('../settings/keys.js', import.meta.url)).QT;
+    assert.deepEqual(plain(A.mods('Alt + Tab')), ['Alt']);
+    assert.deepEqual(plain(A.mods('Super + Tab')), ['Super']);
+    assert.deepEqual(plain(A.mods('Super + Ctrl + W')), ['Super', 'Ctrl']);
+    // Sin modificadores (o algo que no se entiende), Alt, como el de fábrica.
+    assert.deepEqual(plain(A.mods('F5')), ['Alt']);
+    assert.deepEqual(plain(A.mods('')), ['Alt']);
+    assert.deepEqual(plain(A.mods(null)), ['Alt']);
+    // Siguen apretados si están todos.
+    assert.equal(A.held(['Super'], Q.MetaModifier), true);
+    assert.equal(A.held(['Super'], Q.MetaModifier | Q.ShiftModifier), true);
+    assert.equal(A.held(['Super'], Q.AltModifier), false);
+    assert.equal(A.held(['Alt'], Q.AltModifier), true);
+    assert.equal(A.held(['Ctrl', 'Alt'], Q.AltModifier), false);
+    assert.equal(A.held(['Ctrl', 'Alt'], Q.AltModifier | Q.ControlModifier), true);
+    // Soltar cualquiera de ellos es soltar.
+    for (const k of [Q.Key_Meta, Q.Key_Super_L, Q.Key_Super_R])
+        assert.equal(A.isRelease(['Super'], k), true, String(k));
+    assert.equal(A.isRelease(['Super'], Q.Key_Alt), false);
+    assert.equal(A.isRelease(['Alt'], Q.Key_Alt), true);
+    assert.equal(A.isRelease(['Alt'], Q.Key_Shift), false);
+    assert.equal(A.isRelease(['Ctrl', 'Alt'], Q.Key_Control), true);
+    assert.equal(A.isRelease(['Super', 'Mayús'], Q.Key_Shift), true);
 });
 
 test('core_keeps_the_windows_event', () => {
@@ -185,9 +215,9 @@ test('config_keys_like_the_prototype', () => {
 
 test('texts_are_translated', () => {
     const I = load(new URL('../i18n/i18n.js', import.meta.url));
-    const texts = [...plain(A.STYLES).map(s => s[1]), ...[true, false].flatMap(kb => plain(A.hint(kb)).map(t => t[1])), 'Espacio {0}', 'Cambiar de ventana'];
+    const texts = [...plain(A.STYLES).map(s => s[1]), ...[true, false].flatMap(kb => plain(A.hint(kb, ['Super', 'Ctrl', 'Alt'])).map(t => t[1])), 'Espacio {0}', 'Cambiar de ventana'];
     for (const l of Object.keys(I.DICT))
-        assert.deepEqual(texts.filter(s => /[a-záéíóúñ]/i.test(s) && !(s in I.DICT[l]) && !['Tab', 'Alt', 'Esc', 'Enter'].includes(s)), [], l);
+        assert.deepEqual(texts.filter(s => /[a-záéíóúñ]/i.test(s) && !(s in I.DICT[l]) && !['Tab', 'Alt', 'Esc', 'Enter', 'Super', 'Ctrl'].includes(s)), [], l);
 });
 
 test('without_the_core_list_the_toplevels_are_the_windows', () => {

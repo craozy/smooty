@@ -136,6 +136,7 @@ TestCase {
         Config.set("lengua", "es");
         Config.set("altab", "vista");
         Config.set("atSolo", "no");
+        Config.set("atajos", {});
         // Después de Config.set: cada cambio de la config vuelve a poner `still` según `calma`.
         Motion.still = true;
         Panels.close();
@@ -239,6 +240,33 @@ TestCase {
         compare(Panels.current, "");
         compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
         compare(AltTab.sel, 1);
+    }
+
+    // Con la fila cambiada a Super + Tab, lo que se suelta es Super: Tab con Super sigue, soltar
+    // Alt no hace nada, soltar Super va y el pie lo dice.
+    function test_con_super_tab_se_suelta_super() {
+        evento({ ev: "binds", actions: [{ id: "alttab", label: "Cambiar de ventana", group: "ventanas", keys: "Alt + Tab", mods_only: false, also: "" }] });
+        Config.set("atajos", { alttab: "Super + Tab" });
+        Motion.still = true;
+        blanco("alttab").next();
+        mostrar();
+        compare(uno("pie").tokens, A.hint(true, ["Super"]));
+        keyPress(Qt.Key_Tab, Qt.MetaModifier);
+        keyRelease(Qt.Key_Tab);
+        compare(Panels.current, "alt");
+        compare(AltTab.sel, 2);
+        keyRelease(Qt.Key_Alt);
+        compare(Panels.current, "alt");
+        keyRelease(Qt.Key_Meta);
+        compare(Panels.current, "");
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "d" }]);
+        // Y una tecla sin Super es que Super ya se soltó.
+        Stub.proceso.escrito = [];
+        blanco("alttab").next();
+        mostrar();
+        conAlt(Qt.Key_Tab);
+        compare(Panels.current, "");
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
     }
 
     // Ni Q ni Supr cierran la elegida si llegan sin Alt.

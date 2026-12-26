@@ -1,4 +1,5 @@
 .pragma library
+.import "../settings/keys.js" as K
 
 // Alt + Tab: qué ventanas se muestran, en qué orden y cómo, como `atList` y `atP` del prototipo.
 // Las ventanas son las del evento `windows` del núcleo ({id, app, title, workspace, output,
@@ -148,11 +149,44 @@ function sync(old, keys) {
     return ops;
 }
 
-// El pie, como `atk` del prototipo: [['k', tecla] o ['t', texto]]. `kb`: se abrió con Alt + Tab y
-// se va al soltar Alt.
-function hint(kb) {
+// Qué es cada modificador para Qt: [bit de `event.modifiers`, teclas que lo sueltan].
+var _MODS = {
+    Super: [K.QT.MetaModifier, [K.QT.Key_Meta, K.QT.Key_Super_L, K.QT.Key_Super_R]],
+    Ctrl: [K.QT.ControlModifier, [K.QT.Key_Control]],
+    Alt: [K.QT.AltModifier, [K.QT.Key_Alt]],
+    'Mayús': [K.QT.ShiftModifier, [K.QT.Key_Shift]]
+};
+
+// Los modificadores de la combinación de la fila `alttab` (`Super + Tab`), en la notación de
+// Smooty: ['Super']. Son los que hay que mantener apretados. Sin ninguno, Alt, el de fábrica.
+function mods(combo) {
+    const parts = String(combo || '').split(' + ');
+    const out = parts.slice(0, -1).filter(p => Object.prototype.hasOwnProperty.call(_MODS, p));
+    return out.length > 0 ? out : ['Alt'];
+}
+
+// Si con `modifiers` (de Qt) siguen apretados todos los de `names`.
+function held(names, modifiers) {
+    const mask = names.reduce((m, n) => m | _MODS[n][0], 0);
+    return (modifiers & mask) === mask;
+}
+
+// Si soltar la tecla `key` (de Qt) es soltar uno de `names`.
+function isRelease(names, key) {
+    return names.some(n => _MODS[n][1].indexOf(key) >= 0);
+}
+
+// El pie, como `atk` del prototipo: [['k', tecla] o ['t', texto]]. `kb`: se abrió con el atajo y
+// se va al soltar sus modificadores (`names`, de `mods`; Alt si no se dicen).
+function hint(kb, names) {
     const k = s => ['k', s], t = s => ['t', s];
-    const keys = kb ? [k('Tab'), t('siguiente ·'), k('Mayús'), t('+'), k('Tab'), t('anterior · soltá'), k('Alt'), t('para ir ·')]
+    const soltar = [];
+    (names && names.length > 0 ? names : ['Alt']).forEach((n, i) => {
+        if (i > 0)
+            soltar.push(t('+'));
+        soltar.push(k(n));
+    });
+    const keys = kb ? [k('Tab'), t('siguiente ·'), k('Mayús'), t('+'), k('Tab'), t('anterior · soltá')].concat(soltar, [t('para ir ·')])
         : [k('Tab'), t('o las flechas para moverte ·'), k('Enter'), t('para ir ·')];
     return keys.concat([k('Esc'), t('cancela')]);
 }

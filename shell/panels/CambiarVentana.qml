@@ -8,6 +8,7 @@ import "../bar/islands.js" as I
 import "../core/core.js" as K
 import "../wallpapers/espacios.js" as E
 import "../settings/keys.js" as KS
+import "../core/juego.js" as J
 import "alttab.js" as A
 
 // Alt + Tab, como `atP` del prototipo: las ventanas en Vista previa (la miniatura en vivo sobre
@@ -34,6 +35,9 @@ Item {
             console.warn("Captura.qml:", c.errorString());
         return c.status === Component.Ready ? c : null;
     }
+    // Los modificadores de la fila `alttab` de Ajustes → Atajos (Alt, de fábrica): mientras siguen
+    // apretados no se va; soltar uno, sí.
+    readonly property var mods: A.mods(J.atajo(Core.binds, Config.c.atajos, "alttab", "Alt + Tab"))
     // Icon.qml pide Qt ≥ 6.7: sin él van solo las imágenes de las apps.
     readonly property bool iconos: Ia.iconos
 
@@ -133,9 +137,10 @@ Item {
     }
 
     Keys.onPressed: event => {
-        // Abierto con Alt + Tab, una tecla sin Alt quiere decir que Alt ya se soltó (antes de que
-        // la shell tomara el teclado): es soltar Alt, y la tecla no hace lo suyo. Esc sí cancela.
-        if (AltTab.kb && !(event.modifiers & Qt.AltModifier) && !KS.isModifier(event.key)) {
+        // Abierto con Alt + Tab, una tecla sin Alt (o los modificadores de la fila) quiere decir
+        // que Alt ya se soltó (antes de que la shell tomara el teclado): es soltar Alt, y la tecla
+        // no hace lo suyo. Esc sí cancela.
+        if (AltTab.kb && !A.held(view.mods, event.modifiers) && !KS.isModifier(event.key)) {
             event.accepted = true;
             if (event.key === Qt.Key_Escape)
                 AltTab.cancel();
@@ -163,7 +168,7 @@ Item {
     }
     Keys.onReleased: event => {
         AltTab.touch();
-        if (event.key === Qt.Key_Alt) {
+        if (A.isRelease(view.mods, event.key)) {
             event.accepted = true;
             AltTab.released();
         }
@@ -280,7 +285,7 @@ Item {
         Teclas {
             objectName: "pie"
             width: view.width
-            tokens: A.hint(AltTab.kb)
+            tokens: A.hint(AltTab.kb, view.mods)
         }
     }
 
