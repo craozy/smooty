@@ -17,6 +17,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -793,14 +794,19 @@ impl Splitter {
     }
 }
 
-/// Espera a `child` hasta `timeout`; si se pasa, lo mata.
-fn wait_for(child: &mut Child, timeout: Duration) -> io::Result<ExitStatus> {
+/// Espera a `child` hasta `timeout`; si se pasa, lo mata (con `group`, a todo su grupo de
+/// procesos: lo que lanzó también).
+fn wait_for(child: &mut Child, timeout: Duration, group: bool) -> io::Result<ExitStatus> {
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait()? {
             Some(status) => return Ok(status),
             None if Instant::now() < deadline => thread::sleep(POLL),
             None => {
+                if group {
+                    use rustix::process::{Pid, Signal, kill_process_group};
+                    let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(io::Error::new(ErrorKind::TimedOut, "tardó demasiado"));
@@ -824,7 +830,18 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
 }
 
 /// Corre `command` sin entrada y devuelve cómo salió y lo que escribió.
-pub(crate) fn collect(mut command: Command, timeout: Duration) -> io::Result<cmd::Output> {
+pub(crate) fn collect(command: Command, timeout: Duration) -> io::Result<cmd::Output> {
+    collect_in(command, timeout, false)
+}
+
+/// Como [`collect`], en un grupo de procesos propio: si se pasa de `timeout`, se corta
+/// también lo que lanzó (un guion que corre otros programas).
+pub(crate) fn collect_group(mut command: Command, timeout: Duration) -> io::Result<cmd::Output> {
+    command.process_group(0);
+    collect_in(command, timeout, true)
+}
+
+fn collect_in(mut command: Command, timeout: Duration, group: bool) -> io::Result<cmd::Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -832,7 +849,7 @@ pub(crate) fn collect(mut command: Command, timeout: Duration) -> io::Result<cmd
         .spawn()?;
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
-    let status = wait_for(&mut child, timeout)?;
+    let status = wait_for(&mut child, timeout, group)?;
     let take = |rx: Receiver<Vec<u8>>| rx.recv_timeout(LINGER).unwrap_or_default();
     Ok(cmd::Output {
         status,

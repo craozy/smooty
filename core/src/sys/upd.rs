@@ -227,7 +227,8 @@ fn check_in(
     let _ = fs::remove_file(db.join("db.lck"));
     let mut command = t.command(&prog);
     command.env("CHECKUPDATES_DB", db);
-    let out = pkg::collect(command, repo_timeout).map_err(|_| CHECK_FAILED)?;
+    // En su propio grupo: si tarda demasiado, se cortan también fakeroot y `pacman -Sy`.
+    let out = pkg::collect_group(command, repo_timeout).map_err(|_| CHECK_FAILED)?;
     // 0: hay; 2: no hay; otra cosa: no pudo.
     let repo = match out.status.code() {
         Some(0) => parse_updates(&String::from_utf8_lossy(&out.stdout), ""),
@@ -266,7 +267,7 @@ fn check_in(
     };
     let mut command = t.command(&prog);
     command.arg("-Qua");
-    let Ok(out) = pkg::collect(command, aur_timeout) else {
+    let Ok(out) = pkg::collect_group(command, aur_timeout) else {
         return Ok((known, Some(AUR_FAILED.into())));
     };
     known.aur = parse_updates(&String::from_utf8_lossy(&out.stdout), "aur");
@@ -827,6 +828,46 @@ mod tests {
             Ok((fresh, Some(AUR_FAILED.into())))
         );
         assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    /// Si `checkupdates` no termina a tiempo se corta con todo lo que lanzó (fakeroot,
+    /// `pacman -Sy`): nada queda sincronizando la copia con su candado puesto.
+    #[test]
+    fn a_slow_check_is_cut_with_everything_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let t = tools(d);
+        let db = db_dir(&t).unwrap();
+        let pid = d.join("hijo.pid");
+        fake(
+            d,
+            "checkupdates",
+            &format!(
+                "/bin/sleep 30 &\necho $! > '{}'\n/bin/sleep 30",
+                pid.display()
+            ),
+        );
+        let start = std::time::Instant::now();
+        assert_eq!(
+            check_in(&t, &db, Duration::from_millis(300), Duration::from_secs(5)),
+            Err(CHECK_FAILED.into())
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+        let child = fs::read_to_string(&pid).unwrap().trim().to_string();
+        // Ya no está (o quedó como zombi): la señal tarda un instante en llegar.
+        let alive = || {
+            fs::read_to_string(format!("/proc/{child}/stat"))
+                .is_ok_and(|stat| !stat.contains(") Z "))
+        };
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        while alive() && std::time::Instant::now() < until {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!alive(), "el hijo {child} de checkupdates sigue corriendo");
     }
 
     #[test]
