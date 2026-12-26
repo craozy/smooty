@@ -312,17 +312,15 @@ fn address(id: &str) -> io::Result<&str> {
 }
 
 /// Manda una acción con la forma de `hyprland.conf` y, si Hyprland no la toma, con la de
-/// la configuración en Lua (`lua`).
+/// la configuración en Lua (`lua`). Si no toma ninguna, el error es lo que contestó a la
+/// primera.
 fn dispatch(env: &Env, classic: &str, lua: &str) -> io::Result<()> {
-    if request(env, &format!("dispatch {classic}"))? == "ok" {
+    let first = request(env, &format!("dispatch {classic}"))?;
+    if first == "ok" || request(env, &format!("dispatch {lua}"))? == "ok" {
         return Ok(());
     }
-    let reply = request(env, &format!("dispatch {lua}"))?;
-    if reply == "ok" {
-        Ok(())
-    } else {
-        Err(io::Error::other(reply))
-    }
+    // Si las dos fallan, vale el motivo de la primera: la de Lua solo es el respaldo.
+    Err(io::Error::other(first))
 }
 
 #[cfg(test)]
@@ -484,15 +482,17 @@ mod tests {
         assert!(list.iter().all(|w| !w.focused));
     }
 
-    #[test]
-    fn window_actions_fall_back_to_lua() {
+    /// Un Hyprland de mentira que contesta `replies`, uno por conexión, y devuelve los
+    /// pedidos. Devuelve también la carpeta y el entorno para hablarle.
+    fn fake_socket(
+        replies: [&'static str; 2],
+    ) -> (tempfile::TempDir, Env, std::thread::JoinHandle<[String; 2]>) {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("hypr/x")).unwrap();
         let listener =
             std::os::unix::net::UnixListener::bind(dir.path().join("hypr/x/.socket.sock")).unwrap();
-        // La forma de `hyprland.conf` no la toma; la de Lua sí.
         let server = std::thread::spawn(move || {
-            ["Invalid dispatcher", "ok"].map(|reply| {
+            replies.map(|reply| {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buf = [0; 256];
                 let n = stream.read(&mut buf).unwrap();
@@ -507,6 +507,13 @@ mod tests {
                 dir.path().to_str().unwrap().to_string(),
             ),
         ]);
+        (dir, env, server)
+    }
+
+    #[test]
+    fn window_actions_fall_back_to_lua() {
+        // La forma de `hyprland.conf` no la toma; la de Lua sí.
+        let (_dir, env, server) = fake_socket(["Invalid dispatcher", "ok"]);
         close_window(&env, "0x55d0c8f3a910").unwrap();
         assert_eq!(
             server.join().unwrap(),
@@ -515,6 +522,14 @@ mod tests {
                 "dispatch hl.dsp.window.close({ window = \"address:0x55d0c8f3a910\" })"
             ]
         );
+    }
+
+    #[test]
+    fn a_double_rejection_keeps_the_first_reason() {
+        let (_dir, env, server) = fake_socket(["No such window found", "lua: syntax error"]);
+        let err = focus_window(&env, "0x55d0c8f3a910").unwrap_err();
+        assert_eq!(err.to_string(), "No such window found");
+        server.join().unwrap();
     }
 
     #[test]
