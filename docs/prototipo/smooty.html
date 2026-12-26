@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Prototipo de Smooty</title>
-<meta name="claude:search" content="Prototipo interactivo de una shell de escritorio para Wayland: una barra de islas que se transforman en paneles con animación de resorte. Trae un asistente de IA con un motor local y otro en la nube que cambia ajustes y ordena ventanas, un lanzador que entiende frases y busca e instala paquetes de los repos oficiales y de AUR, dictado, resumen de avisos y fondos creados a partir de una descripción. Suma módulos de actualizaciones del sistema con la salida embebida, velocidad de internet en vivo, temporizador y Pomodoro, y la batería de los auriculares Bluetooth. En Ajustes se ordena la barra, se elige el estilo de cada módulo y se buscan, rotan y animan fondos. Estilo Material 3 Expressive, tipo rice de Linux.">
+<meta name="claude:search" content="Prototipo interactivo de una shell de escritorio para Wayland: una barra de islas que se transforman en paneles con animación de resorte. Trae un asistente de IA con un motor local y otro en la nube que cambia ajustes y ordena ventanas, un lanzador que entiende frases y busca e instala paquetes de los repos oficiales y de AUR, dictado, resumen de avisos y fondos creados a partir de una descripción. Suma módulos de actualizaciones del sistema con la salida embebida, velocidad de internet en vivo, temporizador y Pomodoro, y la batería de los auriculares Bluetooth. Para el día a día hay Alt + Tab con vista previa de las ventanas, un selector de emojis que busca en castellano, una chuleta de atajos que sigue a lo configurado y un modo juego que se enciende solo y al salir deja todo como estaba. En Ajustes se ordena la barra, se elige el estilo de cada módulo y se buscan, rotan y animan fondos. Estilo Material 3 Expressive, tipo rice de Linux.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..800&display=swap">
@@ -332,7 +332,7 @@ select{appearance:none;-webkit-appearance:none;border:0;height:2.75rem;padding:0
 /* accesos de la demo */
 #dock{position:fixed;z-index:15;left:50%;translate:-50% 0;bottom:.75rem;display:flex;gap:.3rem;padding:.35rem;border-radius:1.8rem;background:var(--glass);max-width:calc(100vw - 1rem);overflow-x:auto;scrollbar-width:none}
 #dock{width:max-content}body.abajo #dock{bottom:auto;top:.75rem}
-#dock .btn{background:none;font-size:.88rem;padding:0 .85rem}#dock .btn:hover{background:var(--s3)}
+#dock .btn{background:none;font-size:.86rem;padding:0 .55rem;gap:.35rem}#dock{gap:.1rem}#dock .btn:hover{background:var(--s3)}
 kbd{font:650 .8rem 'JetBrains Mono',monospace;padding:.12rem .4rem;border-radius:.4rem;background:var(--s3);color:var(--on)}
 /* capas */
 #warm,#dark{position:fixed;inset:0;pointer-events:none;z-index:60;opacity:0;transition:opacity .4s}#warm{background:#ff9a3c;mix-blend-mode:multiply}#dark{background:#000}
@@ -508,6 +508,77 @@ body.calma *{transition:none!important;animation:none!important}
 .hpl{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem}
 .hpb{display:inline-flex;align-items:center;gap:.4rem;height:2rem;padding:0 .7rem 0 .55rem;border-radius:1rem;background:var(--s2);font-size:.86rem;font-weight:650}
 .hpb i{width:.45rem;height:1rem;border-radius:.2rem;background:linear-gradient(to top,var(--pri) calc(var(--v)*1%),var(--s3) 0)}.hpb.lo i{background:linear-gradient(to top,var(--err) calc(var(--v)*1%),var(--s3) 0)}.hpb.lo{color:var(--err)}
+/* tanda 4: Alt + Tab con vista previa */
+.atw{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem;outline:0}
+.ati{position:relative;display:grid;justify-items:center;align-content:start;gap:.45rem;padding:.5rem;border-radius:calc(1.3rem*var(--rk));text-align:center;transition:background .15s,color .15s,border-radius var(--ds) var(--es),scale var(--df) var(--ef)}
+.ati:hover{background:var(--s1)}.ati:active{scale:.96}
+.ati[aria-selected=true]{background:var(--pric);color:var(--onpric);border-radius:calc(.8rem*var(--rk))}
+.atv{position:relative;display:block;width:11rem;height:6.9rem;border-radius:calc(.9rem*var(--rk));overflow:hidden;background:var(--s1) center/cover;box-shadow:0 0 0 1.5px var(--s3);transition:box-shadow .2s,border-radius var(--ds) var(--es)}
+.ati[aria-selected=true] .atv{box-shadow:0 0 0 3px var(--pri);border-radius:calc(.6rem*var(--rk))}
+.win.atc{left:0;top:0;transform-origin:0 0;pointer-events:none;transition:none;padding:0}.win.atc header>span:last-child{width:2rem;height:2rem;display:grid;place-items:center}.win.atc>div{box-shadow:0 .6rem 1.6rem #0007}
+.atn{display:flex;align-items:center;gap:.4rem;max-width:11rem;font-size:.9rem;font-weight:650}.atn .i{font-size:1.1rem;color:var(--pri)}.ati[aria-selected=true] .atn .i{color:inherit}
+.atb{position:absolute;top:.9rem;right:.9rem;min-width:1.45rem;height:1.45rem;padding:0 .35rem;border-radius:.75rem;display:grid;place-items:center;background:var(--ter);color:var(--onter);font-size:.78rem;font-weight:800;box-shadow:0 0 0 2px var(--surface)}
+.atw[data-s=iconos] .ati{width:5.6rem;padding:.55rem .4rem}
+.atg{position:relative;width:4.4rem;height:4.4rem;display:grid;place-items:center;border-radius:calc(1.3rem*var(--rk));background:var(--s2);transition:background .2s,border-radius var(--ds) var(--es)}
+.atg svg{position:absolute;inset:-.2rem;width:calc(100% + .4rem);height:calc(100% + .4rem);opacity:0;scale:.5;rotate:-40deg;transition:opacity .2s,scale var(--ds) var(--es),rotate var(--ds) var(--es)}
+.atg .i{position:relative;font-size:2.1rem;color:var(--pri)}
+.ati[aria-selected=true] .atg{background:none}.ati[aria-selected=true] .atg svg{opacity:1;scale:1;rotate:0deg}.ati[aria-selected=true] .atg .i{color:var(--onpri)}
+.atw[data-s=iconos] .atb{top:.3rem;right:.35rem}
+.atw[data-s=lista]{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:.15rem}
+.atw[data-s=lista] .ati{grid-template-columns:2.6rem minmax(0,1fr) auto;justify-items:stretch;align-items:center;gap:.8rem;padding:.45rem .6rem;text-align:left}
+.atw[data-s=lista] .atb{position:static;box-shadow:none}.ati[aria-selected=true] .ico{background:var(--pri);color:var(--onpri)}
+.atl{display:grid;min-width:0}.atl b{font-weight:650}.ati[aria-selected=true] .atl .dim{color:inherit;opacity:.8}
+.atcap{text-align:center;font-weight:650;min-height:1.4rem}
+.atk{text-align:center}.atk kbd{font-size:.72rem}
+.atpv .stg{height:5.6rem}
+.atm{display:flex;align-items:center;gap:.3rem;padding:.35rem;border-radius:.9rem;background:color-mix(in oklab,var(--surface) 88%,transparent);box-shadow:0 .4rem 1rem #0005}
+.atm i{display:grid;place-items:center;font-style:normal;color:var(--pri)}.atm .i{font-size:.85rem}
+.atm[data-s=vista] i{width:2.5rem;height:1.65rem;border-radius:.35rem;background:var(--s1);box-shadow:0 0 0 1px var(--s3);position:relative}.atm[data-s=vista] i b{position:absolute;left:.2rem;right:.2rem;top:.18rem;height:.16rem;border-radius:.1rem;background:var(--s3)}
+.atm[data-s=vista] i.s{box-shadow:0 0 0 2px var(--pri)}
+.atm[data-s=iconos] i{width:1.75rem;height:1.75rem;border-radius:.55rem;background:var(--s2)}.atm[data-s=iconos] i.s{background:var(--pri);color:var(--onpri);border-radius:50%}
+.atm[data-s=lista]{flex-direction:column;align-items:stretch;gap:.15rem;width:6.6rem}.atm[data-s=lista] i{display:flex;justify-content:flex-start;gap:.3rem;height:1.05rem;padding:0 .3rem;border-radius:.35rem}.atm[data-s=lista] i b{flex:1;height:.2rem;border-radius:.1rem;background:var(--s3)}.atm[data-s=lista] i.s{background:var(--pric);color:var(--onpric)}
+/* tanda 4: chuleta de atajos */
+.kcols{columns:3 15rem;column-gap:1.2rem}
+.kg{break-inside:avoid;display:grid;gap:.1rem;margin-bottom:1rem}
+.kg h3{display:flex;align-items:center;gap:.45rem;padding:0 .45rem .3rem;color:var(--pri)}.kg h3 .i{font-size:1.1rem}
+.kit{display:flex;align-items:center;gap:.6rem;min-height:2.4rem;padding:.25rem .45rem;border-radius:calc(.8rem*var(--rk));font-size:.92rem;font-weight:600}.kit:hover{background:var(--s1)}
+.kit>span:first-child{flex:1;display:grid}
+.kk{display:flex;align-items:center;gap:.2rem;flex:none}.kk kbd{min-width:1.75rem;text-align:center;box-shadow:inset 0 -2px 0 color-mix(in oklab,var(--on) 16%,transparent)}.kp{color:var(--dim);font-size:.72rem}
+.kit.dup kbd{background:color-mix(in oklab,var(--err) 32%,var(--s3))}.kdw{display:flex;align-items:center;gap:.25rem;color:var(--err);font-weight:650}.kdw .i{font-size:.95rem}
+.knote{display:flex;gap:.6rem;align-items:flex-start;padding:.65rem .85rem;border-radius:calc(1rem*var(--rk));background:var(--s1);font-size:.88rem}.knote>.i{color:var(--pri);font-size:1.15rem;margin-top:.05rem}.knote b{font-weight:700}
+/* tanda 4: selector de emojis */
+#emo{z-index:36}#emo[hidden]{display:none}
+.emo>.in{left:0;top:0;gap:.55rem;padding:.75rem}
+.emo .field{height:2.9rem;padding:0 1rem}.emo .field input{font-size:1rem}
+.emk{display:flex;gap:.1rem}
+.emk button{flex:1 1 0;height:2.3rem;border-radius:calc(.75rem*var(--rk));display:grid;place-items:center;color:var(--dim);transition:background .15s,color .15s,border-radius var(--ds) var(--es)}
+.emk button:hover{background:var(--s2);color:var(--on)}.emk button[aria-selected=true]{background:var(--pric);color:var(--onpric);border-radius:1.15rem}
+.emk .i{font-size:1.15rem}.emk .kt{font-size:.85rem;font-weight:800}
+.emh{font-size:.8rem;font-weight:650;color:var(--dim);padding:0 .35rem;margin-bottom:-.2rem}
+.emg{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:.1rem;height:13.6rem;overflow-y:auto;align-content:start;scrollbar-width:thin;scrollbar-color:var(--s3) transparent;overscroll-behavior:contain}
+.emc,.emb,#tip .ej{font-family:'Noto Color Emoji','Apple Color Emoji','Segoe UI Emoji',sans-serif}
+.emc{height:2.6rem;border-radius:calc(.8rem*var(--rk));font-size:1.45rem;line-height:1;display:grid;place-items:center;transition:background .12s,border-radius var(--df) var(--ef),scale var(--df) var(--ef)}
+.emc:hover{background:var(--s2)}.emc:active{scale:.88}.emc.sel{background:var(--pric);border-radius:calc(1.3rem*var(--rk));box-shadow:inset 0 0 0 2px var(--pri)}
+.emc.kao{grid-column:span 4;font:600 .86rem/1.2 var(--font),sans-serif;padding:0 .5rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;text-align:center;line-height:2.6rem}.emc.kao.sel{color:var(--onpric)}
+.emf{display:flex;align-items:center;gap:.6rem;padding:.5rem .3rem 0;border-top:1px solid var(--s2)}
+.emb{font-size:1.9rem;line-height:1;width:2.4rem;text-align:center;flex:none}
+.emf .tx{flex:1;display:grid;line-height:1.3}.emf .tx b{font-weight:700}.emf kbd{font-size:.7rem;padding:.05rem .3rem}
+.emt{display:flex;gap:.22rem;flex:none}.emt button{width:1.2rem;height:1.2rem;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1.5px #0003;transition:scale var(--df) var(--ef),box-shadow .2s}
+.emt button:hover{scale:1.15}.emt button[aria-pressed=true]{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--pri);scale:1.1}
+.rw>.emt{flex:0 0 auto}
+/* aviso corto, por ejemplo al copiar un emoji */
+#tip{position:fixed;z-index:46;left:50%;top:calc(var(--bar) + var(--gap)*2);translate:-50% 0;display:flex;align-items:center;gap:.5rem;padding:.6rem 1.15rem .6rem .9rem;border-radius:2rem;background:color-mix(in oklab,var(--surface) 94%,transparent);box-shadow:0 1rem 2.4rem #0006;font-weight:650;opacity:0;scale:.6;pointer-events:none;transition:opacity .2s,scale var(--ds) var(--es);max-width:calc(100vw - 1rem)}
+#tip.on{opacity:1;scale:1}body.abajo #tip{top:auto;bottom:calc(var(--bar) + var(--gap)*2)}#tip>.i{color:var(--pri)}#tip .ej{font-size:1.2rem}
+/* tanda 4: modo juego */
+#p-game{display:none;background:var(--pric);color:var(--onpric);gap:.4rem}body.gmp #p-game{display:flex}#p-game .gmt{font-weight:700}
+body:not(.gm) #p-game{opacity:.6}
+body.gm:not(.blur) .panel{background:color-mix(in oklab,var(--surface) 96%,transparent)}
+#bar,#isl{transition:opacity .25s,translate var(--ds) var(--es)}
+body.gmfs #bar,body.gmfs #isl{opacity:0;translate:0 calc(-100% - var(--gap)*3)}body.gmfs.abajo #bar,body.gmfs.abajo #isl{translate:0 calc(100% + var(--gap)*3)}body.gmfs #bar .pill{pointer-events:none}
+.tile.gmw{grid-column:1/-1;min-height:3.7rem;grid-template-columns:auto minmax(0,1fr);align-items:center;align-content:center;gap:.8rem}.gmw .tx{display:grid;line-height:1.25}.gmw .sm{opacity:.8;font-weight:600}
+.gml{display:grid;gap:3px}.gml>div{display:flex;align-items:center;gap:.75rem;padding:.6rem .9rem;background:var(--s1);border-radius:calc(.4rem*var(--rk))}
+.gml>div:first-child{border-top-left-radius:calc(1.2rem*var(--rk));border-top-right-radius:calc(1.2rem*var(--rk))}.gml>div:last-child{border-bottom-left-radius:calc(1.2rem*var(--rk));border-bottom-right-radius:calc(1.2rem*var(--rk))}
+.gml .i{color:var(--pri);font-size:1.2rem}.gml b{flex:1;font-weight:600;font-size:.92rem}.gml .v{color:var(--dim);font-size:.86rem;font-weight:600;text-align:right}
 </style>
 </head>
 <body class="blur">
@@ -521,6 +592,7 @@ body.calma *{transition:none!important;animation:none!important}
   </div>
   <div>
     <button class="pill ck" id="p-clock" data-open="dash" aria-label="Fecha y sistema"><span id="cdate" class="cd"></span><span id="ctime" class="num ct"></span></button>
+    <button class="pill gm" id="p-game" data-open="game" aria-label="Modo juego encendido" title="Modo juego (Super + G)"><span class="i">sports_esports</span><span class="gmt">Modo juego</span></button>
     <button class="pill" id="rec" data-act="rec" aria-label="Detener grabación"><span class="i">stop_circle</span><span id="rect" class="num">0:00</span></button>
   </div>
   <div>
@@ -552,6 +624,9 @@ body.calma *{transition:none!important;animation:none!important}
   <button class="btn" data-open="set">Ajustes <kbd>,</kbd></button>
   <button class="btn" data-open="clip">Portapapeles <kbd>V</kbd></button>
   <button class="btn" data-act="shot">Captura <kbd>S</kbd></button>
+  <button class="btn" data-at title="Ventanas abiertas, como con Alt + Tab">Alt+Tab <kbd>⇥</kbd></button>
+  <button class="btn" data-emo title="Selector de emojis (Super + .)">Emojis <kbd>.</kbd></button>
+  <button class="btn" data-open="keys" title="Chuleta de atajos (Super + /)">Atajos <kbd>?</kbd></button>
   <button class="btn" data-open="ai">Asistente <kbd>A</kbd></button>
   <button class="btn" id="ddict" title="Mantené apretado para dictar">Dictar <kbd>D</kbd></button>
   <button class="btn" data-act="toast">Aviso <kbd>N</kbd></button>
@@ -567,13 +642,14 @@ body.calma *{transition:none!important;animation:none!important}
   <button class="btn t" data-act="unlock">Desbloquear</button><input id="pw" type="password" autocomplete="off" aria-label="Contraseña de prueba"></div>
 <div id="login" aria-hidden="true" aria-label="Pantalla de inicio de sesión"><div id="lin"></div><input id="lpw" type="password" autocomplete="off" aria-label="Contraseña de prueba para iniciar sesión"></div>
 <div id="dict" role="status" aria-hidden="true"></div><div id="sc" role="dialog" aria-label="Captura" hidden></div>
+<section id="emo" class="panel emo" role="dialog" aria-label="Selector de emojis" hidden><div class="in" id="emi"></div></section><div id="tip" role="status" aria-live="polite"></div>
 <div id="warm"></div><div id="dark"></div><div id="flash"></div>
 <script>
 {
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),lerp=(a,b,t)=>a+(b-a)*t;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),ic=n=>`<span class="i">${n}</span>`;
 /* ---------- configuración ---------- */
-const DEF={barra:'islas',lugar:'arriba',abrir:'transforma',rebote:50,velocidad:100,redondez:100,alto:40,separacion:8,opacidad:86,blur:'si',escala:100,letra:'Google Sans Flex',fuente:'wallpaper',fondo:0,semilla:0,estilo:'vibrante',modo:'oscuro',tema:'jacaranda',calma:'no',mods:{izq:['run','tags','title'],cen:['clock'],der:['ai','mus','tray','upd','ctl','bell','set']},fecha:'si',segundos:'no',formato:'24',tags:'formas',cancion:'si',volnum:'si',reloj:'clasico',musica:'clasico',estado:'iconos',sistema:'texto',bateria:'si',lanzador:'icono',titulo:'texto',clima:'clasico',avisos:'insignia',campana:'si',apagar:'icono',bandeja:'iconos',idioma:'texto',ajustes:'icono',grupos:[],divisor:'si',rotar:'no',cada:'60',orden:'azar',porEsc:'no',fe:null,pausa:'completa',actualiz:'icono',ocultarAct:'si',revisar:'6',incAur:'si',trafico:'ambos',unidad:'mb',tempo:'anillo',foco:25,corto:5,largo:15,ciclos:4,pdnd:'si',auris:'ambos'};
+const DEF={barra:'islas',lugar:'arriba',abrir:'transforma',rebote:50,velocidad:100,redondez:100,alto:40,separacion:8,opacidad:86,blur:'si',escala:100,letra:'Google Sans Flex',fuente:'wallpaper',fondo:0,semilla:0,estilo:'vibrante',modo:'oscuro',tema:'jacaranda',calma:'no',mods:{izq:['run','tags','title'],cen:['clock'],der:['ai','mus','tray','upd','ctl','bell','set']},fecha:'si',segundos:'no',formato:'24',tags:'formas',cancion:'si',volnum:'si',reloj:'clasico',musica:'clasico',estado:'iconos',sistema:'texto',bateria:'si',lanzador:'icono',titulo:'texto',clima:'clasico',avisos:'insignia',campana:'si',apagar:'icono',bandeja:'iconos',idioma:'texto',ajustes:'icono',grupos:[],divisor:'si',rotar:'no',cada:'60',orden:'azar',porEsc:'no',fe:null,pausa:'completa',actualiz:'icono',ocultarAct:'si',revisar:'6',incAur:'si',trafico:'ambos',unidad:'mb',tempo:'anillo',foco:25,corto:5,largo:15,ciclos:4,pdnd:'si',auris:'ambos',altab:'vista',atSolo:'no',emoAl:'escribir',jAuto:'no',jBarra:'si'};
 let C=structuredClone(DEF);try{C={...DEF,...JSON.parse(localStorage.getItem('smooty')||localStorage.getItem('islas')||'{}')}}catch{}
 const MO={ai:['Asistente','auto_awesome','#p-ai'],upd:['Actualizaciones','system_update_alt','#p-upd'],net:['Velocidad de internet','speed','#p-net'],tim:['Temporizador','timer','#p-tim'],run:['Launcher','apps','#p-run'],tags:['Espacios','workspaces','#tags'],title:['Título de ventana','title','#title'],clock:['Fecha y hora','schedule','#p-clock'],mus:['Música','music_note','#mus'],sys:['Uso del sistema','memory','#p-sys'],wea:['Clima','partly_cloudy_day','#p-wea'],tray:['Bandeja','widgets','#p-tray'],lang:['Idioma del teclado','keyboard','#p-lang'],ctl:['Red, volumen y batería','wifi','#p-ctl'],bell:['Notificaciones','notifications','#p-bell'],set:['Ajustes','tune','#p-set'],pow:['Apagar','power_settings_new','#p-pow']},ZN=[['izq','Izquierda'],['cen','Centro'],['der','Derecha']];
 /* estilos por módulo: clave en C, opciones y nombre de la tarjeta */
@@ -1541,6 +1617,154 @@ document.addEventListener('input',e=>{if(e.target.id!=='tmin')return;const v=tmP
 /* arranque de la tanda 3 */
 pLoad('foco',1);for(let i=0;i<60;i++)nStep();NS.d=12.4e6;NS.u=3.2e5;NS.tg=[NS.d,NS.u];NS.bt=4;NS.td=3.2e9;NS.tu=4.1e8;NS.H.d[59]=NS.d;NS.H.u[59]=NS.u;
 flags();sync();setInterval(()=>{tmTick();if(++NS.k%4===0){nStep();nIsl();nPan();upSync()}t3pv()},250);
+/* ---------- tanda 4: Alt + Tab con vista previa, emojis, chuleta de atajos y modo juego ---------- */
+for(const[k,o]of[['altab',['vista','iconos','lista']],['atSolo',['si','no']],['emoAl',['escribir','copiar']],['jAuto',['si','no']],['jBarra',['si','no']]])if(!o.includes(String(C[k])))C[k]=DEF[k];
+Object.assign(R,{perf:'equilibrado',game:0});
+/* el modo juego no sobrevive a un reinicio: si quedó encendido, vuelven el desenfoque y las animaciones de antes */
+if(C.gmPrev&&typeof C.gmPrev==='object'){for(const k of['blur','calma'])if(['si','no'].includes(C.gmPrev[k]))C[k]=C.gmPrev[k];delete C.gmPrev;apply()}else delete C.gmPrev;
+/* aviso corto en la isla central */
+function tip(h){const t=$('#tip');t.innerHTML=h;t.classList.add('on');clearTimeout(tip.t);tip.t=setTimeout(()=>t.classList.remove('on'),1900)}
+/* ---------- Alt + Tab: primero este escritorio, después los otros; dentro de cada uno, la más reciente primero ---------- */
+const MRU=W.flat().map(w=>w.id),AT={kb:0,sel:0,L:[],cur:0},winNm=w=>WN[w.k]||w.k;
+function atMru(){const w=W[R.tag].find(z=>z.f)||W[R.tag][0];if(!w)return;const j=MRU.indexOf(w.id);if(j===0)return;if(j>0)MRU.splice(j,1);MRU.unshift(w.id);if(MRU.length>60)MRU.length=60}
+function atList(){const all=W.flatMap((ws,t)=>ws.map(w=>({w,t}))),o=x=>{const j=MRU.indexOf(x.w.id);return j<0?1e3+x.w.id:j},a=all.filter(x=>x.t===R.tag).sort((p,q)=>o(p)-o(q)),b=C.atSolo==='si'?[]:all.filter(x=>x.t!==R.tag).sort((p,q)=>o(p)-o(q));AT.cur=a.length;return[...a,...b]}
+/* la miniatura es la ventana de verdad, achicada, sobre el fondo de su escritorio */
+function atThumb(x){const T=$$('.tag')[x.t],e=T&&T.querySelector(`[data-w="${x.w.id}"]`),fw=11*fs(),fh=6.9*fs(),bg=`background-image:url(${thumbOf(pe()&&C.fe?C.fe[x.t]:C.fondo)})`;if(!e)return `<span class="atv" style="${bg}"></span>`;
+ const aw=e.offsetWidth||640,ah=e.offsetHeight||400,k=Math.min(fw/aw,fh/ah)*.9,c=e.cloneNode(true);c.className='win atc'+(x.w.fs?' fs':'');c.removeAttribute('data-w');c.setAttribute('aria-hidden','true');c.querySelectorAll('[id],[data-kill]').forEach(n=>{n.removeAttribute('id');n.removeAttribute('data-kill')});c.querySelectorAll('button').forEach(n=>{const x=document.createElement('span');x.className=n.className;x.innerHTML=n.innerHTML;n.replaceWith(x)});c.querySelectorAll('input').forEach(n=>{n.tabIndex=-1;n.disabled=true});
+ c.style.cssText=`width:${aw}px;height:${ah}px;transform:translate(${((fw-aw*k)/2).toFixed(1)}px,${((fh-ah*k)/2).toFixed(1)}px) scale(${k.toFixed(4)})`;return `<span class="atv" style="${bg}">${c.outerHTML}</span>`}
+const atCap=()=>{const x=AT.L[AT.sel];if(!x)return '';return `<b>${esc(winNm(x.w)[0])}</b>${x.t!==R.tag?` <span class="dim">· Espacio ${x.t+1}</span>`:''}`};
+function atP(){const L=AT.L=atList(),s=C.altab,n=L.length;AT.sel=cl(AT.sel,0,Math.max(0,n-1));DF.alt.w=s==='lista'?27:s==='iconos'?Math.max(22,Math.min(n,8)*6.1+2.6):Math.max(17,Math.min(n,5)*12.5+1.7);
+ if(!n)return `<div class="empty" id="atw" data-focus tabindex="-1" style="outline:0">${ic('select_window')}<br>No hay ventanas abiertas.</div>`;
+ const it=(x,i)=>{const[nm,icn]=winNm(x.w),o=x.t!==R.tag,b=o?`<span class="atb num" aria-hidden="true">${x.t+1}</span>`:'';
+  const inn=s==='vista'?`${atThumb(x)}<span class="atn">${ic(icn)}<span class="cut">${esc(nm)}</span></span>${b}`:s==='iconos'?`<span class="atg">${shape(i%7)}${ic(icn)}</span>${b}`:`<span class="ico">${ic(icn)}</span><span class="atl"><b class="cut">${esc(nm)}</b><span class="dim sm">${o?'Espacio '+(x.t+1):'Este escritorio'}</span></span>${b}`;
+  return `<button class="ati" id="at-${i}" role="option" data-ati="${i}" aria-selected="${i===AT.sel}" aria-label="${esc(nm)}, ${o?'espacio '+(x.t+1):'este escritorio'}" tabindex="-1">${inn}</button>`};
+ return `<div class="atw" id="atw" data-s="${s}" role="listbox" aria-label="Ventanas abiertas" tabindex="-1" data-focus aria-activedescendant="at-${AT.sel}">${L.map(it).join('')}</div>${s==='iconos'?`<p class="atcap" id="atcap" aria-hidden="true">${atCap()}</p>`:''}<p class="dim sm atk">${AT.kb?'<kbd>Tab</kbd> siguiente · <kbd>Mayús</kbd> + <kbd>Tab</kbd> anterior · soltá <kbd>Alt</kbd> para ir':'<kbd>Tab</kbd> o las flechas para moverte · <kbd>Enter</kbd> para ir'} · <kbd>Esc</kbd> cancela</p>`}
+function atSel(i){const n=AT.L.length,P=PN.find(p=>p.n==='alt'&&p.on);if(!n||!P)return;AT.sel=(i%n+n)%n;P.in.querySelectorAll('.ati').forEach((e,j)=>e.setAttribute('aria-selected',j===AT.sel));P.in.querySelector('#atw')?.setAttribute('aria-activedescendant','at-'+AT.sel);const c=P.in.querySelector('#atcap');if(c)c.innerHTML=atCap();P.in.querySelector('#at-'+AT.sel)?.scrollIntoView({block:'nearest',inline:'nearest'})}
+function atOpen(kb){if(cur&&cur.n==='alt')return;AT.kb=kb?1:0;atMru();const L=atList();AT.sel=AT.cur&&L.length>1?1:0;open('alt')}
+/* ir a la ventana: si está en otro escritorio, el escritorio se desliza (y su fondo entra con el círculo) */
+function atGo(i){const x=AT.L[i],P=PN.find(p=>p.n==='alt'&&p.on);AT.kb=0;if(P)close(P);if(!x||!W[x.t].includes(x.w))return;if(x.t!==R.tag)setTag(x.t);W[x.t].forEach(z=>z.f=z===x.w?1:0);wins();const e=$(`.tag [data-w="${x.w.id}"]>div`);if(e)popEl(e)}
+/* ---------- chuleta de atajos: sale de la misma lista que Ajustes → Atajos ---------- */
+KY.push(['Cambiar de ventana','Alt + Tab'],['Cerrar la ventana','Super + Q'],['Pantalla completa','Super + F'],['Mover el foco','Super + Flechas'],['Ir a un escritorio','Super + 1…5'],['Mover la ventana a otro escritorio','Super + Mayús + 1…5'],['Selector de emojis','Super + .'],['Chuleta de atajos','Super + /'],['Modo juego','Super + G']);
+const KG=[['Ventanas','select_window',['Cambiar de ventana','Cerrar la ventana','Pantalla completa','Mover el foco']],['Escritorios','space_dashboard',['Ir a un escritorio','Mover la ventana a otro escritorio','Fondos de pantalla']],['Apps','apps',['Launcher','Portapapeles','Selector de emojis','Centro de control','Notificaciones','Ajustes']],['Capturas','screenshot_region',['Capturar área','Capturar pantalla','Grabar']],['Sistema','settings',['Bloquear','Modo juego','Chuleta de atajos']],['Inteligencia artificial','auto_awesome',['Asistente','Dictar, mantené apretado']]];
+const kyG=()=>{const seen=new Set(),o=KG.map(([g,i,ls])=>[g,i,ls.map(l=>KY.findIndex(x=>x[0]===l)).filter(j=>j>=0&&!seen.has(j)&&seen.add(j))]),r=KY.map((_,j)=>j).filter(j=>!seen.has(j));if(r.length)o.push(['Otros','more_horiz',r]);return o};
+const kDup=i=>KY.find((z,j)=>j!==i&&z[1]===KY[i][1]),kcap=k=>`<span class="kk">${k.split(' + ').map(x=>`<kbd>${esc(x)}</kbd>`).join('<span class="kp" aria-hidden="true">+</span>')}</span>`;
+const KN={Niri:'En Niri los escritorios van uno debajo del otro: <b>Super + ↑ / ↓</b> cambia de escritorio y <b>Super + ← / →</b> se mueve entre columnas.',MangoWC:'En MangoWC los escritorios son etiquetas: <b>Super + Ctrl + 1…5</b> suma otra a la que estás viendo.',Hyprland:'En Hyprland Smooty guarda estos atajos en hyprland.conf: si cambiás alguno a mano, se ve acá.',Sway:'En Sway Smooty los escribe en el config de Sway: si cambiás alguno a mano, se ve acá.'};
+let KQ='';
+function ksL(q){const n=nrm(q.trim()),o=kyG().map(([g,i,js])=>{const m=js.filter(j=>!n||nrm(KY[j][0]+' '+KY[j][1]+' '+g).includes(n));return m.length?`<section class="kg" aria-label="${g}"><h3>${ic(i)}${g}</h3>${m.map(j=>{const d=kDup(j);return `<div class="kit${d?' dup':''}"${d?` title="También la usa ${esc(d[0])}"`:''}><span>${esc(KY[j][0])}${d?`<span class="sm kdw">${ic('warning')}Repetido con ${esc(d[0])}</span>`:''}</span>${kcap(KY[j][1])}</div>`}).join('')}</section>`:''}).join('');return o||'<div class="empty">Ningún atajo coincide.</div>'}
+function ksP(){return head('Atajos de teclado',`<button class="btn" data-kcfg>${ic('edit')}Cambiar atajos</button>`)+`<label class="field">${ic('search')}<input id="ksq" data-focus placeholder="Buscar: captura, escritorio, emojis…" aria-label="Buscar un atajo" autocomplete="off" spellcheck="false" value="${esc(KQ)}"></label><p class="knote">${ic('info')}<span><b>Sesión: ${esc(R.ses)}.</b> ${KN[R.ses]||''}</span></p><div class="kcols" id="kres" aria-live="polite">${ksL(KQ)}</div><p class="dim sm" style="text-align:center"><kbd>?</kbd> o <kbd>Super</kbd> + <kbd>F1</kbd> la abren desde cualquier lado · <kbd>Esc</kbd> la cierra</p>`}
+/* Ajustes → Atajos: la misma lista, agrupada como la chuleta */
+const kyRow=i=>{const[l,k]=KY[i],d=kDup(i);return rw(l,d?`<span style="color:var(--err)">También la usa ${d[0]}</span>`:'',`<button class="btn ${capt===i?'p':''}" data-key="${i}">${capt===i?'Presioná las teclas…':esc(k)}</button>`)};
+/* ---------- selector de emojis ---------- */
+const EMC=[['rec','Recientes','history'],['caras','Caras','sentiment_satisfied'],['gestos','Gestos','waving_hand'],['cor','Corazones','favorite'],['ani','Animales','pets'],['com','Comida','restaurant'],['via','Viajes','flight'],['obj','Objetos','lightbulb'],['sim','Símbolos','emoji_symbols'],['ban','Banderas','flag'],['kao','Kaomoji','']];
+/* emoji|nombre|palabras para buscar; con * acepta tono de piel */
+const EMD={caras:'😀|Cara sonriente|feliz sonrisa contento;😃|Sonrisa grande|feliz alegre contento;😄|Sonrisa con ojos felices|risa feliz alegre;😁|Sonrisa radiante|dientes feliz;😆|Risa a carcajadas|risa jaja carcajada;😅|Risa nerviosa|risa sudor uf nervios;🤣|Rodando de risa|risa jaja carcajada;😂|Llorando de risa|risa jaja lágrimas;🙂|Sonrisa leve|bien ok tranqui;😉|Guiño|guiñar cómplice;😊|Sonrojado|feliz tierno vergüenza;😍|Enamorado|amor corazón ojos me encanta;🥰|Con corazones|amor cariño corazón;😘|Beso|amor besito corazón;😋|Rico|delicioso comida lengua;😎|Canchero|anteojos lentes genial;🤔|Pensando|duda hmm;🙄|Revoleando los ojos|fastidio aburrido;😐|Sin expresión|serio meh neutral;😴|Durmiendo|sueño zzz cansado;🥲|Sonrisa con lágrima|emoción triste feliz;😢|Llorando|triste lágrima;😭|Llanto|triste llorar;😡|Enojado|furioso bronca enojo;🤯|La cabeza me explota|sorpresa wow;🥳|De fiesta|festejo cumpleaños;🤗|Abrazo|abrazar cariño gracias;😱|Grito de miedo|susto terror;👀|Ojos|mirar chusmear',
+ gestos:'*👍|Pulgar arriba|ok bien sí me gusta dale;*👎|Pulgar abajo|mal no;*👌|OK|perfecto bien;*✌️|Paz|victoria dos;*🤞|Dedos cruzados|suerte ojalá;*🤙|Llamame|shaka teléfono;*👋|Saludo|hola chau mano;*👏|Aplausos|aplaudir bravo;*🙌|Manos arriba|celebración festejo;*🙏|Por favor|gracias ojalá;*💪|Fuerza|músculo brazo vamos;🤝|Apretón de manos|acuerdo trato;*✋|Mano levantada|alto pará;*🫶|Manos de corazón|amor corazón gracias;*👉|Señalando a la derecha|dedo ahí;*👈|Señalando a la izquierda|dedo;*👆|Señalando arriba|dedo;*☝️|Un momento|atención uno;*🤌|¿Qué querés?|italiano pero;*🖖|Saludo vulcano|spock;*✍️|Escribiendo|escribir anotar;*🤷|No sé|hombros ni idea;*🤦|Me tapo la cara|uf no puede ser;*🙋|Levanto la mano|yo pregunta hola',
+ cor:'❤️|Corazón rojo|amor te quiero;🧡|Corazón naranja|amor;💛|Corazón amarillo|amor amistad;💚|Corazón verde|amor;💙|Corazón azul|amor;💜|Corazón violeta|amor;🖤|Corazón negro|luto;🤍|Corazón blanco|amor;🤎|Corazón marrón|amor;💔|Corazón roto|triste desamor;❤️‍🔥|Corazón en llamas|fuego pasión;❤️‍🩹|Corazón vendado|sanar;💕|Dos corazones|amor;💞|Corazones girando|amor;💓|Corazón latiendo|amor;💗|Corazón creciendo|amor;💖|Corazón brillante|amor brillo;💘|Corazón flechado|cupido amor;💝|Corazón con moño|regalo amor;💌|Carta de amor|sobre corazón;😻|Gato enamorado|amor corazón',
+ ani:'🐶|Perro|perrito mascota;🐱|Gato|gatito michi mascota;🐭|Ratón|;🐰|Conejo|;🦊|Zorro|;🐻|Oso|;🐼|Panda|oso;🐨|Koala|;🐯|Tigre|;🦁|León|;🐮|Vaca|;🐷|Chancho|cerdo;🐸|Rana|sapo;🐵|Mono|;🐔|Gallina|pollo;🐧|Pingüino|linux tux;🐦|Pájaro|pajarito;🦆|Pato|;🦉|Búho|lechuza;🐝|Abeja|;🦋|Mariposa|;🐢|Tortuga|lento;🐙|Pulpo|;🐬|Delfín|;🦙|Llama|guanaco',
+ com:'🍎|Manzana|fruta;🍌|Banana|fruta;🍓|Frutilla|fresa fruta;🍇|Uvas|fruta;🍉|Sandía|fruta verano;🍋|Limón|fruta;🥑|Palta|aguacate;🍅|Tomate|;🌽|Choclo|maíz;🥖|Pan|baguette;🧀|Queso|;🥩|Asado|carne bife;🍕|Pizza|;🍔|Hamburguesa|;🌭|Pancho|;🌮|Taco|;🥟|Empanada|;🍝|Fideos|pasta;🍦|Helado|;🍰|Torta|postre;🍫|Chocolate|;🍪|Galletita|;☕|Café|;🧉|Mate|yerba;🍷|Vino|copa;🍺|Cerveza|birra',
+ via:'🚗|Auto|coche;🚕|Taxi|;🚌|Colectivo|bondi;🚲|Bici|bicicleta;🛵|Moto|;🚆|Tren|;✈️|Avión|vuelo viaje;🚀|Cohete|lanzamiento espacio;⛵|Velero|barco;🗺️|Mapa|;🏔️|Montaña nevada|cordillera;🏖️|Playa|vacaciones verano;🏕️|Camping|carpa;🏙️|Ciudad|edificios;🌉|Puente de noche|;🌅|Amanecer|atardecer sol;🌋|Volcán|;🏠|Casa|hogar;🏟️|Estadio|cancha fútbol;⛽|Nafta|combustible;🧳|Valija|viaje equipaje;🌎|Mundo|tierra planeta',
+ obj:'💡|Lamparita|idea;💻|Notebook|compu computadora;⌨️|Teclado|;🖱️|Mouse|;🖥️|Monitor|pantalla compu;📱|Celular|teléfono;🎧|Auriculares|música;🎮|Joystick|juego videojuego;🕹️|Palanca de juegos|arcade juego;📷|Cámara|foto;🔋|Batería|;🔌|Enchufe|;📚|Libros|estudiar;✏️|Lápiz|escribir;📌|Chinche|fijar;📎|Clip|adjunto;🔑|Llave|clave;🔒|Candado|seguro;🛠️|Herramientas|arreglar;⚙️|Engranaje|ajustes configuración;🎁|Regalo|cumpleaños;🎉|Cotillón|fiesta festejo;⏰|Despertador|alarma hora',
+ sim:'✅|Listo|check ok hecho;❌|Cruz|no mal error;⚠️|Atención|advertencia cuidado;❓|Pregunta|duda;❗|Exclamación|importante;💯|Cien|perfecto;🔥|Fuego|genial caliente;✨|Brillos|magia nuevo;⭐|Estrella|favorito;⚡|Rayo|energía rápido;💥|Explosión|boom;💤|Zzz|sueño dormir;🆗|Botón OK|ok bien;🆕|Nuevo|;🔝|Arriba|top;♻️|Reciclar|;➡️|Flecha a la derecha|;🔁|Repetir|;🎵|Nota musical|música;➕|Más|sumar;♾️|Infinito|;🔴|Círculo rojo|grabando;🟢|Círculo verde|en línea',
+ ban:'🇦🇷|Argentina|bandera;🇺🇾|Uruguay|bandera;🇨🇱|Chile|bandera;🇧🇷|Brasil|bandera;🇵🇾|Paraguay|bandera;🇧🇴|Bolivia|bandera;🇵🇪|Perú|bandera;🇨🇴|Colombia|bandera;🇻🇪|Venezuela|bandera;🇲🇽|México|bandera;🇪🇸|España|bandera;🇮🇹|Italia|bandera;🇫🇷|Francia|bandera;🇩🇪|Alemania|bandera;🇬🇧|Reino Unido|bandera;🇺🇸|Estados Unidos|bandera;🇯🇵|Japón|bandera;🇪🇺|Unión Europea|bandera;🏳️‍🌈|Arcoíris|orgullo bandera;🏳️‍⚧️|Bandera trans|orgullo bandera;🏴‍☠️|Pirata|bandera;🏁|A cuadros|llegada carrera bandera',
+ kao:'¯\\_(ツ)_/¯|Ni idea|no sé hombros;(╯°□°)╯︵ ┻━┻|Dar vuelta la mesa|bronca enojo;┬─┬ノ( º _ ºノ)|Acomodar la mesa|calma;( ͡° ͜ʖ ͡°)|Pícaro|lenny;(づ｡◕‿‿◕｡)づ|Abrazo|abrazar cariño;ʕ•ᴥ•ʔ|Osito|oso tierno;(ノ◕ヮ◕)ノ*:･ﾟ✧|Alegría|magia feliz;ಠ_ಠ|Mirada fija|desaprobación;(｡•́︿•̀｡)|Tristecito|triste;(っ˘ڡ˘ς)|Rico|comida delicioso;ᕦ(ò_óˇ)ᕤ|Fuerza|músculo vamos;(－‸ლ)|Me tapo la cara|uf'};
+const EMA=[];for(const[k]of EMC)if(EMD[k])EMD[k].split(';').forEach(s=>{const[e,n,w]=s.split('|'),t=e[0]==='*';EMA.push({e:t?e.slice(1):e,n,nn:nrm(n),w:nrm(n+' '+(w||'')).split(/[^a-z0-9ñ]+/).filter(Boolean),t,c:k})});
+const EMT=['','🏻','🏼','🏽','🏾','🏿'],EMTC=['#ffc83d','#f7dece','#f3d2a2','#d5ab88','#af7e57','#7c533e'],EMTN=['amarillo, el de siempre','claro','medio claro','medio','medio oscuro','oscuro'];
+const EM={on:0,f:null,ss:null,se:null,k:'rec',q:'',sel:0,L:[],tone:0,rec:['😂','❤️','👍','🔥','😅','🙏','✨','🥲','😎','🎉','🧉','👀'],s:null};
+try{const o=JSON.parse(localStorage.getItem('smooty-emo')||'{}');if(Array.isArray(o.r))EM.rec=o.r.filter(x=>typeof x==='string'&&x.length<40).slice(0,24);if(o.t>=0&&o.t<6)EM.tone=o.t|0}catch{}
+const emSave=()=>{try{localStorage.setItem('smooty-emo',JSON.stringify({r:EM.rec,t:EM.tone}))}catch{}};
+const emTone=x=>x.t&&EM.tone?x.e.replace(/\uFE0F/g,'')+EMT[EM.tone]:x.e;
+function emList(){const q=nrm(EM.q.trim());if(q){const ws=q.split(/[^a-z0-9ñ]+/).filter(Boolean);return EMA.filter(x=>ws.every(a=>x.w.some(b=>b.startsWith(a)))).sort((a,b)=>b.nn.startsWith(q)-a.nn.startsWith(q))}
+ if(EM.k==='rec')return EM.rec.map(s=>{const b=s.replace(/[\u{1F3FB}-\u{1F3FF}]/gu,''),x=EMA.find(z=>z.e===b||z.e.replace(/\uFE0F/g,'')===b);return{e:s,n:x?x.n:'Reciente',t:false,c:x&&x.c==='kao'?'kao':'rec'}});return EMA.filter(x=>x.c===EM.k)}
+const emTones=()=>`<div class="emt" role="group" aria-label="Tono de piel">${EMTC.map((c,i)=>`<button data-emt="${i}" style="--c:${c}" aria-pressed="${EM.tone===i}" aria-label="Tono de piel ${EMTN[i]}" title="Tono ${EMTN[i]}"></button>`).join('')}</div>`;
+const emIn=()=>!!(EM.f&&document.contains(EM.f)&&C.emoAl==='escribir');
+function emFoot(){const x=EM.L[EM.sel];return `<span class="emb" aria-hidden="true">${x&&x.c!=='kao'?esc(emTone(x)):''}</span><span class="tx"><b class="cut">${x?esc(x.n):'—'}</b><span class="dim sm cut"><kbd aria-label="Enter">↵</kbd> ${emIn()?'lo escribe':'lo copia'} · <kbd aria-label="Tab">⇥</kbd> categoría</span></span>`}
+function emGrid(){EM.L=emList();EM.sel=cl(EM.sel,0,Math.max(0,EM.L.length-1));const t=EM.q.trim()?`Resultados para «${esc(EM.q.trim())}»`:EMC.find(c=>c[0]===EM.k)[1];
+ return `<div class="emh" id="emh">${t}</div><div class="emg" id="emg" role="listbox" aria-labelledby="emh">${EM.L.length?EM.L.map((x,i)=>`<button class="emc${x.c==='kao'?' kao':''}${i===EM.sel?' sel':''}" id="em-${i}" data-emi="${i}" role="option" aria-selected="${i===EM.sel}" aria-label="${esc(x.n)}" title="${esc(x.n)}" tabindex="-1">${esc(emTone(x))}</button>`).join(''):`<div class="empty" style="grid-column:1/-1">${EM.k==='rec'&&!EM.q.trim()?'Todavía no elegiste ninguno.':'Ningún emoji coincide.'}</div>`}</div><div class="emf"><span id="emp" style="display:contents">${emFoot()}</span>${emTones()}</div>`}
+const emBody=()=>`<label class="field">${ic('search')}<input id="emq" placeholder="Buscar: corazón, risa, fuego, ok…" aria-label="Buscar un emoji" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="emg" aria-activedescendant="em-0"></label><div class="emk" role="tablist" aria-label="Categorías">${EMC.map(([k,l,i])=>`<button role="tab" data-emk="${k}" aria-selected="${EM.k===k}" aria-label="${l}" title="${l}" tabindex="-1">${i?ic(i):'<span class="kt">ツ</span>'}</button>`).join('')}</div><div id="emw" style="display:grid;gap:.55rem">${emGrid()}</div>`;
+function emR(){const w=$('#emw');if(w)w.innerHTML=emGrid();$$('#emo [data-emk]').forEach(b=>b.setAttribute('aria-selected',!EM.q.trim()&&b.dataset.emk===EM.k));$('#emq')?.setAttribute('aria-activedescendant','em-'+EM.sel)}
+function emSel(i,nos){const n=EM.L.length;if(!n)return;EM.sel=cl(i,0,n-1);$$('#emg .emc').forEach((e,j)=>{e.classList.toggle('sel',j===EM.sel);e.setAttribute('aria-selected',j===EM.sel)});$('#emp').innerHTML=emFoot();$('#emq')?.setAttribute('aria-activedescendant','em-'+EM.sel);if(!nos)$('#em-'+EM.sel)?.scrollIntoView({block:'nearest'})}
+/* arriba y abajo: la celda más cercana de la fila de al lado (los kaomoji ocupan media fila) */
+function emVert(d){const g=$$('#emg .emc'),c=g[EM.sel];if(!c)return;const rows=[...new Set(g.map(e=>e.offsetTop))].sort((a,b)=>a-b),ty=rows[rows.indexOf(c.offsetTop)+d],x=c.offsetLeft+c.offsetWidth/2;if(ty===undefined)return;let best=-1,bd=1e9;g.forEach((e,i)=>{if(e.offsetTop!==ty)return;const dx=Math.abs(e.offsetLeft+e.offsetWidth/2-x);if(dx<bd){bd=dx;best=i}});if(best>=0)emSel(best)}
+function emCat(d){const j=EMC.findIndex(c=>c[0]===EM.k),n=EMC.length;EM.k=EMC[((j+d)%n+n)%n][0];EM.q='';EM.sel=0;const i=$('#emq');if(i)i.value='';emR()}
+/* la isla nace del campo donde estabas escribiendo; si no hay ninguno, de la isla central */
+function emRect(){const f=EM.f&&document.contains(EM.f)&&vis(EM.f)?EM.f.closest('.field')||EM.f:null;if(f)return f.getBoundingClientRect();let s=$('#p-clock');if(!vis(s))s=$$('#bar .pill').find(vis)||$('#bar');return s.getBoundingClientRect()}
+function emPlace(){const el=$('#emo');el.hidden=false;const i=$('#emi'),g=C.separacion/16*fs(),w=Math.min(25*fs(),innerWidth-2*g),a=emRect(),S=EM.s,bot=C.lugar==='abajo',fld=EM.f&&document.contains(EM.f)&&vis(EM.f);i.style.width=w+'px';const h=i.offsetHeight;
+ if(EM.on){S.w.t=w;S.h.t=h;S.x.t=cl(fld?a.left:a.left+a.width/2-w/2,g,Math.max(g,innerWidth-w-g));let y=bot&&!fld?a.top-g-h:a.bottom+g;if(y+h>innerHeight-g)y=a.top-g-h;S.y.t=cl(y,g,Math.max(g,innerHeight-h-g));S.r.t=Math.min(1.7*fs()*C.redondez/100,h/2);S.o.t=1}
+ else{S.w.t=a.width;S.h.t=a.height;S.x.t=a.left;S.y.t=a.top;S.r.t=a.height/2*Math.min(1,C.redondez/100);S.o.t=0}el.hidden=false;go(emTick)}
+function emTick(dt){const S=EM.s;let m=false;for(const k in S)m=adv(S[k],dt)||m;const el=$('#emo'),e=el.style,w=Math.max(8,S.w.x),h=Math.max(8,S.h.x),o=cl(S.o.x),q=cl((o-.2)/.7),i=$('#emi').style;
+ e.width=w+'px';e.height=h+'px';e.transform=`translate(${S.x.x}px,${S.y.x}px)`;e.borderRadius=cl(S.r.x,0,Math.min(w,h)/2)+'px';e.opacity=cl(o*3);i.opacity=q;i.transform=`scale(${.92+.08*q})`;
+ if(!EM.on&&(!m||o<.02)){el.hidden=true;return false}return m}
+function emOpen(){if(EM.on)return;const a=document.activeElement,ok=a&&a.matches&&a.matches('input:not([type]),input[type=text],input[type=search],textarea')&&!a.closest('#emo')&&!a.readOnly&&!a.disabled;EM.f=ok?a:null;EM.ss=ok?a.selectionStart:null;EM.se=ok?a.selectionEnd:null;EM.q='';EM.k=EM.rec.length?'rec':'caras';EM.sel=0;
+ const r=emRect();EM.on=1;$('#emi').inert=false;EM.s={x:spr(r.left),y:spr(r.top),w:spr(r.width),h:spr(r.height),r:spr(r.height/2),o:spr(0,'fx')};$('#emi').innerHTML=emBody();emPlace();emTick(0);$('#emq').focus({preventScroll:true})}
+function emClose(back){if(!EM.on)return;EM.on=0;$('#emi').inert=true;emPlace();if(back&&EM.f&&document.contains(EM.f))EM.f.focus({preventScroll:true});else if(document.activeElement&&document.activeElement.closest('#emo'))document.activeElement.blur()}
+function emPick(i){const x=EM.L[i];if(!x)return;const s=emTone(x);EM.rec=[s,...EM.rec.filter(r=>r!==s)].slice(0,24);emSave();const f=emIn()?EM.f:null;emClose(!!f);
+ if(f){const a=EM.ss??f.value.length,b=EM.se??a;try{f.setRangeText(s,a,b,'end')}catch{f.value+=s}f.dispatchEvent(new Event('input',{bubbles:true}));return}
+ try{navigator.clipboard.writeText(s).catch(()=>{})}catch{}CB.unshift({k:'add_reaction',t:s,s:'Emoji'});tip(`${ic('content_copy')}Copiado <span class="ej">${esc(s)}</span>`)}
+/* ---------- modo juego: cambia varias cosas y al apagarse devuelve las que nadie tocó mientras tanto ---------- */
+const GM={prev:null,auto:0},GMK=[['R','dnd',1],['C','blur','no'],['C','calma','si'],['R','perf','rendimiento'],['R','vrr','si']],gmO=s=>s==='R'?R:C;
+const PERF={ahorro:'Ahorro',equilibrado:'Equilibrado',rendimiento:'Rendimiento'},VRRN={no:'Nunca',juego:'En pantalla completa',si:'Siempre'};
+function gmSync(){const b=document.body.classList,p=b.contains('gmp'),q=!!R.game||PN.some(x=>x.n==='game');b.toggle('gm',!!R.game);b.toggle('gmp',q);b.toggle('gmfs',!!R.game&&C.jBarra==='si'&&W[R.tag].some(w=>w.fs));
+ $$('[data-gm]').forEach(e=>e.setAttribute(e.matches('.swi')?'aria-checked':'aria-pressed',!!R.game));if(p!==q){fit();requestAnimationFrame(()=>place())}}
+function gmSet(on,auto){on=on?1:0;if(on===(R.game?1:0))return;
+ if(on){GM.prev={};for(const[s,k,v]of GMK){GM.prev[k]=gmO(s)[k];gmO(s)[k]=v}GM.auto=auto?1:0;R.game=1;C.gmPrev={blur:GM.prev.blur,calma:GM.prev.calma}}
+ else{for(const[s,k,v]of GMK)if(GM.prev&&gmO(s)[k]===v)gmO(s)[k]=GM.prev[k];GM.prev=null;GM.auto=0;R.game=0;delete C.gmPrev}
+ apply();clock();gmSync();redraw('ctl');redraw('game');if($('#cfg').classList.contains('on')&&['energia','pantalla','movimiento','apariencia','avisos'].includes(tab))reSet();
+ tip(ic('sports_esports')+(on?auto?'Modo juego: se encendió con el juego':'Modo juego encendido':'Modo juego apagado: todo vuelve a como estaba'));if(on)popEl($('#p-game'))}
+function gmAuto(){const g=W.some(w=>w.some(x=>x.fs));if(C.jAuto==='si'&&g&&!R.game)gmSet(1,1);else if(!g&&R.game&&GM.auto)gmSet(0)}
+function gmP(){const r=[['do_not_disturb_on','No molestar',R.dnd?'Encendido':'Apagado'],['pause_circle','Fondos animados',isA(C.fondo)?'En pausa':'En pausa, si ponés uno'],['animation','Animaciones y desenfoque',C.calma==='si'&&C.blur==='no'?'Apagados':'Como los dejaste'],['speed','Perfil de energía',PERF[R.perf]],['monitor','Frecuencia variable',VRRN[R.vrr]],['visibility_off','Barra en juegos de pantalla completa',C.jBarra==='si'?'Se oculta':'Queda a la vista']];
+ return head('Modo juego',`<button class="btn sq" data-gmcfg aria-label="Ajustes del modo juego" title="Ajustes">${ic('tune')}</button>`)+`<div class="gml" role="list">${r.map(([i,l,v])=>`<div role="listitem">${ic(i)}<b>${l}</b><span class="v">${v}</span></div>`).join('')}</div><p class="dim sm">${GM.auto?'Se encendió solo porque abriste un juego: se apaga cuando lo cerrás.':'Al apagarlo todo vuelve a como estaba, salvo lo que cambies a mano mientras tanto.'}</p><button class="btn p" data-gmoff>${ic('stop_circle')}Apagar el modo juego</button>`}
+const gmTile=()=>`<button class="tile gmw" data-gm aria-pressed="${!!R.game}">${ic('sports_esports')}<span class="tx"><span class="cut">Modo juego</span><span class="sm cut">${R.game?GM.auto?'Encendido con el juego':'Encendido · Rendimiento':C.jAuto==='si'?'Se enciende solo con un juego':'Apagado'}</span></span></button>`;
+function gmGrp(){return `<section class="grp" id="mc-gm"><h3>Rendimiento y juegos</h3><div class="rows">${rw('Perfil de energía',R.game&&R.perf==='rendimiento'?'Lo puso el Modo juego':'Ahorro estira la batería; Rendimiento sube los relojes',sR('perf',Object.entries(PERF)),'speed')}${rw('Modo juego',R.game?GM.auto?'Encendido solo: hay un juego abierto':'Encendido':'Apagado · Super + G',`<button class="swi" role="switch" data-gm aria-checked="${!!R.game}" aria-label="Modo juego"></button>`,'sports_esports')}${rw('Encender solo al abrir un juego','Con Steam o con cualquier juego en pantalla completa; se apaga al cerrarlo',sc('jAuto','Encender solo al abrir un juego'))}${rw('Ocultar la barra en juegos de pantalla completa','Vuelve al salir del juego',sc('jBarra','Ocultar la barra en juegos de pantalla completa'))}</div><p class="dim sm wn rnote">${ic('info')}<span>Mientras está encendido: No molestar, los fondos animados en pausa, sin desenfoque ni animaciones en la shell, perfil Rendimiento y frecuencia variable siempre. Al apagarlo vuelve todo como estaba, salvo lo que hayas cambiado a mano.</span></p><p class="dim sm wn rnote">${ic('sports_esports')}<span>Para probarlo, abrí «Juego» en la barra de abajo.</span></p></section>`}
+/* ---------- Ajustes: Ventanas (Alt + Tab), Atajos agrupados con el selector de emojis, y Energía con el modo juego ---------- */
+function atMini(v){const ics=atList().slice(0,3).map(x=>winNm(x.w)[1]);for(const d of['terminal','code','folder'])if(ics.length<3)ics.push(d);return `<span class="atm" data-s="${v}">${ics.map((i,j)=>`<i class="${j===1?'s':''}">${v==='vista'?'<b></b>':''}${ic(i)}${v==='lista'?'<b></b>':''}</i>`).join('')}</span>`}
+SEC.push(['ventanas','Ventanas','select_window']);SG[0][1].push('ventanas');
+VW.ventanas=()=>`<section class="grp" id="mc-altab"><h3>Cambiar de ventana: Alt + Tab</h3><div class="rows">${rx(`<div class="pvs atpv" role="group" aria-label="Estilo del selector de ventanas">${[['vista','Vista previa'],['iconos','Íconos'],['lista','Lista']].map(([v,l])=>`<button class="stt" data-set="altab:${v}" aria-label="${l}"><span class="stg">${atMini(v)}</span><span class="stn">${l}${ic('check_circle')}</span></button>`).join('')}</div>`)}${rw('Solo este escritorio','Las ventanas de los otros escritorios no aparecen',sc('atSolo','Solo este escritorio'))}${rw('Probar','También con el botón Alt+Tab de la barra de abajo',`<button class="btn p" data-at>${ic('tab')}Abrir</button>`)}</div><p class="dim sm wn rnote">${ic('info')}<span>Mantené Alt y tocá Tab: primero van las ventanas de este escritorio y después las de los otros, de la más reciente a la más vieja. Mayús + Tab vuelve, al soltar Alt vas a esa ventana y Esc cancela.</span></p></section>`;
+VW.atajos=()=>`<div class="row mtop"><p class="dim">Tocá una combinación y presioná la nueva. La chuleta se arma con esta misma lista.</p><button class="btn" data-open="keys">${ic('keyboard')}Ver la chuleta</button></div>`+kyG().map(([g,,js])=>grp(g,...js.map(kyRow))).join('')+
+ `<section class="grp" id="mc-emo"><h3>Selector de emojis</h3><div class="rows">${rw('Al elegir un emoji','Escribir lo pone en el campo donde estabas; si no hay ninguno, se copia',seg('emoAl',[['escribir','Escribir'],['copiar','Copiar']]))}${rw('Tono de piel','Para manos y gestos',emTones())}${rw('Recientes',EM.rec.length?`${EM.rec.length} emojis: ${esc(EM.rec.slice(0,8).join(' '))}`:'Vacío',`<button class="btn" data-emclr${EM.rec.length?'':' disabled'}>Borrar</button>`)}${rw('Probar',`${esc(KY.find(x=>x[0]==='Selector de emojis')[1])} desde cualquier campo de texto`,`<button class="btn p" data-emo>${ic('add_reaction')}Abrir</button>`)}</div></section>`;
+const enT4=VW.energia;VW.energia=()=>{const h=enT4(),i=h.indexOf('</section>')+10;return h.slice(0,i)+gmGrp()+h.slice(i)};
+IDX.push(['Alt + Tab, cambiar de ventana','ventanas','altab'],['Vista previa de las ventanas','ventanas','altab'],['Selector de ventanas: íconos o lista','ventanas','altab'],['Solo las ventanas de este escritorio','ventanas','altab'],['Selector de emojis','atajos','emo'],['Emojis: escribir o copiar','atajos','emo'],['Tono de piel de los emojis','atajos','emo'],['Chuleta de atajos','atajos'],['Modo juego','energia','gm'],['Perfil de energía, rendimiento','energia','gm'],['Encender el modo juego con Steam','energia','gm'],['Ocultar la barra en juegos','energia','gm']);
+/* ---------- enganches con la shell ---------- */
+Object.assign(DF,{alt:{s:'#p-clock',w:40,a:'c',f:atP,mid:1},keys:{s:'#p-clock',w:60,a:'c',f:ksP,mid:1},game:{s:'#p-game',w:25,a:'c',f:gmP}});
+/* Alt + Tab y la chuleta salen de la isla central pero se acomodan en el medio de la pantalla */
+const placeT4=place;place=function(){placeT4();const bot=C.lugar==='abajo';for(const P of PN)if(P.on&&P.d.mid){const s=P.s,h=s.h.t;P.a='c';s.x.t=(innerWidth-s.w.t)/2;s.y.t=bot?(innerHeight+h)/2:(innerHeight-h)/2;if(P.tick)go(P.tick)}};
+const openT4=open;open=function(n){if(n==='keys'&&!(cur&&cur.n==='keys'))KQ='';if(EM.on)emClose();openT4(n)};
+const ctlT4=DF.ctl.f;DF.ctl.f=P=>ctlT4(P).replace(tile('rec','radio_button_checked','Grabar'),m=>m+gmTile());
+const tagsT4=tagsUI;tagsUI=function(){tagsT4();atMru();gmAuto();gmSync()};
+const syncT4=sync;sync=function(){syncT4();gmSync()};
+const aWhyT4=aWhy;aWhy=function(){return R.game&&isA(C.fondo)?'game':aWhyT4()};
+const aStT4=aSt;aSt=function(){return aWhy()==='game'?ic('sports_esports')+'<span><b>En pausa</b>: el Modo juego está encendido.</span>':aStT4()};
+const viewT4=view;view=function(top){viewT4(top);if(tab==='ventanas'){$('#setb').style.setProperty('--wp',$('#w1').style.backgroundImage||'none');pvFit()}};
+const resetT4=ACT.reset;ACT.reset=function(e){gmSet(0);resetT4(e)};
+document.addEventListener('mousedown',e=>{if(e.target.closest('[data-emo],#emo button'))e.preventDefault()});
+document.addEventListener('pointerdown',e=>{if(EM.on&&!e.target.closest('#emo,[data-emo]'))emClose()},true);
+document.addEventListener('pointermove',e=>{const t=e.target;if(!t.closest)return;const a=t.closest('[data-ati]');if(a&&+a.dataset.ati!==AT.sel)atSel(+a.dataset.ati);const m=t.closest('#emo [data-emi]');if(m&&+m.dataset.emi!==EM.sel)emSel(+m.dataset.emi,1)});
+document.addEventListener('click',e=>{const q=s=>e.target.closest(s);let b;
+ if(b=q('[data-emo]')){e.stopPropagation();if(EM.on)emClose(1);else emOpen();return}
+ if(b=q('[data-emk]')){e.stopPropagation();EM.k=b.dataset.emk;EM.q='';EM.sel=0;const i=$('#emq');if(i)i.value='';emR();i?.focus();return}
+ if(b=q('[data-emi]')){e.stopPropagation();emPick(+b.dataset.emi);return}
+ if(b=q('[data-emt]')){e.stopPropagation();EM.tone=+b.dataset.emt;emSave();if(EM.on&&b.closest('#emo')){emR();$('#emq')?.focus()}else reSet();return}
+ if(b=q('[data-emclr]')){e.stopPropagation();EM.rec=[];emSave();reSet();return}
+ if(b=q('[data-at]')){e.stopPropagation();if(cur&&cur.n==='alt')close(cur);else atOpen(0);return}
+ if(b=q('[data-ati]')){e.stopPropagation();atGo(+b.dataset.ati);return}
+ if(b=q('[data-kcfg]')){e.stopPropagation();cfg('atajos');return}
+ if(b=q('[data-gm]')){e.stopPropagation();gmSet(!R.game);return}
+ if(b=q('[data-gmoff]')){e.stopPropagation();const P=PN.find(p=>p.n==='game'&&p.on);if(P)close(P);gmSet(0);const w=()=>PN.some(p=>p.n==='game')?setTimeout(w,120):gmSync();w();return}
+ if(b=q('[data-gmcfg]')){e.stopPropagation();cfg('energia');goCard('gm');return}
+ if(q('[data-ct="jAuto"],[data-ct="jBarra"]'))setTimeout(()=>{gmAuto();gmSync();redraw('ctl')})},true);
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='emq'){EM.q=t.value;EM.sel=0;emR()}else if(t.id==='ksq'){KQ=t.value;$('#kres').innerHTML=ksL(KQ)}},true);
+/* teclado: Alt + Tab, Super + . (o «.»), Super + / o F1 (o «?») y Super + G (o «G») */
+document.addEventListener('keydown',e=>{if(capt>=0||rLocked()||$('#shot').classList.contains('on'))return;const t=e.target,k=e.key,ty=t.matches&&t.matches('input:not([type=range]):not([type=file]),textarea,select'),sp=()=>{e.preventDefault();e.stopPropagation()},alt=cur&&cur.n==='alt'&&cur.on;
+ if(EM.on){if(k==='Escape'){sp();emClose(1);return}if(k==='.'&&(e.ctrlKey||e.metaKey)){sp();emClose(1);return}
+  if(t.id==='emq'){if(k==='ArrowRight'||k==='ArrowLeft'){sp();emSel(EM.sel+(k==='ArrowRight'?1:-1))}else if(k==='ArrowDown'||k==='ArrowUp'){sp();emVert(k==='ArrowDown'?1:-1)}else if(k==='Enter'){sp();emPick(EM.sel)}else if(k==='Tab'){sp();emCat(e.shiftKey?-1:1)}return}}
+ if(k==='Tab'&&e.altKey){sp();if(alt){AT.kb=1;atSel(AT.sel+(e.shiftKey?-1:1))}else atOpen(1);return}
+ if(alt){if(k==='Tab'||k==='ArrowRight'||k==='ArrowDown'){sp();atSel(AT.sel+(k==='Tab'&&e.shiftKey?-1:1))}else if(k==='ArrowLeft'||k==='ArrowUp'){sp();atSel(AT.sel-1)}else if(k==='Enter'||k===' '){sp();atGo(AT.sel)}else if(k==='Escape'){sp();AT.kb=0;close(cur)}return}
+ if(k==='.'&&!e.altKey&&(e.ctrlKey||e.metaKey||!ty)){sp();emOpen();return}
+ if(k==='F1'||k==='/'&&e.metaKey||k==='?'&&!ty&&!e.ctrlKey&&!e.metaKey&&!e.altKey){sp();open('keys');return}
+ if((k==='g'||k==='G')&&!ty&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat){sp();gmSet(!R.game)}},true);
+document.addEventListener('keyup',e=>{if(e.key!=='Alt'||!AT.kb)return;AT.kb=0;if(cur&&cur.n==='alt'&&cur.on){e.preventDefault();atGo(AT.sel)}});
+addEventListener('blur',()=>{AT.kb=0});
+/* arranque de la tanda 4 */
+atMru();gmSync();
 }
 </script>
 </body>
