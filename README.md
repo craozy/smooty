@@ -345,8 +345,8 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 - Las filas de foco, ventana y espacios cambian solo los modificadores.
 - Un atajo necesita Super, Ctrl o Alt (salvo F1 a F12 e Impr). Las teclas del teclado numérico no se usan.
 - Al capturar en Ajustes, los números se toman por la tecla física (Mayús + número anda en cualquier distribución) y las letras, por la distribución activa. El archivo generado ata el nombre de la tecla (`1`, `2`…): en distribuciones sin los números en el nivel de base (AZERTY, por ejemplo), los atajos de los espacios pueden no andar.
-- Si dos filas usan la misma combinación, gana la primera de la tabla: la otra no se escribe y Atajos lo avisa.
-- La chuleta también abre con Super + F1, que no se cambia: en las distribuciones latinas la `/` va con Mayús (Super + Mayús + 7), y el compositor no la ve como Super + /. Si otra fila usa Super + F1, queda esa y la chuleta sigue con la suya.
+- Si dos filas usan la misma combinación, gana la primera de la tabla: la otra no se escribe y Atajos lo avisa. Las filas nuevas (Alt + Tab, emojis, chuleta y modo juego) pierden siempre contra las de antes: si ya usabas Super + G para otra cosa, queda la tuya.
+- La chuleta también abre con Super + F1, que no se cambia: en las distribuciones latinas la `/` va con Mayús (Super + Mayús + 7), y el compositor no la ve como Super + /. Nunca le gana a una fila: si le ponés Super + F1 a otra, queda esa (sin aviso) y la chuleta sigue con Super + /.
 - Alt + Tab abre el selector de ventanas. Mientras está abierto, la shell toma el teclado para saber cuándo se suelta Alt, pero el compositor igual ataja Alt + Tab: cada vez llama a `alttab next`, que pasa a la siguiente.
 - **Capturar una combinación que el compositor ya usa:** en Hyprland y Sway, mientras se captura, el compositor pasa a un modo vacío (`smooty-captura`) que sale solo con Esc, a los 15 s o al cerrarse la shell. En Niri y Mango no hay: primero cambiá la otra.
 

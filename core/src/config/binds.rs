@@ -20,8 +20,12 @@ pub struct Action {
     /// La fila edita solo los modificadores (espacios y flechas).
     pub mods_only: bool,
     /// Otra combinación fija que hace lo mismo (`""`, ninguna): la chuleta también abre con
-    /// Super + F1, porque en las distribuciones latinas la `/` va con Mayús.
+    /// Super + F1, porque en las distribuciones latinas la `/` va con Mayús. Nunca le gana
+    /// a una fila.
     pub also: &'static str,
+    /// Fila agregada después: pierde los choques con las de antes (si la persona ya usaba
+    /// esa combinación, queda la suya), aunque se muestre antes.
+    pub yields: bool,
 }
 
 /// Las acciones, en el orden en que se muestran.
@@ -58,14 +62,15 @@ pub const ACTIONS: &[Action] = &[
     // Empieza a escuchar y otra vez termina: no todos los compositores avisan al soltar.
     action("dictado", "Dictado", "shell", "Super + H"),
     action("ajustes", "Ajustes", "shell", "Super + ,"),
-    // Los de la tanda 4 van después de los que ya estaban: si alguien ya usaba esa
-    // combinación, gana la suya.
-    action("emojis", "Selector de emojis", "shell", "Super + ."),
-    action("atajos", "Chuleta de atajos", "shell", "Super + /").also("Super + F1"),
-    action("juego", "Modo juego", "shell", "Super + G"),
+    // Los de la tanda 4 ceden: si alguien ya usaba esa combinación en otra fila, gana la suya.
+    action("emojis", "Selector de emojis", "shell", "Super + .").yields(),
+    action("atajos", "Chuleta de atajos", "shell", "Super + /")
+        .yields()
+        .also("Super + F1"),
+    action("juego", "Modo juego", "shell", "Super + G").yields(),
     // Abre el selector; mientras está abierto, la shell toma el teclado para ver cuándo se
     // suelta Alt, pero el compositor igual ataja Alt + Tab: cada vez pasa a la siguiente.
-    action("alttab", "Cambiar de ventana", "ventanas", "Alt + Tab"),
+    action("alttab", "Cambiar de ventana", "ventanas", "Alt + Tab").yields(),
     action(
         "cerrar",
         "Cerrar la ventana activa",
@@ -109,6 +114,7 @@ const fn action(
         keys,
         mods_only: false,
         also: "",
+        yields: false,
     }
 }
 
@@ -116,6 +122,14 @@ impl Action {
     /// La acción con otra combinación fija (ver `also`).
     const fn also(self, keys: &'static str) -> Action {
         Action { also: keys, ..self }
+    }
+
+    /// La acción como fila agregada después (ver `yields`).
+    const fn yields(self) -> Action {
+        Action {
+            yields: true,
+            ..self
+        }
     }
 }
 
@@ -177,7 +191,11 @@ fn lines_in(
     let mut errors = Vec::new();
     // Qué fila usa cada combinación. Repetir una hace que Niri rechace todo el archivo.
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
-    for action in ACTIONS {
+    // Las filas escritas, para sumarles después su combinación fija.
+    let mut written: Vec<&Action> = Vec::new();
+    // Las filas nuevas pierden los choques con las de antes, se muestren donde se muestren.
+    let rows = ACTIONS.iter().filter(|a| !a.yields);
+    for action in rows.chain(ACTIONS.iter().filter(|a| a.yields)) {
         let keys = overrides.get(action.id).map_or(action.keys, String::as_str);
         match action_lines(kind, lua, action, keys, apps) {
             Ok(new) => match new.iter().find_map(|(combo, _)| used.get(combo)) {
@@ -190,21 +208,21 @@ fn lines_in(
                         used.insert(combo, action.label);
                         lines.push(line);
                     }
-                    // La combinación fija de más: si ya está tomada (por esta misma fila
-                    // o por una de más arriba), se saltea sin aviso.
-                    let extra = Some(action.also).filter(|also| !also.is_empty());
-                    for (combo, line) in extra
-                        .and_then(|also| action_lines(kind, lua, action, also, apps).ok())
-                        .unwrap_or_default()
-                    {
-                        if let Entry::Vacant(free) = used.entry(combo) {
-                            free.insert(action.label);
-                            lines.push(line);
-                        }
-                    }
+                    written.push(action);
                 }
             },
             Err(e) => errors.push(format!("{}: {e}", action.label)),
+        }
+    }
+    // Las combinaciones fijas de más van al final: nunca le ganan a una fila. Si ya están
+    // tomadas (por cualquier fila, también la misma), se saltean sin aviso.
+    for action in written.into_iter().filter(|a| !a.also.is_empty()) {
+        let extra = action_lines(kind, lua, action, action.also, apps).unwrap_or_default();
+        for (combo, line) in extra {
+            if let Entry::Vacant(free) = used.entry(combo) {
+                free.insert(action.label);
+                lines.push(line);
+            }
         }
     }
     (lines, errors)
@@ -750,12 +768,41 @@ mod tests {
         let l = built(Kind::Niri, &[("atajos", "Super + F1")]);
         assert_eq!(l.iter().filter(|l| l.starts_with("Super+F1 ")).count(), 1);
 
-        // Una fila de más abajo que quiere F1 choca con la chuleta.
-        let (l, errors) = lines(Kind::Sway, &over(&[("salir", "Super + F1")]), &apps());
-        assert!(!l.iter().any(|l| l.ends_with(" exit")));
+        // Super + F1 nunca le gana a una fila: una de más abajo que lo quiere se lo queda,
+        // y la chuleta sigue con Super + /.
+        let l = built(Kind::Sway, &[("salir", "Super + F1")]);
+        has(&l, "bindsym Mod4+F1 exit");
+        has(
+            &l,
+            "bindsym Mod4+slash exec qs -c smooty ipc call atajos toggle",
+        );
+        assert_eq!(
+            l.iter()
+                .filter(|l| l.starts_with("bindsym Mod4+F1 "))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn new_rows_lose_to_the_rows_from_before() {
+        // Las filas de la tanda 4 pierden los choques con las de antes, aunque se muestren
+        // primero: si la persona ya usaba esa combinación, queda la suya.
+        let (l, errors) = lines(
+            Kind::Sway,
+            &over(&[("cerrar", "Alt + Tab"), ("salir", "Super + G")]),
+            &apps(),
+        );
+        has(&l, "bindsym Mod1+Tab kill");
+        has(&l, "bindsym Mod4+g exit");
+        assert!(!l.iter().any(|l| l.contains("alttab next")));
+        assert!(!l.iter().any(|l| l.contains("juego toggle")));
         assert_eq!(
             errors,
-            ["Salir de la sesión: la combinación ya la usa Chuleta de atajos"]
+            [
+                "Modo juego: la combinación ya la usa Salir de la sesión",
+                "Cambiar de ventana: la combinación ya la usa Cerrar la ventana activa",
+            ]
         );
     }
 
