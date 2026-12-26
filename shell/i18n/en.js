@@ -1327,6 +1327,7 @@ var T = {
     // Tanda 4: Alt + Tab y la chuleta de atajos
     'No hay ventanas abiertas.': 'No open windows.',
     'Este escritorio': 'This workspace',
+    'Fuera de los espacios': 'Outside the workspaces',
     'Lista': 'List',
     'siguiente ·': 'next ·',
     'anterior · soltá': 'previous · let go of',

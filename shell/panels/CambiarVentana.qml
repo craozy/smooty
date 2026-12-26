@@ -276,7 +276,7 @@ Item {
             Label {
                 id: donde
                 visible: !!nombre.w && !nombre.w.here
-                text: nombre.w ? "· " + I18n.t("Espacio {0}", nombre.w.num) : ""
+                text: nombre.w ? "· " + I18n.t(...A.where(nombre.w)) : ""
                 dim: true
                 weight: 650
             }
@@ -481,7 +481,7 @@ Item {
                 Label {
                     objectName: "donde"
                     width: parent.width
-                    text: ficha.w.here ? I18n.t("Este escritorio") : I18n.t("Espacio {0}", ficha.w.num)
+                    text: I18n.t(...A.where(ficha.w))
                     size: .86
                     color: ficha.selected ? Qt.alpha(ficha.fg, .8) : view.th.dim
                     elide: Text.ElideRight
@@ -489,11 +489,11 @@ Item {
             }
         }
 
-        // El número del escritorio de las de otros, como `.atb`.
+        // El número del escritorio de las de otros, como `.atb` (las de fuera de los espacios, sin).
         Rectangle {
             id: marca
             objectName: "numero"
-            visible: !ficha.w.here
+            visible: !ficha.w.here && ficha.w.num !== ""
             x: ficha.lista ? ficha.width - width - .6 * view.em : ficha.width - width - (view.style === "iconos" ? .35 : .9) * view.em
             y: ficha.lista ? (ficha.height - height) / 2 : (view.style === "iconos" ? .3 : .9) * view.em
             width: Math.max(1.45 * view.em, numero.implicitWidth + .7 * view.em)

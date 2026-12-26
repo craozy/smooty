@@ -727,6 +727,24 @@ TestCase {
         compare(uno("numero", uno("ventana-a")).children[0].text, "1");
     }
 
+    // Una del scratchpad (o de un espacio especial de Hyprland) va con las de los otros
+    // escritorios, sin número.
+    function test_fuera_de_los_espacios() {
+        ventanas([ventana("b", "2", 90, { focused: true }), ventana("s", "", 99, { output: "" }), ventana("a", "1", 50)]);
+        compare(AltTab.list.map(w => w.id), ["b", "s", "a"]);
+        AltTab.start(false, "");
+        mostrar();
+        compare(todos("numero", uno("ventana-s")).length, 0);
+        compare(uno("numero", uno("ventana-a")).children[0].text, "1");
+        Config.set("altab", "lista");
+        Motion.still = true;
+        compare(uno("donde", uno("ventana-s")).text, "Fuera de los espacios");
+        Config.set("altab", "iconos");
+        Motion.still = true;
+        AltTab.select(1);
+        compare(uno("nombre").children[1].text, "· Fuera de los espacios");
+    }
+
     function test_iconos_y_lista() {
         Config.set("altab", "iconos");
         Motion.still = true;

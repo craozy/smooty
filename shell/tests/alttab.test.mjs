@@ -27,6 +27,24 @@ test('this_desktop_first_then_the_others_most_recent_first', () => {
     assert.deepEqual(l.map(x => x.num), [2, 2, 3, 1, 1]);
 });
 
+test('windows_outside_the_workspaces_are_not_this_desktop', () => {
+    // Las del núcleo sin escritorio (un espacio especial de Hyprland, el scratchpad de Sway o
+    // MangoWC) no son de este: van con las de los otros y sin número.
+    const l = plain(A.order([win('a', '1', 50), win('s', '', 99, { output: '' }), win('b', '2', 10)], outputs, false));
+    assert.deepEqual(l.map(x => [x.id, x.here, x.num]), [['b', true, 2], ['s', false, ''], ['a', false, 1]]);
+    assert.deepEqual(plain(A.order([win('s', '', 99)], outputs, true)), []);
+    // Las de Quickshell (`fromToplevels`) sí, aunque tampoco tengan escritorio.
+    const tops = plain(A.order(A.fromToplevels([{ appId: 'kitty', title: 'uno' }]), outputs, false));
+    assert.deepEqual(tops.map(x => [x.here, x.num]), [[true, '']]);
+});
+
+test('where_a_window_is', () => {
+    assert.deepEqual(plain(A.where({ here: true, num: 2 })), ['Este escritorio']);
+    assert.deepEqual(plain(A.where({ here: false, num: 3 })), ['Espacio {0}', 3]);
+    assert.deepEqual(plain(A.where({ here: false, num: 'web' })), ['Espacio {0}', 'web']);
+    assert.deepEqual(plain(A.where({ here: false, num: '' })), ['Fuera de los espacios']);
+});
+
 test('this_desktop_is_the_number_on_the_focused_monitor', () => {
     // En Niri y MangoWC cada monitor tiene sus escritorios: el 2 del otro monitor es otro.
     const l = plain(A.order([win('a', '2', 50, { output: 'HDMI-A-1' }), win('b', '2', 10)], outputs, false));
@@ -215,7 +233,7 @@ test('config_keys_like_the_prototype', () => {
 
 test('texts_are_translated', () => {
     const I = load(new URL('../i18n/i18n.js', import.meta.url));
-    const texts = [...plain(A.STYLES).map(s => s[1]), ...[true, false].flatMap(kb => plain(A.hint(kb, ['Super', 'Ctrl', 'Alt'])).map(t => t[1])), 'Espacio {0}', 'Cambiar de ventana'];
+    const texts = [...plain(A.STYLES).map(s => s[1]), ...[true, false].flatMap(kb => plain(A.hint(kb, ['Super', 'Ctrl', 'Alt'])).map(t => t[1])), 'Espacio {0}', 'Este escritorio', 'Fuera de los espacios', 'Cambiar de ventana'];
     for (const l of Object.keys(I.DICT))
         assert.deepEqual(texts.filter(s => /[a-záéíóúñ]/i.test(s) && !(s in I.DICT[l]) && !['Tab', 'Alt', 'Esc', 'Enter', 'Super', 'Ctrl'].includes(s)), [], l);
 });

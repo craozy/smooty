@@ -26,16 +26,25 @@ function number(ws) {
 // primero (la que tiene el foco, siempre). Con `solo`, solo las de este escritorio. Cada una
 // lleva además `here` (está en este escritorio) y `num` (el número de su escritorio). Este
 // escritorio es el número que se ve en el monitor con el foco, en ese monitor (en Niri y MangoWC
-// cada monitor tiene los suyos). Una sin escritorio (las de `fromToplevels`) va como de este.
+// cada monitor tiene los suyos). Las de Quickshell (`fromToplevels`), que no dicen su escritorio,
+// van como de este; las del núcleo sin escritorio (un espacio especial de Hyprland, el scratchpad
+// de Sway o MangoWC), no: van con las de los otros, sin número.
 function order(windows, outputs, solo) {
     const focused = windows.find(w => w.focused);
     const cur = current(outputs) || (focused ? { output: focused.output, index: number(focused.workspace) } : null);
-    const at = w => w.workspace === '' || (!!cur && number(w.workspace) === cur.index && (w.output === '' || cur.output === '' || w.output === cur.output));
+    const at = w => typeof w.top === 'number' || (w.workspace !== '' && !!cur && number(w.workspace) === cur.index && (w.output === '' || cur.output === '' || w.output === cur.output));
     const recent = (a, b) => (b.focused ? Infinity : b.used) - (a.focused ? Infinity : a.used);
     const mark = w => Object.assign({}, w, { here: at(w), num: number(w.workspace) });
     const a = windows.filter(at).sort(recent);
     const b = solo ? [] : windows.filter(w => !at(w)).sort(recent);
     return a.concat(b).map(mark);
+}
+
+// Dónde está una ventana de `order`, como se lee: [texto, número] para `I18n.t`.
+function where(w) {
+    if (w.here)
+        return ['Este escritorio'];
+    return w.num === '' ? ['Fuera de los espacios'] : ['Espacio {0}', w.num];
 }
 
 // La que se elige al abrir, como `atOpen`: la anterior (la segunda) si hay ventanas en este
