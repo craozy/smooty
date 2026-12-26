@@ -163,6 +163,28 @@ TestCase {
         compare(pedidos("set_display").length, 2);
     }
 
+    // Con un cambio de Ajustes → Pantalla esperando «¿Se ve bien?», el modo juego no toca la
+    // frecuencia variable (confirmaría también ese cambio): espera a que no quede nada pendiente.
+    function test_waits_for_a_pending_display_change() {
+        evento({ ev: "display", outputs: [monitor("DP-1", "no")], pending: "DP-1" });
+        Stub.proceso.escrito = [];
+        ModoJuego.set(true);
+        compare(pedidos("set_display"), []);
+        compare(pedidos("confirm_display"), []);
+        evento({ ev: "display", outputs: [monitor("DP-1", "no")], pending: "" });
+        compare(pedidos("set_display").length, 1);
+        compare(pedidos("confirm_display").length, 1);
+        evento({ ev: "display", outputs: [monitor("DP-1", "si")], pending: "DP-1" });
+        Stub.proceso.escrito = [];
+        ModoJuego.set(false);
+        compare(pedidos("set_display"), []);
+        compare(pedidos("confirm_display"), []);
+        evento({ ev: "display", outputs: [monitor("DP-1", "si")], pending: "" });
+        compare(pedidos("set_display").length, 1);
+        compare(pedidos("set_display")[0].mode.vrr, "no");
+        compare(pedidos("confirm_display").length, 1);
+    }
+
     function test_turns_on_by_itself_with_a_game() {
         ventanas([juego()]);
         wait(0);

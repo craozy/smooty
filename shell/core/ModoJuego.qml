@@ -111,7 +111,16 @@ Singleton {
         Core.setPowerProfile(quiere);
     }
 
+    // Con un cambio de Ajustes → Pantalla esperando confirmación no se toca: confirmar lo propio
+    // confirmaría también ese (el núcleo confirma todo lo pendiente). Se aplica cuando el núcleo
+    // avisa que ya no queda nada pendiente.
+    function _pantallaLibre() {
+        return Core.display.pending === "";
+    }
+
     function _prenderVrr() {
+        if (!_pantallaLibre())
+            return;
         const outputs = Core.display.outputs;
         const pedir = J.vrrPrender(outputs, _vrrVistos);
         const vistos = Object.assign({}, _vrrVistos);
@@ -134,7 +143,7 @@ Singleton {
                 Core.setPowerProfile(p);
             v.perfil = "";
         }
-        if (v.vrr && Core.display.outputs.length > 0) {
+        if (v.vrr && Core.display.outputs.length > 0 && _pantallaLibre()) {
             const vuelta = J.vrrVuelta(v, Core.display.outputs);
             _vrr(Core.display.outputs, Object.keys(vuelta).map(n => [n, vuelta[n]]));
             v.vrr = null;
