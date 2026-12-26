@@ -349,6 +349,26 @@ TestCase {
         compare(Actualizaciones.count, 0);
     }
 
+    // Recién actualizado, el núcleo vuelve a revisar: lo que ya se actualizó lo saca él antes de
+    // avisar que revisa (ver `Checker::check`). La shell muestra lo que manda el núcleo, también
+    // si la revisión falla.
+    function test_la_revision_de_despues_muestra_lo_que_manda_el_nucleo() {
+        iconos(1);
+        const a = createTemporaryObject(cIsla, caso);
+        const id = actualizar("clave");
+        estado(id, "corriendo", { phase: "instalando", pct: 50 });
+        compare(a.count, 3);
+        estado(id, "ok", { pct: 100 });
+        compare(a.count, 0);
+        lista([], [], { checking: true });
+        compare(a.count, 0);
+        verify(Actualizaciones.checking);
+        lista([], [], { error: "No se pudieron revisar las actualizaciones: revisá la conexión y probá de nuevo." });
+        compare(a.count, 0);
+        verify(!Actualizaciones.checking);
+        compare(Actualizaciones.list.error, "No se pudieron revisar las actualizaciones: revisá la conexión y probá de nuevo.");
+    }
+
     function test_sin_kernel_no_pide_reiniciar() {
         const id = actualizar("clave");
         estado(id, "corriendo", { phase: "instalando", pct: 50 });

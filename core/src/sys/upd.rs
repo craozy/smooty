@@ -360,22 +360,26 @@ impl Checker<'_> {
     }
 
     /// Si la base local cambió (se instaló o se actualizó algo por otro lado), saca de la
-    /// lista lo que ya no está pendiente. Dice si cambió la lista.
+    /// lista lo que ya no está pendiente y lo guarda. Dice si cambió la lista.
     fn refresh(&mut self) -> bool {
         let local = self.local_db();
         if local == self.local {
             return false;
         }
         self.local = local;
-        match installed(self.t) {
-            Some(installed) => self.known.forget_done(&installed),
-            None => false,
+        let changed = installed(self.t).is_some_and(|installed| self.known.forget_done(&installed));
+        if changed {
+            self.known.save(self.home);
         }
+        changed
     }
 
-    /// Revisa: avisa que está revisando (con la lista anterior) y después lo que encontró.
-    /// Si falla, la lista anterior queda como estaba, con el error.
+    /// Revisa: avisa que está revisando (con la lista anterior, sin lo que ya se actualizó) y
+    /// después lo que encontró. Si falla, la lista anterior queda como estaba, con el error.
     fn check(&mut self, settings: &Settings, now: u64) {
+        // Recién actualizado (o instalado algo por otro lado), lo que ya no está pendiente sale
+        // antes de avisar; si la revisión falla, no vuelve.
+        self.refresh();
         self.send(settings, true);
         // Sin checkupdates, eso es lo que hay que decir (antes que la carpeta).
         let result = match self.t.program(CHECKUPDATES) {
@@ -399,7 +403,6 @@ impl Checker<'_> {
             }
             Err(e) => self.failed = Some((now, e)),
         }
-        self.local = self.local_db();
         self.send(settings, false);
     }
 }
@@ -1226,6 +1229,63 @@ mod tests {
         wait_for(&events, 2);
         assert_eq!(list(&events.lock().unwrap()[1]).2, 0);
         now.store(start, Ordering::SeqCst);
+        drop(tx);
+        worker.join().unwrap();
+    }
+
+    /// Recién actualizado (la base local cambió) se pide revisar antes de que pase la vuelta
+    /// que mira la base: el aviso de «revisando» ya sale sin lo que se actualizó, y si la
+    /// revisión falla, lo actualizado igual no vuelve.
+    #[test]
+    fn a_check_right_after_updating_forgets_what_got_updated_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_path_buf();
+        let t = tools(&d);
+        let home = d.join("home");
+        let start = 1_000 * HOUR;
+        Known {
+            checked: start - HOUR,
+            repo: vec![item("linux", "1-1", "2-1", "core")],
+            aur: vec![],
+            download: 10,
+        }
+        .save(Some(&home));
+        fake(&d, "pacman", "printf 'linux 1-1\\n'");
+        let (_, read) = clock();
+        let (events, emit) = sink();
+        let (tx, rx) = mpsc::channel();
+        let worker = {
+            let (t, home) = (t.clone(), home.clone());
+            // Una vuelta larga: solo el pedido la despierta.
+            thread::spawn(move || {
+                watch(&t, Some(&home), &rx, &emit, &read, Duration::from_secs(60));
+            })
+        };
+        wait_for(&events, 1);
+        assert_eq!(list(&events.lock().unwrap()[0]).2, 1);
+        // «Actualizar todo» actualizó linux y la revisión de después falla (sin red).
+        fake(&d, "pacman", "printf 'linux 2-1\\n'");
+        let local = t.fixed(LOCAL_DB);
+        fs::remove_dir(&local).unwrap();
+        thread::sleep(Duration::from_millis(20));
+        fs::create_dir(&local).unwrap();
+        fake(&d, "checkupdates", "exit 1");
+        tx.send(()).unwrap();
+        wait_for(&events, 3);
+        {
+            let e = events.lock().unwrap();
+            assert_eq!(e.len(), 3, "{e:?}");
+            assert_eq!(
+                list(&e[1]),
+                (start - HOUR, start + 5 * HOUR, 0, true, String::new())
+            );
+            assert_eq!(
+                list(&e[2]),
+                (start - HOUR, start + RETRY, 0, false, CHECK_FAILED.into())
+            );
+        }
+        // Y queda guardado sin linux.
+        assert!(Known::load(Some(&home)).repo.is_empty());
         drop(tx);
         worker.join().unwrap();
     }
