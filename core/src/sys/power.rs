@@ -5,6 +5,10 @@
 //! (de otro programa, o de la batería) se escuchan con `gdbus monitor` (de glib2):
 //! `busctl monitor` pide ser root en el bus del sistema, como en logind. Si `gdbus` no está o
 //! se cae, se vuelve a leer cada `POLL`: es una llamada corta.
+//!
+//! Corre un solo `gdbus`: con el servicio, el que lo escucha a él; sin servicio (con tlp, por
+//! ejemplo, no aparece nunca), el que escucha al bus, que avisa cuando uno de los dos nombres
+//! cambia de dueño. Al aparecer o irse el servicio se pasa de uno al otro.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
@@ -30,6 +34,9 @@ const SERVICES: [(&str, &str); 2] = [
     ),
     ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
 ];
+
+/// El bus mismo: avisa (`NameOwnerChanged`) cuando un nombre aparece o se va.
+const BUS: &str = "org.freedesktop.DBus";
 
 /// Los perfiles que se pueden pedir.
 pub const PROFILES: [&str; 3] = ["power-saver", "balanced", "performance"];
@@ -179,33 +186,63 @@ enum Input {
     Closed,
 }
 
-/// `gdbus` escuchando a cada uno de `services` (índices de `SERVICES`); lo que impriman
-/// llega como `Changed`. Los que no arrancan no están.
-fn listen(tools: &Tools, env: &Env, services: &[usize], tx: &Sender<Input>) -> Vec<Tracked> {
-    services
-        .iter()
-        .filter_map(|&i| {
-            let file = pidfile::path(env, &format!("power-{i}"));
-            if let Some(file) = &file {
-                pidfile::reap(file, &["gdbus"], "TERM", Duration::from_secs(1));
-            }
-            let mut command = Command::new(&tools.gdbus);
-            command
-                .args(["monitor", "--system", "--dest", SERVICES[i].0])
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null());
-            let mut child = Tracked::spawn(&mut command, file).ok()?;
-            forward_lines(child.id(), child.child().stdout.take(), tx.clone());
-            Some(child)
-        })
-        .collect()
+/// Qué escucha `gdbus`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Watch {
+    /// El servicio que contestó (índice de `SERVICES`).
+    Service(usize),
+    /// El bus, hasta que aparezca uno de los dos nombres (no se sabe cuál).
+    Bus,
 }
 
-fn forward_lines(pid: u32, out: Option<ChildStdout>, tx: Sender<Input>) {
+/// A quién escuchar después de leer `last` del servicio `service`.
+fn watch(last: &Event, service: usize) -> Watch {
+    match last {
+        Event::PowerProfile { available, .. } if !available.is_empty() => Watch::Service(service),
+        _ => Watch::Bus,
+    }
+}
+
+/// `gdbus` escuchando lo que dice `watch`; lo que imprima llega como `Changed` (del bus, solo
+/// lo que nombra a uno de los servicios: el resto son otros programas que se conectan).
+/// `None` si no arranca.
+fn listen(tools: &Tools, env: &Env, watch: Watch, tx: &Sender<Input>) -> Option<Tracked> {
+    // Uno que haya quedado de un núcleo anterior, escuchara lo que escuchara.
+    for name in ["power-0", "power-1", "power-bus"] {
+        if let Some(file) = pidfile::path(env, name) {
+            pidfile::reap(&file, &["gdbus"], "TERM", Duration::from_secs(1));
+        }
+    }
+    let (dest, name) = match watch {
+        Watch::Service(i) => (SERVICES[i].0, format!("power-{i}")),
+        Watch::Bus => (BUS, "power-bus".to_string()),
+    };
+    let mut command = Command::new(&tools.gdbus);
+    command
+        .args(["monitor", "--system", "--dest", dest])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = Tracked::spawn(&mut command, pidfile::path(env, &name)).ok()?;
+    let only_ours = watch == Watch::Bus;
+    forward_lines(
+        child.id(),
+        child.child().stdout.take(),
+        only_ours,
+        tx.clone(),
+    );
+    Some(child)
+}
+
+/// Manda un `Changed` por línea de `out` (con `only_ours`, solo por las que nombran a uno de
+/// los servicios) y, al cerrarse, `Deaf(pid)`.
+fn forward_lines(pid: u32, out: Option<ChildStdout>, only_ours: bool, tx: Sender<Input>) {
     thread::spawn(move || {
         if let Some(out) = out {
-            for _line in BufReader::new(out).lines().map_while(Result::ok) {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if only_ours && !SERVICES.iter().any(|(name, _)| line.contains(name)) {
+                    continue;
+                }
                 if tx.send(Input::Changed).is_err() {
                     return;
                 }
@@ -213,15 +250,6 @@ fn forward_lines(pid: u32, out: Option<ChildStdout>, tx: Sender<Input>) {
         }
         let _ = tx.send(Input::Deaf(pid));
     });
-}
-
-/// A quién escuchar: al servicio que contestó o, si no contestó ninguno, a los dos nombres
-/// (no se sabe cuál va a aparecer).
-fn dests(last: &Event, service: usize) -> Vec<usize> {
-    match last {
-        Event::PowerProfile { available, .. } if !available.is_empty() => vec![service],
-        _ => (0..SERVICES.len()).collect(),
-    }
 }
 
 /// Atiende los pedidos hasta que se suelta el `Sender`.
@@ -242,10 +270,11 @@ pub fn run(env: &Env, rx: Receiver<PowerMsg>, emit: &dyn Fn(Event), timing: Timi
     emit(last.clone());
 
     let (tx, inputs) = mpsc::channel();
-    let mut monitors = listen(&tools, env, &dests(&last, service), &tx);
-    // Si no hay ningún `gdbus`, cuándo probar de nuevo y cuánto esperar la próxima vez.
+    let mut watching = watch(&last, service);
+    let mut monitor = listen(&tools, env, watching, &tx);
+    // Si no hay `gdbus`, cuándo probar de nuevo y cuánto esperar la próxima vez.
     let mut backoff = timing.retry;
-    let mut retry_at = monitors.is_empty().then(|| Instant::now() + backoff);
+    let mut retry_at = monitor.is_none().then(|| Instant::now() + backoff);
     {
         let tx = tx.clone();
         thread::spawn(move || {
@@ -294,18 +323,29 @@ pub fn run(env: &Env, rx: Receiver<PowerMsg>, emit: &dyn Fn(Event), timing: Timi
                     last = now;
                 }
                 if retry_at.is_some_and(|at| Instant::now() >= at) {
-                    monitors = listen(&tools, env, &dests(&last, service), &tx);
+                    watching = watch(&last, service);
+                    monitor = listen(&tools, env, watching, &tx);
                     backoff = (backoff * 2).min(MAX_RETRY);
-                    retry_at = monitors.is_empty().then(|| Instant::now() + backoff);
+                    retry_at = monitor.is_none().then(|| Instant::now() + backoff);
                 }
             }
             Ok(Input::Deaf(pid)) => {
-                monitors.retain(|child| child.id() != pid);
-                if monitors.is_empty() && retry_at.is_none() {
-                    retry_at = Some(Instant::now() + backoff);
+                if monitor.as_ref().is_some_and(|m| m.id() == pid) {
+                    monitor = None;
+                    if retry_at.is_none() {
+                        retry_at = Some(Instant::now() + backoff);
+                    }
                 }
             }
             Ok(Input::Closed) | Err(RecvTimeoutError::Disconnected) => break,
+        }
+        // Apareció o se fue el servicio: se escucha lo otro (antes se suelta el de ahora).
+        let want = watch(&last, service);
+        if monitor.is_some() && want != watching {
+            drop(monitor.take());
+            watching = want;
+            monitor = listen(&tools, env, watching, &tx);
+            retry_at = monitor.is_none().then(|| Instant::now() + backoff);
         }
     }
 }
@@ -581,21 +621,65 @@ mod tests {
         // Pedir un cambio contesta igual, para que la shell no se quede esperando.
         fake.send(PowerMsg::Set("performance".into()));
         assert_eq!(fake.event(), profile("", vec![], MISSING));
-        // Sin saber cuál va a aparecer, se escuchan los dos nombres.
-        wait_until(|| fake.monitors().len() == 2);
-        let mut monitors = fake.monitors();
-        monitors.sort();
+        // Sin saber cuál va a aparecer, un solo `gdbus` escucha al bus, que avisa cuando
+        // cualquiera de los dos nombres cambia de dueño (con tlp no aparece nunca).
+        wait_until(|| !fake.monitors().is_empty());
+        thread::sleep(Duration::from_millis(100));
         assert_eq!(
-            monitors,
+            fake.monitors(),
+            ["monitor --system --dest org.freedesktop.DBus"]
+        );
+        // Lo que dice el bus de otros nombres no hace leer nada.
+        let reads = || {
+            fake.args()
+                .iter()
+                .filter(|a| a.contains("get-property"))
+                .count()
+        };
+        let before = reads();
+        fake.say(
+            "/org/freedesktop/DBus: org.freedesktop.DBus.NameOwnerChanged (':1.99', '', ':1.99')\n",
+        );
+        wait_until(|| !fake.path("say").exists());
+        fake.quiet();
+        assert_eq!(reads(), before);
+        // Si después aparece el servicio, el bus lo cuenta y se pasa a escucharlo a él.
+        fs::write(fake.path("service"), NEW).unwrap();
+        fake.say(
+            "/org/freedesktop/DBus: org.freedesktop.DBus.NameOwnerChanged ('org.freedesktop.UPower.PowerProfiles', '', ':1.42')\n",
+        );
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        wait_until(|| fake.monitors().len() == 2);
+        assert_eq!(fake.monitors()[1], format!("monitor --system --dest {NEW}"));
+        // Y sigue sus cambios.
+        fs::write(fake.path("active"), "performance").unwrap();
+        fake.say(MONITOR);
+        assert_eq!(fake.event(), profile("performance", all(), ""));
+    }
+
+    #[test]
+    fn when_the_daemon_stops_listens_to_the_bus_again() {
+        let fake = Fake::start(Some(NEW), Gdbus::Stays, Duration::from_secs(60));
+        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        fs::remove_file(fake.path("service")).unwrap();
+        fake.say("The name org.freedesktop.UPower.PowerProfiles does not have an owner\n");
+        assert_eq!(fake.event(), profile("", vec![], MISSING));
+        wait_until(|| fake.monitors().len() == 2);
+        assert_eq!(
+            fake.monitors(),
             [
-                format!("monitor --system --dest {OLD}"),
                 format!("monitor --system --dest {NEW}"),
+                "monitor --system --dest org.freedesktop.DBus".to_string(),
             ]
         );
-        // Si después aparece el servicio, `gdbus` lo cuenta.
-        fs::write(fake.path("service"), NEW).unwrap();
-        fake.say("The name org.freedesktop.UPower.PowerProfiles is owned by :1.42\n");
-        assert_eq!(fake.event(), profile("balanced", all(), ""));
+        // El de antes ya no corre: queda anotado uno solo, el del bus.
+        let pidfiles = || {
+            ["power-0", "power-1", "power-bus"]
+                .into_iter()
+                .filter(|n| fake.path(&format!("smooty/{n}.pid")).exists())
+                .collect::<Vec<_>>()
+        };
+        wait_until(|| pidfiles() == ["power-bus"]);
     }
 
     #[test]
