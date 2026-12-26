@@ -19,6 +19,14 @@ Singleton {
     // ya soltó el teclado y el compositor se lo devuelve a la ventana.
     signal settled(string screen)
 
+    // Los monitores conectados. Si se desconecta el del panel abierto, el panel se cierra: si no,
+    // al volver a enchufarlo (con el mismo nombre) la barra volvería con el panel y su máscara.
+    readonly property var _pantallas: Quickshell.screens.map(s => s.name)
+    on_PantallasChanged: {
+        if (shown.screen !== "" && _pantallas.indexOf(shown.screen) < 0)
+            close();
+    }
+
     // Lo que dice el aviso corto (`tip` del prototipo): un ícono, el texto y, si va, un emoji.
     property var tipNow: ({ icon: "", text: "", emoji: "" })
 

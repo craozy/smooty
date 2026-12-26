@@ -50,6 +50,21 @@ TestCase {
         }
     }
 
+    // Si se desconecta el monitor del panel, el panel se cierra: al volver a enchufarlo (con el
+    // mismo nombre) no aparece encima, con la máscara de un panel que ya no está.
+    function test_un_monitor_que_se_desconecta_cierra_su_panel() {
+        Panels.toggle("alt", "HDMI-A-1");
+        verify(otra.encima);
+        Quickshell.screens = [{ name: "DP-1" }];
+        compare(Panels.current, "");
+        Quickshell.screens = [{ name: "DP-1" }, { name: "HDMI-A-1" }];
+        verify(!otra.encima);
+        // Los de otro monitor siguen.
+        Panels.toggle("keys", "DP-1");
+        Quickshell.screens = [{ name: "DP-1" }];
+        compare(Panels.shown, { name: "keys", screen: "DP-1" });
+    }
+
     function test_en_el_otro_monitor() {
         Panels.toggle("alt", "HDMI-A-1");
         verify(otra.encima);
