@@ -210,6 +210,9 @@ impl Niri {
                     .find(|ws| Some(ws.id) == w.workspace_id);
                 let output = ws.and_then(|ws| ws.output.clone()).unwrap_or_default();
                 // Niri no informa la pantalla completa: la tesela ocupa el monitor entero.
+                // Una maximizada hasta los bordes ocupa solo el área libre (sin la barra, que
+                // reserva su lugar), así que no cuenta; con la barra escondida no se pueden
+                // distinguir y también cuenta.
                 let size = self.outputs.get(&output);
                 let fullscreen = w
                     .layout
@@ -287,8 +290,10 @@ impl Niri {
 pub fn watch(env: &Env, _count: &AtomicU32, emit: &mut dyn FnMut(State) -> bool) -> io::Result<()> {
     let mut reader = request(env, &json!("EventStream"))?;
     let mut niri = Niri::default();
-    // Los monitores no vienen en el flujo: se leen al conectarse y cuando cambian los
-    // espacios (pasa al enchufar o desenchufar uno). Sin ellos solo falta la pantalla completa.
+    // Los monitores no vienen en el flujo (Niri no tiene un evento para ellos): se leen al
+    // conectarse y cuando cambian los espacios (pasa al enchufar o desenchufar uno). Un
+    // cambio de escala sin cambio de espacios se ve recién en el próximo. Sin ellos solo
+    // falta la pantalla completa.
     let read_outputs = |niri: &mut Niri| {
         if let Ok(reply) = reply(env, &json!("Outputs")) {
             niri.set_outputs(&reply);
@@ -505,6 +510,23 @@ mod tests {
         assert_eq!(column(&list, |w| w.focused), [false, true, false]);
         assert_eq!(column(&list, |w| w.fullscreen), [false, true, false]);
         assert_eq!(column(&list, |w| w.rank), [1, 0, 2]);
+    }
+
+    #[test]
+    fn maximized_to_edges_is_not_fullscreen() {
+        // Maximizada hasta los bordes ocupa el área libre: el monitor sin la barra (40 px).
+        let mut niri = Niri::default();
+        niri.set_outputs(&json!({"DP-1": {"logical": {"width": 1152, "height": 2048}}}));
+        niri.apply(
+            &json!({"WorkspacesChanged": {"workspaces": [{"id": 1, "idx": 1,
+            "name": null, "output": "DP-1", "is_active": true, "is_focused": true}]}}),
+        );
+        niri.apply(
+            &json!({"WindowsChanged": {"windows": [{"id": 3, "title": "x",
+            "app_id": "mpv", "workspace_id": 1, "is_focused": true,
+            "layout": {"tile_size": [1152.0, 2008.0]}}]}}),
+        );
+        assert!(!niri.state().windows.unwrap()[0].fullscreen);
     }
 
     #[test]
