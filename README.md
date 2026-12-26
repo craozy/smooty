@@ -302,6 +302,7 @@ hl.window_rule({ match = { class = "^kitty$" }, float = false })
 - **Sway:** la base incluye `/etc/sway/config.d/*`, como el archivo de fábrica. Fedora usa `/usr/share/sway/config.d`: poné `include /usr/share/sway/config.d/*` en tu archivo personal.
 - **Mango:** la base no trae los `gesturebind` ni los `axisbind` del archivo de fábrica. Si los usás, van en tu archivo personal.
 - **Niri:** `include` existe desde la 25.11. Antes, todo va en un solo archivo y lo tuyo vive en `~/.config/smooty/personal/niri`.
+- **Niri y Alt + Tab:** desde la 25.11 Niri trae su propio selector de ventanas (Alt + Tab, Mod + Tab, Alt + `…). Smooty lo apaga (`recent-windows { off }`) porque Alt + Tab es el suyo; en las versiones anteriores no existe y no se escribe.
 - **Niri sin barras de título:** la base trae `prefer-no-csd`, así las ventanas que lo admiten no dibujan su barra (cerrar, minimizar…). Si tu archivo personal ya lo tiene y Niri es anterior a la 25.11, va solo una vez. Las apps GTK4/libadwaita igual dibujan su barra: ver "Temas para otras apps".
 - **Otro programa de fondo** (swaybg, hyprpaper…): Smooty pinta su propio fondo. Si ve otro corriendo, avisa; sacalo del arranque en tu archivo personal.
 
