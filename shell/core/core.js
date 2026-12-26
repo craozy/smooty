@@ -67,13 +67,18 @@ function initial() {
         nvim: { state: '', backup: '', msg: '' },
         cursor: { theme: '', size: 24, preview: '', themes: [], busy: false, msg: '' },
         ruido: { available: false, on: false },
-        wallpapers: { dir: '', files: [] },
+        wallpapers: { dir: '', files: [], thumbs: {} },
         // Fondos de la web: lo de cada fuente para la última búsqueda que se le pidió
         // ({id, page, items, more, error, loading}), cada bajada por `fuente:id`
         // ({state, progress, path, msg}) y los bajados en esta sesión.
         web: {},
         webDl: {},
-        webNew: []
+        webNew: [],
+        // Inteligencia artificial: el último `ai_status`, cada clave guardada (solo si hay y
+        // cómo termina: la clave nunca vuelve entera) y la última prueba de cada motor.
+        ai: { ollama: '', models: [], cloud: '', provider: '', images: false },
+        aiKeys: {},
+        aiTests: {}
     };
 }
 
@@ -86,7 +91,8 @@ function wallpaperPath(c, fondosDir, home) {
 
 // Pedido de paleta según la configuración. Con tema fijo no va imagen, y el motor es el de Smooty.
 function paletteRequest(c, fondosDir, th, home) {
-    const tema = th[c.tema];
+    // El tema `ia` es la paleta que armó la IA; sin ella, el de fábrica.
+    const tema = c.tema === 'ia' ? (c.iaPal.length === 3 ? c.iaPal : th.jacaranda) : th[c.tema];
     return {
         cmd: 'palette',
         path: c.fuente === 'tema' ? null : wallpaperPath(c, fondosDir, home),
@@ -261,6 +267,20 @@ function reduce(state, event) {
         return withWebResults(state, event);
     case 'web_download':
         return withWebDownload(state, event);
+    case 'ai_status':
+        return withEvent(state, 'ai', event);
+    case 'ai_key': {
+        const keys = Object.assign({}, state.aiKeys);
+        keys[event.provider] = { saved: !!event.saved, last4: event.last4 || '', error: event.error || '' };
+        return Object.assign({}, state, { aiKeys: keys });
+    }
+    case 'ai_test': {
+        const tests = Object.assign({}, state.aiTests);
+        tests[event.engine] = { busy: false, ok: !!event.ok, ms: event.ms || 0, error: event.error || '' };
+        return Object.assign({}, state, { aiTests: tests });
+    }
+    // Las respuestas de cada pedido (`ai_delta`, `ai_done`, `ai_image`, `dictate`) no son
+    // estado: Core las avisa con señales.
     // `logind` no es estado: Core lo avisa con una señal.
     default:
         return state;
@@ -318,6 +338,26 @@ function withWebDownload(state, event) {
     webDl[event.source + ':' + event.id] = { state: event.state, progress: event.progress || 0, path: event.path || '', msg: event.msg || '' };
     const nuevo = event.state === 'listo' && !!event.path && state.webNew.indexOf(event.path) < 0;
     return Object.assign({}, state, { webDl: webDl, webNew: nuevo ? state.webNew.concat([event.path]) : state.webNew });
+}
+
+// `aiTests` con la prueba del motor `engine` recién pedida.
+function aiTesting(tests, engine) {
+    const next = Object.assign({}, tests);
+    next[engine] = { busy: true, ok: false, ms: 0, error: '' };
+    return next;
+}
+
+// Un pedido a la IA (ver el protocolo en ia.js): los mensajes sin imagen no la llevan, ni el
+// pedido sin instrucciones de sistema.
+function aiAskRequest(id, task, messages, system, json) {
+    const r = {
+        cmd: 'ai_ask', id: id, task: task,
+        messages: Array.from(messages).map(m => m.image ? { role: m.role, text: m.text, image: m.image } : { role: m.role, text: m.text })
+    };
+    if (system)
+        r.system = system;
+    r.json = !!json;
+    return r;
 }
 
 // Las búsquedas y bajadas que esperaban respuesta, con el error `msg` (el núcleo se reinició y

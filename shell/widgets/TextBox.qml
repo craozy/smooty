@@ -16,6 +16,8 @@ Item {
 
     // Con Enter, o al dejar el campo con algo escrito.
     signal accepted(string text)
+    // Solo con Enter (para un campo de contraseña, que no actúa al dejarlo).
+    signal entered(string text)
 
     readonly property real em: Config.em
     // Se escribió algo desde el último aviso.
@@ -53,7 +55,10 @@ Item {
         echoMode: box.password ? TextInput.Password : TextInput.Normal
         font: Qt.font({ family: Theme.family, pixelSize: Math.round(.94 * box.em), weight: 600 })
         onTextEdited: box._edited = true
-        onAccepted: box._accept()
+        onAccepted: {
+            box.entered(text);
+            box._accept();
+        }
         onActiveFocusChanged: {
             if (!activeFocus && box._edited)
                 box._accept();

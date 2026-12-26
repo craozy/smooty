@@ -6,6 +6,10 @@ import "../../core/core.js" as KC
 import "../../core/dirs.js" as D
 import "../../core/gen.js" as G
 import "../../core/rotacion.js" as R
+import "../../core/iaf.js" as F
+import "../../panels" as P
+import "../../wallpapers"
+import "../../wallpapers/wallpapers.js" as WP
 import "../../widgets" as W
 import "../keys.js" as K
 import ".."
@@ -32,7 +36,7 @@ Column {
         return r ? K.shown(r) : "";
     }
     property bool _mirando: false
-    // La pestaña del fondo: `mis` (Mis fondos) o `web`.
+    // La pestaña del fondo: `mis` (Mis fondos), `web` o `crear` (fondos creados con IA).
     property string pestana: "mis"
     // Cuántos de los bajados en esta sesión ya se vieron en Mis fondos: los demás se cuentan en
     // la pestaña mientras se mira la Web.
@@ -40,9 +44,17 @@ Column {
     readonly property int nuevos: pestana === "web" ? Math.max(0, Core.webNew.length - _vistos) : 0
     // La rotación automática, y la hora con la que se cuenta lo que falta para el próximo cambio.
     readonly property bool rota: c.rotar === "si"
+    readonly property bool porEspacio: c.porEspacio === "si"
     property real ahora: Date.now()
+    // Las funciones de IA de esta sección: la pestaña Crear y la paleta por descripción.
+    readonly property bool crea: c.ia.funciones.crear === 1
+    readonly property bool paletaIa: c.ia.funciones.paleta === 1
+    readonly property var pal: IaExtras.paleta
     // Cuántos fondos recorre: los incluidos y los de la carpeta.
     readonly property int rotables: R.pool(KC.FONDOS, Core.fondosDir, Core.wallpapers.files).length
+    // Si se mueve el fondo del monitor con el foco (el de Ajustes si no se sabe), o por qué no.
+    readonly property string pantalla: KC.focusedOutput(Core.outputs) || Settings.screen
+    readonly property string animado: Wallpapers.motivo(pantalla, Wallpapers.pathOn(pantalla))
 
     spacing: 1.4 * Config.em
 
@@ -52,14 +64,74 @@ Column {
         if (pestana === "mis")
             _vistos = Core.webNew.length;
     }
+    // Si se apaga Crear mientras se mira, vuelve a Mis fondos.
+    onCreaChanged: if (!crea && pestana === "crear") pestana = "mis"
 
-    // "Fondos de la web" en la búsqueda de Ajustes lleva a la pestaña Web; la rotación, a Mis
-    // fondos, donde está su grupo.
+    // "Fondos de la web" y sus favoritos en la búsqueda de Ajustes llevan a la pestaña Web; la
+    // rotación, el fondo por escritorio y los fondos animados, a Mis fondos, donde están.
     function _salto() {
-        if (Settings.jump === "mc-web")
+        if (Settings.jump === "mc-web" || Settings.jump === "mc-fav")
             pestana = "web";
-        else if (Settings.jump === "mc-rot")
+        else if (Settings.jump === "mc-gen" && seccion.crea)
+            pestana = "crear";
+        else if (["mc-rot", "mc-esc", "mc-anim"].indexOf(Settings.jump) >= 0)
             pestana = "mis";
+    }
+
+    // La línea de estado de los fondos animados (`aSt` del prototipo).
+    function _estadoAnimado(m) {
+        const b = t => "<b>" + I18n.t(t) + "</b>";
+        switch (m) {
+        case "calma":
+            return b("Quieto en el primer cuadro") + ": " + I18n.t("Movimiento reducido está encendido.");
+        case "sinnada":
+            return b("No se ve") + ": " + I18n.t("para mostrar videos hacen falta qt6-multimedia o ffmpeg.");
+        case "bloqueo":
+            return b("En pausa") + ": " + I18n.t("la sesión está bloqueada.");
+        case "fallo":
+            return b("No se mueve") + ": " + I18n.t("no se pudo reproducir el video.");
+        case "sinvideo":
+            return b("Quieto en el primer cuadro") + ": " + I18n.t("falta qt6-multimedia para reproducir videos.");
+        case "fs":
+            return b("En pausa") + ": " + I18n.t("hay una ventana en pantalla completa.");
+        case "win":
+            return b("En pausa") + ": " + I18n.t("hay ventanas abiertas en este espacio.");
+        case "play":
+            return b("Se está moviendo.");
+        }
+        return porEspacio ? I18n.t("El fondo de este espacio es una imagen fija.") : I18n.t("El fondo de ahora es una imagen fija.");
+    }
+
+    // Un renglón de nota con su ícono, como `.wn`.
+    component Nota: Row {
+        id: nota
+
+        property string icono: ""
+        property alias text: texto.text
+        property alias textFormat: texto.textFormat
+
+        x: .3 * Config.em
+        width: parent.width - 2 * x
+        spacing: .5 * Config.em
+
+        Loader {
+            active: seccion.iconos
+            visible: active
+            source: "../../bar/Icon.qml"
+            onLoaded: {
+                item.text = Qt.binding(() => nota.icono);
+                item.color = Qt.binding(() => Theme.dim);
+                item.size = Qt.binding(() => 1.1 * Config.em);
+            }
+        }
+
+        W.Label {
+            id: texto
+            width: parent.width - (seccion.iconos ? 1.6 * Config.em : 0)
+            size: .86
+            dim: true
+            wrapMode: Text.Wrap
+        }
     }
 
     Component.onCompleted: {
@@ -144,6 +216,7 @@ Column {
                 width: parent.width
                 iconos: seccion.iconos
                 options: [["mis", I18n.t("Mis fondos"), "photo_library", seccion.nuevos], ["web", I18n.t("Web"), "travel_explore", 0]]
+                    .concat(seccion.crea ? [["crear", I18n.t("Crear"), "auto_awesome", 0]] : [])
                 current: seccion.pestana
                 onPicked: v => seccion.pestana = v
             }
@@ -160,10 +233,31 @@ Column {
             }
         }
 
+        W.SetRow {
+            objectName: "mc-esc"
+            visible: seccion.pestana === "mis"
+            icon: seccion.iconos ? "desktop_windows" : ""
+            label: I18n.t("Un fondo distinto por escritorio")
+            desc: seccion.porEspacio ? I18n.t("Al cambiar de espacio cambia el fondo") : I18n.t("Todos los espacios usan el mismo")
+
+            W.Switch {
+                objectName: "sw-espacio"
+                checked: seccion.porEspacio
+                onToggled: Wallpapers.setPorEspacio(!seccion.porEspacio)
+            }
+        }
+
         WebWalls {
             objectName: "web"
             width: parent.width
             visible: seccion.pestana === "web"
+            iconos: seccion.iconos
+        }
+
+        Crear {
+            objectName: "mc-gen"
+            width: parent.width
+            visible: seccion.pestana === "crear"
             iconos: seccion.iconos
         }
 
@@ -311,12 +405,93 @@ Column {
             }
         }
 
+        // Con un fondo por escritorio, la rotación cambia solo el del espacio actual.
+        Row {
+            objectName: "nota-espacio"
+            visible: seccion.porEspacio
+            x: .3 * Config.em
+            width: parent.width - 2 * x
+            spacing: .5 * Config.em
+
+            Loader {
+                active: seccion.iconos
+                visible: active
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../../bar/Icon.qml"
+                onLoaded: {
+                    item.text = "desktop_windows";
+                    item.color = Qt.binding(() => Theme.dim);
+                    item.size = Qt.binding(() => 1.1 * Config.em);
+                }
+            }
+
+            W.Label {
+                width: parent.width - (seccion.iconos ? 1.6 * Config.em : 0)
+                text: I18n.t("Con un fondo por escritorio, cambia solo el del espacio en el que estás.")
+                size: .86
+                dim: true
+                wrapMode: Text.Wrap
+            }
+        }
+
         // Lo que falta para el próximo cambio se cuenta mientras se ve.
         Timer {
             interval: 1000
             repeat: true
             running: seccion.rota && parent.visible
             onTriggered: seccion.ahora = Date.now()
+        }
+    }
+
+    // Los fondos animados, en Mis fondos: cuándo se pausan y si el de ahora se mueve.
+    Column {
+        objectName: "mc-anim"
+        width: parent.width
+        visible: seccion.pestana === "mis"
+        spacing: .7 * Config.em
+
+        W.Group {
+            width: parent.width
+            title: I18n.t("Fondos animados")
+
+            W.SetRow {
+                objectName: "fila-pausa"
+                label: I18n.t("Pausar los fondos animados")
+
+                W.Seg {
+                    objectName: "seg-pausa"
+                    options: I18n.opts(WP.PAUSA)
+                    current: seccion.c.pausaAnimados
+                    onPicked: v => Config.set("pausaAnimados", v)
+                }
+            }
+        }
+
+        // `#anst`: si se mueve el de ahora, o por qué no.
+        Nota {
+            objectName: "estado-animado"
+            icono: ({ calma: "motion_photos_paused", sinvideo: "motion_photos_paused", fallo: "error", sinnada: "error", bloqueo: "pause_circle", fs: "pause_circle", win: "pause_circle", play: "play_circle" })[seccion.animado] || "image"
+            textFormat: Text.StyledText
+            text: seccion._estadoAnimado(seccion.animado)
+        }
+
+        Nota {
+            objectName: "nota-bateria"
+            icono: "battery_charging_50"
+            text: I18n.t("Los fondos animados usan más batería.")
+        }
+
+        Nota {
+            objectName: "nota-animados"
+            icono: "movie"
+            text: I18n.t("Mis fondos acepta videos cortos y GIF: los que tienen el ícono de reproducir se mueven. Con Movimiento reducido quedan en el primer cuadro.")
+        }
+
+        Nota {
+            objectName: "sin-multimedia"
+            visible: Wallpapers.sinMultimedia
+            icono: "warning"
+            text: I18n.t("Para que los videos se muevan hace falta qt6-multimedia; mientras, se ven quietos.")
         }
     }
 
@@ -328,6 +503,110 @@ Column {
     W.Group {
         width: parent.width
         title: I18n.t("Color")
+
+        // La paleta por descripción, como `palRow` del prototipo: la IA devuelve tono y croma y
+        // se aplica al instante, con Deshacer.
+        W.SetRow {
+            objectName: "mc-pal"
+            visible: seccion.paletaIa
+            label: I18n.t("Describí tus colores")
+            desc: seccion.pal.last ? I18n.t("«{0}» → {1}", seccion.pal.q, seccion.pal.last[0]) : I18n.t("La IA arma una paleta y la aplica al instante")
+            textFormat: Text.PlainText
+
+            W.Field {
+                id: campoPaleta
+                objectName: "campo-paleta"
+                width: 14 * Config.em
+                h: 2.75
+                pad: .9
+                textSize: .95
+                icon: seccion.iconos ? "auto_awesome" : ""
+                placeholder: I18n.t("atardecer en la playa")
+                onAccepted: t => IaExtras.paletaPedir(t)
+            }
+
+            W.Btn {
+                objectName: "aplicar-paleta"
+                kind: "p"
+                enabled: !seccion.pal.busy
+                opacity: enabled ? 1 : .45
+                text: seccion.pal.busy ? I18n.t("Pensando…") : I18n.t("Aplicar")
+                onClicked: {
+                    if (campoPaleta.text.trim() === "")
+                        campoPaleta.forceActiveFocus();
+                    else
+                        IaExtras.paletaPedir(campoPaleta.text);
+                }
+            }
+        }
+
+        // La paleta aplicada (cinco muestras, el motor y Deshacer) o el error.
+        W.SetRow {
+            visible: seccion.paletaIa && !seccion.pal.busy && (seccion.pal.undo || seccion.pal.error !== "")
+            full: true
+
+            Item {
+                width: parent.width
+                height: Math.max(muestras.height, deshacer.height, errorPaleta.height)
+
+                Row {
+                    id: muestras
+                    visible: seccion.pal.undo && !!seccion.pal.last
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: .5 * Config.em
+
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Repeater {
+                            model: seccion.pal.last ? F.swatches(seccion.pal.last[1], seccion.pal.last[2]) : []
+
+                            Rectangle {
+                                required property string modelData
+                                required property int index
+
+                                objectName: "muestra-paleta"
+                                width: 1.6 * Config.em
+                                height: 1.6 * Config.em
+                                radius: index === 0 || index === 4 ? .8 * Config.em : .25 * Config.em
+                                color: modelData
+                            }
+                        }
+                    }
+
+                    P.EngineChip {
+                        objectName: "chip-paleta"
+                        anchors.verticalCenter: parent.verticalCenter
+                        engine: IaExtras.chip(seccion.pal.engine)
+                    }
+                }
+
+                W.Label {
+                    id: errorPaleta
+                    objectName: "error-paleta"
+                    visible: seccion.pal.error !== ""
+                    width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: seccion.pal.error
+                    color: Theme.err
+                    size: .9
+                    wrapMode: Text.Wrap
+                }
+
+                W.Btn {
+                    id: deshacer
+                    objectName: "deshacer-paleta"
+                    visible: seccion.pal.undo
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    kind: "t"
+                    icon: seccion.iconos ? "undo" : ""
+                    text: I18n.t("Deshacer")
+                    onClicked: IaExtras.paletaDeshacer()
+                }
+            }
+        }
 
         W.SetRow {
             label: I18n.t("Origen")
@@ -381,7 +660,10 @@ Column {
             label: I18n.t("Tema")
 
             W.Seg {
+                objectName: "seg-temas"
+                // Más el que armó la IA, si hay.
                 options: Object.keys(C.TH).map(k => [k, I18n.t(C.TH[k][0])])
+                    .concat(seccion.c.iaPal.length === 3 ? [["ia", seccion.c.iaPal[0]]] : seccion.c.tema === "ia" ? [["ia", I18n.t("Tu paleta")]] : [])
                 current: seccion.c.tema
                 onPicked: v => Config.set("tema", v)
             }

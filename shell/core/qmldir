@@ -15,3 +15,7 @@ Idle 1.0 Idle.qml
 Rotacion 1.0 Rotacion.qml
 Login 1.0 Login.qml
 Paleta 1.0 Paleta.qml
+singleton Ia 1.0 Ia.qml
+singleton IaExtras 1.0 IaExtras.qml
+singleton Dictado 1.0 Dictado.qml
+Entrada 1.0 Entrada.qml

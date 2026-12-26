@@ -49,6 +49,7 @@ TestCase {
     Component { id: cMusica; MusicPanel { width: 450 } }
     Component { id: cControl; Control { width: 450 } }
     Component { id: cApagar; PowerPanel { width: 320 } }
+    Component { id: cAsistente; Asistente { width: 480 } }
     Component { id: cReloj; Clock {} }
     Component { id: cClima; Weather { look: "detalle" } }
     Component { id: cTitulo; Title {} }
@@ -160,7 +161,7 @@ TestCase {
         const out = [];
         for (const lang of ["en", "pt"]) {
             for (const s of ["apariencia", "barra", "modulos", "movimiento", "pantalla", "sonido", "mouse", "red", "bluetooth",
-                    "avisos", "atajos", "energia", "apps", "terminal", "sistema"])
+                    "avisos", "atajos", "energia", "ia", "apps", "terminal", "sistema"])
                 out.push({ tag: lang + "-" + s, lang: lang, seccion: s });
         }
         return out;
@@ -182,7 +183,7 @@ TestCase {
         for (const lang of ["en", "pt"]) {
             for (const [tag, c] of [["dash", cDash], ["launcher", cLauncher], ["clip", cClip], ["notes", cNotes], ["musica", cMusica],
                     ["control", cControl], ["apagar", cApagar], ["reloj", cReloj], ["clima", cClima], ["titulo", cTitulo],
-                    ["run", cLanzador], ["power", cBotonApagar], ["ajustes", cBotonAjustes], ["bloqueo", cBloqueo]])
+                    ["run", cLanzador], ["power", cBotonApagar], ["ajustes", cBotonAjustes], ["bloqueo", cBloqueo], ["asistente", cAsistente]])
                 out.push({ tag: lang + "-" + tag, lang: lang, comp: c });
         }
         return out;

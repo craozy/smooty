@@ -51,8 +51,9 @@ Column {
     readonly property var entry: shown[F.find(shown, sel)] || null
     // Los colores del elegido: los de la configuración o los que ya se leyeron.
     readonly property var seeds: sel === actual ? Core.seeds : Core.imageSeeds[sel] || []
-    // El núcleo no pudo leer la imagen.
-    readonly property bool broken: !!Core.imageSeeds[sel] && Core.imageSeeds[sel].length === 0
+    // El núcleo no pudo leer la imagen. Uno animado sin primer cuadro (sin ffmpeg) no está roto:
+    // va con los colores del tema.
+    readonly property bool broken: !F.animated(sel) && !!Core.imageSeeds[sel] && Core.imageSeeds[sel].length === 0
     readonly property bool inUse: sel === actual && seed === Config.c.semilla
 
     // Cómo estaba abierto; cuando cambia, este panel se cierra.
@@ -427,7 +428,7 @@ Column {
                 objectName: "procedencia"
                 width: parent.width
                 text: view.broken ? I18n.t("No pude abrir la imagen")
-                    : (view.entry && view.entry.own ? D.relHome(view.sel, Config.home) : I18n.t("Incluido en Smooty"))
+                    : (view.entry && view.entry.own ? (F.byAi(view.sel) ? I18n.t("Creado con IA") : D.relHome(view.sel, Config.home)) : I18n.t("Incluido en Smooty"))
                         + (view.delFondo ? "" : ". " + I18n.t("Los colores salen del tema fijo"))
                 size: .9
                 dim: true

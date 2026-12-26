@@ -248,6 +248,14 @@ pub enum Event {
         pins: Vec<ClipItem>,
         items: Vec<ClipItem>,
     },
+    /// El texto entero de una entrada del portapapeles (hasta 8000 letras), para las acciones
+    /// con IA; `error` si no es texto o no está.
+    ClipText {
+        id: String,
+        pinned: bool,
+        text: String,
+        error: String,
+    },
     /// Grabación de pantalla: `path` es el archivo y `tool`, el programa que graba.
     Rec {
         on: bool,
@@ -267,6 +275,8 @@ pub enum Event {
         others: Vec<String>,
         chooser: String,
         fonts: Vec<String>,
+        /// Para las miniaturas (el primer cuadro) de los fondos animados.
+        ffmpeg: bool,
     },
     /// El cursor. `theme` es el tema en uso (vacío: el que ya hubiera); `preview`, la carpeta
     /// de la muestra; `themes`, los instalados; `busy`, que se está dibujando.
@@ -326,9 +336,12 @@ pub enum Event {
         available: bool,
         on: bool,
     },
+    /// La carpeta de fondos y lo que tiene; `thumbs` lleva la miniatura (el primer cuadro) de
+    /// cada fondo animado que ya la tiene.
     Wallpapers {
         dir: String,
         files: Vec<String>,
+        thumbs: BTreeMap<String, String>,
     },
     /// La pantalla de inicio: si está instalada, si se pueden escribir sus datos, quién
     /// entra sin contraseña y las sesiones instaladas (los `Name`, los 4 compositores
@@ -359,6 +372,58 @@ pub enum Event {
         progress: f64,
         path: String,
         msg: String,
+    },
+    /// Un pedazo de la respuesta al pedido de IA `id`.
+    AiDelta {
+        id: u64,
+        text: String,
+    },
+    /// Fin del pedido de IA `id`: `engine` es `"local"`, `"nube"` o `"ninguno"`; `text`, la
+    /// respuesta completa (lo que llegó, si hubo un error a mitad de camino).
+    AiDone {
+        id: u64,
+        engine: String,
+        text: String,
+        error: String,
+    },
+    /// Cómo están los motores. `ollama` es `"ok"`, `"sin_ollama"` o `"apagado"`; `cloud`,
+    /// `"ok"`, `"sin_clave"` o `"error"`; `images`, si el proveedor elegido genera imágenes
+    /// y tiene su clave.
+    AiStatus {
+        ollama: String,
+        models: Vec<String>,
+        cloud: String,
+        provider: String,
+        images: bool,
+    },
+    /// La clave de un proveedor: si está guardada y sus últimos 4 caracteres. Nunca entera.
+    AiKey {
+        provider: String,
+        saved: bool,
+        last4: String,
+        error: String,
+    },
+    /// Resultado de probar un motor; `ms` es lo que tardó.
+    AiTest {
+        engine: String,
+        ok: bool,
+        ms: u64,
+        error: String,
+    },
+    /// Fondos creados con IA: `state` es `"generando"`, `"listo"` o `"error"`.
+    AiImage {
+        id: u64,
+        state: String,
+        paths: Vec<String>,
+        error: String,
+    },
+    /// Dictado: `state` es `"escuchando"` (con `level` de 0 a 1), `"procesando"`, `"listo"`
+    /// (con `text`) o `"error"`.
+    Dictate {
+        state: String,
+        level: f64,
+        text: String,
+        error: String,
     },
 }
 
@@ -455,6 +520,11 @@ pub enum Command {
         id: String,
         pinned: bool,
     },
+    /// Pide el texto entero de una entrada (`pinned` si es un fijado): contesta `clip_text`.
+    ClipText {
+        id: String,
+        pinned: bool,
+    },
     /// Empieza a grabar `output` en `path` (`on`), o para la grabación.
     Rec {
         on: bool,
@@ -544,6 +614,52 @@ pub enum Command {
         full: String,
         ext: String,
     },
+    /// Un pedido a la IA. `task` es `"chat"`, `"clip"`, `"avisos"`, `"captura"`, `"paleta"`
+    /// o `"cmd"`: decide a qué motor va.
+    AiAsk {
+        id: u64,
+        task: String,
+        messages: Vec<AiMessage>,
+        #[serde(default)]
+        system: String,
+        #[serde(default)]
+        json: bool,
+    },
+    AiCancel {
+        id: u64,
+    },
+    AiStatus,
+    /// Guarda la clave de un proveedor en el llavero; vacía, la borra.
+    AiKey {
+        provider: String,
+        key: Secret,
+    },
+    /// Prueba un motor (`"local"` o `"nube"`).
+    AiTest {
+        engine: String,
+    },
+    /// Crea `n` fondos de `w × h` a partir de `prompt`.
+    AiImage {
+        id: u64,
+        prompt: String,
+        w: u32,
+        h: u32,
+        n: u32,
+    },
+    /// Empieza a escuchar (`on`) o termina y pasa a texto.
+    Dictate {
+        on: bool,
+    },
+}
+
+/// Un mensaje de una conversación con la IA. `role` es `"user"` o `"assistant"`; `image`, la
+/// ruta de una imagen adjunta (o `""`).
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct AiMessage {
+    pub role: String,
+    pub text: String,
+    pub image: String,
 }
 
 #[cfg(test)]
@@ -638,6 +754,27 @@ mod tests {
                 output: "DP-1".into(),
                 path: "/v/a.mp4".into()
             }
+        );
+    }
+
+    #[test]
+    fn clip_text_parses_and_serializes() {
+        assert_eq!(
+            parse(r#"{"cmd":"clip_text","id":"12","pinned":false}"#),
+            Command::ClipText {
+                id: "12".into(),
+                pinned: false
+            }
+        );
+        let event = Event::ClipText {
+            id: "12".into(),
+            pinned: false,
+            text: "hola\nchau".into(),
+            error: String::new(),
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"ev":"clip_text","id":"12","pinned":false,"text":"hola\nchau","error":""}"#
         );
     }
 
@@ -863,6 +1000,19 @@ mod tests {
     }
 
     #[test]
+    fn wallpapers_event_serializes_thumbs() {
+        assert_eq!(
+            serde_json::to_string(&Event::Wallpapers {
+                dir: "/f".into(),
+                files: vec!["/f/mar.mp4".into(), "/f/a.png".into()],
+                thumbs: BTreeMap::from([("/f/mar.mp4".into(), "/t/1.png".into())]),
+            })
+            .unwrap(),
+            r#"{"ev":"wallpapers","dir":"/f","files":["/f/mar.mp4","/f/a.png"],"thumbs":{"/f/mar.mp4":"/t/1.png"}}"#
+        );
+    }
+
+    #[test]
     fn sys_event_serializes_null_gpu() {
         let event = Event::Sys {
             cpu: 18,
@@ -936,6 +1086,141 @@ mod tests {
             })
             .unwrap(),
             r#"{"ev":"web_download","source":"wallhaven","id":"3ll3wd","state":"listo","progress":1.0,"path":"/h/wallhaven-3ll3wd.jpg","msg":""}"#
+        );
+    }
+
+    #[test]
+    fn ai_commands_parse() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"ai_ask","id":7,"task":"chat","messages":[{"role":"user","text":"hola","image":"/tmp/c.png"},{"role":"assistant","text":"¿qué tal?"}],"system":"Sé breve.","json":true}"#
+            ),
+            Command::AiAsk {
+                id: 7,
+                task: "chat".into(),
+                messages: vec![
+                    AiMessage {
+                        role: "user".into(),
+                        text: "hola".into(),
+                        image: "/tmp/c.png".into(),
+                    },
+                    AiMessage {
+                        role: "assistant".into(),
+                        text: "¿qué tal?".into(),
+                        image: String::new(),
+                    },
+                ],
+                system: "Sé breve.".into(),
+                json: true,
+            }
+        );
+        // `system` y `json` son opcionales.
+        assert!(matches!(
+            parse(r#"{"cmd":"ai_ask","id":1,"task":"cmd","messages":[]}"#),
+            Command::AiAsk { system, json: false, .. } if system.is_empty()
+        ));
+        assert_eq!(
+            parse(r#"{"cmd":"ai_cancel","id":7}"#),
+            Command::AiCancel { id: 7 }
+        );
+        assert_eq!(parse(r#"{"cmd":"ai_status"}"#), Command::AiStatus);
+        assert_eq!(
+            parse(r#"{"cmd":"ai_test","engine":"nube"}"#),
+            Command::AiTest {
+                engine: "nube".into()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"ai_image","id":2,"prompt":"un faro","w":3840,"h":2160,"n":4}"#),
+            Command::AiImage {
+                id: 2,
+                prompt: "un faro".into(),
+                w: 3840,
+                h: 2160,
+                n: 4,
+            }
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"dictate","on":true}"#),
+            Command::Dictate { on: true }
+        );
+        // La clave es un `Secret`: no sale en `Debug`.
+        let key = parse(r#"{"cmd":"ai_key","provider":"openai","key":"sk-clave-larga"}"#);
+        assert_eq!(
+            key,
+            Command::AiKey {
+                provider: "openai".into(),
+                key: Secret("sk-clave-larga".into()),
+            }
+        );
+        let debug = format!("{key:?}");
+        assert!(!debug.contains("sk-clave-larga"), "{debug}");
+    }
+
+    #[test]
+    fn ai_events_serialize() {
+        let json = |e: Event| serde_json::to_string(&e).unwrap();
+        assert_eq!(
+            json(Event::AiDelta {
+                id: 7,
+                text: "Ho".into()
+            }),
+            r#"{"ev":"ai_delta","id":7,"text":"Ho"}"#
+        );
+        assert_eq!(
+            json(Event::AiDone {
+                id: 7,
+                engine: "local".into(),
+                text: "Hola".into(),
+                error: String::new(),
+            }),
+            r#"{"ev":"ai_done","id":7,"engine":"local","text":"Hola","error":""}"#
+        );
+        assert_eq!(
+            json(Event::AiStatus {
+                ollama: "ok".into(),
+                models: vec!["llama3.2:3b".into()],
+                cloud: "sin_clave".into(),
+                provider: "anthropic".into(),
+                images: false,
+            }),
+            r#"{"ev":"ai_status","ollama":"ok","models":["llama3.2:3b"],"cloud":"sin_clave","provider":"anthropic","images":false}"#
+        );
+        assert_eq!(
+            json(Event::AiKey {
+                provider: "openai".into(),
+                saved: true,
+                last4: "w9Zq".into(),
+                error: String::new(),
+            }),
+            r#"{"ev":"ai_key","provider":"openai","saved":true,"last4":"w9Zq","error":""}"#
+        );
+        assert_eq!(
+            json(Event::AiTest {
+                engine: "local".into(),
+                ok: true,
+                ms: 840,
+                error: String::new(),
+            }),
+            r#"{"ev":"ai_test","engine":"local","ok":true,"ms":840,"error":""}"#
+        );
+        assert_eq!(
+            json(Event::AiImage {
+                id: 2,
+                state: "listo".into(),
+                paths: vec!["/f/ia-20261225-101500-1.png".into()],
+                error: String::new(),
+            }),
+            r#"{"ev":"ai_image","id":2,"state":"listo","paths":["/f/ia-20261225-101500-1.png"],"error":""}"#
+        );
+        assert_eq!(
+            json(Event::Dictate {
+                state: "escuchando".into(),
+                level: 0.5,
+                text: String::new(),
+                error: String::new(),
+            }),
+            r#"{"ev":"dictate","state":"escuchando","level":0.5,"text":"","error":""}"#
         );
     }
 }

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::ai::{self, AiMsg, AskReq, image::ImageReq};
 use crate::color::{self, Style};
 use crate::compositor::{self, Env, Keyboard, Kind, Output, State, Window};
 use crate::config::display::{self, DisplayMsg};
@@ -267,8 +268,19 @@ pub fn palette_event(seeds: Vec<(f64, f64)>, seed: usize, style: Style, dark: bo
     }
 }
 
-/// Semillas ya extraídas, por ruta.
+/// Semillas ya extraídas, por ruta y fecha (ver `seeds_key`).
 pub(crate) type Seeds = HashMap<String, Vec<(f64, f64)>>;
+
+/// La clave de una imagen en `Seeds`: su ruta y su fecha, así una que se rehízo en el mismo
+/// lugar (la miniatura de un video que cambió) se vuelve a leer.
+pub(crate) fn seeds_key(path: &str) -> String {
+    let when = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!("{path}\u{0}{when}")
+}
 
 /// Lo que contesta un pedido de paleta.
 pub(crate) struct Answer {
@@ -277,6 +289,8 @@ pub(crate) struct Answer {
     pub(crate) seeds: Vec<(f64, f64)>,
     /// La paleta, también para los temas y la pantalla de inicio.
     pub(crate) pal: Pal,
+    /// La imagen de la que salió: la del pedido, o el primer cuadro de un fondo animado.
+    pub(crate) path: Option<String>,
 }
 
 impl Answer {
@@ -298,20 +312,23 @@ struct Sinks {
 
 /// Con el motor matugen y una imagen, los colores los calcula matugen (`which` lo
 /// busca); si falla, se avisa y se usa la paleta de Smooty. Las semillas siempre son
-/// las de Smooty.
+/// las de Smooty. De un fondo animado se mira su primer cuadro (`thumbs`); sin él, va el
+/// color del pedido.
 pub(crate) fn answer_palette(
     seeds: &mut Seeds,
-    request: PaletteRequest,
+    mut request: PaletteRequest,
     which: &dyn Fn(&str) -> Option<PathBuf>,
+    thumbs: &wallpapers::Thumbs,
 ) -> Result<Answer, String> {
+    request.path = request.path.and_then(|path| thumbs.still(&path));
     let style = Style::parse(&request.style);
     let found = match &request.path {
         None => vec![(request.hue, request.chroma)],
-        Some(path) => match seeds.get(path) {
+        Some(path) => match seeds.get(&seeds_key(path)) {
             Some(found) => found.clone(),
             None => {
                 let found = image_seeds(path)?;
-                seeds.insert(path.clone(), found.clone());
+                seeds.insert(seeds_key(path), found.clone());
                 found
             }
         },
@@ -326,6 +343,7 @@ pub(crate) fn answer_palette(
                     warning: None,
                     seeds: found,
                     pal,
+                    path: request.path,
                 });
             }
             Err(msg) => warning = Some(Event::error_from(PALETTE, format!("matugen: {msg}"))),
@@ -337,6 +355,7 @@ pub(crate) fn answer_palette(
         warning,
         seeds: found,
         pal,
+        path: request.path,
     })
 }
 
@@ -349,8 +368,14 @@ fn spawn_palettes<W: Write + Send + 'static>(
     sinks: Sinks,
 ) -> (mpsc::Sender<PaletteRequest>, JoinHandle<()>) {
     let path = shared.env.get("PATH").cloned();
+    let thumbs = wallpapers::Thumbs::new(&shared.env);
     spawn_palettes_with(shared, sinks, move |seeds, request| {
-        answer_palette(seeds, request, &|prog| cmd::which(prog, path.as_deref()))
+        answer_palette(
+            seeds,
+            request,
+            &|prog| cmd::which(prog, path.as_deref()),
+            &thumbs,
+        )
     })
 }
 
@@ -383,7 +408,6 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
     let worker = thread::spawn(move || {
         let mut seeds = Seeds::new();
         for request in rx {
-            let path = request.path.clone();
             let event = shielded(
                 &mut seeds,
                 Seeds::new,
@@ -400,7 +424,7 @@ fn spawn_palettes_with<W: Write + Send + 'static>(
                     let _ = sinks.cursor.send(CursorMsg::Palette(answer.pal.clone()));
                     let _ = sinks.greeter.send(GreeterMsg::Palette {
                         pal: answer.pal,
-                        path,
+                        path: answer.path,
                     });
                     Ok(event)
                 },
@@ -590,6 +614,16 @@ fn spawn_web<W: Write + Send + 'static>(shared: Arc<Shared<W>>) -> mpsc::Sender<
     tx
 }
 
+/// Atiende los pedidos de IA en un hilo propio (cada pedido en el suyo).
+fn spawn_ai<W: Write + Send + 'static>(
+    shared: Arc<Shared<W>>,
+) -> (mpsc::Sender<AiMsg>, JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel::<AiMsg>();
+    let env = shared.env.clone();
+    let worker = thread::spawn(move || ai::worker(env, rx, Arc::new(move |e| shared.emit(&e))));
+    (tx, worker)
+}
+
 /// Atiende al compositor y a los pedidos que llegan por `input`, uno por línea, y
 /// escribe los eventos en `out`. Termina cuando se cierra `input`.
 pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + Send + 'static) {
@@ -639,6 +673,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     let (ruido, ruido_worker) = spawn_worker(shared.clone(), ruido::worker);
     let (walls, wall_worker) = spawn_worker(shared.clone(), wallpapers::worker);
     let webs = spawn_web(shared.clone());
+    let (ais, ai_worker) = spawn_ai(shared.clone());
     // No se espera al cerrar: a lo sumo deja una imagen a medio leer.
     let (previews, _) = spawn_worker(shared.clone(), preview::worker);
     let mut feeds = Feeds::new(emit.clone());
@@ -743,6 +778,9 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::ClipPin { id, pinned } => {
                 let _ = clips.send(ClipMsg::Pin { id, pinned });
             }
+            Command::ClipText { id, pinned } => {
+                let _ = clips.send(ClipMsg::Text { id, pinned });
+            }
             Command::Rec {
                 on: true,
                 output,
@@ -810,6 +848,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                 let _ = ruido.send(RuidoMsg::Set(on));
             }
             Command::WallpaperDir { path } => {
+                let _ = ais.send(AiMsg::Dir(path.clone()));
                 let _ = webs.send(WebMsg::Dir(path.clone()));
                 let _ = walls.send(WallMsg::Dir(path));
             }
@@ -843,6 +882,51 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
                     ext,
                 }));
             }
+            Command::AiAsk {
+                id,
+                task,
+                messages,
+                system,
+                json,
+            } => {
+                let _ = ais.send(AiMsg::Ask(AskReq {
+                    id,
+                    task,
+                    messages,
+                    system,
+                    json,
+                }));
+            }
+            Command::AiCancel { id } => {
+                let _ = ais.send(AiMsg::Cancel(id));
+            }
+            Command::AiStatus => {
+                let _ = ais.send(AiMsg::Status);
+            }
+            Command::AiKey { provider, key } => {
+                let _ = ais.send(AiMsg::Key { provider, key });
+            }
+            Command::AiTest { engine } => {
+                let _ = ais.send(AiMsg::Test(engine));
+            }
+            Command::AiImage {
+                id,
+                prompt,
+                w,
+                h,
+                n,
+            } => {
+                let _ = ais.send(AiMsg::Image(ImageReq {
+                    id,
+                    prompt,
+                    w,
+                    h,
+                    n,
+                }));
+            }
+            Command::Dictate { on } => {
+                let _ = ais.send(AiMsg::Dictate(on));
+            }
             Command::GreeterSync { look } => {
                 let _ = greeters.send(GreeterMsg::Sync(look));
             }
@@ -865,7 +949,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     feeds.stop_all();
     drop((
         palettes, networks, nights, weathers, clips, recs, bright, feeds, configs, displays,
-        logind, ruido, walls, previews, webs,
+        logind, ruido, walls, previews, webs, ais,
     ));
     // Se contestan las paletas que quedaban antes de cerrar la salida. El hilo de
     // paletas tiene su copia de los canales de temas y de la pantalla de inicio: recién
@@ -876,7 +960,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
     // vigía, el de grabación la para y guarda el archivo (puede tardar 5 s), el de la
     // pantalla vuelve atrás lo que no se confirmó, el de la configuración sale de la
     // captura de teclas, el del ruido cierra su `pipewire` y el de logind suelta el
-    // inhibidor. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
+    // inhibidor; el de IA cancela lo que quedaba y para el dictado. Los de red y clima no se esperan (conectarse puede tardar 30 s): lo
     // que emitan después se descarta.
     for worker in [
         night_worker,
@@ -890,6 +974,7 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
         logind_worker,
         ruido_worker,
         wall_worker,
+        ai_worker,
     ] {
         let _ = worker.join();
     }
@@ -1035,7 +1120,12 @@ mod tests {
         if request.path.as_deref() == Some("pánico") {
             panic!("se rompió todo");
         }
-        answer_palette(seeds, request, &nothing)
+        answer_palette(
+            seeds,
+            request,
+            &nothing,
+            &wallpapers::Thumbs::new(&Env::new()),
+        )
     }
 
     /// Los canales de temas y de la pantalla de inicio, con sus receptores.
@@ -1118,6 +1208,76 @@ mod tests {
             Ok(ThemeMsg::Palette(pal)) => assert_eq!(pal.roles, None),
             other => panic!("temas recibió {other:?}"),
         }
+    }
+
+    #[test]
+    fn animated_wallpaper_colors_come_from_its_first_frame() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = Env::from([("HOME".into(), tmp.path().display().to_string())]);
+        let thumbs = wallpapers::Thumbs::new(&env);
+        let video = tmp.path().join("mar.mp4");
+        std::fs::write(&video, b"").unwrap();
+        let video = video.to_str().unwrap();
+        // Sin miniatura (y sin ffmpeg): los colores del tema que viene en el pedido.
+        let mut seeds = Seeds::new();
+        let answer = answer_palette(&mut seeds, request(Some(video)), &nothing, &thumbs).unwrap();
+        assert_eq!(answer.seeds, [(302.0, 0.14)]);
+        assert_eq!(answer.path, None);
+        // Con la miniatura: los suyos, y es lo que va a la pantalla de inicio.
+        let thumb = thumbs.path(video);
+        std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../shell/tests/fixtures/cian.png"
+            ),
+            &thumb,
+        )
+        .unwrap();
+        let answer = answer_palette(&mut seeds, request(Some(video)), &nothing, &thumbs).unwrap();
+        let (hue, chroma) = answer.seeds[0];
+        assert!(
+            (150.0..230.0).contains(&hue) && chroma > 0.05,
+            "{hue} {chroma}"
+        );
+        assert_eq!(answer.path.as_deref(), thumb.to_str());
+        // Si la miniatura se vuelve a hacer (el video cambió), los colores son los nuevos.
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../shell/tests/fixtures/magenta.png"
+            ),
+            &thumb,
+        )
+        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&thumb)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(60))
+            .unwrap();
+        let answer = answer_palette(&mut seeds, request(Some(video)), &nothing, &thumbs).unwrap();
+        let (hue, _) = answer.seeds[0];
+        assert!(!(150.0..230.0).contains(&hue), "{hue}");
+        // Un GIF sin ffmpeg: su primer cuadro (rojo).
+        let gif = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shell/tests/fixtures/animado.gif"
+        );
+        let answer = answer_palette(&mut seeds, request(Some(gif)), &nothing, &thumbs).unwrap();
+        let (hue, chroma) = answer.seeds[0];
+        assert!(
+            !(50.0..=340.0).contains(&hue) && chroma > 0.1,
+            "{hue} {chroma}"
+        );
+        assert_eq!(answer.path.as_deref(), Some(gif));
+        // Una imagen va tal cual.
+        let salar = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shell/assets/fondos/salar.jpg"
+        );
+        let answer = answer_palette(&mut seeds, request(Some(salar)), &nothing, &thumbs).unwrap();
+        assert_eq!(answer.path.as_deref(), Some(salar));
     }
 
     #[test]

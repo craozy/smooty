@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Io
 import "../core"
 import "../panels"
 import "../widgets"
@@ -85,5 +86,23 @@ TestCase {
         compare(Quickshell.ejecutado, [data.cmd]);
         // Cierra después de correr el comando.
         compare(caso.cierres, [1]);
+    }
+
+    // Con un apagado programado por el asistente, arriba se ve a qué hora y se puede cancelar.
+    function test_scheduled_shutdown_card() {
+        const tarjeta = findChild(apagar, "programado");
+        verify(tarjeta);
+        verify(!tarjeta.visible);
+        Ia.apagado = new Date(2026, 11, 25, 21, 30).getTime();
+        verify(tarjeta.visible);
+        compare(findChild(apagar, "programado-texto").text, "Se apaga a las 21:30");
+        const cancelar = Stub.procesos.find(p => p.objectName === "cancelar-apagado");
+        cancelar.running = false;
+        waitForRendering(apagar);
+        mouseClick(findChild(apagar, "programado-cancelar"));
+        verify(cancelar.running);
+        compare(cancelar.command, ["shutdown", "-c"]);
+        compare(Ia.apagado, 0);
+        verify(!tarjeta.visible);
     }
 }

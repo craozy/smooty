@@ -11,9 +11,9 @@ const clean = raw => plain(C.sanitize(raw));
 test('def_has_the_prototype_values', () => {
     assert.equal(def.barra, 'islas');
     assert.equal(def.espacios, 5);
-    assert.deepEqual(def.mods, { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] });
+    assert.deepEqual(def.mods, { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'ctl', 'bell', 'set'] });
     assert.deepEqual(plain(C.ZONES), ['izq', 'cen', 'der']);
-    assert.equal(C.MO_KEYS.length, 13);
+    assert.equal(C.MO_KEYS.length, 14);
 });
 
 test('sanitize_defaults_on_garbage', () => {
@@ -76,7 +76,15 @@ test('th_is_the_prototype_theme_table', () => {
     const html = readFileSync(new URL('../../docs/prototipo/smooty.html', import.meta.url), 'utf8');
     const proto = vm.runInNewContext(`(${html.match(/^const TH=(\{.*?\});/m)[1]})`);
     assert.deepEqual(plain(C.TH), plain(proto));
-    assert.deepEqual(plain(C.ENUMS.tema), Object.keys(plain(C.TH)));
+    // Más el de la paleta por descripción.
+    assert.deepEqual(plain(C.ENUMS.tema), [...Object.keys(plain(C.TH)), 'ia']);
+});
+
+test('ia_palette_is_a_name_a_hue_and_a_chroma', () => {
+    assert.deepEqual(def.iaPal, []);
+    assert.deepEqual(clean({ iaPal: ['Lavanda', 295, 0.13] }).iaPal, ['Lavanda', 295, 0.13]);
+    for (const bad of [null, 'x', ['Lavanda', 295], ['', 295, 0.1], ['x', 400, 0.1], ['x', 10, 0.5], ['x', '10', 0.1], [3, 10, 0.1], ['x'.repeat(41), 10, 0.1]])
+        assert.deepEqual(clean({ iaPal: bad }).iaPal, [], JSON.stringify(bad));
 });
 
 test('sanitize_fondo_propio_is_a_string', () => {
@@ -100,7 +108,7 @@ test('leer_marks_a_broken_file_without_defaults', () => {
 });
 
 test('leer_sanitizes_and_keeps_unsaved_changes', () => {
-    assert.deepEqual(plain(C.leer('{"alto": 44, "rebote": 70}', {})), { roto: false, c: { ...def, alto: 44, rebote: 70 } });
+    assert.deepEqual(plain(C.leer('{"alto": 44, "rebote": 70}', {})), { roto: false, c: { ...def, alto: 44, rebote: 70 }, migrado: true });
     // Lo cambiado con set() y todavía sin guardar le gana a lo del disco.
     const r = plain(C.leer('{"alto": 44, "rebote": 70}', { rebote: 20, escala: 900 }));
     assert.deepEqual(r.c, { ...def, alto: 44, rebote: 20, escala: 130 });
@@ -153,7 +161,51 @@ test('stage_four_defaults', () => {
         assert.equal(clean({ [k]: 'x' })[k], 'x', k);
         assert.equal(clean({ [k]: 3 })[k], '', k);
     }
-    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+    assert.deepEqual(Object.keys(C.COMPOUND).sort(), ['atajos', 'favoritos', 'fondosEspacio', 'ia', 'iaPal', 'mudas', 'pantallas', 'plantillas', 'sinLinea', 'temas']);
+});
+
+test('per_workspace_wallpaper_keys', () => {
+    // De fábrica todos los espacios usan el mismo.
+    assert.equal(def.porEspacio, 'no');
+    assert.deepEqual(def.fondosEspacio, {});
+    assert.deepEqual(plain(C.ENUMS.porEspacio), ['no', 'si']);
+    assert.equal(clean({ porEspacio: 'si' }).porEspacio, 'si');
+    assert.equal(clean({ porEspacio: true }).porEspacio, 'no');
+    // Espacio (de 1 a 99) → fondo de fábrica por su nombre o ruta de una imagen.
+    const ok = { 1: 'salar', 2: '/home/x/mar.png', 10: '~/Fondos/a.jpg' };
+    assert.deepEqual(clean({ fondosEspacio: ok }).fondosEspacio, { 1: 'salar', 2: '/home/x/mar.png', 10: '~/Fondos/a.jpg' });
+    const malos = { 0: 'salar', '-1': 'salar', x: 'salar', '01': 'salar', 100: 'salar', 3: '', 4: 7, 5: null, 6: ['a'] };
+    assert.deepEqual(clean({ fondosEspacio: { ...malos, 7: 'noche' } }).fondosEspacio, { 7: 'noche' });
+    assert.deepEqual(clean({ fondosEspacio: { 8: 'x'.repeat(4097) } }).fondosEspacio, {});
+    for (const bad of [null, 'a', 3, ['salar']]) assert.deepEqual(clean({ fondosEspacio: bad }).fondosEspacio, {}, JSON.stringify(bad));
+});
+
+test('animated_wallpaper_pause_key', () => {
+    // De fábrica se pausan con una ventana en pantalla completa.
+    assert.equal(def.pausaAnimados, 'completa');
+    assert.deepEqual(plain(C.ENUMS.pausaAnimados), ['completa', 'ventana', 'nunca']);
+    assert.equal(clean({ pausaAnimados: 'nunca' }).pausaAnimados, 'nunca');
+    assert.equal(clean({ pausaAnimados: 'siempre' }).pausaAnimados, 'completa');
+});
+
+test('web_favourites_key', () => {
+    assert.deepEqual(def.favoritos, []);
+    const fav = (id, extra) => ({ source: 'wallhaven', id, title: '', query: 'mar', thumb: 'https://th.wallhaven.cc/lg/' + id + '.jpg', full: 'https://w.wallhaven.cc/full/' + id + '.png', w: 3840, h: 2160, ext: 'png', ...extra });
+    assert.deepEqual(clean({ favoritos: [fav('a1'), fav('b2')] }).favoritos, [fav('a1'), fav('b2')]);
+    // Solo lo conocido; sin título ni búsqueda, vacíos.
+    const { title, query, ...sin } = fav('c3');
+    assert.deepEqual(clean({ favoritos: [{ ...sin, otra: 1 }] }).favoritos, [fav('c3', { query: '' })]);
+    assert.deepEqual(clean({ favoritos: [fav('c3', { title: 3, query: null })] }).favoritos, [fav('c3', { query: '' })]);
+    const malos = [
+        fav('d', { id: '' }), fav('d', { id: '../x' }), fav('d', { source: '' }), fav('d', { thumb: '' }),
+        fav('d', { full: 'file:///etc/passwd' }), fav('d', { w: 0 }), fav('d', { h: 1.5 }), fav('d', { ext: 'exe' }),
+        null, 'a1'
+    ];
+    for (const m of malos) assert.deepEqual(clean({ favoritos: [m] }).favoritos, [], JSON.stringify(m));
+    // Sin repetir (el primero gana) y hasta 200.
+    assert.deepEqual(clean({ favoritos: [fav('a1'), fav('a1', { w: 1920 })] }).favoritos, [fav('a1')]);
+    assert.equal(clean({ favoritos: Array.from({ length: 205 }, (_, i) => fav('f' + i)) }).favoritos.length, 200);
+    for (const bad of [null, 'a', { a: 1 }]) assert.deepEqual(clean({ favoritos: bad }).favoritos, [], JSON.stringify(bad));
 });
 
 test('sanitize_compound_keys', () => {
@@ -319,4 +371,52 @@ test('rotation_keys', () => {
         assert.deepEqual([r.rotar, r.cada, r.orden, r.rotado], ['no', '60', 'azar', 0], JSON.stringify(raw));
     }
     assert.equal(clean({ rotado: 1798000000000.7 }).rotado, 1798000000001);
+});
+
+// Inteligencia artificial: lo de Ajustes, sin claves.
+test('ia_defaults_are_the_plan_ones', () => {
+    assert.deepEqual(def.ia, {
+        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: '',
+        privCaptura: 1, privClip: 1, privAvisos: 1, whisper: 'base',
+        funciones: { asistente: 1, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
+    });
+    assert.equal(def.iaMig, 1);
+});
+
+test('ia_is_cleaned_key_by_key', () => {
+    assert.deepEqual(clean({ ia: null }).ia, def.ia);
+    assert.deepEqual(clean({ ia: 'x' }).ia, def.ia);
+    const c = clean({ ia: { motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-6.2-sol', privClip: 0, whisper: 'small', funciones: { asistente: 0, raro: 1 }, clave: 'sk-secreta' } });
+    assert.deepEqual(c.ia, {
+        motor: 'nube', modeloLocal: 'mistral:7b', proveedor: 'openai', modeloNube: 'gpt-6.2-sol',
+        privCaptura: 1, privClip: 0, privAvisos: 1, whisper: 'small',
+        funciones: { asistente: 0, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
+    });
+    // Nada de claves ni de valores raros.
+    const bad = clean({ ia: { motor: 'x', modeloLocal: 'a b', proveedor: 'yo', modeloNube: 'con espacio', privCaptura: 2, whisper: 'large', funciones: { lanzador: '1' } } }).ia;
+    assert.deepEqual(bad, def.ia);
+    // Sin modelo de la nube (vacío), el de fábrica del núcleo; los de OpenRouter llevan '/'.
+    for (const p of ['openai', 'gemini', 'openrouter'])
+        assert.equal(clean({ ia: { proveedor: p } }).ia.modeloNube, '', p);
+    assert.equal(clean({ ia: { proveedor: 'openrouter', modeloNube: 'openai/gpt-6.2-sol' } }).ia.modeloNube, 'openai/gpt-6.2-sol');
+    assert.equal(clean({ ia: { modeloLocal: 'x'.repeat(101) } }).ia.modeloLocal, 'llama3.2:3b');
+});
+
+// El asistente se suma una vez a la barra de quien ya tenía la suya guardada.
+test('assistant_joins_an_older_bar_once', () => {
+    const viejo = JSON.stringify({ mods: { izq: ['run'], cen: ['clock'], der: ['ctl', 'set'] } });
+    const r = plain(C.leer(viejo, {}));
+    assert.deepEqual(r.c.mods, { izq: ['run'], cen: ['clock'], der: ['ia', 'ctl', 'set'] });
+    assert.equal(r.c.iaMig, 1);
+    // Recién migrado hay que guardarlo, para que no se repita.
+    assert.equal(r.migrado, true);
+    assert.equal(plain(C.leer(JSON.stringify(r.c), {})).migrado, false);
+    assert.equal(plain(C.leer('{"iaMig": 1}', {})).migrado, false);
+    // Si ya estaba, no se repite; si se sacó después, no vuelve.
+    assert.deepEqual(plain(C.leer(JSON.stringify({ mods: { izq: ['ia'], cen: [], der: ['set'] } }), {})).c.mods, { izq: ['ia'], cen: [], der: ['set'] });
+    assert.deepEqual(plain(C.leer(JSON.stringify({ iaMig: 1, mods: { izq: [], cen: [], der: ['set'] } }), {})).c.mods, { izq: [], cen: [], der: ['set'] });
+    // Los módulos que la persona cambió antes de leer ganan.
+    assert.deepEqual(plain(C.leer(viejo, { mods: { izq: [], cen: [], der: ['set'] } })).c.mods, { izq: [], cen: [], der: ['set'] });
+    // Un config.json nuevo ya lo trae.
+    assert.deepEqual(plain(C.leer('{}', {})).c.mods, def.mods);
 });

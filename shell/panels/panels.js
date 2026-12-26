@@ -14,11 +14,12 @@ var DF = {
     ctl: { s: '#p-ctl', w: 27, a: 'r', file: 'Control.qml' },
     notes: { s: '#p-bell', w: 26, a: 'r', file: 'Notes.qml' },
     toast: { s: '#p-bell', w: 25, a: 'r', file: 'Toast.qml', tr: 5000 },
-    pow: { s: '#p-pow', w: 19, a: 'r', file: 'PowerPanel.qml' }
+    pow: { s: '#p-pow', w: 19, a: 'r', file: 'PowerPanel.qml' },
+    ai: { s: '#p-ai', w: 30, a: 'r', file: 'Asistente.qml' }
 };
 
 // Otros nombres que se aceptan por IPC.
-var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip' };
+var ALIAS = { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai' };
 
 function has(o, k) {
     return Object.prototype.hasOwnProperty.call(o, k);
@@ -41,5 +42,5 @@ function duration(name, c) {
 
 // Los paneles donde se escribe apenas se abren: con ellos la barra pide todo el teclado.
 function typing(name) {
-    return name === 'run' || name === 'clip';
+    return name === 'run' || name === 'clip' || name === 'ai';
 }

@@ -1,0 +1,31 @@
+{
+  "created": 1766656800,
+  "background": "opaque",
+  "data": [
+    {
+      "b64_json": "iVBORw0KGgoAAAANSUhEUgAAACAAAAASCAIAAAC1qksFAAAAH0lEQVR4nGM4oaFBU8QwasGoBaMWjFowasGoBfSwAABSzHYfL9sugQAAAABJRU5ErkJggg==",
+      "revised_prompt": "Un faro en un acantilado al atardecer"
+    },
+    {
+      "b64_json": "iVBORw0KGgoAAAANSUhEUgAAACAAAAASCAIAAAC1qksFAAAAH0lEQVR4nGPQ0DhBU8QwasGoBaMWjFowasGoBfSwAACCn3Yfj/XQhgAAAABJRU5ErkJggg==",
+      "revised_prompt": "Un faro en un acantilado al atardecer"
+    }
+  ],
+  "model": "gpt-image-2.6-flare",
+  "output_format": "png",
+  "quality": "auto",
+  "size": "3840x2160",
+  "usage": {
+    "input_tokens": 14,
+    "input_tokens_details": {
+      "image_tokens": 0,
+      "text_tokens": 14
+    },
+    "output_tokens": 6240,
+    "total_tokens": 6254,
+    "output_tokens_details": {
+      "image_tokens": 6240,
+      "text_tokens": 0
+    }
+  }
+}

@@ -1,5 +1,6 @@
 //! Núcleo de Smooty.
 
+pub mod ai;
 pub mod color;
 pub mod compositor;
 pub mod config;

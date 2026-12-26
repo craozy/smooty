@@ -59,10 +59,34 @@ function patterns(lang) {
                 re: new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\d\}/g, '([\\s\\S]+?)') + '$'),
                 // Qué {n} es cada grupo.
                 order: (k.match(/\{\d\}/g) || []).map(m => Number(m[1])),
-                to: DICT[lang][k]
+                to: DICT[lang][k],
+                // Empieza con lo que cambia: eso no puede tragarse una oración de antes.
+                lead: k[0] === '{',
+                // Cuántas oraciones tiene.
+                n: sentences(k, '.').length
             }));
     }
     return _patterns[lang];
+}
+
+// La traducción de `text` entero, si es un texto conocido o uno con partes que cambian (que
+// también se traducen); null si no. `n`, si va, es cuántas oraciones tiene que tener el texto
+// conocido.
+function whole(lang, text, n) {
+    const exact = find(lang, text);
+    if (exact !== null)
+        return n === undefined || sentences(text, '.').length === n ? exact : null;
+    for (const p of patterns(lang)) {
+        if (n !== undefined && p.n !== n)
+            continue;
+        const m = p.re.exec(text);
+        if (!m || (p.lead && sentences(m[1], '.').length > 1))
+            continue;
+        const args = [];
+        p.order.forEach((k, i) => args[k] = message(lang, m[i + 1]));
+        return fill(p.to, args);
+    }
+    return null;
 }
 
 // Un mensaje que ya llega armado en español, como los del núcleo. Las partes que cambian (un
@@ -71,22 +95,64 @@ function patterns(lang) {
 function message(lang, text) {
     if (!text || !DICT[lang])
         return text;
-    const exact = find(lang, text);
-    if (exact !== null)
-        return exact;
     for (const joint of ['\n', '; ']) {
-        if (text.indexOf(joint) >= 0)
+        if (find(lang, text) === null && text.indexOf(joint) >= 0)
             return text.split(joint).map(part => message(lang, part)).join(joint);
     }
-    for (const p of patterns(lang)) {
-        const m = p.re.exec(text);
-        if (m) {
-            const args = [];
-            p.order.forEach((n, i) => args[n] = message(lang, m[i + 1]));
-            return fill(p.to, args);
+    const w = whole(lang, text);
+    if (w !== null)
+        return w;
+    // Las colas que agrega el núcleo ("O cambiá el motor…", "Para usar la nube…") se reconocen
+    // aunque lo de antes no termine en punto (un error de la nube, por ejemplo).
+    for (const re of TAILS) {
+        const m = re.exec(text);
+        if (m)
+            return message(lang, m[1]) + ' ' + message(lang, m[2]);
+    }
+    // Varias oraciones unidas con espacios (como "Sin motor" del núcleo): de cada lugar, la tira
+    // más larga de oraciones que sea un texto conocido (hay de dos oraciones), si no una sola.
+    const parts = sentences(text, '.');
+    if (parts.length > 1) {
+        const out = [];
+        for (let i = 0; i < parts.length;) {
+            let j = parts.length;
+            let t = null;
+            for (; j > i + 1; j--) {
+                t = whole(lang, parts.slice(i, j).join(' '), j - i);
+                if (t !== null)
+                    break;
+            }
+            out.push(t !== null ? t : message(lang, parts[i]));
+            i = t !== null ? j : i + 1;
+        }
+        return out.join(' ');
+    }
+    // Una oración con un motivo después de los dos puntos.
+    const colon = sentences(text, ':');
+    if (colon.length > 1)
+        return colon.map(part => message(lang, part)).join(' ');
+    return text;
+}
+
+// Lo de antes (que no termina en punto) y la cola.
+var TAILS = [
+    /^(.*[^.]) (O cambiá el motor a Automático o (?:Nube|Local) en .+\.)$/,
+    /^(.*[^.]) (Para usar la nube, apagá su privacidad en .+\.)$/
+];
+
+// `text` partido después de cada `mark` seguido de un espacio y una mayúscula o «; cada parte
+// conserva su signo.
+function sentences(text, mark) {
+    const out = [];
+    let from = 0;
+    for (let i = 0; i + 2 < text.length; i++) {
+        if (text[i] === mark && text[i + 1] === ' ' && /[A-ZÁÉÍÓÚÑ¿«]/.test(text[i + 2])) {
+            out.push(text.slice(from, i + 1));
+            from = i + 2;
         }
     }
-    return text;
+    out.push(text.slice(from));
+    return out;
 }
 
 // Una combinación de teclas (`Super + Mayús + Espacio`) para mostrar. En la configuración

@@ -16,6 +16,9 @@ Item {
     readonly property url source: path ? "file://" + path.split("/").map(encodeURIComponent).join("/") : ""
     readonly property url shown: current.source
     readonly property bool shownReady: current.status === Image.Ready
+    // La de `path` no se pudo leer (todavía no está, por ejemplo): se ve la de antes.
+    readonly property bool failed: _fallo
+    property bool _fallo: false
     // Radio actual y final (150vmax) del círculo.
     property real radius: 0
     readonly property real maxRadius: 1.5 * Math.max(width, height)
@@ -45,17 +48,28 @@ Item {
         next.source = "";
     }
 
-    onSourceChanged: {
+    // Vuelve a intentar con la de `path` si no se pudo leer.
+    function reload() {
+        if (_fallo)
+            _cargar();
+    }
+
+    function _cargar() {
         grow.stop();
         radius = 0;
+        _fallo = false;
         // Se vacía siempre: entre dos imágenes ya cargadas `status` no cambiaría.
         next.source = "";
         // Sin nada a la vista todavía, no hay desde qué hacer la transición.
-        if (current.status !== Image.Ready)
+        if (current.status !== Image.Ready) {
+            current.source = "";
             current.source = source;
-        else
+        } else {
             next.source = source;
+        }
     }
+
+    onSourceChanged: _cargar()
 
     onStillChanged: {
         if (still && grow.running)
@@ -71,6 +85,8 @@ Item {
         onStatusChanged: {
             if (status === Image.Ready && root.radius > 0)
                 root._soltar();
+            else if (status === Image.Error)
+                root._fallo = true;
         }
     }
 
@@ -88,8 +104,10 @@ Item {
             onStatusChanged: {
                 if (status === Image.Ready && String(source) !== "")
                     root._empezar();
-                else if (status === Image.Error)
+                else if (status === Image.Error) {
                     source = "";
+                    root._fallo = true;
+                }
             }
         }
     }

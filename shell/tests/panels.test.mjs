@@ -11,7 +11,7 @@ const html2 = readFileSync(new URL('../../docs/prototipo/notch-y-fondos.html', i
 
 test('df_matches_prototype', () => {
     // Las `f` del prototipo son funciones: se sacan antes de evaluar.
-    const src = html.match(/^const DF=(\{.*?\});$/m)[1].replace(/,f:\w+/g, '');
+    const src = html.match(/^const DF=(\{.*?\});$/m)[1].replace(/,f:\w+/g, '').replace(/,after:\w+/g, '');
     const proto = new Function(`return (${src})`)();
     // El selector de fondos es de otro prototipo.
     const fondos = html2.match(/fondos:(\{s:[^}]*\})/)[1].replace(/,f:\w+/g, '').replace(/,after:.*(?=\})/, '');
@@ -26,13 +26,15 @@ test('df_matches_prototype', () => {
     }
     assert.deepEqual(Object.fromEntries(Object.entries(df).map(([k, d]) => [k, d.file])), {
         dash: 'Dash.qml', run: 'Launcher.qml', clip: 'Clip.qml', osd: 'Osd.qml', music: 'MusicPanel.qml', ctl: 'Control.qml',
-        notes: 'Notes.qml', toast: 'Toast.qml', pow: 'PowerPanel.qml', fondos: '../wallpapers/Selector.qml', clima: 'WeatherPanel.qml'
+        notes: 'Notes.qml', toast: 'Toast.qml', pow: 'PowerPanel.qml', fondos: '../wallpapers/Selector.qml', clima: 'WeatherPanel.qml',
+        ai: 'Asistente.qml'
     });
 });
 
 test('resolve_alias_and_unknown', () => {
     for (const k of Object.keys(plain(P.DF))) assert.equal(P.resolve(k), k);
-    assert.deepEqual(plain(P.ALIAS), { energia: 'pow', lanzador: 'run', portapapeles: 'clip' });
+    assert.deepEqual(plain(P.ALIAS), { energia: 'pow', lanzador: 'run', portapapeles: 'clip', asistente: 'ai', ia: 'ai' });
+    assert.equal(P.resolve('asistente'), 'ai');
     assert.equal(P.resolve('energia'), 'pow');
     assert.equal(P.resolve('lanzador'), 'run');
     assert.equal(P.resolve('portapapeles'), 'clip');
@@ -47,9 +49,10 @@ test('duration_uses_tn', () => {
     for (const k of ['dash', 'run', 'clip', 'music', 'ctl', 'notes', 'pow', 'fondos', 'clima', 'nada']) assert.equal(P.duration(k, C.sanitize({})), 0, k);
 });
 
-test('typing_only_run_and_clip', () => {
+test('typing_only_run_clip_and_the_assistant', () => {
     // Solo los paneles donde se escribe enseguida piden el teclado entero.
     assert.equal(P.typing('run'), true);
     assert.equal(P.typing('clip'), true);
+    assert.equal(P.typing('ai'), true);
     for (const k of ['dash', 'osd', 'music', 'ctl', 'notes', 'toast', 'pow', 'fondos', 'clima', 'lanzador', '', 'nada']) assert.equal(P.typing(k), false, k);
 });

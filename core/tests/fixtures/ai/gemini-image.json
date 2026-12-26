@@ -1,0 +1,29 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "Ac\u00e1 ten\u00e9s un faro en un acantilado al atardecer."
+          },
+          {
+            "inlineData": {
+              "mimeType": "image/png",
+              "data": "iVBORw0KGgoAAAANSUhEUgAAACAAAAASCAIAAAC1qksFAAAAH0lEQVR4nGM4oaFBU8QwasGoBaMWjFowasGoBfSwAABSzHYfL9sugQAAAABJRU5ErkJggg=="
+            }
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 14,
+    "candidatesTokenCount": 1290,
+    "totalTokenCount": 1304
+  },
+  "modelVersion": "gemini-nano-banana-3",
+  "responseId": "x4hNaZ2kC7XcvdIP3p6CqAw"
+}

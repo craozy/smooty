@@ -5,6 +5,7 @@
 
 // Clave → [selector del prototipo, archivo].
 var MO = {
+    ia: ['#p-ai', 'AiBtn.qml'],
     run: ['#p-run', 'Run.qml'],
     tags: ['#tags', 'Tags.qml'],
     title: ['#title', 'Title.qml'],
@@ -22,6 +23,7 @@ var MO = {
 
 // Clave → [nombre, ícono], como `MO` del prototipo: lo que muestra el editor de la barra.
 var LABEL = {
+    ia: ['Asistente', 'auto_awesome'],
     run: ['Launcher', 'apps'],
     tags: ['Espacios', 'workspaces'],
     title: ['Título de ventana', 'title'],
@@ -38,12 +40,12 @@ var LABEL = {
 };
 
 // Isla → panel que abre, como el `data-open` del prototipo.
-var OPEN = { run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' };
+var OPEN = { ia: 'ai', run: 'run', clock: 'dash', sys: 'dash', mus: 'music', wea: 'clima', ctl: 'ctl', bell: 'notes', pow: 'pow' };
 
 var ZONES = ['izq', 'cen', 'der'];
 
 // Si no entra todo, se esconde en este orden.
-var FIT = ['#title', '#song', '#p-wea', '#p-lang', '#p-tray', '#p-sys', '#volp', '#cdate', '#mus', '#p-run'];
+var FIT = ['#title', '#song', '#p-wea', '#p-lang', '#p-tray', '#p-sys', '#volp', '#cdate', '#p-ai', '#mus', '#p-run'];
 
 var M3 = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 var DD = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -334,6 +336,8 @@ function trayAction(right, onlyMenu, hasMenu) {
 
 // Lo que define cómo se ve cada módulo: [estilo, opciones que cambian su ancho].
 var LOOKS = {
+    // El asistente tiene un solo aspecto.
+    ia: [],
     run: ['lanzador'],
     tags: ['tags', 'espacios'],
     title: ['titulo'],

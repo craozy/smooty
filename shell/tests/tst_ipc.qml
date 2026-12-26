@@ -47,7 +47,7 @@ TestCase {
     }
 
     function test_objetivos() {
-        compare(blancos().map(o => o.target).sort(), ["lock", "panel", "rec", "settings", "shot"]);
+        compare(blancos().map(o => o.target).sort(), ["dictate", "lock", "panel", "rec", "settings", "shot"]);
     }
 
     function test_settings_toggle_y_open() {

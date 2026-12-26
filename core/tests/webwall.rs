@@ -3,7 +3,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -13,8 +12,10 @@ use smooty_core::compositor::Env;
 /// `curl` de mentira: anota cada dirección en `curl.log` y los argumentos de cada llamada
 /// en `args.log` (separados por 0x1f, cada llamada cerrada por 0x1e), y contesta según
 /// cuál sea: la búsqueda de Wallhaven, con la fixture; una imagen, con el comienzo de un
-/// JPEG; una que se llama `co…`, con un pedazo y una falla.
+/// JPEG; una que se llama `co…`, con un pedazo y una falla. Lo que va a Ollama (el núcleo
+/// pregunta al arrancar) no es de los fondos: falla sin anotarse.
 const FAKE_CURL: &str = r#"#!/bin/sh
+case "$*" in *http://127.0.0.1:11434/*) exit 7 ;; esac
 line=$(printf '%s\037' "$@")
 printf '%s\036' "$line" >> "@DIR@/args.log"
 out=""
@@ -55,9 +56,8 @@ fn session() -> (tempfile::TempDir, Env) {
     let script = FAKE_CURL
         .replace("@DIR@", dir.path().to_str().unwrap())
         .replace("@FIXTURES@", fixtures.to_str().unwrap());
-    let curl = bin.join("curl");
-    fs::write(&curl, script).unwrap();
-    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_program(&bin.join("curl"), &script);
+    common::no_ai(&bin, false);
     let env = Env::from([
         ("HOME".to_string(), dir.path().to_str().unwrap().to_string()),
         (

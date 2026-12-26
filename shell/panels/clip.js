@@ -28,7 +28,7 @@ function look(item, t) {
 function rows(clip, q, t) {
     if (!clip)
         return [];
-    const row = pinned => item => Object.assign({ id: item.id, pinned: pinned, image: item.image }, look(item, t));
+    const row = pinned => item => Object.assign({ id: item.id, pinned: pinned, image: item.image, kind: item.kind, text: item.text }, look(item, t));
     const wanted = T.nrm(q);
     return clip.pins.map(row(true)).concat(clip.items.map(row(false)))
         .filter(r => T.nrm(r.label).includes(wanted))

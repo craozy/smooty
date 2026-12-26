@@ -6,11 +6,21 @@ var DEF = {
     barra: 'islas', costados: 'pestanas', ncolor: 'negro', nancho: 280, lente: 'no', lugar: 'arriba', abrir: 'transforma', rebote: 50, velocidad: 100, redondez: 100,
     alto: 40, separacion: 8, opacidad: 86, blur: 'si', escala: 100, letra: 'Google Sans Flex',
     fuente: 'wallpaper', fondo: 0, fondoPropio: '', semilla: 0, estilo: 'vibrante', modo: 'oscuro', tema: 'jacaranda',
+    // La paleta que armó la IA con una descripción (el tema `ia`): [nombre, tono, croma]; vacía, ninguna.
+    iaPal: [],
     calma: 'no',
     // Rotación automática de fondos: prendida, cada cuántos minutos ('dia': una vez por día), en
     // qué orden y la hora del último cambio (ms desde 1970; 0: ninguno).
     rotar: 'no', cada: '60', orden: 'azar', rotado: 0,
-    mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['mus', 'tray', 'ctl', 'bell', 'set'] },
+    // Un fondo distinto por escritorio: espacio → fondo de fábrica por su nombre o ruta de una
+    // imagen. Y los fondos de la web marcados con el corazón.
+    porEspacio: 'no', fondosEspacio: {}, favoritos: [],
+    // Cuándo se pausan los fondos animados: con una ventana en pantalla completa, con cualquier
+    // ventana en el espacio o nunca.
+    pausaAnimados: 'completa',
+    mods: { izq: ['run', 'tags', 'title'], cen: ['clock'], der: ['ia', 'mus', 'tray', 'ctl', 'bell', 'set'] },
+    // Marca de que la barra ya tiene el asistente (ver `leer`).
+    iaMig: 1,
     // Módulos vecinos que comparten isla (ver groups.js) y la línea entre ellos.
     grupos: [], divisor: 'si',
     fecha: 'si', segundos: 'no', formato: '24', tags: 'formas', cancion: 'si', volnum: 'si',
@@ -39,14 +49,24 @@ var DEF = {
     atajos: {}, teclado: '', generar: '', pantallas: {},
     ses: '', dmw: 1, dmu: 1,
     // El idioma de la shell; `idioma` es el estilo del módulo del teclado.
-    lengua: 'auto'
+    lengua: 'auto',
+    // Inteligencia artificial: los motores, la privacidad y las funciones. Las claves de API van
+    // al llavero del sistema, nunca acá. `modeloNube` vacío: el de fábrica del núcleo.
+    ia: {
+        motor: 'auto', modeloLocal: 'llama3.2:3b', proveedor: 'anthropic', modeloNube: '',
+        privCaptura: 1, privClip: 1, privAvisos: 1, whisper: 'base',
+        funciones: { asistente: 1, lanzador: 1, captura: 1, clip: 1, dictado: 1, avisos: 1, crear: 1, paleta: 1, terminal: 1 }
+    }
 };
+
+// Los proveedores de la nube.
+var PROVEEDORES = ['anthropic', 'openai', 'gemini', 'openrouter'];
 
 // Tiempos de Energía: [valor, texto], como `min` del prototipo.
 var MIN = [['nunca', 'Nunca'], ['1', '1 minuto'], ['5', '5 minutos'], ['10', '10 minutos'], ['12', '12 minutos'], ['20', '20 minutos'], ['30', '30 minutos'], ['60', '1 hora']];
 var MINUTOS = MIN.map(m => m[0]);
 
-var MO_KEYS = ['run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
+var MO_KEYS = ['ia', 'run', 'tags', 'title', 'clock', 'mus', 'sys', 'wea', 'tray', 'lang', 'ctl', 'bell', 'set', 'pow'];
 var ZONES = ['izq', 'cen', 'der'];
 
 // Claves numéricas: [mínimo, máximo] de los controles de Ajustes.
@@ -76,6 +96,7 @@ var TIMES = ['rotado'];
 // Claves con opciones fijas.
 var ENUMS = {
     zenDef: [1],
+    iaMig: [1],
     barra: ['islas', 'continua', 'notch'],
     // El notch: lo de los costados, su color y si lleva la cámara y el parlante dibujados.
     costados: ['pestanas', 'sueltos'],
@@ -91,11 +112,13 @@ var ENUMS = {
     semilla: [0, 1, 2, 3],
     estilo: ['sobrio', 'vibrante', 'intenso'],
     modo: ['oscuro', 'claro'],
-    tema: Object.keys(TH),
+    tema: Object.keys(TH).concat(['ia']),
     calma: ['si', 'no'],
     rotar: ['no', 'si'],
     cada: ['15', '30', '60', '180', 'dia'],
     orden: ['azar', 'orden'],
+    porEspacio: ['no', 'si'],
+    pausaAnimados: ['completa', 'ventana', 'nunca'],
     fecha: ['si', 'no'],
     segundos: ['si', 'no'],
     formato: ['24', '12'],
@@ -218,6 +241,80 @@ function cleanPlantillas(raw) {
         .map(p => ({ entrada: p.entrada, salida: p.salida }));
 }
 
+// Un nombre de modelo: sin espacios, de hasta 100 letras.
+function isModel(v) {
+    return typeof v === 'string' && /^[^\s\u0000-\u001f]{1,100}$/.test(v);
+}
+
+// La configuración de la IA, clave por clave; lo que no sirve, de fábrica. Lo que no es de la
+// lista (una clave de API, por ejemplo) no se guarda.
+function cleanIa(raw) {
+    const r = isObject(raw) ? raw : {}, d = DEF.ia, f = isObject(r.funciones) ? r.funciones : {};
+    const bit = (v, def) => v === 0 || v === 1 ? v : def;
+    const proveedor = PROVEEDORES.indexOf(r.proveedor) >= 0 ? r.proveedor : d.proveedor;
+    const out = {
+        motor: ['auto', 'local', 'nube'].indexOf(r.motor) >= 0 ? r.motor : d.motor,
+        modeloLocal: isModel(r.modeloLocal) ? r.modeloLocal : d.modeloLocal,
+        proveedor: proveedor,
+        modeloNube: isModel(r.modeloNube) ? r.modeloNube : '',
+        privCaptura: bit(r.privCaptura, d.privCaptura),
+        privClip: bit(r.privClip, d.privClip),
+        privAvisos: bit(r.privAvisos, d.privAvisos),
+        whisper: ['base', 'small'].indexOf(r.whisper) >= 0 ? r.whisper : d.whisper,
+        funciones: {}
+    };
+    for (const k in d.funciones)
+        out.funciones[k] = bit(f[k], d.funciones[k]);
+    return out;
+}
+
+// La paleta de la IA: [nombre, tono de 0 a 360, croma de 0 a 0,2]; si no, ninguna.
+function cleanIaPal(raw) {
+    const ok = Array.isArray(raw) && raw.length === 3 && typeof raw[0] === 'string' && raw[0].trim() !== '' &&
+        raw[0].length <= 40 && typeof raw[1] === 'number' && raw[1] >= 0 && raw[1] <= 360 &&
+        typeof raw[2] === 'number' && raw[2] >= 0 && raw[2] <= .2;
+    return ok ? raw.slice() : [];
+}
+
+// El fondo de cada espacio: claves de 1 a 99 y rutas o nombres no vacíos.
+function cleanFondosEspacio(raw) {
+    const out = {};
+    if (!isObject(raw))
+        return out;
+    for (const k of Object.keys(raw)) {
+        if (/^[1-9][0-9]?$/.test(k) && isText(raw[k]) && raw[k].length <= 4096)
+            out[k] = raw[k];
+    }
+    return out;
+}
+
+function isHttps(v) {
+    return typeof v === 'string' && v.length <= 2048 && v.indexOf('https://') === 0;
+}
+
+function isFav(f) {
+    return isObject(f) && isText(f.source) && /^[a-z]+$/.test(f.source) && isText(f.id) && /^[A-Za-z0-9_-]{1,64}$/.test(f.id) &&
+        isText(f.thumb) && f.thumb.length <= 2048 && isHttps(f.full) && Number.isInteger(f.w) && f.w > 0 && Number.isInteger(f.h) && f.h > 0 &&
+        ['jpg', 'png', 'webp'].indexOf(f.ext) >= 0;
+}
+
+function shortText(v) {
+    return typeof v === 'string' ? v.slice(0, 200) : '';
+}
+
+// Favoritos de la web: hasta 200 resultados, sin repetir, con lo que hace falta para verlos y
+// bajarlos (y el título y lo que se buscó, para filtrarlos). Se bajan solo de https.
+function cleanFavoritos(raw) {
+    const out = [], seen = {};
+    for (const f of Array.isArray(raw) ? raw : []) {
+        if (out.length >= 200 || !isFav(f) || seen[f.source + ':' + f.id])
+            continue;
+        seen[f.source + ':' + f.id] = true;
+        out.push({ source: f.source, id: f.id, title: shortText(f.title), query: shortText(f.query), thumb: f.thumb, full: f.full, w: f.w, h: f.h, ext: f.ext });
+    }
+    return out;
+}
+
 // Claves compuestas → su limpieza. Lo inválido se descarta.
 var COMPOUND = {
     mudas: cleanNames,
@@ -225,7 +322,11 @@ var COMPOUND = {
     temas: cleanTemas,
     atajos: cleanAtajos,
     pantallas: cleanPantallas,
-    plantillas: cleanPlantillas
+    plantillas: cleanPlantillas,
+    ia: cleanIa,
+    iaPal: cleanIaPal,
+    fondosEspacio: cleanFondosEspacio,
+    favoritos: cleanFavoritos
 };
 
 // Acepta un objeto o el texto de config.json. Siempre devuelve un objeto nuevo.
@@ -285,5 +386,15 @@ function leer(text, cambios) {
     // Los temas que eligió la persona antes de leer ganan: la migración de Zen no los toca.
     if (isObject(cambios) && 'temas' in cambios)
         raw.zenDef = 1;
-    return { roto: false, c: sanitize(Object.assign(raw, cambios)) };
+    // Un config.json de antes del asistente: se suma una vez al principio de la derecha (si no
+    // estaba ya en la barra). Los módulos que la persona cambió antes de leer ganan.
+    const migrado = raw.iaMig !== 1;
+    if (migrado && !(isObject(cambios) && 'mods' in cambios) && isObject(raw.mods)) {
+        const m = raw.mods, enBarra = ZONES.some(z => Array.isArray(m[z]) && m[z].indexOf('ia') >= 0);
+        if (!enBarra)
+            raw.mods = Object.assign({}, m, { der: ['ia'].concat(Array.isArray(m.der) ? m.der : []) });
+    }
+    raw.iaMig = 1;
+    // `migrado`: hay que guardar ya la marca, para que no se vuelva a sumar.
+    return { roto: false, c: sanitize(Object.assign(raw, cambios)), migrado: migrado };
 }

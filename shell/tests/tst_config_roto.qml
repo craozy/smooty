@@ -11,7 +11,8 @@ TestCase {
 
     function test_1_un_archivo_roto_no_resetea_nada() {
         verify(!Config.leido);
-        Stub.archivo.disco = '{"alto": 44}';
+        // Ya migrado (con el asistente en la barra): leerlo no lo vuelve a guardar.
+        Stub.archivo.disco = '{"alto": 44, "iaMig": 1}';
         Stub.archivo.loaded();
         compare(Config.c.alto, 44);
         Stub.archivo.disco = '{"alto": 50,';

@@ -189,7 +189,7 @@ TestCase {
 
     function test_nav_and_search() {
         Settings.open("", "DP-1");
-        compare(filas().length, 15);
+        compare(filas().length, 16);
         compare(hijo("titulo").text, "Barra superior");
         const campo = hijo("buscar");
         campo.text = "resolucion";
@@ -204,8 +204,25 @@ TestCase {
         compare(filas().length, 0);
         verify(hijo("nav-nada").visible);
         campo.text = "";
-        compare(filas().length, 15);
+        compare(filas().length, 16);
         verify(!hijo("nav-nada").visible);
+    }
+
+    // Una función de IA apagada no se ve en Apariencia: su fila lleva a IA → Funciones.
+    function test_search_of_a_turned_off_ai_function_goes_to_ia() {
+        const funciones = Config.c.ia.funciones;
+        Config.set("ia", Object.assign({}, Config.c.ia, { funciones: Object.assign({}, funciones, { paleta: 0 }) }));
+        Motion.still = true;
+        Settings.open("", "DP-1");
+        hijo("buscar").text = "paleta por desc";
+        compare(filas().length, 1);
+        compare(filas()[0].modelData.short, "Inteligencia");
+        compare(filas()[0].modelData.jump, "mc-iafun");
+        Config.set("ia", Object.assign({}, Config.c.ia, { funciones: Object.assign({}, funciones, { paleta: 1 }) }));
+        Motion.still = true;
+        compare(filas()[0].modelData.short, "Apariencia");
+        compare(filas()[0].modelData.jump, "mc-pal");
+        hijo("buscar").text = "";
     }
 
     function test_nav_titles_each_group() {

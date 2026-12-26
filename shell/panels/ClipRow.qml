@@ -13,6 +13,9 @@ Item {
     // Una fila de clip.js: {id, pinned, label, sub, icon, swatch, image}.
     property var item: null
     property bool selected: false
+    // Se ve el ✦ de las acciones con IA, y si están abiertas.
+    property bool magic: false
+    property bool magicOpen: false
 
     readonly property bool hovered: pointer.hovered
     readonly property real em: Config.em
@@ -21,6 +24,8 @@ Item {
     signal clicked
     // Se apretó el botón de fijar.
     signal pin
+    // Se apretó el ✦: abre o cierra las acciones con IA.
+    signal magicClicked
 
     implicitWidth: 23 * em
     implicitHeight: Math.max(ico.height, texts.height, keep.height) + .9 * em
@@ -62,7 +67,7 @@ Item {
     Column {
         id: texts
         x: ico.x + ico.width + .8 * row.em
-        width: keep.x - .8 * row.em - x
+        width: (ia.visible ? ia.x : keep.x) - .8 * row.em - x
         anchors.verticalCenter: parent.verticalCenter
 
         Label {
@@ -85,6 +90,19 @@ Item {
             weight: 600
             elide: Text.ElideRight
         }
+    }
+
+    Btn {
+        id: ia
+        objectName: "acciones-ia"
+        visible: row.magic
+        x: keep.x - width - .25 * row.em
+        anchors.verticalCenter: parent.verticalCenter
+        square: true
+        kind: row.magicOpen ? "t" : ""
+        icon: Ia.iconos ? "auto_awesome" : ""
+        text: Ia.iconos ? "" : "✦"
+        onClicked: row.magicClicked()
     }
 
     Btn {

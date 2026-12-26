@@ -59,7 +59,15 @@ pub enum ClipMsg {
         id: String,
         pinned: bool,
     },
+    /// El texto entero de la entrada, para las acciones con IA: contesta `clip_text`.
+    Text {
+        id: String,
+        pinned: bool,
+    },
 }
+
+/// Lo más largo que se devuelve del texto de una entrada, en letras.
+pub const TEXT_MAX: usize = 8000;
 
 /// Las líneas `id<tab>vista` de `cliphist list`; las demás se saltean.
 pub fn parse_list(out: &str) -> Vec<(String, String)> {
@@ -413,6 +421,23 @@ pub fn copy(p: &Paths, id: &str, pinned: bool, t: &Tools) -> Result<(), String> 
     (t.feed)("wl-copy", &args, &bytes).map_err(|e| describe("wl-copy", "copiar", &e))
 }
 
+/// El texto entero de una entrada del historial o de un fijado (`cliphist list` solo da una
+/// vista de 100 letras en una línea), hasta `TEXT_MAX` letras. Una imagen no es texto.
+pub fn text(p: &Paths, id: &str, pinned: bool, t: &Tools) -> Result<String, String> {
+    let bytes = if pinned {
+        read_pin(p, id)?
+    } else {
+        decode(id, t)?
+    };
+    if sniff(&bytes).is_some() {
+        return Err("la entrada es una imagen, no un texto".into());
+    }
+    Ok(String::from_utf8_lossy(&bytes)
+        .chars()
+        .take(TEXT_MAX)
+        .collect())
+}
+
 /// Borra una entrada del historial o un fijado.
 pub fn delete(p: &Paths, id: &str, pinned: bool, t: &Tools) -> Result<(), String> {
     if pinned {
@@ -612,7 +637,22 @@ fn handle(msg: ClipMsg, view: &mut View, p: Option<&Paths>, t: &Tools, emit: &dy
         }
         return;
     };
+    // Leer el texto no cambia nada: contesta y listo.
+    if let ClipMsg::Text { id, pinned } = msg {
+        let (text, error) = match text(p, &id, pinned, t) {
+            Ok(text) => (text, String::new()),
+            Err(e) => (String::new(), e),
+        };
+        emit(Event::ClipText {
+            id,
+            pinned,
+            text,
+            error,
+        });
+        return;
+    }
     let result = match msg {
+        ClipMsg::Text { .. } => Ok(()),
         ClipMsg::Watch(watched) => {
             view.watched = watched;
             // La shell empieza de cero: no hay nada mostrado.
@@ -1144,6 +1184,66 @@ mod tests {
         }
         assert!(outside.exists());
         assert!(fake.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn full_text_of_a_long_entry_with_newlines() {
+        let (_dir, p) = paths();
+        let long = format!("primera línea\n{}\núltima", "x".repeat(300));
+        let full = long.clone();
+        let fake = Fake::new(move |_, args, _| {
+            Ok(match args.first() {
+                Some(&"decode") => full.clone().into_bytes(),
+                _ => Vec::new(),
+            })
+        });
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        let msg = ClipMsg::Text {
+            id: "9".into(),
+            pinned: false,
+        };
+        fake.with(|t| handle(msg, &mut View::default(), Some(&p), t, &emit));
+        assert_eq!(fake.calls.borrow()[0].2, b"9\t\n");
+        assert_eq!(
+            *events.borrow(),
+            [Event::ClipText {
+                id: "9".into(),
+                pinned: false,
+                text: long,
+                error: String::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn full_text_is_capped_and_pins_are_read_from_their_file() {
+        let (_dir, p) = paths();
+        let big = "ñ".repeat(TEXT_MAX + 50);
+        fs::write(p.pins.join("x.txt"), &big).unwrap();
+        let fake = Fake::new(listing(""));
+        let got = fake.with(|t| text(&p, "x.txt", true, t)).unwrap();
+        assert_eq!(got.chars().count(), TEXT_MAX);
+        assert!(fake.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn full_text_of_an_image_or_a_missing_entry_is_an_error() {
+        let (_dir, p) = paths();
+        let png = b"\x89PNG\r\n\x1a\nresto".to_vec();
+        let fake = Fake::new(move |_, _, _| Ok(png.clone()));
+        assert!(fake.with(|t| text(&p, "3", false, t)).is_err());
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        let msg = ClipMsg::Text {
+            id: "nada.txt".into(),
+            pinned: true,
+        };
+        fake.with(|t| handle(msg, &mut View::default(), Some(&p), t, &emit));
+        let events = events.borrow();
+        assert!(
+            matches!(&events[..], [Event::ClipText { text, error, .. }] if text.is_empty() && !error.is_empty())
+        );
     }
 
     #[test]

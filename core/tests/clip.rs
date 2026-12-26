@@ -38,6 +38,7 @@ fn fake_session() -> (tempfile::TempDir, Env) {
         fs::create_dir_all(root.join(sub)).unwrap();
     }
     fs::write(root.join("cache/cliphist/db"), "").unwrap();
+    common::no_ai(&bin, true);
     script(
         &bin.join("cliphist"),
         &format!(

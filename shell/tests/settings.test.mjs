@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { load, plain } from './run.mjs';
 
 const S = load(new URL('../settings/settings.js', import.meta.url));
@@ -16,7 +16,7 @@ test('sec_and_files_match_prototype', () => {
     assert.deepEqual(plain(S.SEC).filter(s => !['mouse', 'terminal'].includes(s[0])), SEC);
     const files = {
         pantalla: 'Pantalla', sonido: 'Sonido', barra: 'Barra', modulos: 'Modulos', apariencia: 'Apariencia', movimiento: 'Movimiento', red: 'Red',
-        bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
+        bluetooth: 'Bluetooth', avisos: 'Avisos', atajos: 'Atajos', mouse: 'Mouse', energia: 'Energia', ia: 'IA', apps: 'Apps', terminal: 'Terminal', sistema: 'Sistema'
     };
     assert.deepEqual(Object.keys(plain(S.FILES)), Object.keys(files));
     for (const [k, f] of Object.entries(files)) {
@@ -30,7 +30,7 @@ test('groups_follow_the_prototype_and_cover_every_section', () => {
     assert.deepEqual(plain(S.GROUPS), [
         ['Personalización', ['apariencia', 'barra', 'modulos', 'movimiento']],
         ['Dispositivos', ['pantalla', 'sonido', 'mouse', 'red', 'bluetooth']],
-        ['Sistema', ['avisos', 'atajos', 'energia', 'apps', 'terminal', 'sistema']]
+        ['Sistema', ['avisos', 'atajos', 'energia', 'ia', 'apps', 'terminal', 'sistema']]
     ]);
     const SG = proto(html.match(/^const SG=(\[.*?\]);/m)[1]);
     // Mouse y Terminal no están en el prototipo.
@@ -64,9 +64,11 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
     const keys = plain(S.SEC).map(s => s[0]);
     for (const [label, tab, card] of plain(S.IDX)) {
         assert.ok(keys.includes(tab), label);
-        // Los fondos de la web y la rotación van a su parte de Apariencia.
-        if (card === 'web' || card === 'rot')
+        // Las partes del fondo van a Apariencia y las de la IA, a su sección.
+        if (['web', 'rot', 'esc', 'fav', 'anim', 'gen', 'pal'].includes(card))
             assert.equal(tab, 'apariencia', label);
+        else if (['iamotor', 'ialocal', 'ianube', 'iapriv', 'iafun'].includes(card))
+            assert.equal(tab, 'ia', label);
         else if (card !== undefined) {
             assert.equal(tab, 'modulos', label);
             assert.ok(card in S.ST, label);
@@ -77,8 +79,8 @@ test('idx_is_the_prototype_one_plus_stage_four', () => {
 test('st_is_the_prototype_one', () => {
     const ST = proto(html.match(/^const ST=(\{[\s\S]*?\]\});/m)[1]);
     assert.deepEqual(plain(S.ST), ST);
-    // Cada módulo de la barra tiene su tarjeta.
-    assert.deepEqual(Object.keys(S.ST).sort(), plain(C.MO_KEYS).sort());
+    // Cada módulo de la barra tiene su tarjeta, menos el asistente, que no tiene estilos.
+    assert.deepEqual(Object.keys(S.ST).sort(), plain(C.MO_KEYS).filter(k => k !== 'ia').sort());
     // Los estilos son los de la config, con el de fábrica primero.
     for (const [m, [key, styles]] of Object.entries(plain(S.ST))) {
         if (C.ENUMS[key] === undefined)
@@ -113,6 +115,40 @@ test('resolve_aliases', () => {
     for (const [k] of plain(S.SEC)) assert.deepEqual(plain(S.resolve(k)), { tab: k, jump: '' }, k);
     assert.deepEqual(plain(S.resolve('fondo')), { tab: 'apariencia', jump: 'fondo' });
     for (const bad of ['', 'Pantalla', 'otra', 'toString', undefined]) assert.equal(S.resolve(bad), null, String(bad));
+});
+
+// Cada salto de la búsqueda (`mc-<x>`) tiene dónde caer: un `objectName` en el archivo de su
+// sección o en un componente de la carpeta de Ajustes que la sección usa (`WebWalls {`); en
+// Módulos, las tarjetas de `ST` (ModuleCard es `"mc-" + key`). Atrapa lo que se pierde al unir ramas.
+test('every_search_jump_lands_on_an_anchor', () => {
+    const dir = new URL('../settings/', import.meta.url);
+    const read = f => readFileSync(new URL(f, dir), 'utf8');
+    const parts = readdirSync(dir).filter(f => f.endsWith('.qml'));
+    const missing = [];
+    for (const [label, tab, jump] of plain(S.IDX)) {
+        if (!jump || (tab === 'modulos' && jump in S.ST))
+            continue;
+        const file = read(S.FILES[tab]);
+        const used = parts.filter(f => new RegExp('^\\s*' + f.slice(0, -4) + ' \\{', 'm').test(file)).map(read);
+        if (![file].concat(used).some(t => t.includes(`objectName: "mc-${jump}"`)))
+            missing.push(`${label} → ${tab}/mc-${jump}`);
+    }
+    assert.deepEqual(missing, []);
+});
+
+// Una función de IA apagada no tiene dónde caer en Apariencia (no se ve): la búsqueda lleva a
+// IA → Funciones, donde se prende.
+test('search_sends_turned_off_functions_to_ia', () => {
+    const fn = plain(C.DEF.ia.funciones);
+    assert.deepEqual(plain(S.search('paleta por desc', null, fn)),
+        [{ label: 'Paleta por descripción', tab: 'apariencia', icon: 'palette', short: 'Apariencia', jump: 'mc-pal' }]);
+    const off = Object.assign({}, fn, { paleta: 0, crear: 0 });
+    assert.deepEqual(plain(S.search('paleta por desc', null, off)),
+        [{ label: 'Paleta por descripción', tab: 'ia', icon: 'auto_awesome', short: 'Inteligencia', jump: 'mc-iafun' }]);
+    assert.deepEqual(plain(S.search('fondos generados', null, off)).map(r => [r.tab, r.jump]), [['ia', 'mc-iafun']]);
+    assert.deepEqual(plain(S.search('crear un fondo', null, off)).map(r => [r.tab, r.jump]), [['ia', 'mc-iafun']]);
+    // Las demás no cambian.
+    assert.deepEqual(plain(S.search('fondos de la web', null, off)).map(r => [r.tab, r.jump]), [['apariencia', 'mc-web']]);
 });
 
 test('search_finds_accents_and_caps_twelve', () => {

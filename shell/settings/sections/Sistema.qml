@@ -24,7 +24,8 @@ Column {
         "separacion", "opacidad", "blur", "escala", "letra", "fuente", "fondo", "semilla", "estilo", "modo",
         "tema", "calma", "mods", "fecha", "segundos", "formato", "tags", "cancion", "volnum", "fondoPropio",
         "espacios", "reloj", "musica", "estado", "sistema", "bateria", "lanzador", "titulo", "clima", "avisos",
-        "apagar", "bandeja", "idioma", "ajustes", "campana", "grupos", "divisor", "rotar", "cada", "orden"]
+        "apagar", "bandeja", "idioma", "ajustes", "campana", "grupos", "divisor", "rotar", "cada", "orden",
+        "porEspacio", "fondosEspacio", "pausaAnimados"]
 
     function _restablecer() {
         // El fondo nuevo crece desde arriba al centro de cada monitor.

@@ -2,6 +2,7 @@ import QtQuick
 import "../core"
 import "../core/config.js" as C
 import "../core/shapes.js" as S
+import "../wallpapers"
 import "bar.js" as B
 
 // Espacios de este monitor: un punto por espacio y el activo marcado según el estilo:
@@ -62,8 +63,21 @@ Island {
         cur = i;
     }
 
+    // El centro del botón del espacio `index` (su número), en la ventana; null si no se ve. Con
+    // un fondo por escritorio, el fondo nuevo crece desde ahí (ver Wallpapers.tagPoint).
+    function spot(index) {
+        const i = espacios.findIndex(w => w.index === index);
+        const it = i >= 0 && shown && visible ? botones.itemAt(i) : null;
+        return it ? it.mapToItem(null, it.width / 2, it.height / 2) : null;
+    }
+
     onActiveChanged: setTag(active)
-    Component.onCompleted: setTag(active)
+    Component.onCompleted: {
+        setTag(active);
+        if (sample === null)
+            Wallpapers.addTags(isla);
+    }
+    Component.onDestruction: Wallpapers.removeTags(isla)
 
     // Posición de la forma, en espacios.
     Spring {
@@ -112,6 +126,7 @@ Island {
             height: parent.height
 
             Repeater {
+                id: botones
                 // Por cantidad: así los puntos sobreviven a cada evento y la opacidad se anima.
                 model: isla.espacios.length
 

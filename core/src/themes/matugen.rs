@@ -182,8 +182,6 @@ fn palette_within(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     const V2: &str = include_str!("../../tests/fixtures/matugen/v2.json");
     const V3: &str = include_str!("../../tests/fixtures/matugen/v3.json");
@@ -192,8 +190,8 @@ mod tests {
     fn fake(script: &str) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("matugen");
-        fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        // Lo escribe un subproceso: sin "Text file busy" (ver `cmd::write_program`).
+        crate::sys::cmd::write_program(&bin, &format!("#!/bin/sh\n{script}\n"));
         (dir, bin)
     }
 

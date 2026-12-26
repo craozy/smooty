@@ -4,6 +4,8 @@
 
 use std::io::{BufReader, PipeWriter, Read, Write};
 use std::os::unix::net::UnixListener;
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -17,7 +19,16 @@ use smooty_core::serve::serve;
 pub const WAIT: Duration = Duration::from_secs(5);
 
 /// Eventos que el núcleo emite al arrancar sin que nadie los pida.
-pub const STARTUP: [&str; 6] = ["caps", "greeter", "binds", "display", "zen", "ruido"];
+pub const STARTUP: [&str; 8] = [
+    "caps",
+    "greeter",
+    "binds",
+    "display",
+    "zen",
+    "ruido",
+    "ai_status",
+    "ai_key",
+];
 
 /// Fuentes de los `error` que pueden llegar al arrancar (falta `busctl` o la sesión).
 pub const STARTUP_ERRORS: [&str; 1] = ["logind"];
@@ -166,6 +177,41 @@ impl Serve {
             .try_iter()
             .filter(|line| !is_startup(&parse(line)))
             .collect()
+    }
+}
+
+/// Escribe el programa `path` con `text` (entero, con su `#!`). Lo escribe un subproceso:
+/// si lo abriera este proceso, un `fork` de otra prueba podría heredar el archivo abierto y
+/// el programa fallaría al arrancar con "Text file busy".
+pub fn write_program(path: &Path, text: &str) {
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            "cat > \"$0.new\" && chmod 755 \"$0.new\" && mv \"$0.new\" \"$0\"",
+        ])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+/// Para las pruebas con `/usr/bin` en el `PATH`: el núcleo pregunta al arrancar por la
+/// clave de la IA y por Ollama. Deja en `bin` un `secret-tool` sin claves y, con `curl`,
+/// un `curl` que no encuentra a nadie, así no se tocan el llavero ni un Ollama de verdad.
+pub fn no_ai(bin: &Path, curl: bool) {
+    write_program(&bin.join("secret-tool"), "#!/bin/sh\nexit 1\n");
+    if curl {
+        write_program(
+            &bin.join("curl"),
+            "#!/bin/sh\necho 'curl: (7) Failed to connect' >&2\nexit 7\n",
+        );
     }
 }
 

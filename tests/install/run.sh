@@ -160,9 +160,13 @@ t_installs_and_switches_greetd() {
     grep -q '^sudo pacman -S --needed --noconfirm .* libpulse glib2 ' "$T/log" || falla "faltan libpulse y glib2"
     # El portal que les dice a las apps si el sistema está en modo claro u oscuro.
     grep -q '^sudo pacman -S --needed --noconfirm .* xdg-desktop-portal-gtk ' "$T/log" || falla "falta xdg-desktop-portal-gtk"
+    # Los fondos animados: QtMultimedia para reproducirlos (ffmpeg, para sus miniaturas, es opcional).
+    grep -q '^sudo pacman -S --needed --noconfirm .* qt6-multimedia ' "$T/log" || falla "falta qt6-multimedia"
     no_anotado '^sudo pacman -S .* (rust|wlr-randr) '
     grep -q '^sudo pacman -S --needed --noconfirm greetd greetd-tuigreet .* diffutils ' "$T/log" || falla "faltan greetd y diffutils"
-    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship"
+    anotado "sudo pacman -S --needed --noconfirm matugen noise-suppression-for-voice cava ddcutil starship ollama gnome-keyring whisper-cpp ffmpeg"
+    # El llavero para las claves de la IA y `wtype` para escribir lo dictado.
+    grep -q '^sudo pacman -S --needed --noconfirm .* libsecret wtype ' "$T/log" || falla "faltan libsecret y wtype"
     anotado "cargo build --release --manifest-path $REPO/core/Cargo.toml"
     anotado "smooty-core setup --yes"
     # La pantalla se puede armar con cada compositor instalado (no se escribe nada).
@@ -188,6 +192,23 @@ t_installs_and_switches_greetd() {
     grep -qxF "sudo cp '$copia' '$r/etc/greetd/config.toml'" "$r/var/lib/smooty/greeter/restore.txt" ||
         falla "restore.txt no dice cómo volver"
     [[ $(stat -c %a "$r/var/lib/smooty/greeter/restore.txt") == 644 ]] || falla "restore.txt no se puede leer"
+}
+
+# El README nombra en el paso 2 cada paquete que instala o que ofrece install.sh, y la
+# pregunta por los opcionales los nombra a todos.
+t_readme_and_question_name_every_package() {
+    : >"$T/salida"
+    local PAQUETES=() OPCIONALES=() paquete paso2 pregunta
+    eval "$(awk '/^(PAQUETES|OPCIONALES)=\(/,/\)/' "$REPO/install.sh")"
+    ((${#PAQUETES[@]} > 10 && ${#OPCIONALES[@]} > 3)) || falla "no se leyeron los paquetes de install.sh"
+    paso2=$(awk '/^2\. \*\*Instala lo que falta\*\*/,/^3\. /' "$REPO/README.md")
+    for paquete in "${PAQUETES[@]}" "${OPCIONALES[@]}"; do
+        grep -qF -- "\`$paquete\`" <<<"$paso2" || falla "el paso 2 del README no nombra $paquete"
+    done
+    pregunta=$(grep -F '¿Instalar también los opcionales?' "$REPO/install.sh")
+    for paquete in "${OPCIONALES[@]}"; do
+        grep -qF -- " $paquete (" <<<"$pregunta" || falla "la pregunta por los opcionales no nombra $paquete"
+    done
 }
 
 t_zen_gets_loader_and_policies() {
