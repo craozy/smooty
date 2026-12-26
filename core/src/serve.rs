@@ -992,8 +992,8 @@ pub fn serve(env: Env, input: impl BufRead + Send + 'static, out: impl Write + S
             Command::UpdCheck => {
                 let _ = upds.send(UpdMsg::Check);
             }
-            Command::UpdRun { id, password } => {
-                let _ = upds.send(UpdMsg::Run { id, password });
+            Command::UpdRun { id, password, aur } => {
+                let _ = upds.send(UpdMsg::Run { id, password, aur });
             }
             Command::NetWatch { on } => {
                 let _ = speeds.send(on);

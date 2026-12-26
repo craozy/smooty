@@ -616,13 +616,14 @@ Singleton {
 
     // Actualiza todo el sistema. Sigue como una instalación de Paquetes (los mismos `pkg_state` y
     // `pkg_out` por `pkg`, con el `id` que devuelve, y una a la vez). La contraseña va directo al
-    // núcleo: no se guarda.
-    function updRun(password) {
+    // núcleo: no se guarda. `aur`: si la tarjeta que se confirmó incluía lo de AUR (si no, el
+    // núcleo no lo corre).
+    function updRun(password, aur) {
         const id = ++_pkgId;
         _pkgInst = id;
         _pkgInstOido = false;
         _pkgUpd = true;
-        if (!send({ cmd: "upd_run", id: id, password: password }))
+        if (!send({ cmd: "upd_run", id: id, password: password, aur: !!aur }))
             Qt.callLater(_pkgInstFin, id, I18n.t("El núcleo de Smooty no está corriendo."));
         return id;
     }

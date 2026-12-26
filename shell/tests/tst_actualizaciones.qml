@@ -112,6 +112,8 @@ TestCase {
         const p = mandados("upd_run");
         compare(p.length, 1);
         compare(p[0].password, clave);
+        // La tarjeta muestra lo de AUR: el núcleo lo corre.
+        compare(p[0].aur, true);
         return p[0].id;
     }
 
@@ -340,6 +342,8 @@ TestCase {
         keyClick("x");
         keyClick(Qt.Key_Return);
         const id = mandados("upd_run")[0].id;
+        // La tarjeta no mostraba lo de AUR: el núcleo no lo corre.
+        compare(mandados("upd_run")[0].aur, false);
         estado(id, "corriendo", { phase: "pkgbuild", pct: 50 });
         // Sin comando de AUR que mostrar.
         compare(Actualizaciones.out.count, 1);
@@ -367,6 +371,23 @@ TestCase {
         compare(a.count, 0);
         verify(!Actualizaciones.checking);
         compare(Actualizaciones.list.error, "No se pudieron revisar las actualizaciones: revisá la conexión y probá de nuevo.");
+    }
+
+    // Con «Incluir AUR» apagado, o sin nada de AUR pendiente, la tarjeta no lo muestra y el
+    // núcleo no lo corre.
+    function test_sin_aur_en_la_tarjeta_el_nucleo_no_lo_corre() {
+        Config.set("incAur", "no");
+        Motion.still = true;
+        lista([linux, mesa], [paru]);
+        verify(Actualizaciones.run("clave"));
+        compare(mandados("upd_run")[0].aur, false);
+        estado(mandados("upd_run")[0].id, "ok", { pct: 100 });
+        Config.set("incAur", "si");
+        Motion.still = true;
+        lista([linux, mesa], []);
+        verify(Actualizaciones.run("clave"));
+        compare(mandados("upd_run")[1].aur, false);
+        estado(mandados("upd_run")[1].id, "ok", { pct: 100 });
     }
 
     function test_sin_kernel_no_pide_reiniciar() {

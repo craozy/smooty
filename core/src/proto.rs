@@ -763,10 +763,13 @@ pub enum Command {
     },
     /// Revisa ya si hay actualizaciones: contesta `upd_list`.
     UpdCheck,
-    /// «Actualizar todo» con `sudo`: contesta como `pkg_install`, con el mismo `id`.
+    /// «Actualizar todo» con `sudo`: contesta como `pkg_install`, con el mismo `id`. `aur`:
+    /// si la tarjeta que se confirmó incluía lo de AUR (sin el campo, no).
     UpdRun {
         id: u64,
         password: Secret,
+        #[serde(default)]
+        aur: bool,
     },
     /// Empieza (`on`) o deja de mandar `net_speed` una vez por segundo.
     NetWatch {
@@ -1302,12 +1305,22 @@ mod tests {
     #[test]
     fn upd_and_net_commands_parse_and_events_serialize() {
         assert_eq!(parse(r#"{"cmd":"upd_check"}"#), Command::UpdCheck);
-        let run = parse(r#"{"cmd":"upd_run","id":5,"password":"clave-sudo"}"#);
+        let run = parse(r#"{"cmd":"upd_run","id":5,"password":"clave-sudo","aur":true}"#);
         assert_eq!(
             run,
             Command::UpdRun {
                 id: 5,
                 password: Secret("clave-sudo".into()),
+                aur: true,
+            }
+        );
+        // Sin `aur`, lo de AUR no se corre.
+        assert_eq!(
+            parse(r#"{"cmd":"upd_run","id":5,"password":"clave-sudo"}"#),
+            Command::UpdRun {
+                id: 5,
+                password: Secret("clave-sudo".into()),
+                aur: false,
             }
         );
         // La contraseña no sale en `Debug`.

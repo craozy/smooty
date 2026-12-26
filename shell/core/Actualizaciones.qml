@@ -41,13 +41,14 @@ Singleton {
 
     // Actualiza todo con la contraseña de sudo, que va directo al núcleo: acá no se guarda.
     // Devuelve si salió (una a la vez, también con una instalación de Paquetes). La salida arranca
-    // con el comando de pacman; el de AUR lo manda el núcleo antes de correrlo.
+    // con el comando de pacman; el de AUR lo manda el núcleo antes de correrlo. Lo de AUR corre
+    // solo si la tarjeta lo muestra (la misma condición que `commands`).
     function run(password) {
         if (running || Core.pkgBusy || count === 0)
             return false;
         wrongPending = false;
         _aur = U.aur(list, Config.c, Core.pkgHelper).length > 0;
-        trabajo.start(Core.updRun(password), U.jobFields(count, kernel), U.commands(list, Config.c, Core.pkgHelper)[0]);
+        trabajo.start(Core.updRun(password, _aur), U.jobFields(count, kernel), U.commands(list, Config.c, Core.pkgHelper)[0]);
         return true;
     }
 

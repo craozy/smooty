@@ -10,8 +10,9 @@
 //!
 //! «Actualizar todo» es una instalación de Paquetes (ver [`pkg`]): la misma contraseña por el
 //! socket del ayudante, la misma salida y las mismas etapas, y una instalación a la vez
-//! entre las dos. Corre `sudo -A pacman -Syu --noconfirm` y, con «Incluir AUR» (`incAur`) y
-//! paru o yay, `<paru|yay> -Sua --noconfirm` con `--sudoflags -A` y el guion de makepkg.
+//! entre las dos. Corre `sudo -A pacman -Syu --noconfirm` y, si la tarjeta que se confirmó
+//! incluía lo de AUR (`aur` en `upd_run`), con «Incluir AUR» (`incAur`) y paru o yay,
+//! `<paru|yay> -Sua --noconfirm` con `--sudoflags -A` y el guion de makepkg.
 
 use std::collections::HashMap;
 use std::fs;
@@ -69,8 +70,13 @@ const NO_RUNTIME: &str = "No se pudieron revisar las actualizaciones: falta XDG_
 pub enum UpdMsg {
     /// Revisar ya.
     Check,
-    /// «Actualizar todo»; la contraseña es solo para esta vez.
-    Run { id: u64, password: Secret },
+    /// «Actualizar todo»; la contraseña es solo para esta vez. `aur`: si la tarjeta que se
+    /// confirmó incluía lo de AUR.
+    Run {
+        id: u64,
+        password: Secret,
+        aur: bool,
+    },
 }
 
 /// Lo que dice `config.json` de las actualizaciones.
@@ -557,12 +563,13 @@ pub fn run(
             UpdMsg::Check => {
                 let _ = check_tx.send(());
             }
-            UpdMsg::Run { id, password } => {
+            UpdMsg::Run { id, password, aur } => {
                 let Some(guard) = turn.take() else {
                     emit(pkg::failed(id, pkg::BUSY));
                     continue;
                 };
-                let aur = Settings::load(home.as_deref().map(PathBuf::as_path)).aur;
+                // Lo de AUR, solo si la tarjeta que se confirmó lo incluía y sigue incluido.
+                let aur = aur && Settings::load(home.as_deref().map(PathBuf::as_path)).aur;
                 let (tools, check_tx) = (tools.clone(), check_tx.clone());
                 pkg::spawn_install(guard, id, emit.clone(), move |emit| {
                     if upgrade(&tools, id, password, aur, emit) {
@@ -1565,6 +1572,7 @@ mod tests {
         tx.send(UpdMsg::Run {
             id: 1,
             password: Secret("clave".into()),
+            aur: false,
         })
         .unwrap();
         has(
@@ -1582,6 +1590,7 @@ mod tests {
         tx.send(UpdMsg::Run {
             id: 3,
             password: Secret("clave".into()),
+            aur: false,
         })
         .unwrap();
         has(&|e| *e == pkg::failed(2, pkg::BUSY), 1);
@@ -1596,5 +1605,89 @@ mod tests {
         drop((tx, pkg_tx));
         worker.join().unwrap();
         pkgs.join().unwrap();
+    }
+
+    /// Lo de AUR corre solo si la tarjeta que se confirmó lo mostraba (`aur`), «Incluir AUR»
+    /// sigue prendido y hay paru o yay.
+    #[test]
+    fn aur_runs_only_when_the_confirmed_card_said_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_path_buf();
+        let t = tools(&d);
+        let home = d.join("home");
+        fake(&d, "sudo", "[ \"$1\" = -k ] && exit 0; shift; exec \"$@\"");
+        fake(&d, "pacman", "echo 'upgrading mesa...'");
+        fake(&d, "paru", "echo 'upgrading zoom...'");
+        fake(&d, "makepkg", "exit 0");
+        fake(&d, "checkupdates", "exit 2");
+        let (events, emit) = sink();
+        let emit: Emit = Arc::new(emit);
+        let (tx, rx) = mpsc::channel();
+        let worker = {
+            let (t, home) = (t.clone(), home.clone());
+            thread::spawn(move || {
+                run(
+                    t,
+                    Some(home),
+                    OneAtATime::default(),
+                    rx,
+                    emit,
+                    || 1_000 * HOUR,
+                    Duration::from_millis(10),
+                )
+            })
+        };
+        // Las veces que se corrió `paru -Sua` (el que revisa también corre `paru -Qua`).
+        let sua = || {
+            log(&d, "paru")
+                .lines()
+                .filter(|l| l.starts_with("-Sua"))
+                .count()
+        };
+        // Corre `id` y espera a que termine; dice qué comandos de AUR mostró.
+        let upgrade = |id: u64, aur: bool| {
+            tx.send(UpdMsg::Run {
+                id,
+                password: Secret("clave".into()),
+                aur,
+            })
+            .unwrap();
+            let start = std::time::Instant::now();
+            loop {
+                let e = events.lock().unwrap();
+                if e.iter()
+                    .any(|e| matches!(e, Event::PkgState { id: i, state, .. } if *i == id && state == "ok"))
+                {
+                    return e
+                        .iter()
+                        .filter_map(|e| match e {
+                            Event::PkgOut { id: i, line } if *i == id && line.starts_with("$ ") => {
+                                Some(line.clone())
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                }
+                assert!(start.elapsed() < Duration::from_secs(5), "{e:?}");
+                drop(e);
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // La tarjeta no tenía nada de AUR: no se corre aunque «Incluir AUR» esté prendido.
+        assert!(upgrade(1, false).is_empty());
+        assert_eq!(sua(), 0);
+        // La tarjeta lo mostraba: se corre.
+        assert_eq!(upgrade(2, true), ["$ paru -Sua --noconfirm"]);
+        assert_eq!(sua(), 1);
+        // Se apagó «Incluir AUR» después de confirmar: tampoco.
+        fs::write(
+            home.join(".config/smooty/config.json"),
+            r#"{"incAur":"no"}"#,
+        )
+        .unwrap();
+        assert!(upgrade(3, true).is_empty());
+        assert_eq!(sua(), 1);
+        drop(tx);
+        worker.join().unwrap();
     }
 }
