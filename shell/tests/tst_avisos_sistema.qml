@@ -211,6 +211,27 @@ TestCase {
         compare([pantalla, x, y], ["DP-1", 1280, 0]);
     }
 
+    // Los módulos de la tanda 3 (actualizaciones, velocidad de internet, temporizador y
+    // auriculares) también vuelven a los de fábrica. Lo que no es un ajuste (No molestar, lo que
+    // había antes de concentrarse y la migración) queda.
+    function test_restablecer_los_modulos_de_la_tanda_3() {
+        const cambiados = { actualiz: "punto", ocultarAct: "no", trafico: "grafico", unidad: "mbit", tempo: "pildora",
+            auris: "ocultar", revisar: "24", incAur: "no", foco: 50, corto: 10, largo: 30, ciclos: 6, pdnd: "no" };
+        for (const k in cambiados)
+            Config.set(k, cambiados[k]);
+        Config.set("pdndAntes", 1);
+        Config.set("dnd", 1);
+        for (const k in cambiados)
+            verify(Config.c[k] !== C.DEF[k], k);
+        const p = crear(sistema);
+        mouseClick(uno(p, "restablecer"));
+        for (const k in cambiados)
+            compare(Config.c[k], C.DEF[k], k);
+        compare(Config.c.pdndAntes, 1);
+        compare(Config.c.dnd, 1);
+        compare(Config.c.t3Mig, 1);
+    }
+
     function test_ciudad_con_enter() {
         const p = crear(sistema);
         const campo = uno(p, "ciudad");
