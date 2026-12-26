@@ -332,7 +332,7 @@ Smooty los escribe en el archivo del compositor. Se cambian en Ajustes → Atajo
 | Super + / (y Super + F1) | chuleta de atajos | `atajos toggle` |
 | Super + G | modo juego | `juego toggle` |
 | Alt + Tab | cambiar de ventana | `alttab next` |
-| Super + Q | cerrar la ventana activa | — |
+| Super + Q | cerrar la ventana | — |
 | Super + F | pantalla completa | — |
 | Super + Mayús + Espacio | ventana flotante | — |
 | Super + flechas | mover el foco | — |

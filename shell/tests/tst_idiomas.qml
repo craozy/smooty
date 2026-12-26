@@ -103,7 +103,7 @@ TestCase {
         evento({ ev: "nvim", state: "preguntar", backup: "", msg: "" });
         evento({ ev: "binds", actions: [
                 { id: "run", label: "Launcher", group: "shell", keys: "Super + Espacio", mods_only: false },
-                { id: "cerrar", label: "Cerrar la ventana activa", group: "ventanas", keys: "Super + Mayús + Q", mods_only: false },
+                { id: "cerrar", label: "Cerrar la ventana", group: "ventanas", keys: "Super + Mayús + Q", mods_only: false },
                 { id: "ir", label: "Ir a un espacio", group: "espacios", keys: "Super", mods_only: true }
             ] });
         evento({ ev: "display", pending: "DP-1", confirmed: [], outputs: [{ name: "DP-1", make: "Dell", model: "U2723QE", label: "Dell U2723QE",

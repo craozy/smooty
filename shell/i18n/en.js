@@ -615,7 +615,7 @@ var T = {
     'Capturar área': 'Capture area',
     'Capturar pantalla': 'Capture screen',
     'Panel de energía': 'Power panel',
-    'Cerrar la ventana activa': 'Close the active window',
+    'Cerrar la ventana': 'Close the window',
     'Ventana flotante': 'Floating window',
     'Mover el foco': 'Move focus',
     'Mover la ventana': 'Move the window',

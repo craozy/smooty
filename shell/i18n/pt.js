@@ -615,7 +615,7 @@ var T = {
     'Capturar área': 'Capturar área',
     'Capturar pantalla': 'Capturar tela',
     'Panel de energía': 'Painel de energia',
-    'Cerrar la ventana activa': 'Fechar a janela ativa',
+    'Cerrar la ventana': 'Fechar a janela',
     'Ventana flotante': 'Janela flutuante',
     'Mover el foco': 'Mover o foco',
     'Mover la ventana': 'Mover a janela',

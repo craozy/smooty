@@ -23,7 +23,7 @@ const ACTIONS = [
     ['clip', 'Portapapeles', 'shell', 'Super + V'],
     ['notes', 'Notificaciones', 'shell', 'Super + N'],
     ['ajustes', 'Ajustes', 'shell', 'Super + ,'],
-    ['cerrar', 'Cerrar la ventana activa', 'ventanas', 'Super + Q'],
+    ['cerrar', 'Cerrar la ventana', 'ventanas', 'Super + Q'],
     ['completa', 'Pantalla completa', 'ventanas', 'Super + F'],
     ['flotante', 'Ventana flotante', 'ventanas', 'Super + Mayús + Espacio'],
     ['foco', 'Mover el foco', 'ventanas', 'Super', true],

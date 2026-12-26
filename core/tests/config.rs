@@ -404,7 +404,7 @@ fn lua_binds_no_duplicates() {
     let (lines, errors) = binds::lua_lines(&overrides, &apps());
     assert_eq!(
         errors,
-        ["Cerrar la ventana activa: la combinación ya la usa Launcher"]
+        ["Cerrar la ventana: la combinación ya la usa Launcher"]
     );
     let keys: Vec<&str> = lines.iter().map(|l| l.split('"').nth(1).unwrap()).collect();
     let mut unique = keys.clone();

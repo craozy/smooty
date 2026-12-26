@@ -71,12 +71,7 @@ pub const ACTIONS: &[Action] = &[
     // Abre el selector; mientras está abierto, la shell toma el teclado para ver cuándo se
     // suelta Alt, pero el compositor igual ataja Alt + Tab: cada vez pasa a la siguiente.
     action("alttab", "Cambiar de ventana", "ventanas", "Alt + Tab").yields(),
-    action(
-        "cerrar",
-        "Cerrar la ventana activa",
-        "ventanas",
-        "Super + Q",
-    ),
+    action("cerrar", "Cerrar la ventana", "ventanas", "Super + Q"),
     action("completa", "Pantalla completa", "ventanas", "Super + F"),
     action(
         "flotante",
@@ -533,12 +528,7 @@ mod tests {
             ("atajos", "Chuleta de atajos", "shell", "Super + /"),
             ("juego", "Modo juego", "shell", "Super + G"),
             ("alttab", "Cambiar de ventana", "ventanas", "Alt + Tab"),
-            (
-                "cerrar",
-                "Cerrar la ventana activa",
-                "ventanas",
-                "Super + Q",
-            ),
+            ("cerrar", "Cerrar la ventana", "ventanas", "Super + Q"),
             ("completa", "Pantalla completa", "ventanas", "Super + F"),
             ("foco", "Mover el foco", "ventanas", "Super"),
         ] {
@@ -801,7 +791,7 @@ mod tests {
             errors,
             [
                 "Modo juego: la combinación ya la usa Salir de la sesión",
-                "Cambiar de ventana: la combinación ya la usa Cerrar la ventana activa",
+                "Cambiar de ventana: la combinación ya la usa Cerrar la ventana",
             ]
         );
     }
@@ -886,7 +876,7 @@ mod tests {
             assert!(!l.iter().any(|l| l == close), "{l:#?}");
             assert_eq!(
                 errors,
-                ["Cerrar la ventana activa: la combinación ya la usa Launcher"]
+                ["Cerrar la ventana: la combinación ya la usa Launcher"]
             );
         }
     }
