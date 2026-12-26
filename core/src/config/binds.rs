@@ -29,7 +29,7 @@ pub struct Action {
     /// La llamada de la misma combinación con Mayús (`""`, ninguna): Alt + Mayús + Tab
     /// vuelve. Como `also`, nunca le gana a una fila.
     pub shifted: &'static str,
-    /// La llamada al soltar el primer modificador de la combinación (`""`, ninguna): la
+    /// La llamada al soltar cualquier modificador de la combinación (`""`, ninguna): la
     /// shell se entera de que se soltó Alt aunque todavía no tenga el teclado. Solo en
     /// Hyprland: Sway y Mango descartan el atajo al soltar si en el medio se tocó otra tecla
     /// (Tab), y Niri no los tiene.
@@ -252,8 +252,8 @@ fn lines_in(
 }
 
 /// Las líneas fijas de más de una fila escrita con `keys`, cada una con su combinación: la
-/// segunda combinación (`also`), la misma con Mayús (`shifted`) y, en Hyprland, soltar su
-/// primer modificador (`release`).
+/// segunda combinación (`also`), la misma con Mayús (`shifted`) y, en Hyprland, soltar
+/// cada uno de sus modificadores (`release`).
 fn extra_lines(
     kind: Kind,
     lua: bool,
@@ -292,29 +292,31 @@ fn extra_lines(
             out.push((rendered, line));
         }
     }
-    if !action.release.is_empty()
-        && kind == Kind::Hyprland
-        && let Some(&first) = combo.mods.first()
-    {
-        let (name, key) = match first {
-            Mod::Super => ("SUPER", "Super_L"),
-            Mod::Ctrl => ("CTRL", "Control_L"),
-            Mod::Alt => ("ALT", "Alt_L"),
-            Mod::Shift => ("SHIFT", "Shift_L"),
-        };
+    if !action.release.is_empty() && kind == Kind::Hyprland {
         let command = call(action.release);
-        // `n`: la tecla igual les llega a las apps (si no, Alt dejaría de andar en ellas).
-        let line = if lua {
-            format!(
-                "hl.bind({}, hl.dsp.exec_cmd({}), {{ release = true, non_consuming = true }})",
-                hyprland_lua::string(&format!("{name} + {key}")),
-                hyprland_lua::string(&command)
-            )
-        } else {
-            format!("bindrn = {name}, {key}, exec, {command}")
-        };
-        // Al soltar no choca con las de apretar.
-        out.push((format!("soltar {name} {key}"), line));
+        // Soltar cualquiera de los modificadores de la combinación, izquierdo o derecho.
+        let keys = combo.mods.iter().flat_map(|m| match m {
+            Mod::Super => ["Super_L", "Super_R"],
+            Mod::Ctrl => ["Control_L", "Control_R"],
+            Mod::Alt => ["Alt_L", "Alt_R"],
+            Mod::Shift => ["Shift_L", "Shift_R"],
+        });
+        for key in keys {
+            // `n`: la tecla igual les llega a las apps (si no, Alt dejaría de andar en ellas).
+            // `i`: vale con otros modificadores todavía apretados (Mayús, después de
+            // Alt + Mayús + Tab).
+            let line = if lua {
+                format!(
+                    "hl.bind({}, hl.dsp.exec_cmd({}), {{ release = true, non_consuming = true, ignore_mods = true }})",
+                    hyprland_lua::string(key),
+                    hyprland_lua::string(&command)
+                )
+            } else {
+                format!("bindrni = , {key}, exec, {command}")
+            };
+            // Al soltar no choca con las de apretar.
+            out.push((format!("soltar {key}"), line));
+        }
     }
     out
 }
@@ -650,7 +652,7 @@ mod tests {
         for kind in [Kind::Hyprland, Kind::Niri, Kind::Sway, Kind::Mango] {
             // 24 filas sueltas, más Super + F1 de la chuleta y Alt + Mayús + Tab; en Hyprland
             // también soltar Alt. 2 filas de 4 flechas y 2 de 9 espacios.
-            let release = usize::from(kind == Kind::Hyprland);
+            let release = 2 * usize::from(kind == Kind::Hyprland);
             assert_eq!(
                 built(kind, &[]).len(),
                 24 + 2 + release + 2 * 4 + 2 * 9,
@@ -883,11 +885,16 @@ mod tests {
             &h,
             &format!("bind = ALT SHIFT, Tab, exec, {}", call("alttab prev")),
         );
-        // Soltar Alt, sin quitárselo a las apps (`n`): si se suelta antes de que la shell
-        // tome el teclado, igual se entera.
-        has(
-            &h,
-            &format!("bindrn = ALT, Alt_L, exec, {}", call("alttab release")),
+        // Soltar Alt (izquierdo o derecho), sin quitárselo a las apps (`n`) y con cualquier
+        // otro modificador apretado (`i`: Mayús sigue abajo después de Alt + Mayús + Tab):
+        // si se suelta antes de que la shell tome el teclado, igual se entera.
+        let released: Vec<_> = h.iter().filter(|l| l.contains("alttab release")).collect();
+        assert_eq!(
+            released,
+            [
+                &format!("bindrni = , Alt_L, exec, {}", call("alttab release")),
+                &format!("bindrni = , Alt_R, exec, {}", call("alttab release")),
+            ]
         );
         let (lua, errors) = lua_lines(&over(&[]), &apps());
         assert_eq!(errors, Vec::<String>::new());
@@ -898,13 +905,15 @@ mod tests {
                 call("alttab prev")
             ),
         );
-        has(
-            &lua,
-            &format!(
-                "hl.bind(\"ALT + Alt_L\", hl.dsp.exec_cmd(\"{}\"), {{ release = true, non_consuming = true }})",
-                call("alttab release")
-            ),
-        );
+        for key in ["Alt_L", "Alt_R"] {
+            has(
+                &lua,
+                &format!(
+                    "hl.bind(\"{key}\", hl.dsp.exec_cmd(\"{}\"), {{ release = true, non_consuming = true, ignore_mods = true }})",
+                    call("alttab release")
+                ),
+            );
+        }
 
         // Sway, Niri y Mango: solo volver. Sus atajos al soltar no sirven acá (Sway y Mango
         // los descartan si se tocó otra tecla en el medio, como Tab; Niri no los tiene).
@@ -945,8 +954,16 @@ mod tests {
         );
         has(
             &h,
-            &format!("bindrn = SUPER, Super_L, exec, {}", call("alttab release")),
+            &format!("bindrni = , Super_L, exec, {}", call("alttab release")),
         );
+        // Con dos modificadores, soltar cualquiera de los dos.
+        let h = built(Kind::Hyprland, &[("alttab", "Ctrl + Alt + Tab")]);
+        let released: Vec<_> = h
+            .iter()
+            .filter(|l| l.contains("alttab release"))
+            .map(|l| l.split(", ").nth(1).unwrap())
+            .collect();
+        assert_eq!(released, ["Control_L", "Control_R", "Alt_L", "Alt_R"]);
         // Si otra fila usa Alt + Mayús + Tab, queda esa, sin aviso.
         let (l, errors) = lines(Kind::Sway, &over(&[("ctl", "Alt + Mayús + Tab")]), &apps());
         assert_eq!(errors, Vec::<String>::new());

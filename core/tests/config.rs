@@ -370,9 +370,9 @@ fn lua_body_has_start_monitors_keyboard_borders_blur_binds() {
 fn lua_binds_no_duplicates() {
     let (lines, errors) = binds::lua_lines(&BTreeMap::new(), &apps());
     assert_eq!(errors, Vec::<String>::new());
-    // 24 filas sueltas, más Super + F1 de la chuleta, Alt + Mayús + Tab y soltar Alt; 2 de 4
-    // flechas y 2 de 9 espacios.
-    assert_eq!(lines.len(), 24 + 3 + 2 * 4 + 2 * 9);
+    // 24 filas sueltas, más Super + F1 de la chuleta, Alt + Mayús + Tab y soltar cada Alt; 2
+    // de 4 flechas y 2 de 9 espacios.
+    assert_eq!(lines.len(), 24 + 4 + 2 * 4 + 2 * 9);
     for line in [
         "hl.bind(\"SUPER + Return\", hl.dsp.exec_cmd(\"kitty\"))",
         "hl.bind(\"SUPER + A\", hl.dsp.exec_cmd(\"qs -c smooty ipc call panel toggle ai\"))",
