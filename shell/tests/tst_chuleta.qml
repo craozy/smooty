@@ -100,7 +100,7 @@ TestCase {
                 accion("cerrar", "Cerrar la ventana", "ventanas", "Super + Q"),
                 accion("foco", "Mover el foco", "ventanas", "Super", true),
                 accion("espacio", "Ir a un espacio", "espacios", "Super", true),
-                accion("atajos", "Chuleta de atajos", "shell", "Super + /")
+                Object.assign(accion("atajos", "Chuleta de atajos", "shell", "Super + /"), { also: "Super + F1" })
             ]
         });
     }
@@ -181,6 +181,12 @@ TestCase {
         compare(uno("pie").tokens, H.foot(panel.rows));
         compare(uno("pie").tokens[0], ["k", "Super"]);
         compare(uno("pie").tokens[2], ["k", "/"]);
+        // Y Super + F1, que el núcleo manda con la fila.
+        compare(uno("pie").tokens.slice(3, 7), [["t", "o"], ["k", "Super"], ["t", "+"], ["k", "F1"]]);
+        // Si otra fila usa Super + F1, el núcleo no la escribe y el pie no la muestra.
+        Config.set("atajos", { bloquear: "Super + F1" });
+        Motion.still = true;
+        compare(uno("pie").tokens.slice(3, 5), [["t", "la abre desde cualquier lado ·"], ["k", "Esc"]]);
     }
 
     function test_se_abre_por_ipc() {

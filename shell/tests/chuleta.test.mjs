@@ -117,17 +117,34 @@ test('foot_says_how_to_open_and_close_it', () => {
     // Como el pie de `ksP`, con las combinaciones que de verdad tiene la chuleta.
     assert.equal(text([...ROWS, row('atajos', 'Chuleta de atajos', 'Super + /')]),
         '<kbd>Super</kbd> + <kbd>/</kbd> la abre desde cualquier lado · <kbd>Esc</kbd> la cierra');
-    // Super + F1 solo si el núcleo lo manda como otra fila de la chuleta.
-    assert.equal(text([...ROWS, row('atajos', 'Chuleta de atajos', 'Super + /'), row('atajos_f1', 'Chuleta de atajos', 'Super + F1')]),
+    // Super + F1 llega con la fila (`also`, como la manda el núcleo).
+    const chuleta = row('atajos', 'Chuleta de atajos', 'Super + /', { also: 'Super + F1' });
+    assert.equal(text([...ROWS, chuleta]),
         '<kbd>Super</kbd> + <kbd>/</kbd> o <kbd>Super</kbd> + <kbd>F1</kbd> la abren desde cualquier lado · <kbd>Esc</kbd> la cierra');
     assert.match(html, /la abren desde cualquier lado · <kbd>Esc<\/kbd> la cierra/);
+    // Como en el núcleo, nunca le gana a una fila: si alguna usa Super + F1 (también la misma), no va.
+    assert.equal(text([...ROWS, chuleta, row('otro', 'Otro', 'Super + F1')]),
+        '<kbd>Super</kbd> + <kbd>/</kbd> la abre desde cualquier lado · <kbd>Esc</kbd> la cierra');
+    assert.equal(text([...ROWS, { ...chuleta, keys: 'Super + F1' }]),
+        '<kbd>Super</kbd> + <kbd>F1</kbd> la abre desde cualquier lado · <kbd>Esc</kbd> la cierra');
+    // Ni si la tapa una fila de solo modificadores.
+    assert.equal(text([row('x', 'X', 'Super', { mods_only: true, group: 'espacios' }), { ...chuleta, also: 'Super + 1' }]),
+        '<kbd>Super</kbd> + <kbd>/</kbd> la abre desde cualquier lado · <kbd>Esc</kbd> la cierra');
     // Sin la fila (un núcleo viejo), solo cómo se cierra.
     assert.equal(text(ROWS), '<kbd>Esc</kbd> la cierra');
 });
 
+test('foot_uses_the_rows_as_the_core_sends_them', () => {
+    // Las acciones del evento `binds` pasan por `keys.js current`, que conserva `also`.
+    const actions = [{ id: 'atajos', label: 'Chuleta de atajos', group: 'shell', keys: 'Super + /', mods_only: false, also: 'Super + F1' }];
+    assert.deepEqual(plain(H.foot(K.current(actions, {}))).filter(t => t[0] === 'k').map(t => t[1]), ['Super', '/', 'Super', 'F1', 'Esc']);
+    // El núcleo la escribe con esa regla y la manda así.
+    assert.match(binds, /action\("atajos", "Chuleta de atajos", "shell", "Super \+ \/"\)\s*\.yields\(\)\s*\.also\("Super \+ F1"\)/);
+});
+
 test('texts_are_translated', () => {
     const I = load(new URL('../i18n/i18n.js', import.meta.url));
-    const foot = [[row('atajos', 'Chuleta de atajos', 'Super + /')], [row('atajos', 'C', 'Super + /'), row('atajos_f1', 'C', 'Super + F1')]].flatMap(r => plain(H.foot(r)).filter(t => t[0] === 't').map(t => t[1]));
+    const foot = [[row('atajos', 'Chuleta de atajos', 'Super + /')], [row('atajos', 'C', 'Super + /', { also: 'Super + F1' })]].flatMap(r => plain(H.foot(r)).filter(t => t[0] === 't').map(t => t[1]));
     const texts = [...plain(H.GROUPS).map(g => g[0]), H.OTHERS[0], ...Object.values(plain(H.NOTES)), ...foot, 'Chuleta de atajos'];
     for (const l of Object.keys(I.DICT))
         assert.deepEqual(texts.filter(s => /[a-záéíóúñ]/i.test(s) && !(s in I.DICT[l])), [], l);

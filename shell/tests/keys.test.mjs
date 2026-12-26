@@ -155,7 +155,9 @@ test('mods_only_requires_modifier', () => {
 test('current_applies_overrides', () => {
     const rows = K.current(ACTIONS, { ctl: 'Super + C', espacio: 'Super + Alt' });
     assert.equal(rows.length, 22);
-    assert.deepEqual(plain(row(rows, 'ctl')), { id: 'ctl', label: 'Centro de control', group: 'shell', keys: 'Super + C', mods_only: false });
+    assert.deepEqual(plain(row(rows, 'ctl')), { id: 'ctl', label: 'Centro de control', group: 'shell', keys: 'Super + C', mods_only: false, also: '' });
+    // La otra combinación fija de la fila, como la manda el núcleo.
+    assert.equal(K.current([{ ...ACTIONS[0], also: 'Super + F1' }], {})[0].also, 'Super + F1');
     assert.equal(row(rows, 'espacio').keys, 'Super + Alt');
     assert.equal(row(rows, 'run').keys, 'Super + Espacio');
     // Sin cambios, ni con un valor vacío.

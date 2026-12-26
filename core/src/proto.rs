@@ -66,6 +66,10 @@ pub struct BindAction {
     pub keys: String,
     /// La fila edita solo los modificadores (`Super + 1…9`, `Super + flechas`).
     pub mods_only: bool,
+    /// Otra combinación fija que hace lo mismo (`""`, ninguna), como Super + F1 de la
+    /// chuleta. Se escribe solo si ninguna fila usa esa combinación: la shell la muestra con
+    /// la misma regla.
+    pub also: String,
 }
 
 /// Una app de "Temas para otras apps".

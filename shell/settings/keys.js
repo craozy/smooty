@@ -179,7 +179,8 @@ function combo(modifiers, key, code) {
 }
 
 // Las acciones del evento `binds` con los cambios de la persona (`atajos`) encima. `t` traduce
-// los nombres (I18n.t).
+// los nombres (I18n.t). `also` es otra combinación fija de la fila (Super + F1 de la chuleta),
+// que el núcleo escribe solo si ninguna fila la usa; '' si no hay.
 function current(actions, atajos, t) {
     const own = atajos || {};
     return actions.map(a => ({
@@ -187,7 +188,8 @@ function current(actions, atajos, t) {
         label: t ? t(a.label) : a.label,
         group: a.group,
         keys: own[a.id] ? own[a.id] : a.keys,
-        mods_only: !!a.mods_only
+        mods_only: !!a.mods_only,
+        also: a.also || ''
     }));
 }
 

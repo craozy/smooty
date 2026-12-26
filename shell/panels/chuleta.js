@@ -82,23 +82,26 @@ function columns(groups, n) {
     return cols;
 }
 
-// El pie, como el de `ksP`: con qué se abre (las combinaciones de la chuleta: la fila `atajos` y
-// las que el núcleo mande aparte, como `atajos_f1`) y que Esc la cierra. [['k', tecla] o ['t',
-// texto]], como el de Alt + Tab.
+// El pie, como el de `ksP`: con qué se abre (la fila `atajos` y su otra combinación fija, `also`,
+// que el núcleo escribe solo si ninguna fila usa esa combinación, ni la misma) y que Esc la cierra.
+// [['k', tecla] o ['t', texto]], como el de Alt + Tab.
 function foot(rows) {
     const k = s => ['k', s], t = s => ['t', s];
-    const mine = rows.filter(x => x.id === 'atajos' || x.id.indexOf('atajos_') === 0);
+    const row = rows.find(x => x.id === 'atajos');
+    const combos = row ? [row.keys] : [];
+    if (row && row.also && !rows.some(r => K.expand(r).indexOf(row.also) >= 0))
+        combos.push(row.also);
     const out = [];
-    mine.forEach((r, j) => {
+    combos.forEach((c, j) => {
         if (j > 0)
             out.push(t('o'));
-        r.keys.split(' + ').forEach((p, i) => {
+        c.split(' + ').forEach((p, i) => {
             if (i > 0)
                 out.push(t('+'));
             out.push(k(p));
         });
     });
-    if (mine.length > 0)
-        out.push(t(mine.length > 1 ? 'la abren desde cualquier lado ·' : 'la abre desde cualquier lado ·'));
+    if (combos.length > 0)
+        out.push(t(combos.length > 1 ? 'la abren desde cualquier lado ·' : 'la abre desde cualquier lado ·'));
     return out.concat([k('Esc'), t('la cierra')]);
 }

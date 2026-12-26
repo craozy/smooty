@@ -184,6 +184,7 @@ pub fn actions(_kind: Option<Kind>) -> Vec<BindAction> {
             group: a.group.into(),
             keys: a.keys.into(),
             mods_only: a.mods_only,
+            also: a.also.into(),
         })
         .collect()
 }
@@ -645,6 +646,23 @@ mod tests {
             ["foco", "mover", "espacio", "llevar"]
         );
         assert_eq!(actions(Some(Kind::Niri)), list);
+    }
+
+    #[test]
+    fn actions_carry_the_fixed_second_combo() {
+        // La shell muestra Super + F1 en el pie de la chuleta: le llega con la fila.
+        let list = actions(None);
+        let row = |id: &str| list.iter().find(|a| a.id == id).unwrap();
+        assert_eq!(row("atajos").also, "Super + F1");
+        assert!(
+            list.iter()
+                .filter(|a| a.id != "atajos")
+                .all(|a| a.also.is_empty()),
+            "{list:#?}"
+        );
+        // Y se serializa para la shell.
+        let json = serde_json::to_value(row("atajos")).unwrap();
+        assert_eq!(json["also"], "Super + F1");
     }
 
     #[test]
