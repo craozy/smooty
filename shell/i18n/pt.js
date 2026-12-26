@@ -1304,5 +1304,6 @@ var T = {
     '1 paquete actualizado': '1 pacote atualizado',
     '{0} paquetes actualizados': '{0} pacotes atualizados',
     'No se actualizó el sistema.': 'O sistema não foi atualizado.',
-    'Sistema actualizado: conviene reiniciar': 'Sistema atualizado: convém reiniciar'
+    'Sistema actualizado: conviene reiniciar': 'Sistema atualizado: convém reiniciar',
+    'AUR tiene {0} pendientes, pero hace falta paru o yay para actualizarlos.': 'O AUR tem {0} pendentes, mas é preciso paru ou yay para atualizá-los.'
 };

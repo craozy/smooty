@@ -31,7 +31,7 @@ Column {
     readonly property var list: Actualizaciones.list
     readonly property int n: Actualizaciones.count
     readonly property var job: Actualizaciones.job
-    readonly property var aur: U.aur(list, c)
+    readonly property var aur: U.aur(list, c, Core.pkgHelper)
     // La salida se ve: corre o terminó (no mientras prueba la contraseña).
     readonly property bool salida: job !== null && ["corriendo", "ok", "error"].indexOf(job.state) >= 0
     readonly property bool conAur: aur.length > 0 && Core.pkgHelper !== ""
@@ -230,8 +230,8 @@ Column {
     Label {
         objectName: "aur-afuera"
         width: root.width
-        visible: root.vista === "list" && root.n === 0 && root.list !== null && root.c.incAur !== "si" && root.list.aur.length > 0
-        text: root.list ? I18n.t("AUR tiene {0} pendientes, pero no se incluye: lo cambiás en Ajustes del módulo.", root.list.aur.length) : ""
+        visible: root.vista === "list" && text !== ""
+        text: U.aurNote(root.list, root.c, Core.pkgHelper, I18n.t)
         size: .86
         dim: true
         wrapMode: Text.Wrap
@@ -280,7 +280,7 @@ Column {
 
             Titulo {
                 width: filas.width
-                visible: root.c.incAur === "si"
+                visible: root.c.incAur === "si" && Core.pkgHelper !== ""
                 icono: "groups"
                 texto: "AUR · " + root.aur.length
             }
@@ -297,7 +297,7 @@ Column {
             }
 
             Label {
-                visible: root.c.incAur === "si" && root.aur.length === 0
+                visible: root.c.incAur === "si" && Core.pkgHelper !== "" && root.aur.length === 0
                 leftPadding: .6 * root.em
                 bottomPadding: .5 * root.em
                 text: I18n.t("Nada en AUR.")
@@ -316,7 +316,7 @@ Column {
             objectName: "para-bajar"
             width: todo.x - .6 * root.em
             anchors.verticalCenter: parent.verticalCenter
-            text: U.downloadText(root.list, root.c, I18n.t)
+            text: U.downloadText(root.list, root.c, Core.pkgHelper, I18n.t)
             size: .86
             dim: true
             wrapMode: Text.Wrap
@@ -385,7 +385,7 @@ Column {
             Label {
                 objectName: "up-resumen"
                 width: parent.width
-                text: root.list ? U.summary(root.list, root.c, I18n.t) : ""
+                text: root.list ? U.summary(root.list, root.c, Core.pkgHelper, I18n.t) : ""
                 size: .86
                 dim: true
                 wrapMode: Text.Wrap

@@ -6,14 +6,29 @@
 // Revisar y actualizar lo hace el núcleo (`upd_check`, `upd_run`); la lista llega con `upd_list`
 // (ver `withUpdates` en core.js) y Actualizar todo sigue con los `pkg_state` y `pkg_out` de Paquetes.
 
-// Lo de AUR cuenta solo si se incluye (Ajustes → Módulos → Actualizaciones).
-function aur(list, c) {
-    return list && c.incAur === 'si' ? list.aur : [];
+// Lo de AUR cuenta solo si se incluye (Ajustes → Módulos → Actualizaciones) y hay con qué
+// actualizarlo (`helper`: 'paru', 'yay' o '').
+function aur(list, c, helper) {
+    return list && c.incAur === 'si' && helper ? list.aur : [];
 }
 
 // Cuántas actualizaciones hay pendientes.
-function count(list, c) {
-    return list ? list.repo.length + aur(list, c).length : 0;
+function count(list, c, helper) {
+    return list ? list.repo.length + aur(list, c, helper).length : 0;
+}
+
+// Por qué lo de AUR quedó afuera, si hay pendientes; '' si se incluye o no hay.
+function aurNote(list, c, helper, t) {
+    const tr = t || I.es;
+    if (!list || !list.aur.length || aur(list, c, helper).length)
+        return '';
+    return c.incAur !== 'si' ? tr('AUR tiene {0} pendientes, pero no se incluye: lo cambiás en Ajustes del módulo.', list.aur.length)
+        : tr('AUR tiene {0} pendientes, pero hace falta paru o yay para actualizarlos.', list.aur.length);
+}
+
+// Las etapas de paru o yay: con la primera, la salida muestra su comando.
+function aurPhase(phase) {
+    return phase === 'pkgbuild' || phase === 'compilando';
 }
 
 // Un kernel, con la misma regla que el núcleo: `linux` o `linux-<variante>` (lts, zen, hardened…),
@@ -30,7 +45,7 @@ function hasKernel(list) {
 // con AUR incluido, pendientes y un ayudante, paru o yay.
 function commands(list, c, helper) {
     const out = ['sudo pacman -Syu --noconfirm'];
-    if (helper && aur(list, c).length)
+    if (aur(list, c, helper).length)
         out.push(helper + ' -Sua --noconfirm');
     return out;
 }
@@ -63,14 +78,14 @@ function mib(list, t) {
     return (t || I.es)('{0} MiB', L.fmt(Math.round((list ? list.download : 0) / 1048576), t));
 }
 
-function downloadText(list, c, t) {
+function downloadText(list, c, helper, t) {
     const tr = t || I.es;
-    return tr('{0} para bajar', mib(list, t)) + (c.incAur === 'si' ? '' : tr(' · sin AUR'));
+    return tr('{0} para bajar', mib(list, t)) + (c.incAur === 'si' && helper ? '' : tr(' · sin AUR'));
 }
 
 // Lo de la tarjeta de Actualizar todo.
-function summary(list, c, t) {
-    const tr = t || I.es, a = aur(list, c).length;
+function summary(list, c, helper, t) {
+    const tr = t || I.es, a = aur(list, c, helper).length;
     return tr('{0} de los repos oficiales', list.repo.length) + (a ? tr(' y {0} de AUR', a) : '') + ' · ' +
         tr('{0} para bajar', mib(list, t)) + (hasKernel(list) ? tr(' · incluye el kernel') : '');
 }

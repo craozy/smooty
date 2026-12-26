@@ -20,11 +20,23 @@ const lista = (repo, aur, extra) => Object.assign({ checked: 0, next: 0, repo: r
 
 test('updates_count_includes_the_aur_only_if_chosen', () => {
     const l = lista([pkg('linux', 'core'), pkg('mesa', 'extra')], [pkg('paru-bin', 'aur')]);
-    assert.equal(U.count(l, def), 3);
-    assert.equal(U.count(l, { ...def, incAur: 'no' }), 2);
-    assert.equal(U.count(null, def), 0);
-    assert.deepEqual(plain(U.aur(l, { ...def, incAur: 'no' })), []);
-    assert.deepEqual(plain(U.aur(l, def)).map(p => p.name), ['paru-bin']);
+    assert.equal(U.count(l, def, 'paru'), 3);
+    assert.equal(U.count(l, { ...def, incAur: 'no' }, 'paru'), 2);
+    assert.equal(U.count(null, def, 'paru'), 0);
+    assert.deepEqual(plain(U.aur(l, { ...def, incAur: 'no' }, 'paru')), []);
+    assert.deepEqual(plain(U.aur(l, def, 'yay')).map(p => p.name), ['paru-bin']);
+    // Sin paru ni yay, lo de AUR no se puede actualizar: no cuenta.
+    assert.equal(U.count(l, def, ''), 2);
+    assert.deepEqual(plain(U.aur(l, def, '')), []);
+});
+
+test('aur_left_out_note', () => {
+    const l = lista([pkg('mesa', 'extra')], [pkg('paru-bin', 'aur'), pkg('zen-browser-bin', 'aur')]);
+    assert.equal(U.aurNote(l, def, 'paru'), '');
+    assert.equal(U.aurNote(l, { ...def, incAur: 'no' }, 'paru'), 'AUR tiene 2 pendientes, pero no se incluye: lo cambiás en Ajustes del módulo.');
+    assert.equal(U.aurNote(l, def, ''), 'AUR tiene 2 pendientes, pero hace falta paru o yay para actualizarlos.');
+    assert.equal(U.aurNote(lista([], []), def, ''), '');
+    assert.equal(U.aurNote(null, def, ''), '');
 });
 
 test('kernel_chip_only_for_kernels', () => {
@@ -71,11 +83,13 @@ test('download_and_summary_texts', () => {
     assert.equal(U.mib(l), '612 MiB');
     assert.equal(U.mib(lista([], [], { download: 1234 * 1048576 })), '1.234 MiB');
     assert.equal(U.mib(lista([], [], { download: 1234 * 1048576 }), en), '1,234 MiB');
-    assert.equal(U.downloadText(l, def), '612 MiB para bajar');
-    assert.equal(U.downloadText(l, { ...def, incAur: 'no' }), '612 MiB para bajar · sin AUR');
-    assert.equal(U.summary(l, def), '2 de los repos oficiales y 1 de AUR · 612 MiB para bajar · incluye el kernel');
-    assert.equal(U.summary(l, { ...def, incAur: 'no' }), '2 de los repos oficiales · 612 MiB para bajar · incluye el kernel');
-    assert.equal(U.summary(lista([pkg('mesa', 'extra')], [], { download: 0 }), def), '1 de los repos oficiales · 0 MiB para bajar');
+    assert.equal(U.downloadText(l, def, 'paru'), '612 MiB para bajar');
+    assert.equal(U.downloadText(l, { ...def, incAur: 'no' }, 'paru'), '612 MiB para bajar · sin AUR');
+    assert.equal(U.downloadText(l, def, ''), '612 MiB para bajar · sin AUR');
+    assert.equal(U.summary(l, def, 'paru'), '2 de los repos oficiales y 1 de AUR · 612 MiB para bajar · incluye el kernel');
+    assert.equal(U.summary(l, { ...def, incAur: 'no' }, 'paru'), '2 de los repos oficiales · 612 MiB para bajar · incluye el kernel');
+    assert.equal(U.summary(l, def, ''), '2 de los repos oficiales · 612 MiB para bajar · incluye el kernel');
+    assert.equal(U.summary(lista([pkg('mesa', 'extra')], [], { download: 0 }), def, 'paru'), '1 de los repos oficiales · 0 MiB para bajar');
 });
 
 test('update_job_keeps_the_reboot_and_never_goes_back', () => {

@@ -307,6 +307,45 @@ TestCase {
         compare(Panels.current, "pow");
     }
 
+    // Cuando empieza lo de AUR, la salida muestra su comando.
+    function test_la_salida_muestra_el_comando_de_aur() {
+        const id = actualizar("clave");
+        estado(id, "corriendo", { phase: "instalando", pct: 40 });
+        compare(Actualizaciones.out.count, 1);
+        estado(id, "corriendo", { phase: "pkgbuild", pct: 70 });
+        compare(Actualizaciones.out.count, 2);
+        compare(Actualizaciones.out.get(1).line, "$ paru -Sua --noconfirm");
+        estado(id, "corriendo", { phase: "compilando", pct: 80 });
+        compare(Actualizaciones.out.count, 2);
+    }
+
+    // Sin paru ni yay, lo de AUR no se puede actualizar: no cuenta, no se lista, y lo dice.
+    function test_sin_ayudante_aur_no_cuenta() {
+        evento({ ev: "pkg_helper", aur: "" });
+        lista([linux, mesa], [paru]);
+        compare(Actualizaciones.count, 2);
+        abrir();
+        compare(todos("up-fila").map(f => f.pkg.name), ["linux", "mesa"]);
+        compare(uno("aur-afuera").text, "AUR tiene 1 pendientes, pero hace falta paru o yay para actualizarlos.");
+        compare(uno("para-bajar").text, "612 MiB para bajar · sin AUR");
+        tocar("actualizar-todo");
+        compare(uno("up-comando").text, "sudo pacman -Syu --noconfirm");
+        compare(uno("up-resumen").text, "2 de los repos oficiales · 612 MiB para bajar · incluye el kernel");
+        verify(!hay("up-aviso-aur"));
+        const campo = uno("up-clave");
+        tryVerify(() => campo.activeFocus);
+        keyClick("x");
+        keyClick(Qt.Key_Return);
+        const id = mandados("upd_run")[0].id;
+        estado(id, "corriendo", { phase: "pkgbuild", pct: 50 });
+        // Sin comando de AUR que mostrar.
+        compare(Actualizaciones.out.count, 1);
+        estado(id, "ok", { pct: 100 });
+        // Lo de AUR queda pendiente.
+        compare(Actualizaciones.list.aur.map(p => p.name), ["paru-bin"]);
+        compare(Actualizaciones.count, 0);
+    }
+
     function test_sin_kernel_no_pide_reiniciar() {
         const id = actualizar("clave");
         estado(id, "corriendo", { phase: "instalando", pct: 50 });

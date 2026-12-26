@@ -13,7 +13,7 @@ Singleton {
     // La última lista (ver `withUpdates` en core.js); null hasta que llega. Recién actualizado
     // queda vacía hasta la próxima.
     readonly property var list: _vaciada !== null ? _vaciada : Core.upd
-    readonly property int count: U.count(list, Config.c)
+    readonly property int count: U.count(list, Config.c, Core.pkgHelper)
     readonly property bool kernel: U.hasKernel(list)
     // Se está revisando: se pidió con ↻ o el núcleo lo dice.
     readonly property bool checking: _pedido || (list !== null && list.checking)
@@ -30,6 +30,10 @@ Singleton {
     signal wrong
 
     property bool _pedido: false
+    // El comando de AUR de la actualización que corre (vacío: sin AUR), hasta mostrarlo en la
+    // salida, y si se actualiza lo de AUR.
+    property string _aurCmd: ""
+    property bool _aur: false
     property var _vaciada: null
 
     // Revisa ya, si no se está revisando.
@@ -43,9 +47,12 @@ Singleton {
     function run(password) {
         if (running || Core.pkgBusy || count === 0)
             return false;
+        const cmds = U.commands(list, Config.c, Core.pkgHelper);
         out.clear();
-        out.append({ line: "$ " + U.commands(list, Config.c, Core.pkgHelper)[0], kind: "" });
+        out.append({ line: "$ " + cmds[0], kind: "" });
         wrongPending = false;
+        _aurCmd = cmds.length > 1 ? cmds[1] : "";
+        _aur = U.aur(list, Config.c, Core.pkgHelper).length > 0;
         job = U.jobStart(Core.updRun(password), count, kernel);
         return true;
     }
@@ -75,10 +82,15 @@ Singleton {
             return;
         }
         job = U.withState(job, ev);
+        // Empieza lo de AUR: la salida muestra su comando.
+        if (_aurCmd !== "" && U.aurPhase(job.phase)) {
+            out.append({ line: "$ " + _aurCmd, kind: "" });
+            _aurCmd = "";
+        }
         if (job.state === "ok") {
-            // Lo de AUR queda si no se incluyó.
+            // Lo de AUR queda si no se incluyó (o no había con qué).
             const l = list;
-            _vaciada = Object.assign({}, l, { repo: [], aur: Config.c.incAur === "si" ? [] : l.aur, download: 0, checked: Date.now(), checking: false, error: "" });
+            _vaciada = Object.assign({}, l, { repo: [], aur: _aur ? [] : l.aur, download: 0, checked: Date.now(), checking: false, error: "" });
             _avisar(job);
         } else if (job.state === "error" && !_aLaVista()) {
             _avisar(job);
