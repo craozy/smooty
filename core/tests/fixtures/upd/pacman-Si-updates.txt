@@ -1,0 +1,78 @@
+Repository      : core
+Name            : linux
+Version         : 6.18.2.arch1-1
+Description     : The Linux kernel and modules
+Architecture    : x86_64
+URL             : https://github.com/archlinux/linux
+Licenses        : GPL-2.0-only
+Groups          : None
+Provides        : KSMBD-MODULE  NTSYNC-MODULE  VIRTUALBOX-GUEST-MODULES  WIREGUARD-MODULE
+Depends On      : coreutils  initramfs  kmod
+Optional Deps   : linux-firmware: firmware images needed for some devices
+                  scx-scheds: to use sched-ext schedulers
+                  wireless-regdb: to set the correct wireless channels of your country
+Conflicts With  : None
+Replaces        : virtualbox-guest-modules-arch  wireguard-arch
+Download Size   : 140.25 MiB
+Installed Size  : 141.38 MiB
+Packager        : Jan Alexander Steffens (heftig) <heftig@archlinux.org>
+Build Date      : Fri 19 Dec 2026 06:12:44 PM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+
+Repository      : extra
+Name            : mesa
+Version         : 1:25.3.2-1
+Description     : Open-source OpenGL drivers
+Architecture    : x86_64
+URL             : https://www.mesa3d.org/
+Licenses        : MIT AND BSD-3-Clause AND SGI-B-2.0
+Groups          : None
+Provides        : mesa-libgl  opengl-driver
+Depends On      : expat  libdrm  libelf  libglvnd  libx11  libxcb  libxshmfence  llvm-libs  zlib  zstd
+Optional Deps   : opengl-man-pages: for the OpenGL API man pages
+Conflicts With  : mesa-libgl
+Replaces        : mesa-libgl
+Download Size   : 9.80 MiB
+Installed Size  : 48.12 MiB
+Packager        : Laurent Carlier <lordheavy@archlinux.org>
+Build Date      : Mon 22 Dec 2026 09:30:11 AM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+
+Repository      : extra
+Name            : firefox
+Version         : 146.0.1-1
+Description     : Fast, Private & Safe Web Browser
+Architecture    : x86_64
+URL             : https://www.mozilla.org/firefox/
+Licenses        : MPL-2.0
+Groups          : None
+Provides        : None
+Depends On      : alsa-lib  at-spi2-core  bash  cairo  dbus  ffmpeg  fontconfig  freetype2  gdk-pixbuf2  glib2  glibc  gtk3
+Optional Deps   : hunspell-en_US: Spell checking, American English
+Conflicts With  : None
+Replaces        : None
+Download Size   : 78.45 MiB
+Installed Size  : 260.91 MiB
+Packager        : Jan Alexander Steffens (heftig) <heftig@archlinux.org>
+Build Date      : Tue 23 Dec 2026 01:02:03 PM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+
+Repository      : core
+Name            : linux-firmware
+Version         : 20261215.def-1
+Description     : Firmware files for Linux - Default set
+Architecture    : any
+URL             : https://gitlab.com/kernel-firmware/linux-firmware
+Licenses        : LicenseRef-custom
+Groups          : None
+Provides        : None
+Depends On      : linux-firmware-amdgpu  linux-firmware-atheros  linux-firmware-broadcom
+Optional Deps   : None
+Conflicts With  : None
+Replaces        : None
+Download Size   : 2.00 KiB
+Installed Size  : 0.00 B
+Packager        : Christian Heusel <gromit@archlinux.org>
+Build Date      : Mon 15 Dec 2026 10:00:00 AM UTC
+Validated By    : MD5 Sum  SHA-256 Sum  Signature
+

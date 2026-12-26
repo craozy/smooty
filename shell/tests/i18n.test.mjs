@@ -152,8 +152,9 @@ test('web_wallpaper_messages_from_the_core', () => {
 // Los mensajes de los paquetes que manda el núcleo también se traducen; lo que el núcleo lee
 // de pacman y de AUR (en inglés) no es un mensaje.
 test('package_messages_from_the_core', () => {
-    const src = read('../core/src/sys/pkg.rs').split('#[cfg(test)]')[0];
-    const NO = [/^Installed Size$/, /^Too many package results\.$/, /^Query arg too small\.$/, /^Downloaded PKGBUILD$/, /^Sorry, try again\.$/];
+    // También los de las actualizaciones y la velocidad de internet, que usan lo mismo.
+    const src = ['pkg.rs', 'upd.rs', 'netspeed.rs'].map(f => read('../core/src/sys/' + f).split('#[cfg(test)]')[0]).join('\n');
+    const NO = [/^(Installed|Download) Size$/, /^Could not resolve host$/, /^Timeout was reached$/, /^Too many package results\.$/, /^Query arg too small\.$/, /^Downloaded PKGBUILD$/, /^Sorry, try again\.$/];
     const msgs = new Set();
     for (const m of src.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
         const s = m[1];
@@ -166,6 +167,9 @@ test('package_messages_from_the_core', () => {
     assert.deepEqual([...msgs].filter(m => !(m in I.DICT.en)), []);
     assert.equal(I.message('en', 'Para AUR hace falta paru o yay.'), 'The AUR needs paru or yay.');
     assert.equal(I.message('pt', 'El instalador terminó con el código 1.'), 'O instalador terminou com o código 1.');
+    assert.equal(I.message('en', 'Falta pacman-contrib para revisar actualizaciones.'), 'pacman-contrib is missing to check for updates.');
+    assert.equal(I.message('pt', 'No se pudieron revisar las actualizaciones: la carpeta temporal no es segura'),
+        'Não foi possível verificar as atualizações: a pasta temporária não é segura');
     // Los motivos que van adentro de otro mensaje ("No se pudo preparar la instalación: {0}"),
     // en minúscula: los errores que arma pkg.rs y los de la carpeta privada (files.rs).
     const inner = [...src.matchAll(/io::Error::(?:other\(|new\(\s*[\w:]+,\s*)"([^"]+)"/g)].map(m => m[1]);
