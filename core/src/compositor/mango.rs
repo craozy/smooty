@@ -77,7 +77,12 @@ impl Mango {
                     workspace: c["tags"]
                         .as_array()
                         .filter(|_| c["is_scratchpad"] != true)
-                        .and_then(|tags| tags.iter().filter_map(Value::as_u64).min())
+                        .and_then(|tags| {
+                            tags.iter()
+                                .filter_map(Value::as_u64)
+                                .filter(|&t| t > 0)
+                                .min()
+                        })
                         .map(|tag| tag.to_string())
                         .unwrap_or_default(),
                     output: text(&c["monitor"]),
@@ -391,6 +396,19 @@ mod tests {
                 title: "~/smooty".into()
             })
         );
+    }
+
+    #[test]
+    fn tag_zero_is_not_a_workspace() {
+        // El tag 0 no existe (Mango lo usa para la vista general): no es un número de espacio.
+        let mut m = Mango::default();
+        m.apply_clients(&json(
+            r#"{"clients":[{"id":5,"appid":"a","title":"","tags":[0]},
+                {"id":6,"appid":"b","title":"","tags":[0,4]}]}"#,
+        ));
+        let list = m.state(5).windows.unwrap();
+        assert_eq!(list[0].workspace, "");
+        assert_eq!(list[1].workspace, "4");
     }
 
     #[test]
