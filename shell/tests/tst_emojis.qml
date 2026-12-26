@@ -76,6 +76,12 @@ TestCase {
         return p.escrito;
     }
 
+    // wtype está corriendo.
+    function escribiendo() {
+        const p = proceso(["wtype", "-"]);
+        return !!p && p.running;
+    }
+
     function recientesArchivo() {
         return Stub.archivos[Config.dir + "/emojis.json"];
     }
@@ -107,7 +113,21 @@ TestCase {
         compare(Emojis.recientes.length, 12);
     }
 
+    // Lo que quedó esperando o corriendo de otra prueba se escribe y termina.
+    function terminar() {
+        for (let i = 0; i < 3; i++) {
+            Panels.settled("DP-1");
+            wait(120);
+            const w = proceso(["wtype", "-"]);
+            if (w && w.running) {
+                w.running = false;
+                w.exited(0, 0);
+            }
+        }
+    }
+
     function init() {
+        terminar();
         Config.setAll({ emoAl: "escribir", emoTono: 0, lengua: "es" });
         Motion.still = true;
         Emojis.recientes = ["😂", "❤️"];
@@ -190,8 +210,13 @@ TestCase {
         mouseClick(celdas()[0]);
         compare(Panels.current, "");
         compare(Emojis.recientes, ["❤️", "😂"]);
-        // Después de soltar el teclado, para que el foco vuelva a la ventana.
-        tryVerify(() => proceso(["wtype", "-"]) && proceso(["wtype", "-"]).running);
+        // Recién cuando el panel terminó de cerrarse (la barra soltó el teclado y el foco volvió
+        // a la ventana).
+        wait(300);
+        verify(!escribiendo());
+        Panels.settled("DP-1");
+        wait(150);
+        verify(escribiendo());
         const p = proceso(["wtype", "-"]);
         compare(entrada(p), ["❤️"]);
         verify(!p.command.some(a => a.indexOf("❤") >= 0));
@@ -200,10 +225,46 @@ TestCase {
         tryVerify(() => JSON.parse(recientesArchivo().disco).recientes[0] === "❤️");
     }
 
+    // Si el panel no avisa que se cerró (otro monitor, un aviso que sigue), escribe igual al rato.
+    function test_writes_anyway_after_a_while() {
+        mouseClick(hijo(vista, "cat-caras"));
+        mouseClick(celdas()[0]);
+        wait(300);
+        verify(!escribiendo());
+        tryVerify(() => escribiendo(), 3000);
+        compare(entrada(proceso(["wtype", "-"])), ["😀"]);
+        proceso(["wtype", "-"]).exited(0, 0);
+    }
+
+    // Lo elegido mientras wtype todavía escribe (o espera) no se pierde: va después.
+    function test_picks_in_a_row_are_not_lost() {
+        mouseClick(hijo(vista, "cat-caras"));
+        mouseClick(celdas()[0]);
+        Panels.toggle("emoji", "DP-1");
+        mouseClick(celdas()[1]);
+        Panels.settled("DP-1");
+        tryVerify(() => escribiendo());
+        const p = proceso(["wtype", "-"]);
+        compare(entrada(p), ["😀😂"]);
+        Panels.toggle("emoji", "DP-1");
+        mouseClick(celdas()[0]);
+        Panels.settled("DP-1");
+        wait(200);
+        // Sigue el primero: no se vuelve a lanzar hasta que termine.
+        verify(!p.stdinEnabled);
+        // Como Quickshell: deja de correr y después avisa cómo salió.
+        p.running = false;
+        p.exited(0, 0);
+        tryVerify(() => escribiendo());
+        compare(entrada(p), ["😀"]);
+        p.exited(0, 0);
+    }
+
     function test_without_wtype_it_copies() {
         mouseClick(hijo(vista, "cat-caras"));
         mouseClick(celdas()[0]);
-        tryVerify(() => proceso(["wtype", "-"]) && proceso(["wtype", "-"]).running);
+        Panels.settled("DP-1");
+        tryVerify(() => escribiendo());
         proceso(["wtype", "-"]).noArranca();
         const c = proceso(["wl-copy", "--type", "text/plain"]);
         verify(c);

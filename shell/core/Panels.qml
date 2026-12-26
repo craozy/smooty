@@ -15,6 +15,10 @@ Singleton {
     // Un panel de paso (OSD, aviso) se muestra un rato en ese monitor.
     signal flashed(string name, string screen)
 
+    // Un monitor terminó de cerrar sus paneles (PanelHost no tiene ninguno en pantalla): la barra
+    // ya soltó el teclado y el compositor se lo devuelve a la ventana.
+    signal settled(string screen)
+
     // Lo que dice el aviso corto (`tip` del prototipo): un ícono, el texto y, si va, un emoji.
     property var tipNow: ({ icon: "", text: "", emoji: "" })
 

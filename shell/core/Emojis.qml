@@ -9,7 +9,8 @@ import "../panels/emojis.js" as E
 // El selector de emojis (Super + .): los datos de shell/data/emojis.json (se leen la primera vez
 // que se abre), los recientes en ~/.config/smooty/emojis.json y qué pasa al elegir uno. Con
 // «Escribir», se cierra el panel (el teclado vuelve a la ventana) y wtype lo escribe donde está
-// el foco; lo elegido va por su entrada, nunca en los argumentos. Si no hay ventana con el foco,
+// el foco (recién cuando el panel terminó de cerrarse: ver `Panels.settled`); lo elegido va por
+// su entrada, nunca en los argumentos. Si no hay ventana con el foco,
 // si se eligió «Copiar» o si wtype no anda, se copia con wl-copy y se avisa.
 Singleton {
     id: root
@@ -23,8 +24,12 @@ Singleton {
     property var recientes: E.DE_FABRICA.slice()
     // Ya se leyó emojis.json: recién ahí se guarda encima.
     property bool _listo: false
-    // Lo que se está escribiendo o copiando.
+    // Lo que se está escribiendo o copiando, y lo elegido que espera para escribirse.
     property string _texto: ""
+    property string _cola: ""
+    // El panel ya se cerró del todo (o se cansó de esperar) y wtype está escribiendo.
+    property bool _soltado: true
+    property bool _escribiendo: false
 
     function elegir(s) {
         recientes = E.sumarReciente(recientes, s);
@@ -32,11 +37,34 @@ Singleton {
         // Hay dónde escribir: una ventana con el foco.
         const ventana = Core.windowApp !== "" || Core.windowTitle !== "";
         Panels.close();
-        _texto = s;
-        if (Config.c.emoAl === "escribir" && ventana)
-            espera.restart();
-        else
+        if (Config.c.emoAl === "escribir" && ventana) {
+            // Se escribe recién cuando el panel terminó de cerrarse; lo que se elija mientras
+            // tanto (o mientras wtype escribe) va después.
+            _cola += s;
+            _soltado = false;
+            limite.restart();
+        } else {
+            _texto = s;
             _copiar(false);
+        }
+    }
+
+    // Escribe lo que espera, si el teclado ya volvió a la ventana y wtype no está escribiendo.
+    function _escribirCola() {
+        if (!_soltado || _escribiendo || _cola === "")
+            return;
+        _texto = _cola;
+        _cola = "";
+        _escribiendo = true;
+        escribir.enviar(F.TYPE, _texto);
+    }
+
+    // wtype terminó (`ok`) o no anduvo: lo que no se escribió queda copiado.
+    function _escrito(ok) {
+        _escribiendo = false;
+        if (!ok)
+            _copiar(true);
+        _escribirCola();
     }
 
     function borrarRecientes() {
@@ -91,21 +119,38 @@ Singleton {
         }
     }
 
-    // El panel ya soltó el teclado: un momento para que el compositor se lo devuelva a la ventana.
+    // El panel terminó de cerrarse: un momento para que el compositor devuelva el teclado a la
+    // ventana. Si no avisa (la barra sigue con un aviso de paso, por ejemplo), al segundo igual.
+    Connections {
+        target: Panels
+
+        function onSettled(screen) {
+            if (!root._soltado)
+                espera.restart();
+        }
+    }
+
     Timer {
         id: espera
-        interval: 200
-        onTriggered: escribir.enviar(F.TYPE, root._texto)
+        interval: 80
+        onTriggered: {
+            limite.stop();
+            root._soltado = true;
+            root._escribirCola();
+        }
+    }
+
+    Timer {
+        id: limite
+        interval: 1000
+        onTriggered: espera.restart()
     }
 
     Entrada {
         id: escribir
         objectName: "emojis-escribir"
-        onFallo: root._copiar(true)
-        onExited: code => {
-            if (code !== 0)
-                root._copiar(true);
-        }
+        onFallo: root._escrito(false)
+        onExited: code => root._escrito(code === 0)
     }
 
     Entrada {

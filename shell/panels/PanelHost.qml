@@ -120,6 +120,8 @@ FocusScope {
             _cur = null;
         it.release();
         it.destroy();
+        if (_list.length === 0)
+            Panels.settled(screenName);
     }
 
     function _union() {
