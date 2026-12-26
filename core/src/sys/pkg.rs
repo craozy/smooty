@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -906,22 +906,25 @@ fn stream(
         // Si el sistema de archivos no sabe, queda como está.
         let _ = fallocate(reader, flags, offset, len);
     };
+    // Otro paso de la misma instalación sigue desde donde quedó el anterior.
     let mut source = reader;
-    follow(&mut source, &mut free, &mut child, on)
+    let start = source.stream_position()?;
+    follow(&mut source, start, &mut free, &mut child, on)
 }
 
-/// Lee la salida de `child` de `reader` a medida que crece (ver [`stream`]) y libera con
-/// `free` lo ya leído. Si leer falla, espera igual a que `child` termine (no lo corta: es
-/// pacman a mitad de camino) antes de devolver el error.
+/// Lee la salida de `child` de `reader` (que está en `start`) a medida que crece (ver
+/// [`stream`]) y libera con `free` lo ya leído. Si leer falla, espera igual a que `child`
+/// termine (no lo corta: es pacman a mitad de camino) antes de devolver el error.
 fn follow(
     reader: &mut dyn Read,
+    start: u64,
     free: &mut dyn FnMut(u64, u64),
     child: &mut Child,
     on: &mut dyn FnMut(Option<String>),
 ) -> io::Result<ExitStatus> {
     let mut split = Splitter::default();
     let mut buf = vec![0u8; 64 * 1024];
-    let (mut read, mut freed) = (0u64, 0u64);
+    let (mut read, mut freed) = (start, start);
     let mut ended = None;
     // Sin esperarlo, quedaría un zombi y la instalación se daría por terminada con pacman
     // todavía corriendo. Escribe en un archivo: no se traba aunque nadie lo lea.
@@ -2582,6 +2585,29 @@ mod tests {
         assert!(Output::create(&log).is_err());
     }
 
+    /// Con varios pasos en la misma salida («Actualizar todo»: pacman y después paru), lo
+    /// que escribe el segundo también se libera al leerlo.
+    #[test]
+    fn a_second_step_frees_what_it_wrote_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("salida.log");
+        let output = Output::create(&log).unwrap();
+        let mut lines = 0;
+        for _ in 0..2 {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "/usr/bin/seq 1 400000"]);
+            let status = stream(command, &output, &|_| {}, &mut |line| {
+                lines += usize::from(line.is_some());
+            })
+            .unwrap();
+            assert!(status.success());
+        }
+        assert_eq!(lines, 800_000);
+        let meta = fs::metadata(&log).unwrap();
+        assert!(meta.len() > 5_000_000);
+        assert!(meta.blocks() * 512 < meta.len() / 4, "{meta:?}");
+    }
+
     #[test]
     fn a_read_error_still_waits_for_the_installer() {
         struct Broken;
@@ -2592,7 +2618,7 @@ mod tests {
         }
         let mut child = Command::new("/bin/sleep").arg("0.3").spawn().unwrap();
         let start = Instant::now();
-        let err = follow(&mut Broken, &mut |_, _| {}, &mut child, &mut |_| {}).unwrap_err();
+        let err = follow(&mut Broken, 0, &mut |_, _| {}, &mut child, &mut |_| {}).unwrap_err();
         assert_eq!(err.to_string(), "roto");
         // No se lo cortó ni quedó sin esperar: terminó solo y bien.
         assert!(start.elapsed() >= Duration::from_millis(250));
