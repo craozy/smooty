@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import "../core"
 import "../panels"
 import "../panels/alttab.js" as A
@@ -135,6 +136,10 @@ TestCase {
         // Después de Config.set: cada cambio de la config vuelve a poner `still` según `calma`.
         Motion.still = true;
         Panels.close();
+        Quickshell.screens = [{ name: "DP-1" }, { name: "HDMI-A-1" }];
+        evento({ ev: "compositor", name: "niri" });
+        Hyprland.toplevels = { values: [] };
+        AltTab._soltado = 0;
         Stub.proceso.running = true;
         ToplevelManager.toplevels = { values: [] };
         activados = [];
@@ -146,7 +151,7 @@ TestCase {
 
     function cleanup() {
         AltTab.cancel();
-        AltTab.plazo = 8000;
+        AltTab.plazo = 4000;
         panel = null;
     }
 
@@ -218,19 +223,112 @@ TestCase {
         compare(mandados("focus_window"), [{ cmd: "focus_window", id: "d" }]);
     }
 
-    // Si Alt se soltó antes de que la shell tomara el teclado, la primera tecla lo dice: desde ahí
-    // es como abrirlo con el botón (Enter va, Esc cancela).
-    function test_alt_ya_suelto() {
+    // Un Alt + Tab rápido: si Alt se soltó antes de que la shell tomara el teclado (y el compositor
+    // no avisa), la primera tecla llega sin Alt. Eso es soltar Alt: va a la elegida y la tecla no
+    // hace lo suyo.
+    function test_la_primera_tecla_sin_alt_es_soltar_alt() {
         blanco("alttab").next();
         mostrar();
         compare(uno("pie").tokens, A.hint(true));
         keyClick(Qt.Key_Tab);
+        compare(Panels.current, "");
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+        compare(AltTab.sel, 1);
+    }
+
+    // Ni Q ni Supr cierran la elegida si llegan sin Alt.
+    function test_q_sin_alt_no_cierra_la_ventana() {
+        for (const k of [Qt.Key_Q, Qt.Key_Delete]) {
+            Stub.proceso.escrito = [];
+            blanco("alttab").next();
+            mostrar();
+            keyClick(k);
+            compare(mandados("close_window"), []);
+            compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+            compare(Panels.current, "");
+        }
+    }
+
+    // Esc sin Alt sigue cancelando.
+    function test_esc_sin_alt_cancela() {
+        blanco("alttab").next();
+        mostrar();
+        keyClick(Qt.Key_Escape);
+        compare(Panels.current, "");
+        compare(mandados("focus_window"), []);
+    }
+
+    // Las dos llamadas de un Alt + Tab rápido llegan en cualquier orden.
+    function test_soltar_y_despues_el_atajo() {
+        blanco("alttab").release();
+        blanco("alttab").next();
+        compare(Panels.current, "");
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+        // Un aviso viejo de soltar Alt no cuenta.
+        blanco("alttab").release();
+        wait(AltTab.junto + 100);
+        blanco("alttab").next();
+        compare(Panels.current, "alt");
+        verify(AltTab.kb);
+    }
+
+    function test_el_atajo_y_despues_soltar() {
+        blanco("alttab").next();
+        compare(Panels.current, "alt");
+        blanco("alttab").release();
+        compare(Panels.current, "");
+        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "c" }]);
+    }
+
+    // No se puede saber desde QML si Alt sigue apretado al tomar el teclado: sin ninguna tecla ni
+    // aviso del compositor, al rato se cancela, sin hacer nada.
+    function test_al_tomar_el_teclado_sin_teclas() {
+        compare(AltTab.plazo, 4000);
+        AltTab.plazo = 150;
+        blanco("alttab").next();
+        mostrar();
+        verify(panel.activeFocus);
+        tryCompare(Panels, "current", "", 2000);
+        compare(mandados("focus_window"), []);
+        compare(mandados("close_window"), []);
+    }
+
+    // Con `panel toggle alt` (sin `start`), la anterior elegida y sin esperar a Alt.
+    function test_panel_toggle_elige_la_anterior() {
+        AltTab.sel = 3;
+        blanco("panel").toggle("ventanas");
+        compare(Panels.current, "alt");
+        compare(AltTab.sel, 1);
         verify(!AltTab.kb);
-        compare(AltTab.sel, 2);
-        compare(uno("pie").tokens, A.hint(false));
-        verify(Panels.current === "alt");
-        keyClick(Qt.Key_Return);
-        compare(mandados("focus_window"), [{ cmd: "focus_window", id: "d" }]);
+    }
+
+    // Sin el monitor con el foco, en otro; sin monitores, no abre.
+    function test_un_monitor_que_ya_no_esta() {
+        Quickshell.screens = [{ name: "HDMI-A-1" }];
+        blanco("alttab").next();
+        compare(Panels.shown, { name: "alt", screen: "HDMI-A-1" });
+        // Abierto en uno que se desconectó: se cierra y se abre en otro.
+        Quickshell.screens = [{ name: "DP-1" }];
+        blanco("alttab").next();
+        compare(Panels.shown, { name: "alt", screen: "DP-1" });
+        AltTab.cancel();
+        Quickshell.screens = [];
+        blanco("alttab").next();
+        compare(Panels.current, "");
+        verify(!AltTab.kb);
+    }
+
+    // En Hyprland cada ventana encuentra su Toplevel por la dirección, aunque haya dos iguales.
+    function test_en_hyprland_por_la_direccion() {
+        const uno_ = toplevel("kitty", "igual"), dos = toplevel("kitty", "igual");
+        ToplevelManager.toplevels = { values: [uno_, dos] };
+        Hyprland.toplevels = { values: [{ address: "2b", wayland: dos }, { address: "1a", wayland: uno_ }] };
+        ventanas([ventana("0x1a", "2", 50, { title: "igual" }), ventana("0x2b", "2", 90, { title: "igual", focused: true })]);
+        // Fuera de Hyprland no se sabe cuál es cuál: ninguna.
+        compare(AltTab.toplevels, [null, null]);
+        evento({ ev: "compositor", name: "hyprland" });
+        compare(AltTab.toplevels[0], dos);
+        compare(AltTab.toplevels[1], uno_);
     }
 
     function test_sin_ninguna_tecla_se_cierra_al_rato() {
@@ -263,6 +361,50 @@ TestCase {
         otro.forceActiveFocus();
         tryCompare(Panels, "current", "", 1000);
         compare(mandados("focus_window"), []);
+    }
+
+    // Una lista nueva del núcleo no vuelve a crear las miniaturas que siguen.
+    function test_las_miniaturas_siguen_al_cambiar_la_lista() {
+        const t = toplevel("firefox", "GitHub");
+        ToplevelManager.toplevels = { values: [t] };
+        AltTab.start(false, "");
+        mostrar();
+        const d = uno("ventana-d"), vivo = buscar("vivo", d).item;
+        verify(vivo);
+        ventanas([ventana("a", "1", 99), ventana("b", "2", 90, { focused: true }), ventana("c", "2", 30), ventana("d", "3", 40, { app: "firefox", title: "GitHub", output: "HDMI-A-1" })]);
+        compare(AltTab.list.map(w => w.id), ["b", "c", "a", "d"]);
+        compare(uno("ventana-d"), d);
+        compare(buscar("vivo", d).item, vivo);
+        // Y van a su lugar nuevo.
+        ventanas([ventana("b", "2", 90, { focused: true }), ventana("c", "2", 30), ventana("d", "2", 95, { app: "firefox", title: "GitHub" })]);
+        compare(AltTab.list.map(w => w.id), ["b", "d", "c"]);
+        compare(uno("ventana-d"), d);
+        verify(uno("ventana-c").x > d.x);
+    }
+
+    // Con muchas ventanas se desliza hasta la elegida; las que no se ven no se capturan.
+    function test_muchas_ventanas() {
+        const lista = [];
+        for (let i = 0; i < 20; i++)
+            lista.push(ventana("v" + i, "2", i, { app: "app" + i, title: "t" + i }));
+        ventanas(lista);
+        ToplevelManager.toplevels = { values: lista.map(w => toplevel(w.app, w.title)) };
+        AltTab.start(false, "");
+        mostrar();
+        const desliza = uno("desliza");
+        // Tres filas a la vista.
+        verify(desliza.height < desliza.contentHeight);
+        compare(desliza.contentY, 0);
+        verify(buscar("vivo", uno("ventana-v19")).active);
+        verify(!buscar("vivo", uno("ventana-v0")).active);
+        AltTab.select(19);
+        verify(desliza.contentY > 0);
+        const v0 = uno("ventana-v0");
+        verify(v0.y >= desliza.contentY && v0.y + v0.height <= desliza.contentY + desliza.height);
+        verify(buscar("vivo", v0).active);
+        verify(!buscar("vivo", uno("ventana-v19")).active);
+        AltTab.select(0);
+        compare(desliza.contentY, 0);
     }
 
     function test_cerrar_la_elegida() {

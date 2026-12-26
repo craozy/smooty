@@ -43,10 +43,10 @@ function first(list) {
     return list.length > 1 && list.some(x => x.here) ? 1 : 0;
 }
 
-// La elegida después de que cambió la lista: la misma ventana (`id`) o, si ya no está, la que
-// quedó en su lugar (`sel`).
-function keep(list, id, sel) {
-    const i = id === '' ? -1 : list.findIndex(x => x.id === id);
+// La elegida después de que cambió la lista: la misma ventana (su clave, ver `key`) o, si ya no
+// está, la que quedó en su lugar (`sel`).
+function keep(list, k, sel) {
+    const i = k === '' ? -1 : list.findIndex(x => key(x) === k);
     return i >= 0 ? i : Math.max(0, Math.min(sel, list.length - 1));
 }
 
@@ -66,33 +66,86 @@ function name(w) {
 
 // Las ventanas que ve Quickshell (Toplevel: {appId, title, activated, fullscreen}), como las del
 // núcleo, para cuando el núcleo no manda la lista: sin id ni escritorio, la activa primero.
+// `top` es su lugar en `toplevels`.
 function fromToplevels(toplevels) {
-    return toplevels.map(t => ({
+    return toplevels.map((t, i) => ({
         id: '', app: String(t.appId || ''), title: String(t.title || ''), workspace: '', output: '',
-        focused: t.activated === true, fullscreen: t.fullscreen === true, used: 0
+        focused: t.activated === true, fullscreen: t.fullscreen === true, used: 0, top: i
     }));
 }
 
-// El Toplevel de Quickshell (`{appId, title}`) de cada ventana de `list`, o null: el de la misma
-// app y el mismo título; si no hay, el único de esa app. Cada uno va a una sola ventana.
-function match(list, toplevels) {
-    const free = toplevels.slice();
-    const take = t => {
-        free.splice(free.indexOf(t), 1);
-        return t;
-    };
-    const same = (t, w) => String(t.appId || '').toLowerCase() === String(w.app || '').toLowerCase();
+// Una dirección de Hyprland (`0x55d1…` del núcleo o `55d1…` de Quickshell) sin `0x`, en
+// minúsculas y sin ceros adelante; '' si no es una.
+function address(s) {
+    const m = /^(?:0x)?([0-9a-f]+)$/i.exec(String(s || '').trim());
+    return m ? m[1].toLowerCase().replace(/^0+(?=.)/, '') : '';
+}
+
+// El Toplevel de Quickshell (`{appId, title}`) de cada ventana de `list`, o null. Las de
+// `fromToplevels`, el suyo. En Hyprland, `hypr` ([{address, wayland}], de Quickshell.Hyprland)
+// da el de cada dirección: el id de la ventana. Si no, el de la misma app y el mismo título, o el
+// único de esa app, pero solo si no hay dudas: con dos iguales, ninguno (mejor el ícono que la
+// imagen de otra ventana).
+function match(list, toplevels, hypr) {
+    const byAddress = {};
+    for (const h of hypr || []) {
+        const a = address(h.address);
+        if (a && h.wayland)
+            byAddress[a] = h.wayland;
+    }
     const out = list.map(w => {
-        const t = free.find(t => same(t, w) && t.title === w.title);
-        return t ? take(t) : null;
+        if (typeof w.top === 'number')
+            return toplevels[w.top] || null;
+        const a = address(w.id);
+        return a && byAddress[a] ? byAddress[a] : null;
     });
-    return out.map((t, i) => {
-        if (t)
-            return t;
-        const w = list[i];
-        const all = toplevels.filter(x => same(x, w));
-        return all.length === 1 && free.indexOf(all[0]) >= 0 ? take(all[0]) : null;
+    const lower = v => String(v || '').toLowerCase();
+    const sameApp = (t, w) => lower(t.appId) === lower(w.app);
+    const sameAll = (t, w) => sameApp(t, w) && t.title === w.title;
+    // Una vuelta con app y título, y otra solo con la app, con lo que queda libre.
+    for (const same of [sameAll, sameApp]) {
+        const free = toplevels.filter(t => out.indexOf(t) < 0);
+        const left = list.map((w, i) => i).filter(i => out[i] === null && typeof list[i].top !== 'number');
+        for (const i of left) {
+            const w = list[i];
+            const ts = free.filter(t => same(t, w));
+            const ws = left.filter(j => same({ appId: list[j].app, title: list[j].title }, w));
+            if (ts.length === 1 && ws.length === 1 && out.indexOf(ts[0]) < 0)
+                out[i] = ts[0];
+        }
+    }
+    return out;
+}
+
+// La clave de una ventana en la lista de Alt + Tab: su id o, las de Quickshell, su lugar.
+function key(w) {
+    return w.id !== '' ? w.id : '#' + w.top;
+}
+
+// Lo que hay que hacerle a una lista con las claves `old` para que tenga `keys`, sin volver a
+// crear las que siguen: [['remove', i]], [['move', desde, hasta]] o [['insert', i, clave]], en
+// orden (como `remove`, `move` e `insert` de un ListModel).
+function sync(old, keys) {
+    const cur = old.slice(), ops = [];
+    for (let i = cur.length - 1; i >= 0; i--) {
+        if (keys.indexOf(cur[i]) < 0) {
+            ops.push(['remove', i]);
+            cur.splice(i, 1);
+        }
+    }
+    keys.forEach((k, i) => {
+        if (cur[i] === k)
+            return;
+        const j = cur.indexOf(k);
+        if (j >= 0) {
+            ops.push(['move', j, i]);
+            cur.splice(i, 0, cur.splice(j, 1)[0]);
+        } else {
+            ops.push(['insert', i, k]);
+            cur.splice(i, 0, k);
+        }
     });
+    return ops;
 }
 
 // El pie, como `atk` del prototipo: [['k', tecla] o ['t', texto]]. `kb`: se abrió con Alt + Tab y

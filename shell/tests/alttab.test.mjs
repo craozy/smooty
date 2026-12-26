@@ -70,8 +70,9 @@ test('keeps_the_chosen_window_when_the_list_changes', () => {
     assert.equal(A.keep(l, 'x', 1), 1);
     assert.equal(A.keep(l, 'x', 7), 2);
     assert.equal(A.keep([], 'x', 3), 0);
-    // Sin id (las de Quickshell), el mismo lugar.
-    assert.equal(A.keep([{ id: '' }, { id: '' }], '', 1), 1);
+    // Las de Quickshell, por su lugar en la lista de Quickshell.
+    assert.equal(A.keep([{ id: '', top: 4 }, { id: '', top: 2 }], '#2', 0), 1);
+    assert.equal(A.keep([{ id: '', top: 4 }], '', 0), 0);
 });
 
 test('width_follows_the_style_and_the_count', () => {
@@ -91,21 +92,59 @@ test('name_is_the_title_or_the_app', () => {
     assert.equal(A.name({ title: ' ', app: '' }), '');
 });
 
-test('each_window_finds_its_own_toplevel', () => {
+test('in_hyprland_each_window_finds_its_toplevel_by_address', () => {
+    const t = (appId, title) => ({ appId, title });
+    const tops = [t('kitty', 'uno'), t('kitty', 'uno'), t('firefox', 'GitHub')];
+    // Lo que da Quickshell.Hyprland: la dirección en hexadecimal sin `0x`, y su Toplevel.
+    const hypr = [{ address: '55d1a2b0', wayland: tops[1] }, { address: 'abc', wayland: tops[0] }, { address: '', wayland: tops[2] }];
+    const l = [{ id: '0x55d1a2b0', app: 'kitty', title: 'uno' }, { id: '0x0abc', app: 'kitty', title: 'uno' }, { id: '0x99', app: 'firefox', title: 'GitHub' }];
+    const m = A.match(l, tops, hypr);
+    // Las dos iguales, cada una la suya (sin importar el orden ni los ceros de adelante).
+    assert.equal(m[0], tops[1]);
+    assert.equal(m[1], tops[0]);
+    // La que no tiene dirección todavía, por app y título.
+    assert.equal(m[2], tops[2]);
+});
+
+test('without_address_only_what_is_not_ambiguous', () => {
     const t = (appId, title) => ({ appId, title });
     const tops = [t('kitty', 'uno'), t('firefox', 'GitHub'), t('kitty', 'uno'), t('Code', 'main.rs')];
-    const l = [{ app: 'kitty', title: 'uno' }, { app: 'kitty', title: 'uno' }, { app: 'code', title: 'main.rs' }, { app: 'kitty', title: 'uno' }, { app: 'mpv', title: 'x' }];
-    const m = A.match(l, tops);
-    // Dos ventanas iguales se llevan una cada una; el app id sin importar mayúsculas.
-    assert.equal(m[0], tops[0]);
-    assert.equal(m[1], tops[2]);
+    const l = [{ id: 'a', app: 'kitty', title: 'uno' }, { id: 'b', app: 'kitty', title: 'uno' }, { id: 'c', app: 'code', title: 'main.rs' }, { id: 'd', app: 'mpv', title: 'x' }];
+    const m = A.match(l, tops, []);
+    // Dos ventanas iguales: no se sabe cuál es cuál, mejor el ícono que la imagen de la otra.
+    assert.equal(m[0], null);
+    assert.equal(m[1], null);
+    // El app id sin importar mayúsculas.
     assert.equal(m[2], tops[3]);
     assert.equal(m[3], null);
-    assert.equal(m[4], null);
     // Si el título cambió y hay una sola de esa app, es esa.
-    const n = A.match([{ app: 'firefox', title: 'Otra' }], tops);
-    assert.equal(n[0], tops[1]);
-    assert.deepEqual(plain(A.match([{ app: 'kitty', title: 'nada' }], tops)), [null]);
+    assert.equal(A.match([{ id: 'e', app: 'firefox', title: 'Otra' }], tops, [])[0], tops[1]);
+    assert.deepEqual(plain(A.match([{ id: 'f', app: 'kitty', title: 'nada' }], tops, [])), [null]);
+    // Una de dos ventanas de la misma app con un Toplevel solo de esa app: tampoco.
+    assert.deepEqual(plain(A.match([{ id: 'g', app: 'firefox', title: 'x' }, { id: 'h', app: 'firefox', title: 'y' }], tops, [])), [null, null]);
+});
+
+test('the_list_keeps_each_window_in_its_place', () => {
+    const apply = (old, keys) => {
+        const cur = old.slice();
+        for (const op of plain(A.sync(old, keys))) {
+            if (op[0] === 'remove')
+                cur.splice(op[1], 1);
+            else if (op[0] === 'move')
+                cur.splice(op[2], 0, cur.splice(op[1], 1)[0]);
+            else
+                cur.splice(op[1], 0, op[2]);
+        }
+        return cur;
+    };
+    for (const [old, keys] of [[[], ['a', 'b']], [['a', 'b', 'c'], ['c', 'a']], [['a', 'b', 'c'], ['b', 'x', 'a', 'c']], [['a'], []], [['a', 'b'], ['a', 'b']]])
+        assert.deepEqual(apply(old, keys), keys, JSON.stringify([old, keys]));
+    // Si no cambia nada, nada que hacer; si solo cambia el orden, se mueven (no se crean de nuevo).
+    assert.deepEqual(plain(A.sync(['a', 'b'], ['a', 'b'])), []);
+    assert.ok(plain(A.sync(['a', 'b', 'c'], ['c', 'a', 'b'])).every(op => op[0] === 'move'));
+    // La clave: el id, o el lugar en la lista de Quickshell.
+    assert.equal(A.key({ id: '0x1' }), '0x1');
+    assert.equal(A.key({ id: '', top: 3 }), '#3');
 });
 
 test('hint_like_the_prototype', () => {
@@ -155,15 +194,18 @@ test('without_the_core_list_the_toplevels_are_the_windows', () => {
     const tops = [{ appId: 'kitty', title: 'uno', activated: false }, { appId: 'firefox', title: 'GitHub', activated: true }];
     const w = plain(A.fromToplevels(tops));
     assert.deepEqual(w, [
-        { id: '', app: 'kitty', title: 'uno', workspace: '', output: '', focused: false, fullscreen: false, used: 0 },
-        { id: '', app: 'firefox', title: 'GitHub', workspace: '', output: '', focused: true, fullscreen: false, used: 0 }
+        { id: '', app: 'kitty', title: 'uno', workspace: '', output: '', focused: false, fullscreen: false, used: 0, top: 0 },
+        { id: '', app: 'firefox', title: 'GitHub', workspace: '', output: '', focused: true, fullscreen: false, used: 0, top: 1 }
     ]);
     // Todas en "este escritorio", la activa primero; cada una encuentra su Toplevel.
     const l = plain(A.order(A.fromToplevels(tops), [], false));
     assert.deepEqual(l.map(x => [x.title, x.here]), [['GitHub', true], ['uno', true]]);
     // Sin saber su escritorio, van como de este, también con «Solo este escritorio».
     assert.deepEqual(plain(A.order(A.fromToplevels(tops), outputs, true)).map(x => [x.title, x.here]), [['GitHub', true], ['uno', true]]);
-    const m = A.match(A.order(A.fromToplevels(tops), [], false), tops);
-    assert.equal(m[0], tops[1]);
-    assert.equal(m[1], tops[0]);
+    // Cada una es su Toplevel, aunque haya dos iguales.
+    const dos = [...tops, { appId: 'kitty', title: 'uno', activated: false }];
+    const m = A.match(A.order(A.fromToplevels(dos), [], false), dos, []);
+    assert.equal(m[0], dos[1]);
+    assert.equal(m[1], dos[0]);
+    assert.equal(m[2], dos[2]);
 });

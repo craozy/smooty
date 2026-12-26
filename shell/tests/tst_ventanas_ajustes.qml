@@ -79,12 +79,14 @@ TestCase {
         Motion.still = true;
         Panels.close();
         Settings.screen = "HDMI-A-1";
+        Quickshell.screens = [{ name: "DP-1" }, { name: "HDMI-A-1" }];
         evento({ ev: "binds", actions: [{ id: "alttab", label: "Cambiar de ventana", group: "ventanas", keys: "Alt + Tab", mods_only: false }] });
     }
 
     function cleanup() {
         AltTab.cancel();
         Settings.screen = "";
+        Quickshell.screens = [];
     }
 
     function test_la_busqueda_lleva_a_ventanas() {

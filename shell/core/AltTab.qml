@@ -6,20 +6,25 @@ import "../panels/alttab.js" as A
 import "../panels/tools.js" as T
 
 // Alt + Tab, como `AT` del prototipo: qué ventana está elegida y cómo se abrió. El panel `alt`
-// (CambiarVentana.qml) lo muestra; el atajo del compositor llama a `next` por IPC. Mientras está
-// abierto la barra tiene todo el teclado (como con cualquier panel): para no dejarlo tomado, se
-// cierra con Esc, al soltar Alt, al perder el foco, al cerrar la última ventana y, si se abrió
-// con Alt + Tab y no llega ninguna tecla, al rato (`plazo`).
+// (CambiarVentana.qml) lo muestra; el atajo del compositor llama a `next` por IPC y, donde el
+// compositor avisa al soltar una tecla, a `released` al soltar Alt. Mientras está abierto la barra
+// tiene todo el teclado (como con cualquier panel): para no dejarlo tomado, se cierra con Esc, al
+// soltar Alt, con la primera tecla sin Alt, al perder el foco, al cerrar la última ventana y, si se
+// abrió con Alt + Tab y no llega ninguna tecla, al rato (`plazo`).
 Singleton {
     id: root
 
-    // Se abrió con Alt + Tab: al soltar Alt se va a la elegida. Si no (desde Ajustes), con Enter
-    // o un clic.
+    // Se abrió con Alt + Tab: al soltar Alt se va a la elegida. Si no (desde Ajustes o con
+    // `panel toggle alt`), con Enter o un clic.
     property bool kb: false
     property int sel: 0
-    // Lo que espera a que se suelte Alt sin que llegue ninguna tecla, en ms: si Alt se soltó antes
-    // de que la shell tomara el teclado, ese aviso no llega nunca.
-    property int plazo: 8000
+    // Lo que espera, sin que llegue ninguna tecla, a que se suelte Alt, en ms: si Alt se soltó
+    // antes de que la shell tomara el teclado y el compositor no lo avisa, ese aviso no llega nunca.
+    // Al cumplirse cancela: nunca hace nada con una tecla.
+    property int plazo: 4000
+    // Un `released` que llega con el selector cerrado vale para un `next` que llegue hasta tantos
+    // ms después: en un Alt + Tab rápido las dos llamadas pueden llegar en cualquier orden.
+    property int junto: 300
 
     readonly property bool open: Panels.current === "alt"
     // Las ventanas que ve Quickshell.
@@ -28,36 +33,64 @@ Singleton {
     // pero Quickshell ve ventanas: se usan esas, sin escritorio ni orden de uso.
     readonly property bool soloQuickshell: Core.windows.length === 0 && _tops.length > 0
     // Las ventanas, en orden (ver alttab.js), y el Toplevel de Quickshell de cada una (o null):
-    // para la miniatura y, si el núcleo no puede, para enfocarla y cerrarla.
-    readonly property var list: A.order(soloQuickshell ? A.fromToplevels(_tops) : Core.windows, Core.outputs, Config.c.atSolo === "si")
-    readonly property var toplevels: A.match(list, _tops)
+    // para la miniatura y, si el núcleo no puede, para enfocarla y cerrarla. En Hyprland, el de
+    // cada dirección.
+    // Las tres cosas salen juntas de una sola cuenta, así nunca se ven de dos listas distintas
+    // (la miniatura de una ventana no se pierde un momento cuando llega otra lista): {list, tops,
+    // claves (ver `A.key`)}.
+    readonly property var todo: {
+        const l = A.order(soloQuickshell ? A.fromToplevels(_tops) : Core.windows, Core.outputs, Config.c.atSolo === "si");
+        return { list: l, tops: A.match(l, _tops, _hyprland ? _hyprland.lista : []), claves: l.map(A.key) };
+    }
+    readonly property var list: todo.list
+    readonly property var toplevels: todo.tops
 
-    // La ventana elegida (su id), para seguirla si cambia la lista.
+    // La ventana elegida (su clave, ver `A.key`), para seguirla si cambia la lista.
     property string _id: ""
     // Hubo ventanas mientras estuvo abierto: si se cierra la última, se cierra.
     property bool _habia: false
+    // Lo abre `start`; si se abre de otra forma (`panel toggle alt`), es como desde Ajustes.
+    property bool _abriendo: false
+    // Cuándo llegó un `released` con el selector cerrado (ms desde 1970).
+    property real _soltado: 0
+    // Las ventanas de Quickshell.Hyprland ({lista: [{address, wayland}]}), solo en Hyprland.
+    property QtObject _hyprland: null
+    readonly property bool _esHyprland: Core.compositor === "hyprland"
 
     // El atajo del compositor (Alt + Tab, `d` = 1; Alt + Mayús + Tab, -1): abre, o pasa a la
-    // siguiente si ya está abierto.
+    // siguiente si ya está abierto. Si Alt ya se soltó (llegó `released` recién), va directo.
     function next(d) {
+        // Abierto en un monitor que ya no está: se cierra y se abre en otro.
+        if (open && _pantalla(Panels.shown.screen) !== Panels.shown.screen)
+            cancel();
         if (open) {
             kb = true;
             step(d);
             return;
         }
+        if (Date.now() - _soltado < junto) {
+            _soltado = 0;
+            go(d < 0 ? list.length - 1 : A.first(list));
+            return;
+        }
         start(true, "");
-        if (d < 0 && list.length > 1)
+        if (open && d < 0 && list.length > 1)
             _elegir(list.length - 1);
     }
 
-    // Abre en el monitor `screen` (vacío: el que tiene el foco) con la anterior elegida.
+    // Abre en el monitor `screen` (vacío o uno que no está: el que tiene el foco o el primero)
+    // con la anterior elegida.
     function start(conAlt, screen) {
-        if (Ctl.locked)
+        const s = _pantalla(screen);
+        if (Ctl.locked || s === "")
             return;
         _elegir(A.first(list));
         _habia = list.length > 0;
-        if (!open)
-            Panels.toggle("alt", screen || Panels.focusedScreen());
+        if (!open) {
+            _abriendo = true;
+            Panels.toggle("alt", s);
+            _abriendo = false;
+        }
         kb = open && conAlt;
         touch();
     }
@@ -87,10 +120,13 @@ Singleton {
             Panels.close();
     }
 
-    // Se soltó Alt: va a la elegida si se abrió con Alt + Tab.
+    // Se soltó Alt: va a la elegida si se abrió con Alt + Tab. Con el selector cerrado, lo anota
+    // para el `next` que puede llegar enseguida.
     function released() {
         if (kb && open)
             go(sel);
+        else if (!open)
+            _soltado = Date.now();
     }
 
     // Cierra la ventana elegida; el panel sigue abierto con las demás.
@@ -111,8 +147,37 @@ Singleton {
 
     function _elegir(i) {
         sel = Math.max(0, i);
-        _id = list[sel] ? list[sel].id : "";
+        _id = list[sel] ? A.key(list[sel]) : "";
     }
+
+    // `screen` si está conectado; si no, el que tiene el foco o el primero; "" sin monitores.
+    function _pantalla(screen) {
+        const nombres = Quickshell.screens.map(x => x.name);
+        for (const s of [screen, Panels.focusedScreen()]) {
+            if (s && nombres.indexOf(s) >= 0)
+                return s;
+        }
+        return nombres.length > 0 ? nombres[0] : "";
+    }
+
+    // Las direcciones de Hyprland van aparte: Quickshell.Hyprland solo se carga en Hyprland (en
+    // otro compositor avisaría que no lo encuentra), y si Quickshell no lo trae, no hace falta.
+    function _cargarHyprland() {
+        if (_hyprland) {
+            _hyprland.destroy();
+            _hyprland = null;
+        }
+        if (!_esHyprland)
+            return;
+        const c = Qt.createComponent("../panels/VentanasHyprland.qml");
+        if (c.status === Component.Ready)
+            _hyprland = c.createObject(root);
+        else if (c.status === Component.Error && !/Hyprland/.test(c.errorString()))
+            console.warn("VentanasHyprland.qml:", c.errorString());
+    }
+
+    on_EsHyprlandChanged: _cargarHyprland()
+    Component.onCompleted: _cargarHyprland()
 
     onListChanged: {
         if (!open)
@@ -124,8 +189,15 @@ Singleton {
         _elegir(A.keep(list, _id, sel));
     }
     onOpenChanged: {
-        if (open)
+        if (open) {
+            // Abierto sin `start` (`panel toggle alt`): la anterior elegida, sin esperar a Alt.
+            if (!_abriendo) {
+                kb = false;
+                _elegir(A.first(list));
+                _habia = list.length > 0;
+            }
             return;
+        }
         kb = false;
         _habia = false;
         reloj.stop();

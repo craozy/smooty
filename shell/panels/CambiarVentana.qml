@@ -76,7 +76,53 @@ Item {
             AltTab.cancel();
     }
 
-    Component.onCompleted: forceActiveFocus()
+    // Las ventanas de la lista, por clave: el modelo las sigue sin volver a crearlas (ni sus
+    // miniaturas) cuando el núcleo manda otra lista.
+    readonly property var claves: AltTab.todo.claves
+
+    function _sincronizar() {
+        const antes = [];
+        for (let i = 0; i < modelo.count; i++)
+            antes.push(modelo.get(i).k);
+        for (const op of A.sync(antes, claves)) {
+            if (op[0] === "remove")
+                modelo.remove(op[1]);
+            else if (op[0] === "move")
+                modelo.move(op[1], op[2], 1);
+            else
+                modelo.insert(op[1], { k: op[2] });
+        }
+        Qt.callLater(_mostrar);
+    }
+
+    // Desliza hasta que la elegida se vea entera.
+    function _mostrar() {
+        const fila = Math.floor(AltTab.sel / grilla.cols);
+        const arriba = fila * (grilla.itemH + grilla.gap), abajo = arriba + grilla.itemH;
+        if (arriba < desliza.contentY)
+            desliza.contentY = arriba;
+        else if (abajo > desliza.contentY + desliza.height)
+            desliza.contentY = abajo - desliza.height;
+    }
+
+    onClavesChanged: _sincronizar()
+    Component.onCompleted: {
+        _sincronizar();
+        _mostrar();
+        forceActiveFocus();
+    }
+
+    Connections {
+        target: AltTab
+
+        function onSelChanged() {
+            view._mostrar();
+        }
+    }
+
+    ListModel {
+        id: modelo
+    }
     onActiveFocusChanged: {
         if (activeFocus)
             _tuvo = true;
@@ -85,9 +131,16 @@ Item {
     }
 
     Keys.onPressed: event => {
-        // Una tecla sin Alt: Alt se soltó antes de que la shell tomara el teclado, ya no se espera.
-        if (AltTab.kb && !(event.modifiers & Qt.AltModifier) && !KS.isModifier(event.key))
-            AltTab.kb = false;
+        // Abierto con Alt + Tab, una tecla sin Alt quiere decir que Alt ya se soltó (antes de que
+        // la shell tomara el teclado): es soltar Alt, y la tecla no hace lo suyo. Esc sí cancela.
+        if (AltTab.kb && !(event.modifiers & Qt.AltModifier) && !KS.isModifier(event.key)) {
+            event.accepted = true;
+            if (event.key === Qt.Key_Escape)
+                AltTab.cancel();
+            else
+                AltTab.go(AltTab.sel);
+            return;
+        }
         AltTab.touch();
         const k = event.key, atras = (event.modifiers & Qt.ShiftModifier) !== 0;
         if (k === Qt.Key_Tab)
@@ -126,40 +179,62 @@ Item {
         }
 
         // Las ventanas: en Vista previa e Íconos, en filas centradas; en Lista, una debajo de otra.
-        Item {
-            id: grilla
-            objectName: "ventanas"
-
-            readonly property bool lista: view.style === "lista"
-            readonly property real gap: (lista ? .15 : .5) * view.em
-            readonly property real itemW: lista ? width : (view.style === "iconos" ? 5.6 : 12) * view.em
-            readonly property real itemH: (lista ? 3.5 : view.style === "iconos" ? 5.5 : 9.7) * view.em
-            readonly property int cols: lista ? 1 : Math.max(1, Math.floor((width + gap) / (itemW + gap)))
-            readonly property int rows: Math.ceil(view.list.length / cols)
-
+        // Con muchas, se desliza (hasta la elegida, ver `_mostrar`).
+        Flickable {
+            id: desliza
+            objectName: "desliza"
             width: view.width
-            height: Math.max(0, rows * (itemH + gap) - gap)
+            height: Math.min(grilla.height, grilla.maxRows * (grilla.itemH + grilla.gap) - grilla.gap)
+            contentWidth: width
+            contentHeight: grilla.height
             visible: view.list.length > 0
+            clip: true
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
 
-            Repeater {
-                model: view.list
+            Item {
+                id: grilla
+                objectName: "ventanas"
 
-                Ficha {
-                    required property var modelData
-                    required property int index
+                readonly property bool lista: view.style === "lista"
+                readonly property real gap: (lista ? .15 : .5) * view.em
+                readonly property real itemW: lista ? width : (view.style === "iconos" ? 5.6 : 12) * view.em
+                readonly property real itemH: (lista ? 3.5 : view.style === "iconos" ? 5.5 : 9.7) * view.em
+                readonly property int cols: lista ? 1 : Math.max(1, Math.floor((width + gap) / (itemW + gap)))
+                readonly property int rows: Math.ceil(view.list.length / cols)
+                // Las filas que se ven sin deslizar.
+                readonly property int maxRows: lista ? 8 : 3
 
-                    readonly property int fila: Math.floor(index / grilla.cols)
-                    readonly property int enFila: Math.min(grilla.cols, view.list.length - fila * grilla.cols)
+                width: view.width
+                height: Math.max(0, rows * (itemH + gap) - gap)
 
-                    objectName: "ventana-" + modelData.id
-                    w: modelData
-                    n: index
-                    toplevel: AltTab.toplevels[index] || null
-                    selected: index === AltTab.sel
-                    x: (grilla.width - enFila * grilla.itemW - (enFila - 1) * grilla.gap) / 2 + (index % grilla.cols) * (grilla.itemW + grilla.gap)
-                    y: fila * (grilla.itemH + grilla.gap)
-                    width: grilla.itemW
-                    height: grilla.itemH
+                Repeater {
+                    model: modelo
+
+                    Ficha {
+                        required property string k
+
+                        // Su lugar en la lista de ahora, la ventana y su Toplevel, de una vez.
+                        readonly property var info: {
+                            const t = AltTab.todo, i = t.claves.indexOf(k);
+                            return { pos: i, w: t.list[i] || {}, top: t.tops[i] || null };
+                        }
+                        readonly property int pos: info.pos
+                        readonly property int fila: Math.floor(pos / grilla.cols)
+                        readonly property int enFila: Math.min(grilla.cols, view.list.length - fila * grilla.cols)
+
+                        objectName: "ventana-" + k
+                        w: info.w
+                        n: pos
+                        toplevel: info.top
+                        selected: pos === AltTab.sel
+                        // Solo las que se ven tienen la imagen en vivo.
+                        enVista: y + height > desliza.contentY && y < desliza.contentY + desliza.height
+                        x: (grilla.width - enFila * grilla.itemW - (enFila - 1) * grilla.gap) / 2 + (pos % grilla.cols) * (grilla.itemW + grilla.gap)
+                        y: fila * (grilla.itemH + grilla.gap)
+                        width: grilla.itemW
+                        height: grilla.itemH
+                    }
                 }
             }
         }
@@ -206,6 +281,7 @@ Item {
         property int n: 0
         property var toplevel: null
         property bool selected: false
+        property bool enVista: true
 
         readonly property var icono: view.iconOf(w)
         readonly property color fg: selected ? view.th.onpric : view.th.on
@@ -269,7 +345,7 @@ Item {
                     anchors.centerIn: parent
                     width: listo ? item.sourceSize.width * k : caja.width
                     height: listo ? item.sourceSize.height * k : caja.height
-                    active: ficha.vista && view.captura !== null && ficha.toplevel !== null
+                    active: ficha.vista && ficha.enVista && view.captura !== null && ficha.toplevel !== null
                     sourceComponent: view.captura
                     visible: listo
                     onLoaded: item.captureSource = Qt.binding(() => ficha.toplevel)
